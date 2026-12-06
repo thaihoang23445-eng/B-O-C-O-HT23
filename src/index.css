@@ -14,6 +14,14 @@
     overscroll-behavior-y: contain;
   }
 
+  @media (max-width: 1023px) {
+    html,
+    body {
+      touch-action: pan-x pan-y;
+      overflow-x: clip;
+    }
+  }
+
   @media (min-width: 768px) {
     body {
       font-size: 15px;

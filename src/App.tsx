@@ -75,6 +75,7 @@ import {
   OfflineIndicator,
   PWAInstallButton,
 } from './components/PWAInstallButton';
+import { usePinchSpringBack } from './hooks/usePinchSpringBack';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
@@ -121,6 +122,9 @@ function saveCachedOrders(orders: OrderRecord[]) {
 }
 
 export default function App() {
+  // Smooth mobile pinch-to-zoom that springs back to default 1x size when fingers are released
+  usePinchSpringBack();
+
   // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the existing order module
   const [activeModule, setActiveModule] = useState<AppModule>('home');
   const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
