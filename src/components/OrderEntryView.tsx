@@ -107,11 +107,11 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
     });
   }, [orders, targetDate, typeFilter, staffFilter, searchQuery]);
 
-  // text-[16px] on mobile prevents iOS Safari auto-zoom on focus; sm:text-[13.5px] matches desktop spec
+  // text-[17.5px] on mobile prevents iOS Safari auto-zoom on focus; sm:text-[15.5px] matches desktop spec
   const inputClass =
-    'w-full h-[46px] sm:h-[42px] rounded-[11px] sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[16px] sm:text-[13.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12 transition-colors';
+    'w-full h-[46px] sm:h-[42px] rounded-[11px] sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[17.5px] sm:text-[15.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12 transition-colors';
 
-  const labelClass = 'block text-[12px] font-semibold text-[#334155] mb-1.5';
+  const labelClass = 'block text-[14px] font-semibold text-[#334155] mb-1.5';
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -120,7 +120,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
         <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
           <div className="flex items-center gap-2">
             <FilePlus2 className="w-[18px] h-[18px] text-[#243b70] shrink-0" strokeWidth={2} />
-            <h2 className="text-[15px] font-bold text-[#0f172a] tracking-[-0.01em]">
+            <h2 className="text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
               Phiếu nhập nhanh
             </h2>
           </div>
@@ -130,7 +130,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               handleResetForm();
               onRefresh();
             }}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[12.5px] font-medium text-[#64748b] hover:text-[#243b70] px-2.5 py-1.5 rounded-lg hover:bg-[#f1f5f9] active:bg-[#e2e8f0]/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[14.5px] font-medium text-[#64748b] hover:text-[#243b70] px-2.5 py-1.5 rounded-lg hover:bg-[#f1f5f9] active:bg-[#e2e8f0]/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Làm mới</span>
@@ -301,9 +301,9 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
             <div>
               {formError ? (
-                <p className="text-[12.5px] font-medium text-[#dc2626]">{formError}</p>
+                <p className="text-[14.5px] font-medium text-[#dc2626]">{formError}</p>
               ) : parseVNDInput(form.tongTien) > 0 ? (
-                <p className="text-[12.5px] text-[#64748b] tabular-nums">
+                <p className="text-[14.5px] text-[#64748b] tabular-nums">
                   Giá trị đơn:{' '}
                   <span className="font-bold text-[#243b70]">
                     {formatVND(parseVNDInput(form.tongTien))}
@@ -315,7 +315,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.99] disabled:opacity-65 px-5 py-2.5 text-[14px] sm:text-[13.5px] font-semibold text-white shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[48px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.99] disabled:opacity-65 px-5 py-2.5 text-[16px] sm:text-[15.5px] font-semibold text-white shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               {isSaving ? (
                 <>
@@ -337,10 +337,10 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
       <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <h2 className="text-[15px] font-bold text-[#0f172a] tracking-[-0.01em]">
+            <h2 className="text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
               Danh sách đơn nhập trong ngày
             </h2>
-            <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#f1f5f9] text-[#475569] text-[12px] font-semibold tabular-nums">
+            <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#f1f5f9] text-[#475569] text-[14px] font-semibold tabular-nums">
               {dailyOrders.length}
             </span>
           </div>
@@ -353,14 +353,14 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm kiếm..."
-                className="h-[42px] sm:h-[34px] w-full sm:w-48 rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] pl-8.5 pr-3 text-[15px] sm:text-[12.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none transition-colors"
+                className="h-[42px] sm:h-[34px] w-full sm:w-48 rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] pl-8.5 pr-3 text-[17.5px] sm:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none transition-colors"
               />
             </div>
 
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] sm:text-[12.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] sm:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
             >
               <option value="all">Tất cả loại đơn</option>
               <option value="Đặt mới">Đặt mới</option>
@@ -370,7 +370,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             <select
               value={staffFilter}
               onChange={(e) => setStaffFilter(e.target.value)}
-              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] sm:text-[12.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] sm:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
             >
               <option value="all">Tất cả nhân viên</option>
               {staffList.map((name) => (
@@ -394,7 +394,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               ))}
             </div>
           ) : dailyOrders.length === 0 ? (
-            <div className="py-12 px-4 text-center text-[13.5px] text-[#94a3b8]">
+            <div className="py-12 px-4 text-center text-[15.5px] text-[#94a3b8]">
               Chưa có đơn hàng nào phù hợp
             </div>
           ) : (
@@ -404,11 +404,11 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[14px] font-bold text-[#0f172a] leading-snug">
+                        <span className="text-[16px] font-bold text-[#0f172a] leading-snug">
                           {order.khachHang}
                         </span>
                         <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[13px] font-semibold ${
                             order.loaiDon === 'Lấy quầy'
                               ? 'bg-[#f3e8ff] text-[#7e22ce]'
                               : 'bg-[#eff6ff] text-[#2563eb]'
@@ -417,21 +417,21 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                           {order.loaiDon}
                         </span>
                       </div>
-                      <p className="mt-0.5 font-mono-code text-[11.5px] text-[#64748b]">
+                      <p className="mt-0.5 font-mono-code text-[13.5px] text-[#64748b]">
                         {order.maDon || 'Chưa có mã đơn'} · {formatDateVN(order.ngayLap)}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-[14.5px] font-extrabold text-[#243b70] tabular-nums">
+                      <div className="text-[16.5px] font-extrabold text-[#243b70] tabular-nums">
                         {formatVND(order.tongTien)}
                       </div>
-                      <div className="text-[11px] text-[#64748b] tabular-nums">
+                      <div className="text-[13px] text-[#64748b] tabular-nums">
                         SL: {order.soLuong}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#475569]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-[#475569]">
                     <span>
                       Mã hàng: <strong className="font-semibold text-[#1e293b]">{formatProductCodes(order.maHang)}</strong>
                     </span>
@@ -446,7 +446,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                   </div>
 
                   {order.ghiChu && (
-                    <p className="text-[12px] text-[#64748b] bg-[#f8fafc] rounded-lg px-2.5 py-1.5 border border-[#eef2f6]">
+                    <p className="text-[14px] text-[#64748b] bg-[#f8fafc] rounded-lg px-2.5 py-1.5 border border-[#eef2f6]">
                       Ghi chú: {order.ghiChu}
                     </p>
                   )}
@@ -455,7 +455,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditOrder(order)}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#e2e8f0] bg-white text-[12px] font-semibold text-[#334155] active:bg-[#f1f5f9] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#e2e8f0] bg-white text-[14px] font-semibold text-[#334155] active:bg-[#f1f5f9] cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>Sửa</span>
@@ -463,7 +463,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDeleteOrder(order)}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#fecdd3] bg-[#fff1f2] text-[12px] font-semibold text-[#e11d48] active:bg-[#ffe4e6] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#fecdd3] bg-[#fff1f2] text-[14px] font-semibold text-[#e11d48] active:bg-[#ffe4e6] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Xóa</span>
@@ -477,9 +477,9 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
 
         {/* Desktop Table View (>= md) */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full min-w-[1060px] text-left border-collapse">
+          <table className="w-full min-w-[1200px] text-left border-collapse">
             <thead>
-              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
+              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[13px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
                 <th className="py-3 pl-6 pr-3 whitespace-nowrap">Ngày lập</th>
                 <th className="py-3 px-3 whitespace-nowrap">Mã đơn</th>
                 <th className="py-3 px-3 whitespace-nowrap">Khách hàng</th>
@@ -493,7 +493,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                 <th className="py-3 pl-3 pr-6 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#eef2f6] text-[13px]">
+            <tbody className="divide-y divide-[#eef2f6] text-[15px]">
               {isLoading ? (
                 Array.from({ length: 3 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
@@ -506,7 +506,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                 <tr>
                   <td
                     colSpan={11}
-                    className="py-12 px-6 text-center text-[13.5px] text-[#94a3b8]"
+                    className="py-12 px-6 text-center text-[15.5px] text-[#94a3b8]"
                   >
                     Chưa có đơn hàng nào phù hợp
                   </td>
@@ -520,7 +520,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     <td className="py-3.5 pl-6 pr-3 text-[#475569] tabular-nums whitespace-nowrap">
                       {formatDateVN(order.ngayLap)}
                     </td>
-                    <td className="py-3.5 px-3 font-mono-code text-[12px] text-[#475569] whitespace-nowrap">
+                    <td className="py-3.5 px-3 font-mono-code text-[14px] text-[#475569] whitespace-nowrap">
                       {order.maDon || '—'}
                     </td>
                     <td className="py-3.5 px-3 font-semibold text-[#0f172a]">
@@ -528,7 +528,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${
                           order.loaiDon === 'Lấy quầy'
                             ? 'bg-[#f3e8ff] text-[#7e22ce]'
                             : 'bg-[#eff6ff] text-[#2563eb]'

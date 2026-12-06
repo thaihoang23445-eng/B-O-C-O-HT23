@@ -211,6 +211,50 @@ export async function fetchOrdersFromSheet(): Promise<{
   return { headers, orders };
 }
 
+export interface OrderMatchKey {
+  col: number;
+  value: string;
+  col2?: number;
+  value2?: string;
+}
+
+function buildOrderMatchKey(order: OrderRecord): OrderMatchKey {
+  if (order.maDon.trim()) {
+    return {
+      col: 4,
+      value: order.maDon.trim(),
+      col2: 3,
+      value2: order.khachHang.trim(),
+    };
+  }
+  return {
+    col: 3,
+    value: order.khachHang.trim(),
+    col2: 6,
+    value2: order.maHang.trim(),
+  };
+}
+
+function orderToSheetRow(order: OrderRecord): Array<string | number | boolean> {
+  return [
+    order.stt,
+    order.ngayLap || '',
+    order.nhanVien.trim(),
+    order.khachHang.trim(),
+    order.maDon.trim(),
+    order.loaiDon || 'Đặt mới',
+    order.maHang.trim(),
+    Number(order.soLuong) || 0,
+    Number(order.tongTien) || 0,
+    order.ngayHen || '',
+    Boolean(order.daCoHang),
+    order.ngayNhanHang || '',
+    order.ghiChu.trim(),
+    Boolean(order.traHang),
+    order.ngayTra || '',
+  ];
+}
+
 /**
  * Appends a new order row to Google Sheets using POST with text/plain;charset=utf-8 to avoid CORS preflight.
  * Exact column order:
@@ -222,6 +266,7 @@ export async function saveOrderToSheet(
   nextStt: number
 ): Promise<void> {
   const payload = {
+    action: 'add',
     sheet: SHEET_ORDERS,
     data: [
       nextStt,
@@ -253,5 +298,91 @@ export async function saveOrderToSheet(
 
   if (!response.ok) {
     throw new Error(`Lưu đơn hàng thất bại (HTTP ${response.status})`);
+  }
+}
+
+/**
+ * Updates an existing order row in Google Sheets (supports status toggles, partial return notes, and full edits).
+ */
+export async function updateOrderInSheet(
+  updatedOrder: OrderRecord,
+  originalOrder?: OrderRecord
+): Promise<{ synced: boolean; unsupported?: boolean }> {
+  try {
+    const refOrder = originalOrder || updatedOrder;
+    const response = await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'update',
+        sheet: SHEET_ORDERS,
+        rowIndex: refOrder.rowNumber || 0,
+        data: orderToSheetRow(updatedOrder),
+        matchKey: buildOrderMatchKey(refOrder),
+      }),
+      redirect: 'follow',
+    });
+
+    if (!response.ok) return { synced: false };
+    const txt = await response.text();
+    if (!txt || txt.includes('<!DOCTYPE')) {
+      return { synced: false, unsupported: true };
+    }
+    try {
+      const json = JSON.parse(txt) as Record<string, unknown>;
+      if (json.error) return { synced: false };
+      if (json.updated === true || json.action === 'update') {
+        return { synced: true };
+      }
+      return { synced: false, unsupported: true };
+    } catch {
+      return { synced: false, unsupported: true };
+    }
+  } catch {
+    return { synced: false };
+  }
+}
+
+/**
+ * Deletes an existing order row from Google Sheets.
+ */
+export async function deleteOrderFromSheet(
+  order: OrderRecord
+): Promise<{ synced: boolean; unsupported?: boolean }> {
+  try {
+    const response = await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'delete',
+        sheet: SHEET_ORDERS,
+        rowIndex: order.rowNumber || 0,
+        colCount: 15,
+        matchKey: buildOrderMatchKey(order),
+      }),
+      redirect: 'follow',
+    });
+
+    if (!response.ok) return { synced: false };
+    const txt = await response.text();
+    if (!txt || txt.includes('<!DOCTYPE')) {
+      return { synced: false, unsupported: true };
+    }
+    try {
+      const json = JSON.parse(txt) as Record<string, unknown>;
+      if (json.error) return { synced: false };
+      if (json.deleted === true || json.action === 'delete') {
+        return { synced: true };
+      }
+      return { synced: false, unsupported: true };
+    } catch {
+      return { synced: false, unsupported: true };
+    }
+  } catch {
+    return { synced: false };
   }
 }

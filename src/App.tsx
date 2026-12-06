@@ -1,25 +1,70 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
+  Award,
+  BarChart2,
+  Check,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardList,
+  Coins,
   FileText,
+  Gift,
+  Plus,
+  Receipt,
   RefreshCw,
+  Sparkles,
+  Target,
+  Users,
 } from 'lucide-react';
 import type {
   ActiveTab,
+  AppModule,
   OrderFormValues,
   OrderLocalOverride,
   OrderRecord,
 } from './types/order';
 import {
+  deleteOrderFromSheet,
   fetchOrdersFromSheet,
   getTodayVN,
   saveOrderToSheet,
+  updateOrderInSheet,
   upsertPreReturnedNote,
 } from './services/sheetsApi';
+import {
+  buildInitialFallbackReport,
+  fetchHT23ReportFromSheet,
+  loadCachedHT23Report,
+  saveCachedHT23Report,
+  type HT23ReportData,
+} from './services/reportApi';
+import {
+  buildInitialBonusFallback,
+  fetchAllBonusSheets,
+  loadCachedBonusData,
+  saveCachedBonusData,
+  type LiveBonusData,
+} from './services/bonusApi';
+import {
+  loadWorkScheduleStore,
+  saveWorkScheduleStore,
+  type WorkScheduleStore,
+} from './data/workScheduleData';
+import {
+  fetchWorkScheduleFromSheet,
+  saveWorkScheduleToSheet,
+  SCHEDULE_API_URL,
+} from './services/scheduleApi';
+import type { SummarySubTab } from './data/ht23ReportData';
+import type { BonusSubTab } from './data/bonusReportData';
+import { HomeView } from './components/HomeView';
 import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
+import { SummaryReportView } from './components/SummaryReportView';
+import { BonusReportView } from './components/BonusReportView';
+import { WorkScheduleView } from './components/WorkScheduleView';
 import {
   DeleteConfirmModal,
   EditOrderModal,
@@ -75,7 +120,12 @@ function saveCachedOrders(orders: OrderRecord[]) {
 }
 
 export default function App() {
+  // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the existing order module
+  const [activeModule, setActiveModule] = useState<AppModule>('home');
   const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
+  const [summarySubTab, setSummarySubTab] = useState<SummarySubTab>('overview');
+  const [bonusSubTab, setBonusSubTab] = useState<BonusSubTab>('combo');
+  const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
 
   // Hydrate immediately from localStorage cache so the UI renders instantly without blocking on loading
   const [rawOrders, setRawOrders] = useState<OrderRecord[]>(() => loadCachedOrders());
@@ -87,10 +137,35 @@ export default function App() {
   const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
+  // Hydrate Summary Report immediately from localStorage cache, falling back to snapshot until live sync finishes
+  const [reportData, setReportData] = useState<HT23ReportData>(
+    () => loadCachedHT23Report() || buildInitialFallbackReport()
+  );
+  const [isSyncingReport, setIsSyncingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  // Hydrate 6-sheet Bonus Report immediately from localStorage cache
+  const [bonusData, setBonusData] = useState<LiveBonusData>(
+    () => loadCachedBonusData() || buildInitialBonusFallback()
+  );
+  const [isSyncingBonus, setIsSyncingBonus] = useState(false);
+  const [bonusError, setBonusError] = useState<string | null>(null);
+
+  // Hydrate December 2026 Work Schedule immediately from localStorage
+  const [scheduleStore, setScheduleStore] = useState<WorkScheduleStore>(() =>
+    loadWorkScheduleStore()
+  );
+  const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
+  const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
+  const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+
   const hasDataRef = useRef(rawOrders.length > 0);
   useEffect(() => {
     hasDataRef.current = rawOrders.length > 0;
   }, [rawOrders.length]);
+
+  const hasReportCacheRef = useRef(loadCachedHT23Report() !== null);
+  const hasBonusCacheRef = useRef(loadCachedBonusData() !== null);
 
   // Modals
   const [partialReturnTarget, setPartialReturnTarget] = useState<OrderRecord | null>(null);
@@ -126,7 +201,6 @@ export default function App() {
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Không thể kết nối Google Sheets.';
-      // Keep cached orders visible cleanly during silent background refresh failures
       if (!hasDataRef.current || !isBackground) {
         setOrdersError(msg);
       }
@@ -136,10 +210,94 @@ export default function App() {
     }
   }, []);
 
-  // Silently sync latest Google Sheets data in the background on app open
+  const loadSummaryReport = useCallback(async (options?: { background?: boolean }) => {
+    const isBackground = options?.background ?? true;
+    setIsSyncingReport(true);
+    setReportError(null);
+
+    try {
+      const freshReport = await fetchHT23ReportFromSheet();
+      setReportData(freshReport);
+      saveCachedHT23Report(freshReport);
+      hasReportCacheRef.current = true;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể đồng bộ Báo cáo tổng hợp từ Google Sheets.';
+      if (!isBackground || !hasReportCacheRef.current) {
+        setReportError(msg);
+      }
+    } finally {
+      setIsSyncingReport(false);
+    }
+  }, []);
+
+  const loadBonusData = useCallback(async (options?: { background?: boolean }) => {
+    const isBackground = options?.background ?? true;
+    setIsSyncingBonus(true);
+    setBonusError(null);
+
+    try {
+      const freshBonus = await fetchAllBonusSheets();
+      setBonusData(freshBonus);
+      saveCachedBonusData(freshBonus);
+      hasBonusCacheRef.current = true;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể đồng bộ Báo cáo thưởng từ Google Sheets.';
+      if (!isBackground || !hasBonusCacheRef.current) {
+        setBonusError(msg);
+      }
+    } finally {
+      setIsSyncingBonus(false);
+    }
+  }, []);
+
+  const handleUpdateBonusData = useCallback(
+    (updater: (prev: LiveBonusData) => LiveBonusData) => {
+      setBonusData((prev) => {
+        const next = updater(prev);
+        saveCachedBonusData(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUpdateScheduleStore = useCallback(
+    (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => {
+      setScheduleStore((prev) => {
+        const next = updater(prev);
+        saveWorkScheduleStore(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const loadScheduleData = useCallback(async () => {
+    if (!SCHEDULE_API_URL) return;
+    try {
+      const fresh = await fetchWorkScheduleFromSheet();
+      if (fresh) {
+        setScheduleStore(fresh);
+        saveWorkScheduleStore(fresh);
+      }
+    } catch {
+      // Keep cached schedule silently if offline
+    }
+  }, []);
+
+  // Silently sync latest Orders, Summary Report, Bonus Report & Work Schedule from Google Sheets on app open
   useEffect(() => {
     loadOrders({ background: hasDataRef.current });
-  }, [loadOrders]);
+    loadSummaryReport({ background: true });
+    loadBonusData({ background: true });
+    loadScheduleData();
+  }, [loadOrders, loadSummaryReport, loadBonusData, loadScheduleData]);
 
   // Merge Google Sheets rows with any local status toggles / edits / deletions
   const orders = useMemo(() => {
@@ -194,57 +352,126 @@ export default function App() {
     }
   };
 
+  const clearOverride = useCallback((orderId: string) => {
+    setOverrides((prev) => {
+      if (!(orderId in prev)) return prev;
+      const next = { ...prev };
+      delete next[orderId];
+      saveOverrides(next);
+      return next;
+    });
+  }, []);
+
+  const syncOrderUpdate = async (
+    originalOrder: OrderRecord,
+    patch: Partial<OrderRecord>,
+    successMsg: string
+  ) => {
+    const updatedOrder: OrderRecord = { ...originalOrder, ...patch };
+    // Optimistically update UI & cache immediately
+    setRawOrders((prev) => {
+      const next = prev.map((o) => (o.id === originalOrder.id ? updatedOrder : o));
+      saveCachedOrders(next);
+      return next;
+    });
+    clearOverride(originalOrder.id);
+
+    const res = await updateOrderInSheet(updatedOrder, originalOrder);
+    if (!res.synced) {
+      // Revert to original state if Google Sheets rejected or doesn't support update yet
+      setRawOrders((prev) => {
+        const next = prev.map((o) => (o.id === originalOrder.id ? originalOrder : o));
+        saveCachedOrders(next);
+        return next;
+      });
+      showToast(
+        'error',
+        res.unsupported
+          ? 'Chưa cập nhật được lên Google Sheets: vui lòng cập nhật script cho file Đặt hàng.'
+          : 'Không thể cập nhật đơn hàng lên Google Sheets. Vui lòng thử lại.'
+      );
+      return;
+    }
+
+    showToast('success', successMsg);
+    void loadOrders({ background: true });
+  };
+
   // Status toggles on tracking view
   const handleToggleHasGoods = (order: OrderRecord) => {
     const nextVal = !order.daCoHang;
-    applyOverride(order.id, {
-      daCoHang: nextVal,
-      ngayNhanHang: nextVal ? getTodayVN() : '',
-    });
-    showToast(
-      'success',
+    void syncOrderUpdate(
+      order,
+      {
+        daCoHang: nextVal,
+        ngayNhanHang: nextVal ? getTodayVN() : '',
+      },
       nextVal
-        ? `Đã chuyển đơn ${order.maDon || order.khachHang} sang "Đã có hàng".`
-        : `Đã chuyển đơn ${order.maDon || order.khachHang} về trạng thái "Chờ".`
+        ? `Đã chuyển đơn ${order.maDon || order.khachHang} sang "Đã có hàng" trên Google Sheets.`
+        : `Đã chuyển đơn ${order.maDon || order.khachHang} về trạng thái "Chờ" trên Google Sheets.`
     );
   };
 
   const handleToggleReturned = (order: OrderRecord) => {
     const nextVal = !order.traHang;
-    applyOverride(order.id, {
-      traHang: nextVal,
-      ngayTra: nextVal ? getTodayVN() : '',
-    });
-    showToast(
-      'success',
+    void syncOrderUpdate(
+      order,
+      {
+        traHang: nextVal,
+        ngayTra: nextVal ? getTodayVN() : '',
+      },
       nextVal
-        ? `Đã xác nhận trả hàng cho ${order.khachHang}.`
-        : `Đã hoàn tác trạng thái trả hàng cho ${order.khachHang}.`
+        ? `Đã xác nhận trả hàng cho ${order.khachHang} trên Google Sheets.`
+        : `Đã hoàn tác trạng thái trả hàng cho ${order.khachHang} trên Google Sheets.`
     );
   };
 
   const handleConfirmPartialReturn = (order: OrderRecord, code: string) => {
     const nextNote = upsertPreReturnedNote(order.ghiChu, code);
-    applyOverride(order.id, { ghiChu: nextNote });
     setPartialReturnTarget(null);
-    showToast(
-      'success',
+    void syncOrderUpdate(
+      order,
+      { ghiChu: nextNote },
       code
-        ? `Đã ghi nhận trả trước mã ${code} cho ${order.khachHang}.`
-        : `Đã xóa thông tin trả trước cho ${order.khachHang}.`
+        ? `Đã ghi nhận trả trước mã ${code} cho ${order.khachHang} lên Google Sheets.`
+        : `Đã xóa thông tin trả trước cho ${order.khachHang} trên Google Sheets.`
     );
   };
 
   const handleSaveEditOrder = (order: OrderRecord, updates: OrderLocalOverride) => {
-    applyOverride(order.id, updates);
     setEditTarget(null);
-    showToast('success', `Đã cập nhật thông tin đơn ${updates.maDon || updates.khachHang}.`);
+    void syncOrderUpdate(
+      order,
+      updates,
+      `Đã cập nhật thông tin đơn ${updates.maDon || updates.khachHang || order.khachHang} lên Google Sheets.`
+    );
   };
 
-  const handleConfirmDeleteOrder = (order: OrderRecord) => {
-    applyOverride(order.id, { deleted: true });
+  const handleConfirmDeleteOrder = async (order: OrderRecord) => {
     setDeleteTarget(null);
-    showToast('success', `Đã xóa đơn ${order.maDon || order.khachHang} khỏi danh sách.`);
+    const res = await deleteOrderFromSheet(order);
+    if (!res.synced) {
+      showToast(
+        'error',
+        res.unsupported
+          ? 'Chưa xóa được trên Google Sheets: vui lòng cập nhật script cho file Đặt hàng.'
+          : 'Không thể xóa đơn hàng trên Google Sheets. Vui lòng thử lại.'
+      );
+      return;
+    }
+
+    clearOverride(order.id);
+    setRawOrders((prev) => {
+      const next = prev
+        .filter((o) => o.id !== order.id)
+        .map((o) =>
+          o.rowNumber > order.rowNumber ? { ...o, rowNumber: o.rowNumber - 1 } : o
+        );
+      saveCachedOrders(next);
+      return next;
+    });
+    showToast('success', `Đã xóa đơn ${order.maDon || order.khachHang} trên Google Sheets.`);
+    void loadOrders({ background: true });
   };
 
   const unreturnedCount = useMemo(
@@ -252,87 +479,489 @@ export default function App() {
     [orders]
   );
 
-  const pageEyebrow = `NHẬP LIỆU ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`;
-  const pageTitle =
-    activeTab === 'entry'
-      ? 'Nhập đơn đặt hàng mới'
-      : 'Theo dõi trạng thái đơn hàng';
+  const bonusTotalReward = useMemo(() => {
+    const comboTotal =
+      bonusData.comboStaffSummary.length > 0
+        ? bonusData.comboStaffSummary.reduce((s, r) => s + r.reward, 0)
+        : bonusData.combo.reduce((s, r) => s + r.thuong, 0);
+    const billTotal =
+      bonusData.billStaffSummary.length > 0
+        ? bonusData.billStaffSummary.reduce((s, r) => s + r.reward, 0)
+        : bonusData.bill.reduce(
+            (s, r) => s + (r.giaTriBill >= 25_000_000 ? Math.round(r.giaTriBill * 0.005) : 0),
+            0
+          );
+    return comboTotal + billTotal;
+  }, [bonusData]);
+
+  // Start Screen (Home Portal)
+  if (activeModule === 'home') {
+    return (
+      <HomeView
+        orders={orders}
+        staffList={scheduleStore.staff.map((s) => s.name)}
+        reportData={reportData}
+        bonusTotalReward={bonusTotalReward}
+        isSyncing={isSyncingOrders || isSyncingReport || isSyncingBonus}
+        onSelectModule={(mod) => {
+          setActiveModule(mod);
+          if (mod === 'summary') {
+            loadSummaryReport({ background: true });
+          } else if (mod === 'bonus') {
+            loadBonusData({ background: true });
+          } else if (mod === 'schedule') {
+            loadScheduleData();
+          }
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        }}
+        onRefresh={() => {
+          loadOrders({ background: false });
+          loadSummaryReport({ background: false });
+          loadBonusData({ background: false });
+          loadScheduleData();
+        }}
+      />
+    );
+  }
+
+  // Bonus sub-tab metadata (exact 2-tone title & 6-tab pill config matching screenshots)
+  const bonusTabs: Array<{
+    id: BonusSubTab;
+    label: string;
+    icon: typeof Award;
+    titlePrefix: string;
+    titleAccent: string;
+  }> = [
+    {
+      id: 'combo',
+      label: 'BC Thưởng Combo',
+      icon: Award,
+      titlePrefix: 'Báo cáo thưởng',
+      titleAccent: 'Combo',
+    },
+    {
+      id: 'bill',
+      label: 'BC Thưởng Bill',
+      icon: Receipt,
+      titlePrefix: 'Báo cáo thưởng',
+      titleAccent: 'Bill',
+    },
+    {
+      id: 'vntt',
+      label: 'BC VNTT',
+      icon: Coins,
+      titlePrefix: 'Báo cáo',
+      titleAccent: 'VNTT',
+    },
+    {
+      id: 'kpi',
+      label: 'BC KPI',
+      icon: ClipboardCheck,
+      titlePrefix: 'Nhập liệu',
+      titleAccent: 'Báo cáo KPI',
+    },
+    {
+      id: 'voucher_sn',
+      label: 'Voucher SN',
+      icon: Gift,
+      titlePrefix: 'Nhập liệu',
+      titleAccent: 'Voucher SN',
+    },
+    {
+      id: 'thu_cu_moi',
+      label: 'Thu cũ mới',
+      icon: RefreshCw,
+      titlePrefix: 'Nhập liệu',
+      titleAccent: 'Thu cũ mới',
+    },
+  ];
+
+  const activeBonusTabMeta =
+    bonusTabs.find((t) => t.id === bonusSubTab) || bonusTabs[0];
+
+  // Dynamic Header Copy for Sub-Modules
+  const headerConfig: Record<
+    Exclude<AppModule, 'home'>,
+    { eyebrow: string; title: string; titleAccent?: string }
+  > = {
+    orders: {
+      eyebrow: `NHẬP LIỆU ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`,
+      title:
+        activeTab === 'entry'
+          ? 'Nhập đơn đặt hàng mới'
+          : 'Theo dõi trạng thái đơn hàng',
+    },
+    summary: {
+      eyebrow: `HT23 RETAIL ANALYTICS · ${reportData.todayTargetLabel}`,
+      title: reportData.title,
+    },
+    bonus: {
+      eyebrow: 'TỔNG HỢP DOANH SỐ & THƯỞNG NHÂN VIÊN',
+      title: activeBonusTabMeta.titlePrefix,
+      titleAccent: activeBonusTabMeta.titleAccent,
+    },
+    schedule: {
+      eyebrow: 'HT23 · 102 QUANG TRUNG · THÁNG 12/2026',
+      title: 'Lịch phân ca nhân viên',
+      titleAccent: `(${scheduleStore.staff.length} nhân sự)`,
+    },
+  };
+
+  const {
+    eyebrow: pageEyebrow,
+    title: pageTitle,
+    titleAccent: pageTitleAccent,
+  } = headerConfig[activeModule];
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-[#0f172a] pb-24 md:pb-6">
+    <div
+      className={`min-h-screen bg-[#f8fafc] text-[#0f172a] ${
+        activeModule === 'orders' ? 'pb-24 md:pb-6' : 'pb-8'
+      }`}
+    >
       <div className="w-full px-2.5 sm:px-4 lg:px-5 pt-4 sm:pt-5">
-        {/* Top Page Header (Matches Canvas reference on desktop, compact on mobile) */}
-        <header className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
-          <div className="min-w-0">
-            <p className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
-              {pageEyebrow}
-            </p>
-            <h1 className="mt-0.5 sm:mt-1 text-[21px] sm:text-[28px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
-              {pageTitle}
-            </h1>
+        {/* Top Page Header */}
+        <header className="flex items-start sm:items-center justify-between gap-3 mb-4 sm:mb-5">
+          <div className="min-w-0 flex items-start sm:items-center gap-2.5 sm:gap-3.5">
+            <button
+              type="button"
+              onClick={() => setActiveModule('home')}
+              aria-label="Quay lại trang bắt đầu"
+              title="Về trang bắt đầu"
+              className="mt-0.5 sm:mt-0 min-h-[40px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Trang chủ</span>
+            </button>
+
+            <div className="min-w-0">
+              <p className="text-[12.5px] sm:text-[13px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
+                {pageEyebrow}
+              </p>
+              <h1 className="mt-0.5 sm:mt-1 text-[24px] sm:text-[30px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
+                {pageTitle}
+                {pageTitleAccent && (
+                  <span className="text-[#243b70]"> {pageTitleAccent}</span>
+                )}
+              </h1>
+            </div>
           </div>
 
-          {/* Right Actions: PWA Install + Mobile Refresh / Desktop 2-Tab Switcher */}
+          {/* Right Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
 
-            <button
-              type="button"
-              onClick={() => loadOrders({ background: false })}
-              disabled={isSyncingOrders}
-              aria-label="Tải lại dữ liệu"
-              className="md:hidden min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncingOrders ? 'animate-spin' : ''}`} />
-            </button>
-
-            <nav
-              aria-label="Chuyển đổi màn hình"
-              className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
-            >
+            {activeModule !== 'bonus' && activeModule !== 'schedule' && (
               <button
                 type="button"
-                onClick={() => setActiveTab('entry')}
-                className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[12px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeTab === 'entry'
-                    ? 'bg-[#243b70] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0f172a]'
-                }`}
+                onClick={() => {
+                  if (activeModule === 'summary') {
+                    loadSummaryReport({ background: false });
+                    loadOrders({ background: true });
+                  } else {
+                    loadOrders({ background: false });
+                  }
+                }}
+                disabled={activeModule === 'summary' ? isSyncingReport : isSyncingOrders}
+                aria-label="Tải lại dữ liệu"
+                title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
+                className={`${
+                  activeModule === 'orders' ? 'md:hidden' : ''
+                } min-h-[40px] min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer`}
               >
-                <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span>ĐƠN ĐẶT</span>
+                <RefreshCw
+                  className={`w-4 h-4 ${
+                    (activeModule === 'summary' ? isSyncingReport : isSyncingOrders)
+                      ? 'animate-spin'
+                      : ''
+                  }`}
+                />
+                {activeModule !== 'orders' && activeModule !== 'summary' && (
+                  <span className="hidden sm:inline">Đồng bộ</span>
+                )}
               </button>
+            )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('tracking')}
-                className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[12px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeTab === 'tracking'
-                    ? 'bg-[#243b70] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0f172a]'
-                }`}
+            {/* Desktop 2-Tab Segmented Switcher for Theo dõi đặt hàng */}
+            {activeModule === 'orders' && (
+              <nav
+                aria-label="Chuyển đổi màn hình"
+                className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
               >
-                <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-                <span>THEO DÕI</span>
-              </button>
-            </nav>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('entry')}
+                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'entry'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <span>ĐƠN ĐẶT</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tracking')}
+                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'tracking'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                  <span>THEO DÕI</span>
+                </button>
+              </nav>
+            )}
+
+            {/* Desktop 3-Tab Segmented Switcher for Báo cáo tổng hợp HT23 */}
+            {activeModule === 'summary' && (
+              <nav
+                aria-label="Chuyển đổi mục báo cáo tổng hợp"
+                className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSummarySubTab('overview')}
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    summarySubTab === 'overview'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <BarChart2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Tổng quan</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSummarySubTab('staff_groups')}
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    summarySubTab === 'staff_groups'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>Nhân viên & Nhóm hàng</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSummarySubTab('kpi')}
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    summarySubTab === 'kpi'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  <span>Chỉ tiêu KPI</span>
+                </button>
+              </nav>
+            )}
+            {/* Desktop 6-Tab Pill Switcher + "+ Thêm mới" for Báo cáo thưởng */}
+            {activeModule === 'bonus' && (
+              <div className="flex items-center gap-2 shrink-0">
+                <nav
+                  aria-label="Chuyển đổi mục báo cáo thưởng"
+                  className="hidden 2xl:inline-flex items-center gap-0.5 rounded-full bg-[#edf1f7] border border-[#e2e8f0] p-1 shrink-0"
+                >
+                  {bonusTabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = bonusSubTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setBonusSubTab(tab.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-[#243b70] text-white shadow-xs'
+                            : 'text-[#334155] hover:text-[#0f172a]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <button
+                  type="button"
+                  onClick={() => loadBonusData({ background: false })}
+                  disabled={isSyncingBonus}
+                  aria-label="Đồng bộ báo cáo thưởng"
+                  title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBonus ? 'animate-spin' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBonusAddTrigger((c) => c + 1)}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-1.5 text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Thêm mới</span>
+                </button>
+              </div>
+            )}
+
+            {/* Top Action Pill Buttons for Lịch làm việc (matching screenshot) */}
+            {activeModule === 'schedule' && (
+              <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => setScheduleRegTrigger((c) => c + 1)}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-3.5 py-1.5 text-[14px] font-bold text-[#243b70] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>ĐK ca tuần</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Thêm NV</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSavingSchedule}
+                  onClick={async () => {
+                    if (isSavingSchedule) return;
+                    saveWorkScheduleStore(scheduleStore);
+                    if (SCHEDULE_API_URL) {
+                      setIsSavingSchedule(true);
+                      const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                      setIsSavingSchedule(false);
+                      showToast(
+                        synced ? 'success' : 'error',
+                        synced
+                          ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
+                          : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
+                      );
+                    } else {
+                      showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
+                    }
+                  }}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-3.5 py-1.5 text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
+                </button>
+              </div>
+            )}
           </div>
         </header>
+
+        {/* Tablet/Mobile Scrollable 6-Tab Pill Switcher for Báo cáo thưởng */}
+        {activeModule === 'bonus' && (
+          <div className="2xl:hidden mb-4 flex items-center gap-1 rounded-full bg-[#edf1f7] border border-[#e2e8f0] p-1 overflow-x-auto no-scrollbar">
+            {bonusTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = bonusSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBonusSubTab(tab.id)}
+                  className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0 ${
+                    active
+                      ? 'bg-[#243b70] text-white shadow-xs'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Mobile 3-Tab Switcher for Báo cáo tổng hợp */}
+        {activeModule === 'summary' && (
+          <div className="md:hidden mb-4 flex items-center gap-1 rounded-xl bg-[#edf1f7] p-1 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setSummarySubTab('overview')}
+              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+                summarySubTab === 'overview'
+                  ? 'bg-[#243b70] text-white shadow-xs'
+                  : 'text-[#475569]'
+              }`}
+            >
+              <BarChart2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Tổng quan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSummarySubTab('staff_groups')}
+              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+                summarySubTab === 'staff_groups'
+                  ? 'bg-[#243b70] text-white shadow-xs'
+                  : 'text-[#475569]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>NV & Nhóm</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSummarySubTab('kpi')}
+              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+                summarySubTab === 'kpi'
+                  ? 'bg-[#243b70] text-white shadow-xs'
+                  : 'text-[#475569]'
+              }`}
+            >
+              <Target className="w-3.5 h-3.5 shrink-0" />
+              <span>Chỉ tiêu KPI</span>
+            </button>
+          </div>
+        )}
 
         {/* Offline Connectivity Indicator */}
         <OfflineIndicator />
 
         {/* Connection Error Banner */}
-        {ordersError && (
-          <div className="mb-4 rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-[13px] text-[#be123c] flex items-center justify-between gap-3">
+        {(activeModule === 'summary'
+          ? reportError
+          : activeModule === 'bonus'
+          ? bonusError
+          : ordersError) && (
+          <div className="mb-4 rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-[15px] text-[#be123c] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span className="truncate">{ordersError}</span>
+              <span className="truncate">
+                {activeModule === 'summary'
+                  ? reportError
+                  : activeModule === 'bonus'
+                  ? bonusError
+                  : ordersError}
+              </span>
             </div>
             <button
               type="button"
-              onClick={() => loadOrders({ background: false })}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[12px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() =>
+                activeModule === 'summary'
+                  ? loadSummaryReport({ background: false })
+                  : activeModule === 'bonus'
+                  ? loadBonusData({ background: false })
+                  : loadOrders({ background: false })
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[14px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Tải lại</span>
@@ -340,82 +969,114 @@ export default function App() {
           </div>
         )}
 
-        {/* Active View */}
+        {/* Active Module Content */}
         <main>
-          {activeTab === 'entry' ? (
-            <OrderEntryView
+          {activeModule === 'orders' &&
+            (activeTab === 'entry' ? (
+              <OrderEntryView
+                orders={orders}
+                staffList={staffList}
+                isLoading={isLoadingOrders}
+                isSaving={isSavingOrder}
+                onSaveOrder={handleSaveOrder}
+                onRefresh={() => loadOrders({ background: false })}
+                onEditOrder={(order) => setEditTarget(order)}
+                onDeleteOrder={(order) => setDeleteTarget(order)}
+              />
+            ) : (
+              <OrderTrackingView
+                orders={orders}
+                staffList={staffList}
+                isLoading={isLoadingOrders}
+                onToggleHasGoods={handleToggleHasGoods}
+                onToggleReturned={handleToggleReturned}
+                onPartialReturn={(order) => setPartialReturnTarget(order)}
+                onEditOrder={(order) => setEditTarget(order)}
+                onDeleteOrder={(order) => setDeleteTarget(order)}
+              />
+            ))}
+
+          {activeModule === 'summary' && (
+            <SummaryReportView
+              reportData={reportData}
               orders={orders}
-              staffList={staffList}
-              isLoading={isLoadingOrders}
-              isSaving={isSavingOrder}
-              onSaveOrder={handleSaveOrder}
-              onRefresh={() => loadOrders({ background: false })}
-              onEditOrder={(order) => setEditTarget(order)}
-              onDeleteOrder={(order) => setDeleteTarget(order)}
+              activeSubTab={summarySubTab}
             />
-          ) : (
-            <OrderTrackingView
-              orders={orders}
-              staffList={staffList}
-              isLoading={isLoadingOrders}
-              onToggleHasGoods={handleToggleHasGoods}
-              onToggleReturned={handleToggleReturned}
-              onPartialReturn={(order) => setPartialReturnTarget(order)}
-              onEditOrder={(order) => setEditTarget(order)}
-              onDeleteOrder={(order) => setDeleteTarget(order)}
+          )}
+
+          {activeModule === 'bonus' && (
+            <BonusReportView
+              activeSubTab={bonusSubTab}
+              bonusData={bonusData}
+              onUpdateBonusData={handleUpdateBonusData}
+              onRefreshBonus={() => loadBonusData({ background: true })}
+              addModalTrigger={bonusAddTrigger}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeModule === 'schedule' && (
+            <WorkScheduleView
+              store={scheduleStore}
+              onUpdateStore={handleUpdateScheduleStore}
+              openRegisterTrigger={scheduleRegTrigger}
+              openAddStaffTrigger={scheduleAddStaffTrigger}
+              onNotify={showToast}
             />
           )}
         </main>
       </div>
 
-      {/* Mobile Fixed Thumb-Zone Bottom Navigation Bar (< md) */}
-      <nav
-        aria-label="Điều hướng di động"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#e2e8f0] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="grid grid-cols-2 gap-2 px-3 py-2">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('entry');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[13px] font-bold transition-all cursor-pointer ${
-              activeTab === 'entry'
-                ? 'bg-[#243b70] text-white shadow-sm'
-                : 'text-[#475569] active:bg-[#f1f5f9]'
-            }`}
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span>ĐƠN ĐẶT</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('tracking');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[13px] font-bold transition-all cursor-pointer ${
-              activeTab === 'tracking'
-                ? 'bg-[#243b70] text-white shadow-sm'
-                : 'text-[#475569] active:bg-[#f1f5f9]'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4 shrink-0" />
-            <span>THEO DÕI</span>
-            <span
-              className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
-                activeTab === 'tracking'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#e2e8f0] text-[#334155]'
+      {/* Mobile Fixed Thumb-Zone Bottom Navigation Bar (only inside Theo dõi đặt hàng) */}
+      {activeModule === 'orders' && (
+        <nav
+          aria-label="Điều hướng di động"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#e2e8f0] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-2 gap-2 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('entry');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition-all cursor-pointer ${
+                activeTab === 'entry'
+                  ? 'bg-[#243b70] text-white shadow-sm'
+                  : 'text-[#475569] active:bg-[#f1f5f9]'
               }`}
             >
-              {unreturnedCount}
-            </span>
-          </button>
-        </div>
-      </nav>
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>ĐƠN ĐẶT</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tracking');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition-all cursor-pointer ${
+                activeTab === 'tracking'
+                  ? 'bg-[#243b70] text-white shadow-sm'
+                  : 'text-[#475569] active:bg-[#f1f5f9]'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>THEO DÕI</span>
+              <span
+                className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[13px] font-bold tabular-nums ${
+                  activeTab === 'tracking'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#e2e8f0] text-[#334155]'
+                }`}
+              >
+                {unreturnedCount}
+              </span>
+            </button>
+          </div>
+        </nav>
+      )}
 
       {/* Modals */}
       <PartialReturnModal
@@ -439,9 +1100,13 @@ export default function App() {
 
       {/* Floating Toast Notification */}
       {toast && (
-        <div className="fixed bottom-[76px] md:bottom-5 left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md">
+        <div
+          className={`fixed ${
+            activeModule === 'orders' ? 'bottom-[76px] md:bottom-5' : 'bottom-5'
+          } left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md`}
+        >
           <div
-            className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] font-medium shadow-lg border ${
+            className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[15px] font-medium shadow-lg border ${
               toast.type === 'success'
                 ? 'bg-[#0f172a] text-white border-[#1e293b]'
                 : 'bg-[#be123c] text-white border-[#9f1239]'

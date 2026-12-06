@@ -1,3 +1,5 @@
+export type AppModule = 'home' | 'orders' | 'summary' | 'bonus' | 'schedule';
+
 export type ActiveTab = 'entry' | 'tracking';
 
 export type OrderType = 'Đặt mới' | 'Lấy quầy' | string;

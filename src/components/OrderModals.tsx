@@ -47,8 +47,8 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
 
         <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-[#e2e8f0]">
           <div className="min-w-0 pr-2">
-            <h3 className="text-[15px] font-bold text-[#0f172a]">Ghi nhận trả 1 phần</h3>
-            <p className="text-[12px] text-[#64748b] mt-0.5 truncate">
+            <h3 className="text-[17.5px] font-bold text-[#0f172a]">Ghi nhận trả 1 phần</h3>
+            <p className="text-[14px] text-[#64748b] mt-0.5 truncate">
               {order.khachHang} {order.maDon ? `· ${order.maDon}` : ''}
             </p>
           </div>
@@ -64,7 +64,7 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-[12px] font-semibold text-[#334155] mb-1.5">
+            <label className="block text-[14px] font-semibold text-[#334155] mb-1.5">
               Mã sản phẩm đã trả trước
             </label>
             <input
@@ -73,9 +73,9 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="VD: BTAM66 (để trống để xóa)"
-              className="w-full h-[46px] sm:h-[42px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[16px] sm:text-[13.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12"
+              className="w-full h-[46px] sm:h-[42px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[17.5px] sm:text-[15.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12"
             />
-            <p className="mt-1.5 text-[11.5px] text-[#64748b]">
+            <p className="mt-1.5 text-[13.5px] text-[#64748b]">
               Sẽ lưu vào ghi chú dạng <span className="font-mono-code text-[#ea580c]">[Trả trước: MÃ SP]</span> và hiển thị ở cột Trả trước.
             </p>
           </div>
@@ -84,13 +84,13 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] px-4 py-2 text-[13.5px] sm:text-[13px] font-semibold text-[#475569] transition-colors cursor-pointer"
+              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] px-4 py-2 text-[15.5px] sm:text-[15px] font-semibold text-[#475569] transition-colors cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#ea580c] hover:bg-[#c2410c] px-4 py-2 text-[13.5px] sm:text-[13px] font-semibold text-white transition-colors cursor-pointer"
+              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#ea580c] hover:bg-[#c2410c] px-4 py-2 text-[15.5px] sm:text-[15px] font-semibold text-white transition-colors cursor-pointer"
             >
               Lưu trả 1 phần
             </button>
@@ -160,7 +160,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   };
 
   const inputClass =
-    'w-full h-[44px] sm:h-[40px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[16px] sm:text-[13px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12';
+    'w-full h-[44px] sm:h-[40px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[17.5px] sm:text-[15px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12';
 
   return (
     <div
@@ -176,7 +176,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         </div>
 
         <div className="flex items-center justify-between px-5 sm:px-6 py-3.5 sm:py-4 border-b border-[#e2e8f0] shrink-0">
-          <h3 className="text-[15px] font-bold text-[#0f172a]">Chỉnh sửa đơn hàng</h3>
+          <h3 className="text-[17.5px] font-bold text-[#0f172a]">Chỉnh sửa đơn hàng</h3>
           <button
             type="button"
             onClick={onClose}
@@ -191,7 +191,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           <div className="p-5 sm:p-6 space-y-3.5 sm:space-y-4 overflow-y-auto">
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div className="col-span-2 sm:col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Khách hàng *
                 </label>
                 <input
@@ -203,7 +203,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 />
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Mã đơn
                 </label>
                 <input
@@ -214,7 +214,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 />
               </div>
               <div className="col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Loại đơn
                 </label>
                 <select
@@ -227,7 +227,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </select>
               </div>
               <div className="col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Nhân viên
                 </label>
                 <input
@@ -244,7 +244,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </datalist>
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Mã hàng
                 </label>
                 <input
@@ -256,7 +256,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               </div>
               <div className="col-span-2 sm:col-span-1 grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                     Số lượng
                   </label>
                   <input
@@ -269,7 +269,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                     Tổng tiền (VND)
                   </label>
                   <input
@@ -285,7 +285,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </div>
               </div>
               <div className="col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Ngày lập
                 </label>
                 <input
@@ -296,7 +296,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 />
               </div>
               <div className="col-span-1">
-                <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                   Ngày hẹn
                 </label>
                 <input
@@ -309,7 +309,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold text-[#334155] mb-1">
+              <label className="block text-[14px] font-semibold text-[#334155] mb-1">
                 Ghi chú
               </label>
               <input
@@ -325,13 +325,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] px-4 py-2 text-[13.5px] sm:text-[13px] font-semibold text-[#475569] transition-colors cursor-pointer"
+              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] px-4 py-2 text-[15.5px] sm:text-[15px] font-semibold text-[#475569] transition-colors cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-2 text-[13.5px] sm:text-[13px] font-semibold text-white transition-colors cursor-pointer"
+              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-2 text-[15.5px] sm:text-[15px] font-semibold text-white transition-colors cursor-pointer"
             >
               Cập nhật đơn
             </button>
@@ -369,8 +369,8 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
         </div>
 
         <div className="p-5">
-          <h3 className="text-[15px] font-bold text-[#0f172a]">Xác nhận xóa đơn hàng</h3>
-          <p className="mt-2 text-[13.5px] sm:text-[13px] text-[#475569] leading-relaxed">
+          <h3 className="text-[17.5px] font-bold text-[#0f172a]">Xác nhận xóa đơn hàng</h3>
+          <p className="mt-2 text-[15.5px] sm:text-[15px] text-[#475569] leading-relaxed">
             Bạn có chắc muốn xóa đơn{' '}
             <span className="font-semibold text-[#0f172a]">{order.maDon || order.khachHang}</span>{' '}
             của khách hàng <span className="font-semibold text-[#0f172a]">{order.khachHang}</span>{' '}
@@ -381,14 +381,14 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] px-4 py-2 text-[13.5px] sm:text-[13px] font-semibold text-[#475569] transition-colors cursor-pointer"
+            className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] px-4 py-2 text-[15.5px] sm:text-[15px] font-semibold text-[#475569] transition-colors cursor-pointer"
           >
             Hủy
           </button>
           <button
             type="button"
             onClick={() => onConfirm(order)}
-            className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#e11d48] hover:bg-[#be123c] px-4 py-2 text-[13.5px] sm:text-[13px] font-semibold text-white transition-colors cursor-pointer"
+            className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#e11d48] hover:bg-[#be123c] px-4 py-2 text-[15.5px] sm:text-[15px] font-semibold text-white transition-colors cursor-pointer"
           >
             Xóa đơn
           </button>

@@ -1,0 +1,2485 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ClipboardCheck,
+  ExternalLink,
+  Filter,
+  Gift,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { formatDateVN, formatVND, getTodayVN } from '../services/sheetsApi';
+import {
+  BONUS_KPI_SHORT_STAFF,
+  BONUS_STAFF_LIST,
+  BONUS_STAFF_STYLE_BY_RANK,
+  computeBillReward,
+  type BillBonusRecord,
+  type BonusSubTab,
+  type ComboBonusRecord,
+  type ThuCuMoiRecord,
+  type VnttCategory,
+  type VnttRecord,
+  type VoucherSnRecord,
+} from '../data/bonusReportData';
+import {
+  BONUS_SHEET_NAMES,
+  deleteBonusRowFromSheet,
+  postBonusRowToSheet,
+  updateBonusRowInSheet,
+  type LiveBonusData,
+} from '../services/bonusApi';
+
+interface BonusReportViewProps {
+  activeSubTab: BonusSubTab;
+  bonusData: LiveBonusData;
+  onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
+  onRefreshBonus: () => void;
+  addModalTrigger: number;
+  onNotify?: (type: 'success' | 'error', message: string) => void;
+}
+
+function parseVndInput(val: string): number {
+  const digits = val.replace(/[^\d]/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function formatVndInput(val: string): string {
+  const digits = val.replace(/[^\d]/g, '');
+  return digits ? Number(digits).toLocaleString('vi-VN') : '';
+}
+
+export const BonusReportView: React.FC<BonusReportViewProps> = ({
+  activeSubTab,
+  bonusData,
+  onUpdateBonusData,
+  onRefreshBonus,
+  addModalTrigger,
+  onNotify,
+}) => {
+  // Per-tab search & staff filter
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
+  const [isSubmittingInline, setIsSubmittingInline] = useState(false);
+  const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
+
+  // Reset search & staff filter when switching sub-tab
+  useEffect(() => {
+    setSearchQuery('');
+    setSelectedStaff(null);
+  }, [activeSubTab]);
+
+  // ==================== KPI TAB STATE ====================
+  const kpiSelectableRows = useMemo(
+    () => bonusData.kpiRows.filter((r) => r.type !== 'section_header'),
+    [bonusData.kpiRows]
+  );
+
+  const [kpiSelectedRowIdx, setKpiSelectedRowIdx] = useState<number>(0);
+  const [kpiSelectedStaffIdx, setKpiSelectedStaffIdx] = useState<number>(0);
+  const [kpiDraftValue, setKpiDraftValue] = useState<string>('');
+  const kpiInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedKpiRow = kpiSelectableRows[kpiSelectedRowIdx] || kpiSelectableRows[0];
+  const kpiStaffNames =
+    bonusData.kpiStaffNames.length > 0 ? bonusData.kpiStaffNames : [...BONUS_KPI_SHORT_STAFF];
+
+  useEffect(() => {
+    if (!selectedKpiRow) return;
+    if (selectedKpiRow.type === 'single_link') {
+      setKpiDraftValue(selectedKpiRow.links[0] || selectedKpiRow.values[0] || '');
+    } else if (selectedKpiRow.type === 'drive_per_staff') {
+      setKpiDraftValue(
+        selectedKpiRow.links[kpiSelectedStaffIdx] ||
+          selectedKpiRow.values[kpiSelectedStaffIdx] ||
+          ''
+      );
+    } else {
+      setKpiDraftValue(selectedKpiRow.values[kpiSelectedStaffIdx] || '');
+    }
+  }, [selectedKpiRow, kpiSelectedStaffIdx]);
+
+  const handleSaveKpiTopForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedKpiRow) return;
+    const trimmed = kpiDraftValue.trim();
+
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      kpiRows: prev.kpiRows.map((row) => {
+        if (row.rowIndex !== selectedKpiRow.rowIndex) return row;
+        if (row.type === 'single_link') {
+          const nextLinks = [...row.links];
+          nextLinks[0] = trimmed || nextLinks[0];
+          return { ...row, links: nextLinks };
+        }
+        if (row.type === 'drive_per_staff') {
+          const nextLinks = [...row.links];
+          nextLinks[kpiSelectedStaffIdx] = trimmed;
+          return { ...row, links: nextLinks };
+        }
+        const nextVals = [...row.values];
+        nextVals[kpiSelectedStaffIdx] = trimmed;
+        return { ...row, values: nextVals };
+      }),
+    }));
+
+    const staffName = kpiStaffNames[kpiSelectedStaffIdx] || '';
+    const { synced } = await postBonusRowToSheet(BONUS_SHEET_NAMES.kpi, [
+      selectedKpiRow.rowIndex,
+      selectedKpiRow.label,
+      staffName,
+      trimmed,
+    ]);
+    if (synced) {
+      onRefreshBonus();
+    }
+    onNotify?.(
+      'success',
+      `Đã cập nhật KPI cho ${staffName}${synced ? ' lên Google Sheets' : ''}.`
+    );
+  };
+
+  const handleInlineKpiInput = (rowIndex: number, staffIdx: number, value: string) => {
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      kpiRows: prev.kpiRows.map((row) => {
+        if (row.rowIndex !== rowIndex) return row;
+        const nextVals = [...row.values];
+        nextVals[staffIdx] = value;
+        return { ...row, values: nextVals };
+      }),
+    }));
+  };
+
+  // ==================== VOUCHER SN INLINE FORM STATE ====================
+  const [vNgay, setVNgay] = useState(getTodayVN());
+  const [vSoHd, setVSoHd] = useState('');
+  const [vTenKh, setVTenKh] = useState('');
+  const [vSanPham, setVSanPham] = useState('');
+  const [vThanhTien, setVThanhTien] = useState('');
+  const [vNhanVien, setVNhanVien] = useState('');
+  const [editingVoucherId, setEditingVoucherId] = useState<string | null>(null);
+  const voucherHdRef = useRef<HTMLInputElement>(null);
+
+  const handleSaveVoucherForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vSoHd.trim() || !vTenKh.trim() || !vNhanVien) {
+      onNotify?.('error', 'Vui lòng nhập Số HĐ, Tên KH và chọn Nhân viên.');
+      return;
+    }
+
+    const existingRow = editingVoucherId
+      ? bonusData.voucherSn.find((r) => r.id === editingVoucherId)
+      : undefined;
+    const amount = parseVndInput(vThanhTien);
+    const payload: VoucherSnRecord = {
+      id: editingVoucherId || `vsn-${Date.now()}`,
+      rowNumber: existingRow?.rowNumber,
+      cuaHang: 'HT23',
+      ngay: vNgay || getTodayVN(),
+      soHd: vSoHd.trim(),
+      tenKh: vTenKh.trim(),
+      sanPham: vSanPham.trim(),
+      thanhTien: amount,
+      nhanVien: vNhanVien,
+    };
+
+    const rowValues: Array<string | number> = [
+      payload.cuaHang,
+      payload.ngay,
+      payload.soHd,
+      payload.tenKh,
+      payload.sanPham,
+      payload.thanhTien,
+      payload.nhanVien,
+    ];
+
+    setIsSubmittingInline(true);
+
+    if (editingVoucherId) {
+      const res = await updateBonusRowInSheet(
+        BONUS_SHEET_NAMES.voucherSn,
+        existingRow?.rowNumber,
+        rowValues,
+        existingRow
+          ? { col: 2, value: existingRow.soHd, col2: 3, value2: existingRow.tenKh }
+          : undefined
+      );
+      setIsSubmittingInline(false);
+      if (!res.synced) {
+        onNotify?.(
+          'error',
+          res.unsupported
+            ? 'Chưa cập nhật được trên Google Sheets: Apps Script hiện tại chưa có lệnh sửa (update).'
+            : 'Cập nhật phiếu Voucher lên Google Sheets thất bại.'
+        );
+        return;
+      }
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        voucherSn: prev.voucherSn.map((r) => (r.id === editingVoucherId ? payload : r)),
+      }));
+      onRefreshBonus();
+      onNotify?.('success', 'Đã cập nhật phiếu Voucher Sinh Nhật lên Google Sheets.');
+    } else {
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        voucherSn: [payload, ...prev.voucherSn],
+      }));
+      const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.voucherSn, rowValues);
+      if (res.synced) onRefreshBonus();
+      setIsSubmittingInline(false);
+      onNotify?.(
+        'success',
+        res.synced
+          ? 'Đã lưu phiếu Voucher Sinh Nhật lên Google Sheets.'
+          : 'Đã lưu tạm phiếu Voucher Sinh Nhật.'
+      );
+    }
+
+    setEditingVoucherId(null);
+    setVSoHd('');
+    setVTenKh('');
+    setVSanPham('');
+    setVThanhTien('');
+    setVNhanVien('');
+  };
+
+  const handleDeleteVoucher = async (row: VoucherSnRecord) => {
+    if (deletingRowId) return;
+
+    setDeletingRowId(row.id);
+    const res = await deleteBonusRowFromSheet(BONUS_SHEET_NAMES.voucherSn, row.rowNumber, 7, {
+      col: 2,
+      value: row.soHd,
+      col2: 3,
+      value2: row.tenKh,
+    });
+    setDeletingRowId(null);
+
+    if (!res.synced) {
+      onNotify?.(
+        'error',
+        res.unsupported
+          ? 'Chưa xóa được trên Google Sheets: Apps Script của bạn hiện chỉ có lệnh thêm dòng (chưa có lệnh delete). Hãy cập nhật hàm doPost trong Apps Script.'
+          : 'Không thể xóa phiếu trên Google Sheets. Vui lòng thử lại.'
+      );
+      return;
+    }
+
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      voucherSn: prev.voucherSn
+        .filter((v) => v.id !== row.id)
+        .map((v) =>
+          row.rowNumber && v.rowNumber && v.rowNumber > row.rowNumber
+            ? { ...v, rowNumber: v.rowNumber - 1 }
+            : v
+        ),
+    }));
+    onRefreshBonus();
+    onNotify?.('success', `Đã xóa phiếu Voucher ${row.soHd} trên Google Sheets.`);
+  };
+
+  // ==================== THU CŨ MỚI INLINE FORM STATE ====================
+  const [tHoaDonDoi, setTHoaDonDoi] = useState('');
+  const [tKhachHang, setTKhachHang] = useState('');
+  const [tSanPhamMoi, setTSanPhamMoi] = useState('');
+  const [tThanhTien, setTThanhTien] = useState('');
+  const [tNhanVien, setTNhanVien] = useState('');
+  const [editingThuCuId, setEditingThuCuId] = useState<string | null>(null);
+  const thuCuHdRef = useRef<HTMLInputElement>(null);
+
+  const handleSaveThuCuForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tHoaDonDoi.trim() || !tKhachHang.trim() || !tNhanVien) {
+      onNotify?.('error', 'Vui lòng nhập Hoá đơn đổi, Khách hàng và chọn Nhân viên.');
+      return;
+    }
+
+    const existingRow = editingThuCuId
+      ? bonusData.thuCuMoi.find((r) => r.id === editingThuCuId)
+      : undefined;
+    const amount = parseVndInput(tThanhTien);
+    const payload: ThuCuMoiRecord = {
+      id: editingThuCuId || `tcm-${Date.now()}`,
+      rowNumber: existingRow?.rowNumber,
+      cuaHang: 'HT23',
+      hoaDonDoi: tHoaDonDoi.trim(),
+      khachHang: tKhachHang.trim(),
+      sanPhamMoi: tSanPhamMoi.trim(),
+      thanhTien: amount,
+      nhanVien: tNhanVien,
+    };
+
+    const rowValues: Array<string | number> = [
+      payload.cuaHang,
+      payload.hoaDonDoi,
+      payload.khachHang,
+      payload.sanPhamMoi,
+      payload.thanhTien,
+      payload.nhanVien,
+    ];
+
+    setIsSubmittingInline(true);
+
+    if (editingThuCuId) {
+      const res = await updateBonusRowInSheet(
+        BONUS_SHEET_NAMES.thuCuMoi,
+        existingRow?.rowNumber,
+        rowValues,
+        existingRow
+          ? { col: 1, value: existingRow.hoaDonDoi, col2: 2, value2: existingRow.khachHang }
+          : undefined
+      );
+      setIsSubmittingInline(false);
+      if (!res.synced) {
+        onNotify?.(
+          'error',
+          res.unsupported
+            ? 'Chưa cập nhật được trên Google Sheets: Apps Script hiện tại chưa có lệnh sửa (update).'
+            : 'Cập nhật phiếu Thu cũ đổi mới lên Google Sheets thất bại.'
+        );
+        return;
+      }
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        thuCuMoi: prev.thuCuMoi.map((r) => (r.id === editingThuCuId ? payload : r)),
+      }));
+      onRefreshBonus();
+      onNotify?.('success', 'Đã cập nhật phiếu Thu cũ đổi mới lên Google Sheets.');
+    } else {
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        thuCuMoi: [payload, ...prev.thuCuMoi],
+      }));
+      const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.thuCuMoi, rowValues);
+      if (res.synced) onRefreshBonus();
+      setIsSubmittingInline(false);
+      onNotify?.(
+        'success',
+        res.synced
+          ? 'Đã lưu phiếu Thu cũ đổi mới lên Google Sheets.'
+          : 'Đã lưu tạm phiếu Thu cũ đổi mới.'
+      );
+    }
+
+    setEditingThuCuId(null);
+    setTHoaDonDoi('');
+    setTKhachHang('');
+    setTSanPhamMoi('');
+    setTThanhTien('');
+    setTNhanVien('');
+  };
+
+  const handleDeleteThuCu = async (row: ThuCuMoiRecord) => {
+    if (deletingRowId) return;
+
+    setDeletingRowId(row.id);
+    const res = await deleteBonusRowFromSheet(BONUS_SHEET_NAMES.thuCuMoi, row.rowNumber, 6, {
+      col: 1,
+      value: row.hoaDonDoi,
+      col2: 2,
+      value2: row.khachHang,
+    });
+    setDeletingRowId(null);
+
+    if (!res.synced) {
+      onNotify?.(
+        'error',
+        res.unsupported
+          ? 'Chưa xóa được trên Google Sheets: Apps Script của bạn hiện chỉ có lệnh thêm dòng (chưa có lệnh delete). Hãy cập nhật hàm doPost trong Apps Script.'
+          : 'Không thể xóa phiếu trên Google Sheets. Vui lòng thử lại.'
+      );
+      return;
+    }
+
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      thuCuMoi: prev.thuCuMoi
+        .filter((t) => t.id !== row.id)
+        .map((t) =>
+          row.rowNumber && t.rowNumber && t.rowNumber > row.rowNumber
+            ? { ...t, rowNumber: t.rowNumber - 1 }
+            : t
+        ),
+    }));
+    onRefreshBonus();
+    onNotify?.('success', `Đã xóa phiếu Thu cũ mới ${row.hoaDonDoi} trên Google Sheets.`);
+  };
+
+  // ==================== ADD / EDIT MODAL FOR COMBO, BILL, VNTT ====================
+  const [modalMode, setModalMode] = useState<'combo' | 'bill' | 'vntt' | null>(null);
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+
+  // Combo draft
+  const [cHoaDon, setCHoaDon] = useState('');
+  const [cKhachHang, setCKhachHang] = useState('');
+  const [c10K, setC10K] = useState('');
+  const [c14K, setC14K] = useState('');
+  const [c18K, setC18K] = useState('');
+  const [cCharm24K, setCCharm24K] = useState('');
+  const [cSlCombo, setCSlCombo] = useState('1');
+  const [cThuong, setCThuong] = useState('40.000');
+  const [cNhanVien, setCNhanVien] = useState<string>(BONUS_STAFF_LIST[0]);
+
+  // Bill draft
+  const [bHoaDon, setBHoaDon] = useState('');
+  const [bMaHang, setBMaHang] = useState('');
+  const [bGiaTri, setBGiaTri] = useState('');
+  const [bNhanVien, setBNhanVien] = useState<string>(BONUS_STAFF_LIST[0]);
+
+  // VNTT draft
+  const [vnHoaDon, setVnHoaDon] = useState('');
+  const [vnMaHang, setVnMaHang] = useState('');
+  const [vnKhachHang, setVnKhachHang] = useState('');
+  const [vnCategories, setVnCategories] = useState<VnttCategory[]>(['VNTT']);
+  const [vnSoLuong, setVnSoLuong] = useState('1');
+  const [vnThanhTien, setVnThanhTien] = useState('');
+  const [vnNhanVien, setVnNhanVien] = useState<string>(BONUS_STAFF_LIST[3]);
+
+  const openAddForActiveTab = () => {
+    setEditingRecordId(null);
+    if (activeSubTab === 'combo') {
+      setCHoaDon('');
+      setCKhachHang('');
+      setC10K('');
+      setC14K('');
+      setC18K('');
+      setCCharm24K('');
+      setCSlCombo('1');
+      setCThuong('40.000');
+      setCNhanVien(BONUS_STAFF_LIST[0]);
+      setModalMode('combo');
+    } else if (activeSubTab === 'bill') {
+      setBHoaDon('');
+      setBMaHang('');
+      setBGiaTri('');
+      setBNhanVien(BONUS_STAFF_LIST[0]);
+      setModalMode('bill');
+    } else if (activeSubTab === 'vntt') {
+      setVnHoaDon('');
+      setVnMaHang('');
+      setVnKhachHang('');
+      setVnCategories(['VNTT']);
+      setVnSoLuong('1');
+      setVnThanhTien('');
+      setVnNhanVien(BONUS_STAFF_LIST[3]);
+      setModalMode('vntt');
+    } else if (activeSubTab === 'voucher_sn') {
+      setEditingVoucherId(null);
+      voucherHdRef.current?.focus();
+    } else if (activeSubTab === 'thu_cu_moi') {
+      setEditingThuCuId(null);
+      thuCuHdRef.current?.focus();
+    } else if (activeSubTab === 'kpi') {
+      kpiInputRef.current?.focus();
+    }
+  };
+
+  const prevTriggerRef = useRef(addModalTrigger);
+  useEffect(() => {
+    if (addModalTrigger !== prevTriggerRef.current) {
+      prevTriggerRef.current = addModalTrigger;
+      openAddForActiveTab();
+    }
+  });
+
+  const openEditCombo = (rec: ComboBonusRecord) => {
+    setEditingRecordId(rec.id);
+    setCHoaDon(rec.hoaDon);
+    setCKhachHang(rec.khachHang);
+    setC10K(rec.sp10K);
+    setC14K(rec.sp14K);
+    setC18K(rec.sp18K);
+    setCCharm24K(rec.charm24K);
+    setCSlCombo(String(rec.slCombo));
+    setCThuong(rec.thuong.toLocaleString('vi-VN'));
+    setCNhanVien(rec.nhanVien);
+    setModalMode('combo');
+  };
+
+  const openEditBill = (rec: BillBonusRecord) => {
+    setEditingRecordId(rec.id);
+    setBHoaDon(rec.hoaDon);
+    setBMaHang(rec.maHang);
+    setBGiaTri(rec.giaTriBill.toLocaleString('vi-VN'));
+    setBNhanVien(rec.nhanVien);
+    setModalMode('bill');
+  };
+
+  const openEditVntt = (rec: VnttRecord) => {
+    setEditingRecordId(rec.id);
+    setVnHoaDon(rec.hoaDon);
+    setVnMaHang(rec.maHang);
+    setVnKhachHang(rec.khachHang);
+    setVnCategories(rec.phanLoai.length > 0 ? rec.phanLoai : ['VNTT']);
+    setVnSoLuong(String(rec.soLuong));
+    setVnThanhTien(rec.thanhTien.toLocaleString('vi-VN'));
+    setVnNhanVien(rec.nhanVien);
+    setModalMode('vntt');
+  };
+
+  const handleSubmitModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (modalMode === 'combo') {
+      if (!cHoaDon.trim() || !cKhachHang.trim()) return;
+      const sl = Math.max(1, Number(cSlCombo) || 1);
+      const rewardVal = parseVndInput(cThuong) || sl * 40000;
+      const payload: ComboBonusRecord = {
+        id: editingRecordId || `cb-${Date.now()}`,
+        hoaDon: cHoaDon.trim(),
+        khachHang: cKhachHang.trim(),
+        sp10K: c10K.trim(),
+        sp14K: c14K.trim(),
+        sp18K: c18K.trim(),
+        charm24K: cCharm24K.trim(),
+        slCombo: sl,
+        thuong: rewardVal,
+        nhanVien: cNhanVien,
+      };
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        combo: editingRecordId
+          ? prev.combo.map((r) => (r.id === editingRecordId ? payload : r))
+          : [payload, ...prev.combo],
+        // Clear static sheet override summary so totals recalculate accurately after local edits
+        comboStaffSummary: [],
+      }));
+      onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn Combo.' : 'Đã thêm đơn thưởng Combo.');
+    } else if (modalMode === 'bill') {
+      if (!bHoaDon.trim()) return;
+      const payload: BillBonusRecord = {
+        id: editingRecordId || `bl-${Date.now()}`,
+        hoaDon: bHoaDon.trim(),
+        maHang: bMaHang.trim(),
+        giaTriBill: parseVndInput(bGiaTri),
+        nhanVien: bNhanVien,
+      };
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        bill: editingRecordId
+          ? prev.bill.map((r) => (r.id === editingRecordId ? payload : r))
+          : [payload, ...prev.bill],
+        billStaffSummary: [],
+      }));
+      onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn thưởng Bill.' : 'Đã thêm đơn thưởng Bill.');
+    } else if (modalMode === 'vntt') {
+      if (!vnHoaDon.trim()) return;
+      const payload: VnttRecord = {
+        id: editingRecordId || `vn-${Date.now()}`,
+        hoaDon: vnHoaDon.trim(),
+        maHang: vnMaHang.trim(),
+        khachHang: vnKhachHang.trim(),
+        phanLoai: vnCategories.length > 0 ? vnCategories : ['VNTT'],
+        soLuong: Math.max(1, Number(vnSoLuong) || 1),
+        thanhTien: parseVndInput(vnThanhTien),
+        nhanVien: vnNhanVien,
+      };
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        vntt: editingRecordId
+          ? prev.vntt.map((r) => (r.id === editingRecordId ? payload : r))
+          : [payload, ...prev.vntt],
+      }));
+      onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn VNTT.' : 'Đã thêm đơn VNTT & TTP.');
+    }
+    setModalMode(null);
+    setEditingRecordId(null);
+  };
+
+  const toggleStaffFilter = (name: string) => {
+    setSelectedStaff((prev) => (prev === name ? null : name));
+  };
+
+  // ==================== AGGREGATIONS FOR TAB 1 (COMBO) ====================
+  const comboSummary = useMemo(() => {
+    const map = new Map<string, { combos: number; reward: number }>();
+    for (const s of BONUS_STAFF_LIST) map.set(s, { combos: 0, reward: 0 });
+
+    if (bonusData.comboStaffSummary.length > 0) {
+      for (const s of bonusData.comboStaffSummary) {
+        map.set(s.name, { combos: s.count, reward: s.reward });
+      }
+    } else {
+      for (const r of bonusData.combo) {
+        const cur = map.get(r.nhanVien) || { combos: 0, reward: 0 };
+        cur.combos += r.slCombo;
+        cur.reward += r.thuong;
+        map.set(r.nhanVien, cur);
+      }
+    }
+
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.reward - a.reward || b.combos - a.combos)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalCombos = rows.reduce((s, r) => s + r.combos, 0);
+    const totalReward = rows.reduce((s, r) => s + r.reward, 0);
+    const maxReward = Math.max(1, ...rows.map((r) => r.reward));
+    return { rows, totalCombos, totalReward, maxReward };
+  }, [bonusData.combo, bonusData.comboStaffSummary]);
+
+  const filteredCombo = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bonusData.combo.filter((r) => {
+      if (selectedStaff && r.nhanVien !== selectedStaff) return false;
+      if (!q) return true;
+      return (
+        r.hoaDon.toLowerCase().includes(q) ||
+        r.khachHang.toLowerCase().includes(q) ||
+        r.sp10K.toLowerCase().includes(q) ||
+        r.sp14K.toLowerCase().includes(q) ||
+        r.sp18K.toLowerCase().includes(q) ||
+        r.charm24K.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q)
+      );
+    });
+  }, [bonusData.combo, searchQuery, selectedStaff]);
+
+  // ==================== AGGREGATIONS FOR TAB 2 (BILL) ====================
+  const billSummary = useMemo(() => {
+    const map = new Map<string, { c15to25: number; cGe25: number; total: number; reward: number }>();
+    for (const s of BONUS_STAFF_LIST) map.set(s, { c15to25: 0, cGe25: 0, total: 0, reward: 0 });
+    for (const r of bonusData.bill) {
+      const cur = map.get(r.nhanVien) || { c15to25: 0, cGe25: 0, total: 0, reward: 0 };
+      if (r.giaTriBill >= 25_000_000) {
+        cur.cGe25 += 1;
+      } else {
+        cur.c15to25 += 1;
+      }
+      cur.total += 1;
+      cur.reward += computeBillReward(r.giaTriBill);
+      map.set(r.nhanVien, cur);
+    }
+
+    // Apply exact rounded sheet rewards when present
+    if (bonusData.billStaffSummary.length > 0) {
+      for (const s of bonusData.billStaffSummary) {
+        const cur = map.get(s.name);
+        if (cur) {
+          cur.reward = s.reward;
+        }
+      }
+    }
+
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.reward - a.reward || b.total - a.total)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalBills = rows.reduce((s, r) => s + r.total, 0);
+    const totalReward = rows.reduce((s, r) => s + r.reward, 0);
+    const maxReward = Math.max(1, ...rows.map((r) => r.reward));
+    return { rows, totalBills, totalReward, maxReward };
+  }, [bonusData.bill, bonusData.billStaffSummary]);
+
+  const filteredBill = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bonusData.bill.filter((r) => {
+      if (selectedStaff && r.nhanVien !== selectedStaff) return false;
+      if (!q) return true;
+      return (
+        r.hoaDon.toLowerCase().includes(q) ||
+        r.maHang.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q)
+      );
+    });
+  }, [bonusData.bill, searchQuery, selectedStaff]);
+
+  // ==================== AGGREGATIONS FOR TAB 3 (VNTT) ====================
+  const vnttSummary = useMemo(() => {
+    const map = new Map<string, { orders: number; revenue: number }>();
+    for (const r of bonusData.vntt) {
+      const cur = map.get(r.nhanVien) || { orders: 0, revenue: 0 };
+      cur.orders += 1;
+      cur.revenue += r.thanhTien;
+      map.set(r.nhanVien, cur);
+    }
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.revenue - a.revenue || b.orders - a.orders)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalOrders = rows.reduce((s, r) => s + r.orders, 0);
+    const totalRevenue = rows.reduce((s, r) => s + r.revenue, 0);
+    const maxRevenue = Math.max(1, ...rows.map((r) => r.revenue));
+    return { rows, totalOrders, totalRevenue, maxRevenue };
+  }, [bonusData.vntt]);
+
+  const filteredVntt = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bonusData.vntt.filter((r) => {
+      if (selectedStaff && r.nhanVien !== selectedStaff) return false;
+      if (!q) return true;
+      return (
+        r.hoaDon.toLowerCase().includes(q) ||
+        r.maHang.toLowerCase().includes(q) ||
+        r.khachHang.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q)
+      );
+    });
+  }, [bonusData.vntt, searchQuery, selectedStaff]);
+
+  // ==================== FILTERED TAB 5 (VOUCHER SN) & TAB 6 (THU CŨ MỚI) ====================
+  const filteredVoucherSn = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bonusData.voucherSn.filter((r) => {
+      if (selectedStaff && r.nhanVien !== selectedStaff) return false;
+      if (!q) return true;
+      return (
+        r.soHd.toLowerCase().includes(q) ||
+        r.tenKh.toLowerCase().includes(q) ||
+        r.sanPham.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q)
+      );
+    });
+  }, [bonusData.voucherSn, searchQuery, selectedStaff]);
+
+  const voucherStaffPills = useMemo(() => {
+    const names = Array.from(
+      new Set([
+        ...bonusData.voucherStaffOptions,
+        ...bonusData.voucherSn.map((r) => r.nhanVien).filter(Boolean),
+      ])
+    );
+    return names.map((name, idx) => ({
+      name,
+      dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+    }));
+  }, [bonusData.voucherStaffOptions, bonusData.voucherSn]);
+
+  const filteredThuCu = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bonusData.thuCuMoi.filter((r) => {
+      if (selectedStaff && r.nhanVien !== selectedStaff) return false;
+      if (!q) return true;
+      return (
+        r.hoaDonDoi.toLowerCase().includes(q) ||
+        r.khachHang.toLowerCase().includes(q) ||
+        r.sanPhamMoi.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q)
+      );
+    });
+  }, [bonusData.thuCuMoi, searchQuery, selectedStaff]);
+
+  const thuCuStaffPills = useMemo(() => {
+    const names = Array.from(
+      new Set([
+        ...bonusData.thuCuStaffOptions,
+        ...bonusData.thuCuMoi.map((r) => r.nhanVien).filter(Boolean),
+      ])
+    );
+    return names.map((name, idx) => ({
+      name,
+      dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+    }));
+  }, [bonusData.thuCuStaffOptions, bonusData.thuCuMoi]);
+
+  // Reusable Search + Staff Pills Bar
+  const renderFilterBar = (
+    placeholder: string,
+    staffPills: Array<{ name: string; dot: string }>
+  ) => (
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="relative w-full lg:w-[270px] shrink-0">
+        <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={placeholder}
+          className="w-full h-[38px] rounded-xl border border-[#e2e8f0] bg-white pl-9 pr-3 text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+        />
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <span className="inline-flex items-center gap-1 text-[13.5px] font-medium text-[#64748b] mr-1 shrink-0">
+          <Filter className="w-3.5 h-3.5" />
+          <span>Nhân viên:</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setSelectedStaff(null)}
+          className={`px-3 py-1.5 rounded-full text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            selectedStaff === null
+              ? 'bg-[#243b70] text-white shadow-xs'
+              : 'bg-white border border-[#e2e8f0] text-[#475569] hover:border-[#cbd5e1]'
+          }`}
+        >
+          Tất cả
+        </button>
+        {staffPills.map((p) => {
+          const active = selectedStaff === p.name;
+          return (
+            <button
+              key={p.name}
+              type="button"
+              onClick={() => toggleStaffFilter(p.name)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                active
+                  ? 'bg-[#243b70] text-white border border-[#243b70]'
+                  : 'bg-white border border-[#e2e8f0] text-[#334155] hover:border-[#cbd5e1]'
+              }`}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: active ? '#ffffff' : p.dot }}
+              />
+              <span>{p.name}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* ==================== TAB 1: BC THƯỞNG COMBO ==================== */}
+      {activeSubTab === 'combo' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                    Thưởng Combo theo nhân viên
+                  </h2>
+                  <p className="text-[13.5px] text-[#64748b]">
+                    Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4 text-[14.5px] tabular-nums">
+                <span className="text-[#64748b]">
+                  Tổng combo:{' '}
+                  <strong className="font-extrabold text-[#0f172a]">
+                    {comboSummary.totalCombos}
+                  </strong>
+                </span>
+                <span className="text-[#64748b]">
+                  Tổng thưởng:{' '}
+                  <strong className="font-extrabold text-[#243b70]">
+                    {formatVND(comboSummary.totalReward)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {comboSummary.rows.map((row) => {
+                const widthPct =
+                  row.reward > 0 ? Math.max(5, (row.reward / comboSummary.maxReward) * 100) : 3.5;
+                const isSelected = selectedStaff === row.name;
+                return (
+                  <button
+                    key={row.name}
+                    type="button"
+                    onClick={() => toggleStaffFilter(row.name)}
+                    className={`w-full text-left rounded-xl border px-4 py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 ${
+                      isSelected
+                        ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/15'
+                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between sm:w-[195px] shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: row.dot }}
+                        />
+                        <span className="text-[15px] font-bold text-[#0f172a] truncate">
+                          {row.name}
+                        </span>
+                      </div>
+                      <span className="sm:hidden text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                        {formatVND(row.reward)}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
+                      />
+                    </div>
+
+                    <div className="hidden sm:flex items-center justify-end gap-3 w-[165px] shrink-0 tabular-nums">
+                      <span className="text-[13.5px] text-[#64748b]">{row.combos} combo</span>
+                      <span className="text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
+                        {formatVND(row.reward)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {renderFilterBar(
+            'Tìm hoá đơn, khách hàng, mã SP...',
+            comboSummary.rows.map((r) => ({ name: r.name, dot: r.dot }))
+          )}
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                  Danh sách hoá đơn đạt thưởng Combo
+                </h3>
+              </div>
+              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+                {filteredCombo.length} bản ghi
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1180px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Hoá đơn</th>
+                    <th className="py-3 px-3">Khách hàng</th>
+                    <th className="py-3 px-3">10K</th>
+                    <th className="py-3 px-3">14K</th>
+                    <th className="py-3 px-3">18K</th>
+                    <th className="py-3 px-3">Charm 24K</th>
+                    <th className="py-3 px-3 text-center">SL Combo</th>
+                    <th className="py-3 px-3">Nhân viên</th>
+                    <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                  {filteredCombo.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 text-center text-[#64748b]">
+                        Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCombo.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                        <td className="py-3 pl-5 pr-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                          {row.hoaDon}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
+                          {row.khachHang}
+                        </td>
+                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                          {row.sp10K || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                          {row.sp14K || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                          {row.sp18K || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                          {row.charm24K || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className="inline-flex items-center justify-center min-w-[26px] rounded-md bg-[#dcfce7] px-2 py-0.5 text-[13.5px] font-bold text-[#15803d] tabular-nums">
+                            {row.slCombo}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-medium text-[#334155] whitespace-nowrap">
+                          {row.nhanVien}
+                        </td>
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditCombo(row)}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateBonusData((prev) => ({
+                                  ...prev,
+                                  combo: prev.combo.filter((c) => c.id !== row.id),
+                                  comboStaffSummary: [],
+                                }));
+                                onNotify?.('success', `Đã xóa đơn Combo ${row.hoaDon}.`);
+                              }}
+                              title="Xóa"
+                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB 2: BC THƯỞNG BILL ==================== */}
+      {activeSubTab === 'bill' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                    Thưởng Bill theo nhân viên
+                  </h2>
+                  <p className="text-[13.5px] text-[#64748b]">
+                    Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4 text-[14.5px] tabular-nums">
+                <span className="text-[#64748b]">
+                  Tổng bill:{' '}
+                  <strong className="font-extrabold text-[#0f172a]">
+                    {billSummary.totalBills}
+                  </strong>
+                </span>
+                <span className="text-[#64748b]">
+                  Tổng thưởng:{' '}
+                  <strong className="font-extrabold text-[#243b70]">
+                    {formatVND(billSummary.totalReward)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {billSummary.rows.map((row) => {
+                const widthPct =
+                  row.reward > 0 ? Math.max(5, (row.reward / billSummary.maxReward) * 100) : 3.5;
+                const isSelected = selectedStaff === row.name;
+                return (
+                  <button
+                    key={row.name}
+                    type="button"
+                    onClick={() => toggleStaffFilter(row.name)}
+                    className={`w-full text-left rounded-xl border px-4 py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 ${
+                      isSelected
+                        ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/15'
+                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between sm:w-[195px] shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: row.dot }}
+                        />
+                        <span className="text-[15px] font-bold text-[#0f172a] truncate">
+                          {row.name}
+                        </span>
+                      </div>
+                      <span className="sm:hidden text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                        {formatVND(row.reward)}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
+                      />
+                    </div>
+
+                    <div className="hidden sm:flex items-center justify-end gap-2.5 w-[265px] shrink-0 tabular-nums text-[13.5px] text-[#64748b]">
+                      <span>
+                        15-25: <strong className="text-[#0f172a]">{row.c15to25}</strong>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        ≥25: <strong className="text-[#0f172a]">{row.cGe25}</strong>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Tổng: <strong className="text-[#0f172a]">{row.total}</strong>
+                      </span>
+                      <span className="text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
+                        {formatVND(row.reward)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {renderFilterBar(
+            'Tìm hoá đơn, nhân viên...',
+            billSummary.rows.map((r) => ({ name: r.name, dot: r.dot }))
+          )}
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                  Danh sách hoá đơn đạt thưởng Bill
+                </h3>
+              </div>
+              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+                {filteredBill.length} bản ghi
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1040px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Hoá đơn</th>
+                    <th className="py-3 px-3">Mã hàng</th>
+                    <th className="py-3 px-3">Phân loại bill</th>
+                    <th className="py-3 px-3 text-right">Giá trị bill</th>
+                    <th className="py-3 px-4">Nhân viên</th>
+                    <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                  {filteredBill.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-[#64748b]">
+                        Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredBill.map((row) => {
+                      const isOver25 = row.giaTriBill >= 25_000_000;
+                      return (
+                        <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                          <td className="py-3 pl-5 pr-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                            {row.hoaDon}
+                          </td>
+                          <td className="py-3 px-3 text-[14px] text-[#334155]">{row.maHang}</td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[13px] font-bold ${
+                                isOver25
+                                  ? 'bg-[#dcfce7] text-[#15803d]'
+                                  : 'bg-[#dbeafe] text-[#1d4ed8]'
+                              }`}
+                            >
+                              {isOver25 ? 'Bill từ 25tr' : 'Bill từ 15 tr - 25tr'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                            {formatVND(row.giaTriBill)}
+                          </td>
+                          <td className="py-3 px-4 font-medium text-[#334155] whitespace-nowrap">
+                            {row.nhanVien}
+                          </td>
+                          <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditBill(row)}
+                                title="Chỉnh sửa"
+                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateBonusData((prev) => ({
+                                    ...prev,
+                                    bill: prev.bill.filter((b) => b.id !== row.id),
+                                    billStaffSummary: [],
+                                  }));
+                                  onNotify?.('success', `Đã xóa đơn thưởng Bill ${row.hoaDon}.`);
+                                }}
+                                title="Xóa"
+                                className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB 3: BC VNTT ==================== */}
+      {activeSubTab === 'vntt' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                    Doanh số VNTT & TTP theo nhân viên
+                  </h2>
+                  <p className="text-[13.5px] text-[#64748b]">
+                    Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4 text-[14.5px] tabular-nums">
+                <span className="text-[#64748b]">
+                  Tổng đơn:{' '}
+                  <strong className="font-extrabold text-[#0f172a]">
+                    {vnttSummary.totalOrders}
+                  </strong>
+                </span>
+                <span className="text-[#64748b]">
+                  Tổng thành tiền:{' '}
+                  <strong className="font-extrabold text-[#243b70]">
+                    {formatVND(vnttSummary.totalRevenue)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {vnttSummary.rows.map((row) => {
+                const widthPct = Math.max(4, (row.revenue / vnttSummary.maxRevenue) * 100);
+                const isSelected = selectedStaff === row.name;
+                return (
+                  <button
+                    key={row.name}
+                    type="button"
+                    onClick={() => toggleStaffFilter(row.name)}
+                    className={`w-full text-left rounded-xl border px-4 py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 ${
+                      isSelected
+                        ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/15'
+                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between sm:w-[195px] shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: row.dot }}
+                        />
+                        <span className="text-[15px] font-bold text-[#0f172a] truncate">
+                          {row.name}
+                        </span>
+                      </div>
+                      <span className="sm:hidden text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                        {formatVND(row.revenue)}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
+                      />
+                    </div>
+
+                    <div className="hidden sm:flex items-center justify-end gap-3 w-[180px] shrink-0 tabular-nums">
+                      <span className="text-[13.5px] text-[#64748b]">{row.orders} đơn</span>
+                      <span className="text-[15px] font-extrabold text-[#0f172a] w-[108px] text-right">
+                        {formatVND(row.revenue)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {renderFilterBar(
+            'Tìm hoá đơn, khách hàng, mã SP...',
+            vnttSummary.rows.map((r) => ({ name: r.name, dot: r.dot }))
+          )}
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                  Danh sách hoá đơn VNTT & TTP
+                </h3>
+              </div>
+              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+                {filteredVntt.length} bản ghi
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1120px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Hoá đơn</th>
+                    <th className="py-3 px-3">Mã hàng</th>
+                    <th className="py-3 px-3">Khách hàng</th>
+                    <th className="py-3 px-3">Phân loại</th>
+                    <th className="py-3 px-3 text-right">Số lượng</th>
+                    <th className="py-3 px-3 text-right">Thành tiền</th>
+                    <th className="py-3 px-4">Nhân viên</th>
+                    <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                  {filteredVntt.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-[#64748b]">
+                        Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredVntt.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                        <td className="py-3 pl-5 pr-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                          {row.hoaDon}
+                        </td>
+                        <td className="py-3 px-3 text-[14px] text-[#334155]">{row.maHang}</td>
+                        <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
+                          {row.khachHang}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {row.phanLoai.map((cat) => (
+                              <span
+                                key={cat}
+                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[12.5px] font-bold ${
+                                  cat === 'TTP'
+                                    ? 'bg-[#fef3c7] text-[#b45309]'
+                                    : cat === 'LN'
+                                    ? 'bg-[#dcfce7] text-[#15803d]'
+                                    : 'bg-[#dbeafe] text-[#1d4ed8]'
+                                }`}
+                              >
+                                {cat}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-[#0f172a] tabular-nums">
+                          {row.soLuong}
+                        </td>
+                        <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                          {formatVND(row.thanhTien)}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-[#334155] whitespace-nowrap">
+                          {row.nhanVien}
+                        </td>
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditVntt(row)}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateBonusData((prev) => ({
+                                  ...prev,
+                                  vntt: prev.vntt.filter((v) => v.id !== row.id),
+                                }));
+                                onNotify?.('success', `Đã xóa đơn VNTT ${row.hoaDon}.`);
+                              }}
+                              title="Xóa"
+                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB 4: BC KPI ==================== */}
+      {activeSubTab === 'kpi' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                <ClipboardCheck className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-[16.5px] font-bold text-[#0f172a]">Nhập liệu Báo cáo KPI</h2>
+                <p className="text-[13.5px] text-[#64748b]">
+                  Chọn hạng mục KPI, nhân viên hoặc nhập trực tiếp vào bảng bên dưới
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveKpiTopForm}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+            >
+              <div>
+                <label className="block text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                  Hạng mục KPI
+                </label>
+                <select
+                  value={kpiSelectedRowIdx}
+                  onChange={(e) => setKpiSelectedRowIdx(Number(e.target.value))}
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                >
+                  {kpiSelectableRows.map((item, idx) => (
+                    <option key={`${item.rowIndex}-${idx}`} value={idx}>
+                      {item.stt !== '—' ? `${item.stt}. ${item.label}` : `${item.label} #${idx}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                  Nhân viên
+                </label>
+                <select
+                  value={kpiSelectedStaffIdx}
+                  onChange={(e) => setKpiSelectedStaffIdx(Number(e.target.value))}
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                >
+                  {kpiStaffNames.map((st, idx) => (
+                    <option key={st} value={idx}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                  Nội dung / Link báo cáo
+                </label>
+                {selectedKpiRow?.type === 'drive_per_staff' &&
+                selectedKpiRow.links[kpiSelectedStaffIdx] ? (
+                  <a
+                    href={selectedKpiRow.links[kpiSelectedStaffIdx]}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>
+                      {selectedKpiRow.values[kpiSelectedStaffIdx] ||
+                        `${kpiStaffNames[kpiSelectedStaffIdx]}-Drive`}
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ) : selectedKpiRow?.type === 'single_link' && selectedKpiRow.links[0] ? (
+                  <a
+                    href={selectedKpiRow.links[0]}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>{selectedKpiRow.values[0] || 'LIVESTREAM'}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ) : (
+                  <input
+                    ref={kpiInputRef}
+                    type="text"
+                    value={kpiDraftValue}
+                    onChange={(e) => setKpiDraftValue(e.target.value)}
+                    placeholder="Nhập nội dung hoặc dán link báo cáo..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>Cập nhật KPI</span>
+              </button>
+            </form>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[16px] font-bold text-[#0f172a]">
+                  Bảng nhập liệu KPI theo nhân viên
+                </h3>
+                <p className="text-[13.5px] text-[#64748b] mt-0.5">
+                  Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive)
+                </p>
+              </div>
+              <span className="text-[13.5px] font-medium text-[#64748b]">
+                Chỉnh sửa trực tiếp trên từng ô để lưu
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1120px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-2 w-[54px]">STT</th>
+                    <th className="py-3 px-3 w-[340px]">KPI công việc</th>
+                    {kpiStaffNames.map((shortName) => (
+                      <th key={shortName} className="py-3 px-2.5 text-left uppercase">
+                        {shortName}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[14px]">
+                  {bonusData.kpiRows.map((item, rowIdx) => {
+                    if (item.type === 'section_header') {
+                      return (
+                        <tr key={`hdr-${rowIdx}`} className="bg-[#fcfdff]">
+                          <td className="py-3 pl-5 pr-2 font-semibold text-[#64748b]">
+                            {item.stt}
+                          </td>
+                          <td
+                            colSpan={6}
+                            className="py-3 px-3 font-bold text-[#0f172a] uppercase tracking-[0.01em]"
+                          >
+                            {item.label}
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    if (item.type === 'single_link') {
+                      const url = item.links[0] || 'https://drive.google.com';
+                      const textLabel = item.values[0] || 'LIVESTREAM';
+                      return (
+                        <tr key={`sl-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
+                          <td className="py-2.5 pl-5 pr-2 font-semibold text-[#64748b]">
+                            {item.stt}
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-[#0f172a]">{item.label}</td>
+                          <td colSpan={5} className="py-2 px-2.5">
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[14px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <span>{textLabel}</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    if (item.type === 'drive_per_staff') {
+                      return (
+                        <tr key={`dps-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
+                          <td className="py-2.5 pl-5 pr-2 font-semibold text-[#64748b]">
+                            {item.stt}
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-[#0f172a]">{item.label}</td>
+                          {kpiStaffNames.map((shortName, sIdx) => {
+                            const url = item.links[sIdx] || 'https://drive.google.com';
+                            const label = item.values[sIdx] || `${shortName}-Drive`;
+                            return (
+                              <td key={shortName} className="py-2 px-2">
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[13.5px] inline-flex items-center justify-center gap-1.5 px-2 transition-colors whitespace-nowrap"
+                                >
+                                  <span>{label}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    }
+
+                    // Inline editable TikTok video inputs
+                    return (
+                      <tr key={`inp-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
+                        <td className="py-2 pl-5 pr-2 text-[#94a3b8]">{item.stt}</td>
+                        <td className="py-2 px-3 font-semibold text-[#334155]">{item.label}</td>
+                        {kpiStaffNames.map((shortName, sIdx) => {
+                          const val = item.values[sIdx] || '';
+                          return (
+                            <td key={shortName} className="py-1.5 px-2">
+                              <input
+                                type="text"
+                                value={val}
+                                onChange={(e) =>
+                                  handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
+                                }
+                                placeholder="Nhập..."
+                                className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB 5: VOUCHER SN ==================== */}
+      {activeSubTab === 'voucher_sn' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Gift className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                    Nhập phiếu Voucher Sinh Nhật
+                  </h2>
+                  <p className="text-[13.5px] text-[#64748b]">
+                    Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
+                  </p>
+                </div>
+              </div>
+              {editingVoucherId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingVoucherId(null);
+                    setVSoHd('');
+                    setVTenKh('');
+                    setVSanPham('');
+                    setVThanhTien('');
+                    setVNhanVien('');
+                  }}
+                  className="text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                >
+                  Hủy sửa
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveVoucherForm} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Cửa hàng
+                  </label>
+                  <input
+                    type="text"
+                    value="HT23"
+                    readOnly
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[15px] font-semibold text-[#475569] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Ngày
+                  </label>
+                  <input
+                    type="date"
+                    value={vNgay}
+                    onChange={(e) => setVNgay(e.target.value)}
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Số HĐ
+                  </label>
+                  <input
+                    ref={voucherHdRef}
+                    type="text"
+                    value={vSoHd}
+                    onChange={(e) => setVSoHd(e.target.value)}
+                    placeholder="Nhập số hoá đơn..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Tên KH
+                  </label>
+                  <input
+                    type="text"
+                    value={vTenKh}
+                    onChange={(e) => setVTenKh(e.target.value)}
+                    placeholder="Nhập tên khách hàng..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Sản phẩm
+                  </label>
+                  <input
+                    type="text"
+                    value={vSanPham}
+                    onChange={(e) => setVSanPham(e.target.value)}
+                    placeholder="Nhập mã / tên sản phẩm..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Thành tiền
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={vThanhTien}
+                    onChange={(e) => setVThanhTien(formatVndInput(e.target.value))}
+                    placeholder="Nhập thành tiền..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Nhân viên
+                  </label>
+                  <select
+                    value={vNhanVien}
+                    onChange={(e) => setVNhanVien(e.target.value)}
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  >
+                    <option value="">Chọn nhân viên...</option>
+                    {BONUS_STAFF_LIST.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSubmittingInline}
+                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{editingVoucherId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', voucherStaffPills)}
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                  Danh sách phiếu Voucher SN đã nhập
+                </h3>
+              </div>
+              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+                {filteredVoucherSn.length} bản ghi
+              </span>
+            </div>
+
+            {filteredVoucherSn.length === 0 ? (
+              <div className="py-16 px-4 text-center text-[15px] text-[#64748b]">
+                Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[1000px] text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                      <th className="py-3 pl-5 pr-3">Cửa hàng</th>
+                      <th className="py-3 px-3">Ngày</th>
+                      <th className="py-3 px-3">Số HĐ</th>
+                      <th className="py-3 px-3">Tên KH</th>
+                      <th className="py-3 px-3">Sản phẩm</th>
+                      <th className="py-3 px-3 text-right">Thành tiền</th>
+                      <th className="py-3 px-4">Nhân viên</th>
+                      <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                    {filteredVoucherSn.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                        <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
+                          {row.cuaHang}
+                        </td>
+                        <td className="py-3 px-3 tabular-nums text-[#334155]">
+                          {formatDateVN(row.ngay)}
+                        </td>
+                        <td className="py-3 px-3 font-mono-code text-[14px] text-[#334155]">
+                          {row.soHd}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-[#0f172a]">{row.tenKh}</td>
+                        <td className="py-3 px-3 text-[#334155]">{row.sanPham || '—'}</td>
+                        <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums">
+                          {formatVND(row.thanhTien)}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-[#334155]">{row.nhanVien}</td>
+                        <td className="py-3 pl-3 pr-5 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingVoucherId(row.id);
+                                setVNgay(row.ngay);
+                                setVSoHd(row.soHd);
+                                setVTenKh(row.tenKh);
+                                setVSanPham(row.sanPham);
+                                setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                                setVNhanVien(row.nhanVien);
+                                voucherHdRef.current?.focus();
+                              }}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingRowId === row.id}
+                              onClick={() => void handleDeleteVoucher(row)}
+                              title="Xóa"
+                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB 6: THU CŨ MỚI ==================== */}
+      {activeSubTab === 'thu_cu_moi' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                    Nhập phiếu Thu Cũ Đổi Mới
+                  </h2>
+                  <p className="text-[13.5px] text-[#64748b]">
+                    Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
+                  </p>
+                </div>
+              </div>
+              {editingThuCuId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingThuCuId(null);
+                    setTHoaDonDoi('');
+                    setTKhachHang('');
+                    setTSanPhamMoi('');
+                    setTThanhTien('');
+                    setTNhanVien('');
+                  }}
+                  className="text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                >
+                  Hủy sửa
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveThuCuForm} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Cửa hàng
+                  </label>
+                  <input
+                    type="text"
+                    value="HT23"
+                    readOnly
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[15px] font-semibold text-[#475569] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Hoá đơn đổi
+                  </label>
+                  <input
+                    ref={thuCuHdRef}
+                    type="text"
+                    value={tHoaDonDoi}
+                    onChange={(e) => setTHoaDonDoi(e.target.value)}
+                    placeholder="Nhập số hoá đơn đổi..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Khách hàng
+                  </label>
+                  <input
+                    type="text"
+                    value={tKhachHang}
+                    onChange={(e) => setTKhachHang(e.target.value)}
+                    placeholder="Nhập tên khách hàng..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Sản phẩm mới
+                  </label>
+                  <input
+                    type="text"
+                    value={tSanPhamMoi}
+                    onChange={(e) => setTSanPhamMoi(e.target.value)}
+                    placeholder="Nhập mã / tên sản phẩm mới..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_2fr] gap-3 items-end">
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Thành tiền
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={tThanhTien}
+                    onChange={(e) => setTThanhTien(formatVndInput(e.target.value))}
+                    placeholder="Nhập thành tiền..."
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                    Nhân viên
+                  </label>
+                  <select
+                    value={tNhanVien}
+                    onChange={(e) => setTNhanVien(e.target.value)}
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  >
+                    <option value="">Chọn nhân viên...</option>
+                    {BONUS_STAFF_LIST.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSubmittingInline}
+                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{editingThuCuId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', thuCuStaffPills)}
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                  Danh sách phiếu Thu cũ mới đã nhập
+                </h3>
+              </div>
+              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+                {filteredThuCu.length} bản ghi
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Cửa hàng</th>
+                    <th className="py-3 px-3">Hoá đơn đổi</th>
+                    <th className="py-3 px-3">Khách hàng</th>
+                    <th className="py-3 px-3">Sản phẩm mới</th>
+                    <th className="py-3 px-3 text-right">Thành tiền</th>
+                    <th className="py-3 px-4">Nhân viên</th>
+                    <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                  {filteredThuCu.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-[#64748b]">
+                        Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredThuCu.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                        <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
+                          {row.cuaHang}
+                        </td>
+                        <td className="py-3 px-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                          {row.hoaDonDoi}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
+                          {row.khachHang}
+                        </td>
+                        <td className="py-3 px-3 text-[#334155]">{row.sanPhamMoi}</td>
+                        <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                          {formatVND(row.thanhTien)}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-[#334155] whitespace-nowrap">
+                          {row.nhanVien}
+                        </td>
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingThuCuId(row.id);
+                                setTHoaDonDoi(row.hoaDonDoi);
+                                setTKhachHang(row.khachHang);
+                                setTSanPhamMoi(row.sanPhamMoi);
+                                setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                                setTNhanVien(row.nhanVien);
+                                thuCuHdRef.current?.focus();
+                              }}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingRowId === row.id}
+                              onClick={() => void handleDeleteThuCu(row)}
+                              title="Xóa"
+                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== MODAL: THÊM MỚI / CHỈNH SỬA (COMBO, BILL, VNTT) ==================== */}
+      {modalMode && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] sm:p-4"
+          onClick={() => setModalMode(null)}
+        >
+          <div
+            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#e2e8f0] shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#e2e8f0]">
+              <h3 className="text-[17.5px] font-bold text-[#0f172a]">
+                {editingRecordId ? 'Chỉnh sửa bản ghi' : 'Thêm mới'}{' '}
+                {modalMode === 'combo'
+                  ? 'Thưởng Combo'
+                  : modalMode === 'bill'
+                  ? 'Thưởng Bill'
+                  : 'Đơn VNTT & TTP'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalMode(null)}
+                className="p-1.5 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitModal} className="p-5 space-y-3.5">
+              {modalMode === 'combo' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Số hoá đơn *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={cHoaDon}
+                        onChange={(e) => setCHoaDon(e.target.value)}
+                        placeholder="261206-HT23-..."
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Khách hàng *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={cKhachHang}
+                        onChange={(e) => setCKhachHang(e.target.value)}
+                        placeholder="Họ tên khách hàng"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Mã SP 10K
+                      </label>
+                      <input
+                        type="text"
+                        value={c10K}
+                        onChange={(e) => setC10K(e.target.value)}
+                        placeholder="VD: BT500, CHOTBTHOA"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Mã SP 14K
+                      </label>
+                      <input
+                        type="text"
+                        value={c14K}
+                        onChange={(e) => setC14K(e.target.value)}
+                        placeholder="VD: NC345KCM"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Mã SP 18K
+                      </label>
+                      <input
+                        type="text"
+                        value={c18K}
+                        onChange={(e) => setC18K(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Charm 24K
+                      </label>
+                      <input
+                        type="text"
+                        value={cCharm24K}
+                        onChange={(e) => setCCharm24K(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        SL Combo
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={cSlCombo}
+                        onChange={(e) => setCSlCombo(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Tiền thưởng (VND)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={cThuong}
+                        onChange={(e) => setCThuong(formatVndInput(e.target.value))}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Nhân viên
+                      </label>
+                      <select
+                        value={cNhanVien}
+                        onChange={(e) => setCNhanVien(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      >
+                        {BONUS_STAFF_LIST.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {modalMode === 'bill' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Số hoá đơn *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={bHoaDon}
+                        onChange={(e) => setBHoaDon(e.target.value)}
+                        placeholder="261206-HT23-..."
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Nhân viên
+                      </label>
+                      <select
+                        value={bNhanVien}
+                        onChange={(e) => setBNhanVien(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      >
+                        {BONUS_STAFF_LIST.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      Mã hàng
+                    </label>
+                    <input
+                      type="text"
+                      value={bMaHang}
+                      onChange={(e) => setBMaHang(e.target.value)}
+                      placeholder="VD: NC841W, NC841M"
+                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      Giá trị Bill (VND) *
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      inputMode="numeric"
+                      value={bGiaTri}
+                      onChange={(e) => setBGiaTri(formatVndInput(e.target.value))}
+                      placeholder="VD: 26.303.300"
+                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
+
+              {modalMode === 'vntt' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Số hoá đơn *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={vnHoaDon}
+                        onChange={(e) => setVnHoaDon(e.target.value)}
+                        placeholder="261206-HT23-..."
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Khách hàng
+                      </label>
+                      <input
+                        type="text"
+                        value={vnKhachHang}
+                        onChange={(e) => setVnKhachHang(e.target.value)}
+                        placeholder="Họ tên khách hàng"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Mã hàng
+                      </label>
+                      <input
+                        type="text"
+                        value={vnMaHang}
+                        onChange={(e) => setVnMaHang(e.target.value)}
+                        placeholder="VD: VNTT0.5C"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Phân loại
+                      </label>
+                      <div className="flex items-center gap-2 h-[40px]">
+                        {(['VNTT', 'TTP', 'LN'] as const).map((cat) => {
+                          const active = vnCategories.includes(cat);
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() =>
+                                setVnCategories((prev) =>
+                                  prev.includes(cat)
+                                    ? prev.length > 1
+                                      ? prev.filter((c) => c !== cat)
+                                      : prev
+                                    : [...prev, cat]
+                                )
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-[13.5px] font-bold border cursor-pointer ${
+                                active
+                                  ? 'bg-[#243b70] text-white border-[#243b70]'
+                                  : 'bg-[#f8fafc] text-[#475569] border-[#e2e8f0]'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Số lượng
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={vnSoLuong}
+                        onChange={(e) => setVnSoLuong(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Thành tiền
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={vnThanhTien}
+                        onChange={(e) => setVnThanhTien(formatVndInput(e.target.value))}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                        Nhân viên
+                      </label>
+                      <select
+                        value={vnNhanVien}
+                        onChange={(e) => setVnNhanVien(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      >
+                        {BONUS_STAFF_LIST.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalMode(null)}
+                  className="min-h-[40px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[15px] font-semibold text-[#475569] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-5 text-[15px] font-semibold text-white cursor-pointer"
+                >
+                  {editingRecordId ? 'Cập nhật' : 'Lưu bản ghi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
