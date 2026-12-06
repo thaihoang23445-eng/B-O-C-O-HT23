@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "Quản Lý Đơn Đặt Hàng",
+  "short_name": "Đơn Hàng",
+  "description": "Ứng dụng nhập liệu và theo dõi trạng thái đơn đặt hàng kết nối trực tiếp với Google Sheets.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "vi",
+  "dir": "ltr",
+  "theme_color": "#243b70",
+  "background_color": "#f8fafc",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

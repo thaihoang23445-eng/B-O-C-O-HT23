@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c4888" />
+      <stop offset="100%" stop-color="#1d3261" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <!-- Clipboard Body -->
+  <rect x="132" y="128" width="248" height="284" rx="30" fill="#ffffff" />
+  <!-- Clipboard Clip -->
+  <rect x="196" y="96" width="120" height="52" rx="16" fill="#dbeafe" />
+  <rect x="216" y="112" width="80" height="20" rx="10" fill="#243b70" />
+  <!-- Order Lines -->
+  <rect x="172" y="196" width="168" height="22" rx="11" fill="#243b70" opacity="0.9" />
+  <rect x="172" y="242" width="128" height="20" rx="10" fill="#94a3b8" />
+  <rect x="172" y="286" width="100" height="20" rx="10" fill="#cbd5e1" />
+  <!-- Verified Check Badge -->
+  <circle cx="348" cy="348" r="68" fill="#10b981" stroke="#ffffff" stroke-width="14" />
+  <path d="M318 348 L338 368 L380 326" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

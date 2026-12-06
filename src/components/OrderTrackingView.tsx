@@ -1,0 +1,819 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Lock,
+  LockOpen,
+  Pencil,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { OrderRecord, TrackingStatusFilter } from '../types/order';
+import {
+  extractPreReturnedCode,
+  formatDateVN,
+  formatProductCodes,
+  formatVND,
+  getTodayVN,
+} from '../services/sheetsApi';
+
+interface OrderTrackingViewProps {
+  orders: OrderRecord[];
+  staffList: string[];
+  isLoading: boolean;
+  onToggleHasGoods: (order: OrderRecord) => void;
+  onToggleReturned: (order: OrderRecord) => void;
+  onPartialReturn: (order: OrderRecord) => void;
+  onEditOrder: (order: OrderRecord) => void;
+  onDeleteOrder: (order: OrderRecord) => void;
+}
+
+export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
+  orders,
+  staffList,
+  isLoading,
+  onToggleHasGoods,
+  onToggleReturned,
+  onPartialReturn,
+  onEditOrder,
+  onDeleteOrder,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [staffFilter, setStaffFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
+  const [deleteUnlocked, setDeleteUnlocked] = useState(true);
+
+  const today = getTodayVN();
+
+  const revenueSummary = useMemo(() => {
+    const unreturned = orders.filter((o) => !o.traHang);
+    const totalCount = unreturned.length;
+    const totalValue = unreturned.reduce((sum, o) => sum + o.tongTien, 0);
+
+    const byStaffMap = new Map<string, { name: string; count: number; value: number }>();
+    for (const o of unreturned) {
+      const staffName = o.nhanVien || 'Chưa phân công';
+      const entry = byStaffMap.get(staffName) || { name: staffName, count: 0, value: 0 };
+      entry.count += 1;
+      entry.value += o.tongTien;
+      byStaffMap.set(staffName, entry);
+    }
+
+    const staffBreakdown = Array.from(byStaffMap.values()).sort((a, b) => b.value - a.value);
+
+    return { totalCount, totalValue, staffBreakdown };
+  }, [orders]);
+
+  const kpis = useMemo(() => {
+    let dueUnreturned = 0;
+    let totalUnreturned = 0;
+    let noGoods = 0;
+    let hasGoodsUnreturned = 0;
+    let dueNoGoods = 0;
+
+    for (const o of orders) {
+      const isDue = Boolean(o.ngayHen && o.ngayHen <= today);
+      if (!o.traHang) {
+        totalUnreturned += 1;
+        if (isDue) dueUnreturned += 1;
+        if (o.daCoHang) hasGoodsUnreturned += 1;
+        if (!o.daCoHang && isDue) dueNoGoods += 1;
+      }
+      if (!o.daCoHang) {
+        noGoods += 1;
+      }
+    }
+
+    return {
+      dueUnreturned,
+      totalUnreturned,
+      noGoods,
+      hasGoodsUnreturned,
+      dueNoGoods,
+    };
+  }, [orders, today]);
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    return orders.filter((o) => {
+      if (staffFilter !== 'all' && o.nhanVien !== staffFilter) return false;
+
+      const isDue = Boolean(o.ngayHen && o.ngayHen <= today);
+      switch (statusFilter) {
+        case 'due_unreturned':
+          if (o.traHang || !isDue) return false;
+          break;
+        case 'unreturned':
+          if (o.traHang) return false;
+          break;
+        case 'no_goods':
+          if (o.daCoHang) return false;
+          break;
+        case 'has_goods_unreturned':
+          if (!o.daCoHang || o.traHang) return false;
+          break;
+        case 'due_no_goods':
+          if (o.traHang || o.daCoHang || !isDue) return false;
+          break;
+        case 'returned':
+          if (!o.traHang) return false;
+          break;
+        default:
+          break;
+      }
+
+      if (q) {
+        const hay = `${o.maDon} ${o.khachHang} ${o.maHang} ${o.nhanVien} ${o.ghiChu} ${o.loaiDon}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [orders, staffFilter, statusFilter, searchQuery, today]);
+
+  const toggleKpiFilter = (key: TrackingStatusFilter) => {
+    setStatusFilter((prev) => (prev === key ? 'all' : key));
+  };
+
+  const toggleStaffCardFilter = (staffName: string) => {
+    setStaffFilter((prev) => (prev === staffName ? 'all' : staffName));
+  };
+
+  return (
+    <div className="space-y-3.5 sm:space-y-4">
+      {/* Section 1: Revenue Summary Card */}
+      <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+        <div className="flex flex-col xl:flex-row gap-3.5 sm:gap-4">
+          {/* Store Total */}
+          <div className="xl:w-[230px] shrink-0">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748b] mb-2">
+              Tổng giá trị cửa hàng
+            </div>
+            <button
+              type="button"
+              onClick={() => setStaffFilter('all')}
+              className={`w-full text-left rounded-xl bg-[#f1f5fb] border px-4 py-3.5 transition-all cursor-pointer ${
+                staffFilter === 'all'
+                  ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/15'
+                  : 'border-[#dce5f4] hover:border-[#bfd0ec]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-bold text-[#1e293b]">Toàn cửa hàng</span>
+                <span className="inline-flex items-center rounded-full bg-white border border-[#e2e8f0] px-2 py-0.5 text-[11px] font-semibold text-[#475569] tabular-nums whitespace-nowrap">
+                  {revenueSummary.totalCount} đơn
+                </span>
+              </div>
+              <div className="mt-1.5 sm:mt-2 text-[20px] sm:text-[19px] font-extrabold text-[#243b70] tracking-[-0.02em] tabular-nums">
+                {formatVND(revenueSummary.totalValue)}
+              </div>
+            </button>
+          </div>
+
+          {/* Staff Breakdown: Swipeable horizontal snap carousel on mobile, 5-col grid on xl desktop */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748b]">
+                Tổng giá trị theo nhân viên
+              </span>
+              <span className="xl:hidden text-[11px] text-[#94a3b8]">Vuốt ngang để xem</span>
+            </div>
+            <div className="flex xl:grid xl:grid-cols-5 gap-2.5 sm:gap-3 overflow-x-auto xl:overflow-visible snap-x snap-mandatory no-scrollbar -mx-1 px-1 pb-0.5">
+              {isLoading && revenueSummary.staffBreakdown.length === 0
+                ? Array.from({ length: 5 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="min-w-[185px] xl:min-w-0 shrink-0 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3.5 animate-pulse"
+                    >
+                      <div className="h-3.5 bg-[#e2e8f0] rounded w-24 mb-3" />
+                      <div className="h-5 bg-[#e2e8f0] rounded w-28" />
+                    </div>
+                  ))
+                : revenueSummary.staffBreakdown.map((staff) => {
+                    const isSelected = staffFilter === staff.name;
+                    return (
+                      <button
+                        key={staff.name}
+                        type="button"
+                        onClick={() => toggleStaffCardFilter(staff.name)}
+                        className={`min-w-[185px] sm:min-w-[205px] xl:min-w-0 snap-start shrink-0 text-left rounded-xl border px-3.5 sm:px-4 py-3 sm:py-3.5 transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#eff6ff] border-[#243b70] ring-1 ring-[#243b70]/20'
+                            : 'bg-[#fafbfd] border-[#e2e8f0] hover:border-[#cbd5e1] hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className="text-[12.5px] font-bold text-[#1e293b] truncate"
+                            title={staff.name}
+                          >
+                            {staff.name}
+                          </span>
+                          <span className="inline-flex items-center rounded-full bg-white border border-[#e2e8f0] px-2 py-0.5 text-[11px] font-semibold text-[#64748b] tabular-nums whitespace-nowrap shrink-0">
+                            {staff.count} đơn
+                          </span>
+                        </div>
+                        <div className="mt-1.5 sm:mt-2 text-[16px] sm:text-[17px] font-extrabold text-[#243b70] tracking-[-0.02em] tabular-nums">
+                          {formatVND(staff.value)}
+                        </div>
+                      </button>
+                    );
+                  })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: 5 KPI Filter Cards */}
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('due_unreturned')}
+          className={`text-left bg-white rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 transition-all cursor-pointer active:scale-[0.98] ${
+            statusFilter === 'due_unreturned'
+              ? 'border-[#e11d48] ring-2 ring-[#e11d48]/15'
+              : 'border-[#fecdd3] hover:border-[#fda4af]'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 text-[11.5px] sm:text-[12px] font-semibold text-[#e11d48]">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Đến hạn chưa trả</span>
+          </div>
+          <div className="mt-1.5 sm:mt-2 text-[24px] sm:text-[26px] font-extrabold text-[#dc2626] leading-none tabular-nums">
+            {kpis.dueUnreturned}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('unreturned')}
+          className={`text-left bg-white rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 transition-all cursor-pointer active:scale-[0.98] ${
+            statusFilter === 'unreturned'
+              ? 'border-[#243b70] ring-2 ring-[#243b70]/15'
+              : 'border-[#e2e8f0] hover:border-[#cbd5e1]'
+          }`}
+        >
+          <div className="text-[11.5px] sm:text-[12px] font-semibold text-[#475569] truncate">
+            Tổng đơn chưa trả
+          </div>
+          <div className="mt-1.5 sm:mt-2 text-[24px] sm:text-[26px] font-extrabold text-[#0f172a] leading-none tabular-nums">
+            {kpis.totalUnreturned}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('no_goods')}
+          className={`text-left bg-white rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 transition-all cursor-pointer active:scale-[0.98] ${
+            statusFilter === 'no_goods'
+              ? 'border-[#d97706] ring-2 ring-[#d97706]/15'
+              : 'border-[#fde68a] hover:border-[#fcd34d]'
+          }`}
+        >
+          <div className="text-[11.5px] sm:text-[12px] font-semibold text-[#d97706] truncate">
+            Chưa có hàng
+          </div>
+          <div className="mt-1.5 sm:mt-2 text-[24px] sm:text-[26px] font-extrabold text-[#d97706] leading-none tabular-nums">
+            {kpis.noGoods}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('has_goods_unreturned')}
+          className={`text-left bg-white rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 transition-all cursor-pointer active:scale-[0.98] ${
+            statusFilter === 'has_goods_unreturned'
+              ? 'border-[#059669] ring-2 ring-[#059669]/15'
+              : 'border-[#a7f3d0] hover:border-[#6ee7b7]'
+          }`}
+        >
+          <div className="text-[11.5px] sm:text-[12px] font-semibold text-[#059669] truncate">
+            Có hàng chưa trả
+          </div>
+          <div className="mt-1.5 sm:mt-2 text-[24px] sm:text-[26px] font-extrabold text-[#059669] leading-none tabular-nums">
+            {kpis.hasGoodsUnreturned}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('due_no_goods')}
+          className={`text-left bg-white rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 transition-all cursor-pointer active:scale-[0.98] col-span-2 sm:col-span-1 ${
+            statusFilter === 'due_no_goods'
+              ? 'border-[#ea580c] ring-2 ring-[#ea580c]/15'
+              : 'border-[#fed7aa] hover:border-[#fdba74]'
+          }`}
+        >
+          <div className="text-[11.5px] sm:text-[12px] font-semibold text-[#ea580c] truncate">
+            Đến hạn chưa có hàng
+          </div>
+          <div className="mt-1.5 sm:mt-2 text-[24px] sm:text-[26px] font-extrabold text-[#ea580c] leading-none tabular-nums">
+            {kpis.dueNoGoods}
+          </div>
+        </button>
+      </section>
+
+      {/* Section 3: Bảng theo dõi chi tiết */}
+      <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-4 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[15px] font-bold text-[#0f172a] tracking-[-0.01em]">
+                Bảng theo dõi chi tiết
+              </h2>
+              <span className="inline-flex items-center justify-center min-w-[24px] h-[22px] px-2 rounded-full bg-[#f1f5f9] text-[#475569] text-[12px] font-semibold tabular-nums">
+                {filteredOrders.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDeleteUnlocked((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 sm:py-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                deleteUnlocked
+                  ? 'bg-[#fff1f2] border-[#fecdd3] text-[#e11d48] hover:bg-[#ffe4e6]'
+                  : 'bg-[#f8fafc] border-[#e2e8f0] text-[#64748b] hover:bg-[#f1f5f9]'
+              }`}
+            >
+              {deleteUnlocked ? (
+                <>
+                  <LockOpen className="w-3 h-3" />
+                  <span>Chủ sở hữu: Đang mở xóa</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3 h-3" />
+                  <span>Chủ sở hữu: Khóa xóa</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+            <div className="relative col-span-2 sm:col-span-1">
+              <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm tên, mã đơn, mã hàng..."
+                className="h-[42px] sm:h-[34px] w-full sm:w-52 rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] pl-8.5 pr-3 text-[15px] sm:text-[12.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none transition-colors"
+              />
+            </div>
+
+            <select
+              value={staffFilter}
+              onChange={(e) => setStaffFilter(e.target.value)}
+              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] sm:text-[12.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Tất cả nhân viên</option>
+              {staffList.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as TrackingStatusFilter)}
+              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] sm:text-[12.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Tất cả trạng thái</option>
+              <option value="due_unreturned">Đến hạn chưa trả</option>
+              <option value="unreturned">Chưa trả hàng</option>
+              <option value="no_goods">Chưa có hàng</option>
+              <option value="has_goods_unreturned">Có hàng chưa trả</option>
+              <option value="due_no_goods">Đến hạn chưa có hàng</option>
+              <option value="returned">Đã trả hàng</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Mobile & Tablet Touch Card View (< xl) */}
+        <div className="xl:hidden border-t border-[#eef2f6]">
+          {isLoading ? (
+            <div className="p-4 space-y-3">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-[#e2e8f0] p-4 animate-pulse space-y-3"
+                >
+                  <div className="flex justify-between">
+                    <div className="h-4 bg-[#f1f5f9] rounded w-36" />
+                    <div className="h-4 bg-[#f1f5f9] rounded w-24" />
+                  </div>
+                  <div className="h-3.5 bg-[#f1f5f9] rounded w-3/4" />
+                  <div className="h-10 bg-[#f1f5f9] rounded-lg w-full" />
+                </div>
+              ))}
+            </div>
+          ) : filteredOrders.length === 0 ? (
+            <div className="py-12 px-4 text-center text-[13.5px] text-[#94a3b8]">
+              Không có đơn hàng nào khớp với bộ lọc hiện tại
+            </div>
+          ) : (
+            <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#f8fafc]/60">
+              {filteredOrders.map((order) => {
+                const isDueUnreturned = Boolean(
+                  !order.traHang && order.ngayHen && order.ngayHen <= today
+                );
+                const preReturnedCode = extractPreReturnedCode(order.ghiChu);
+                const productCodes = formatProductCodes(order.maHang);
+
+                const cardStyle = isDueUnreturned
+                  ? 'bg-[#fef2f2] border-[#fecdd3]'
+                  : order.traHang
+                  ? 'bg-[#f8fafc] border-[#e2e8f0]'
+                  : 'bg-white border-[#e2e8f0]';
+
+                return (
+                  <article
+                    key={order.id}
+                    className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${cardStyle}`}
+                  >
+                    {/* Top Row: Customer + Amount + Quick Edit/Delete */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-[14.5px] font-bold text-[#0f172a] leading-snug">
+                            {order.khachHang}
+                          </h3>
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                              order.loaiDon === 'Lấy quầy'
+                                ? 'bg-[#f3e8ff] text-[#7e22ce]'
+                                : 'bg-[#eff6ff] text-[#2563eb]'
+                            }`}
+                          >
+                            {order.loaiDon}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#64748b] flex-wrap">
+                          <span className="font-mono-code">{order.maDon || '—'}</span>
+                          <span>·</span>
+                          <span className="tabular-nums">{formatDateVN(order.ngayLap)}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-1 shrink-0">
+                        <div className="text-right mr-1">
+                          <div className="text-[15px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+                            {formatVND(order.tongTien)}
+                          </div>
+                          <div className="text-[11px] font-medium text-[#64748b] tabular-nums mt-0.5">
+                            SL: {order.soLuong}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onEditOrder(order)}
+                          aria-label="Chỉnh sửa đơn hàng"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!deleteUnlocked}
+                          onClick={() => onDeleteOrder(order)}
+                          aria-label="Xóa đơn hàng"
+                          className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg ${
+                            deleteUnlocked
+                              ? 'text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer'
+                              : 'text-[#cbd5e1] cursor-not-allowed'
+                          }`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Details Grid */}
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] pt-2 border-t border-black/[0.05]">
+                      <div className="col-span-2 flex items-baseline gap-1.5">
+                        <span className="text-[#64748b] shrink-0">Mã hàng:</span>
+                        <span className="font-semibold text-[#1e293b] break-words">
+                          {productCodes}
+                        </span>
+                      </div>
+
+                      <div className="truncate">
+                        <span className="text-[#64748b]">NV: </span>
+                        <span className="font-medium text-[#334155]">
+                          {order.nhanVien || '—'}
+                        </span>
+                      </div>
+
+                      <div className="text-right tabular-nums">
+                        <span className="text-[#64748b]">Hẹn: </span>
+                        <span
+                          className={`font-semibold ${
+                            isDueUnreturned ? 'text-[#dc2626]' : 'text-[#334155]'
+                          }`}
+                        >
+                          {formatDateVN(order.ngayHen)}
+                        </span>
+                      </div>
+
+                      {(order.ngayNhanHang || order.ngayTra) && (
+                        <>
+                          <div className="tabular-nums text-[11.5px] text-[#64748b]">
+                            Nhận hàng: <span className="text-[#334155] font-medium">{formatDateVN(order.ngayNhanHang)}</span>
+                          </div>
+                          <div className="text-right tabular-nums text-[11.5px] text-[#64748b]">
+                            Ngày trả: <span className="text-[#334155] font-medium">{formatDateVN(order.ngayTra)}</span>
+                          </div>
+                        </>
+                      )}
+
+                      {(preReturnedCode || order.ghiChu) && (
+                        <div className="col-span-2 flex flex-wrap items-center gap-2 pt-0.5 text-[12px]">
+                          {preReturnedCode && (
+                            <span className="font-semibold text-[#ea580c]">
+                              Trả trước: {preReturnedCode}
+                            </span>
+                          )}
+                          {order.ghiChu && (
+                            <span className="text-[#64748b] break-words">
+                              {order.ghiChu}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bottom Touch Action Buttons (min-h 42px for thumb ergonomics) */}
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onToggleHasGoods(order)}
+                        className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[10px] px-3 py-2 text-[12.5px] font-semibold transition-all active:scale-[0.98] cursor-pointer ${
+                          order.daCoHang
+                            ? 'bg-[#10b981] text-white shadow-xs'
+                            : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
+                        }`}
+                      >
+                        {order.daCoHang ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>Đã có</span>
+                          </>
+                        ) : (
+                          <>
+                            <Clock className="w-4 h-4 shrink-0" />
+                            <span>Chờ hàng</span>
+                          </>
+                        )}
+                      </button>
+
+                      {order.traHang ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleReturned(order)}
+                          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-[#e11d48] px-3 py-2 text-[12.5px] font-semibold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+                        >
+                          <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+                          <span>Đã trả</span>
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onToggleReturned(order)}
+                            className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[10px] border border-[#e2e8f0] bg-white px-2.5 py-2 text-[12px] font-semibold text-[#475569] active:bg-[#f1f5f9] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <X className="w-3.5 h-3.5 shrink-0" />
+                            <span>Chưa trả</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPartialReturn(order)}
+                            className="min-h-[42px] inline-flex items-center justify-center rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-[12px] font-semibold text-[#c2410c] active:bg-[#ffedd5] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Trả 1 phần
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Full 16-Column Table View (>= xl) */}
+        <div className="hidden xl:block overflow-x-auto">
+          <table className="w-full min-w-[1460px] text-left border-collapse">
+            <thead>
+              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
+                <th className="py-3 pl-5 pr-2.5 whitespace-nowrap">Ngày lập</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Mã đơn</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Khách hàng</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Loại</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Mã hàng</th>
+                <th className="py-3 px-2 text-center whitespace-nowrap">SL</th>
+                <th className="py-3 px-2.5 text-right whitespace-nowrap">Tổng tiền</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Nhân viên</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Ngày hẹn</th>
+                <th className="py-3 px-2.5 text-center whitespace-nowrap">Có hàng</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Ngày nhận</th>
+                <th className="py-3 px-2.5 text-center whitespace-nowrap">Trả hàng</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Trả trước</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Ngày trả</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Ghi chú</th>
+                <th className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#eef2f6] text-[12.5px]">
+              {isLoading ? (
+                Array.from({ length: 6 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td colSpan={16} className="py-4 px-5">
+                      <div className="h-5 bg-[#f1f5f9] rounded w-full" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredOrders.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={16}
+                    className="py-14 px-6 text-center text-[13.5px] text-[#94a3b8]"
+                  >
+                    Không có đơn hàng nào khớp với bộ lọc hiện tại
+                  </td>
+                </tr>
+              ) : (
+                filteredOrders.map((order) => {
+                  const isDueUnreturned = Boolean(
+                    !order.traHang && order.ngayHen && order.ngayHen <= today
+                  );
+                  const preReturnedCode = extractPreReturnedCode(order.ghiChu);
+                  const productCodes = formatProductCodes(order.maHang);
+
+                  const rowBgClass = isDueUnreturned
+                    ? 'bg-[#fef2f2] hover:bg-[#fee2e2]/70'
+                    : order.traHang
+                    ? 'bg-[#f8fafc] hover:bg-[#f1f5f9]/80'
+                    : 'bg-white hover:bg-[#f8fafc]';
+
+                  return (
+                    <tr key={order.id} className={`${rowBgClass} transition-colors`}>
+                      <td className="py-3 pl-5 pr-2.5 text-[#475569] tabular-nums whitespace-nowrap">
+                        {formatDateVN(order.ngayLap)}
+                      </td>
+                      <td className="py-3 px-2.5 font-mono-code text-[11.5px] text-[#475569] whitespace-nowrap">
+                        {order.maDon || '—'}
+                      </td>
+                      <td className="py-3 px-2.5 font-semibold text-[#0f172a] max-w-[140px] leading-snug">
+                        {order.khachHang}
+                      </td>
+                      <td className="py-3 px-2.5 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            order.loaiDon === 'Lấy quầy'
+                              ? 'bg-[#f3e8ff] text-[#7e22ce]'
+                              : 'bg-[#eff6ff] text-[#2563eb]'
+                          }`}
+                        >
+                          {order.loaiDon}
+                        </span>
+                      </td>
+                      <td
+                        className="py-3 px-2.5 text-[#334155] max-w-[145px] truncate"
+                        title={productCodes}
+                      >
+                        {productCodes}
+                      </td>
+                      <td className="py-3 px-2 text-center font-medium text-[#334155] tabular-nums">
+                        {order.soLuong}
+                      </td>
+                      <td className="py-3 px-2.5 text-right font-bold text-[#0f172a] tabular-nums whitespace-nowrap">
+                        {formatVND(order.tongTien)}
+                      </td>
+                      <td className="py-3 px-2.5 text-[#334155] whitespace-nowrap">
+                        {order.nhanVien || '—'}
+                      </td>
+                      <td className="py-3 px-2.5 text-[#475569] tabular-nums whitespace-nowrap">
+                        {formatDateVN(order.ngayHen)}
+                      </td>
+                      <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onToggleHasGoods(order)}
+                          className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] font-semibold transition-all cursor-pointer ${
+                            order.daCoHang
+                              ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
+                              : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
+                          }`}
+                        >
+                          {order.daCoHang ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Đã có</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>Chờ</span>
+                            </>
+                          )}
+                        </button>
+                      </td>
+                      <td className="py-3 px-2.5 text-[#475569] tabular-nums whitespace-nowrap">
+                        {formatDateVN(order.ngayNhanHang)}
+                      </td>
+                      <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                        {order.traHang ? (
+                          <button
+                            type="button"
+                            onClick={() => onToggleReturned(order)}
+                            className="inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] hover:bg-[#be123c] px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
+                            <span>Đã trả</span>
+                          </button>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onToggleReturned(order)}
+                              className="inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#e2e8f0]/70 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#475569] transition-colors cursor-pointer"
+                            >
+                              <X className="w-3 h-3 shrink-0" />
+                              <span>Chưa trả</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onPartialReturn(order)}
+                              className="inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] hover:bg-[#ffedd5] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#c2410c] transition-colors cursor-pointer"
+                            >
+                              Trả 1 phần
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2.5 whitespace-nowrap">
+                        {preReturnedCode ? (
+                          <span className="font-semibold text-[#ea580c] text-[12px]">
+                            {preReturnedCode}
+                          </span>
+                        ) : (
+                          <span className="text-[#ea580c] font-semibold">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-2.5 text-[#475569] tabular-nums whitespace-nowrap">
+                        {formatDateVN(order.ngayTra)}
+                      </td>
+                      <td
+                        className="py-3 px-2.5 text-[#475569] max-w-[140px] truncate"
+                        title={order.ghiChu || ''}
+                      >
+                        {order.ghiChu || '—'}
+                      </td>
+                      <td className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onEditOrder(order)}
+                            title="Chỉnh sửa đơn hàng"
+                            className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!deleteUnlocked}
+                            onClick={() => onDeleteOrder(order)}
+                            title={
+                              deleteUnlocked
+                                ? 'Xóa đơn hàng'
+                                : 'Mở khóa quyền chủ sở hữu để xóa'
+                            }
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              deleteUnlocked
+                                ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
+                                : 'text-[#cbd5e1] cursor-not-allowed'
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+};

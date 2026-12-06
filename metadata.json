@@ -1,0 +1,6 @@
+{
+  "name": "Quản Lý Đơn Đặt Hàng",
+  "description": "Ứng dụng nhập liệu và theo dõi trạng thái đơn đặt hàng kết nối trực tiếp với Google Sheets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
