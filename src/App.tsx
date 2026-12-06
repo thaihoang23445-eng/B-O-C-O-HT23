@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -31,6 +31,7 @@ import {
 } from './components/PWAInstallButton';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
+const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
 
 interface ToastState {
   type: 'success' | 'error';
@@ -54,15 +55,42 @@ function saveOverrides(map: Record<string, OrderLocalOverride>) {
   }
 }
 
+function loadCachedOrders(): OrderRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ORDERS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedOrders(orders: OrderRecord[]) {
+  try {
+    localStorage.setItem(LOCAL_ORDERS_CACHE_KEY, JSON.stringify(orders));
+  } catch {
+    // ignore storage quota issues
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
 
-  // Orders state
-  const [rawOrders, setRawOrders] = useState<OrderRecord[]>([]);
+  // Hydrate immediately from localStorage cache so the UI renders instantly without blocking on loading
+  const [rawOrders, setRawOrders] = useState<OrderRecord[]>(() => loadCachedOrders());
   const [overrides, setOverrides] = useState<Record<string, OrderLocalOverride>>(loadOverrides);
-  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
+  const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(
+    () => loadCachedOrders().length === 0
+  );
+  const [isSyncingOrders, setIsSyncingOrders] = useState(false);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
+
+  const hasDataRef = useRef(rawOrders.length > 0);
+  useEffect(() => {
+    hasDataRef.current = rawOrders.length > 0;
+  }, [rawOrders.length]);
 
   // Modals
   const [partialReturnTarget, setPartialReturnTarget] = useState<OrderRecord | null>(null);
@@ -82,24 +110,35 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const loadOrders = useCallback(async () => {
-    setIsLoadingOrders(true);
+  const loadOrders = useCallback(async (options?: { background?: boolean }) => {
+    const isBackground = options?.background ?? hasDataRef.current;
+
+    if (!isBackground && !hasDataRef.current) {
+      setIsLoadingOrders(true);
+    }
+    setIsSyncingOrders(true);
     setOrdersError(null);
+
     try {
       const { orders } = await fetchOrdersFromSheet();
       setRawOrders(orders);
+      saveCachedOrders(orders);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Không thể kết nối Google Sheets.';
-      setOrdersError(msg);
+      // Keep cached orders visible cleanly during silent background refresh failures
+      if (!hasDataRef.current || !isBackground) {
+        setOrdersError(msg);
+      }
     } finally {
       setIsLoadingOrders(false);
+      setIsSyncingOrders(false);
     }
   }, []);
 
-  // Automatically fetch GET [URL]?sheet=ĐẶT HÀNG on app open
+  // Silently sync latest Google Sheets data in the background on app open
   useEffect(() => {
-    loadOrders();
+    loadOrders({ background: hasDataRef.current });
   }, [loadOrders]);
 
   // Merge Google Sheets rows with any local status toggles / edits / deletions
@@ -143,7 +182,7 @@ export default function App() {
     try {
       const maxStt = rawOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
       await saveOrderToSheet(values, maxStt + 1);
-      await loadOrders();
+      await loadOrders({ background: true });
       showToast('success', `Đã lưu đơn hàng của ${values.khachHang.trim()} lên Google Sheets.`);
       return true;
     } catch (err) {
@@ -239,12 +278,12 @@ export default function App() {
 
             <button
               type="button"
-              onClick={loadOrders}
-              disabled={isLoadingOrders}
+              onClick={() => loadOrders({ background: false })}
+              disabled={isSyncingOrders}
               aria-label="Tải lại dữ liệu"
               className="md:hidden min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 ${isLoadingOrders ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${isSyncingOrders ? 'animate-spin' : ''}`} />
             </button>
 
             <nav
@@ -292,7 +331,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={loadOrders}
+              onClick={() => loadOrders({ background: false })}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[12px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -310,7 +349,7 @@ export default function App() {
               isLoading={isLoadingOrders}
               isSaving={isSavingOrder}
               onSaveOrder={handleSaveOrder}
-              onRefresh={loadOrders}
+              onRefresh={() => loadOrders({ background: false })}
               onEditOrder={(order) => setEditTarget(order)}
               onDeleteOrder={(order) => setDeleteTarget(order)}
             />
