@@ -806,19 +806,19 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={placeholder}
-          className="w-full h-[38px] rounded-xl border border-[#e2e8f0] bg-white pl-9 pr-3 text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+          className="w-full h-[38px] rounded-xl border border-[#e2e8f0] bg-white pl-9 pr-3 text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
         />
       </div>
 
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        <span className="inline-flex items-center gap-1 text-[13.5px] font-medium text-[#64748b] mr-1 shrink-0">
+        <span className="inline-flex items-center gap-1 text-[11.5px] md:text-[13.5px] font-medium text-[#64748b] mr-1 shrink-0">
           <Filter className="w-3.5 h-3.5" />
           <span>Nhân viên:</span>
         </span>
         <button
           type="button"
           onClick={() => setSelectedStaff(null)}
-          className={`px-3 py-1.5 rounded-full text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`px-3 py-1.5 rounded-full text-[11.5px] md:text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             selectedStaff === null
               ? 'bg-[#243b70] text-white shadow-xs'
               : 'bg-white border border-[#e2e8f0] text-[#475569] hover:border-[#cbd5e1]'
@@ -833,7 +833,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               key={p.name}
               type="button"
               onClick={() => toggleStaffFilter(p.name)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] md:text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-[#243b70] text-white border border-[#243b70]'
                   : 'bg-white border border-[#e2e8f0] text-[#334155] hover:border-[#cbd5e1]'
@@ -863,16 +863,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Thưởng Combo theo nhân viên
                   </h2>
-                  <p className="text-[13.5px] text-[#64748b]">
+                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-[14.5px] tabular-nums">
+              <div className="flex items-center gap-4 text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
                   Tổng combo:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
@@ -910,11 +910,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: row.dot }}
                         />
-                        <span className="text-[15px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
                           {row.name}
                         </span>
                       </div>
-                      <span className="sm:hidden text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="sm:hidden text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
                         {formatVND(row.reward)}
                       </span>
                     </div>
@@ -927,8 +927,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </div>
 
                     <div className="hidden sm:flex items-center justify-end gap-3 w-[165px] shrink-0 tabular-nums">
-                      <span className="text-[13.5px] text-[#64748b]">{row.combos} combo</span>
-                      <span className="text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
+                      <span className="text-[11.5px] md:text-[13.5px] text-[#64748b]">{row.combos} combo</span>
+                      <span className="text-[13px] md:text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
                         {formatVND(row.reward)}
                       </span>
                     </div>
@@ -947,11 +947,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
                   Danh sách hoá đơn đạt thưởng Combo
                 </h3>
               </div>
-              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
                 {filteredCombo.length} bản ghi
               </span>
             </div>
@@ -959,7 +959,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1180px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     <th className="py-3 pl-5 pr-3">Hoá đơn</th>
                     <th className="py-3 px-3">Khách hàng</th>
                     <th className="py-3 px-3">10K</th>
@@ -971,7 +971,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
                   {filteredCombo.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-12 text-center text-[#64748b]">
@@ -981,26 +981,26 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   ) : (
                     filteredCombo.map((row) => (
                       <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                        <td className="py-3 pl-5 pr-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                        <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                           {row.hoaDon}
                         </td>
                         <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
                           {row.khachHang}
                         </td>
-                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                        <td className="py-3 px-3 text-[12px] md:text-[14px] text-[#334155]">
                           {row.sp10K || <span className="text-[#94a3b8]">—</span>}
                         </td>
-                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                        <td className="py-3 px-3 text-[12px] md:text-[14px] text-[#334155]">
                           {row.sp14K || <span className="text-[#94a3b8]">—</span>}
                         </td>
-                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                        <td className="py-3 px-3 text-[12px] md:text-[14px] text-[#334155]">
                           {row.sp18K || <span className="text-[#94a3b8]">—</span>}
                         </td>
-                        <td className="py-3 px-3 text-[14px] text-[#334155]">
+                        <td className="py-3 px-3 text-[12px] md:text-[14px] text-[#334155]">
                           {row.charm24K || <span className="text-[#94a3b8]">—</span>}
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <span className="inline-flex items-center justify-center min-w-[26px] rounded-md bg-[#dcfce7] px-2 py-0.5 text-[13.5px] font-bold text-[#15803d] tabular-nums">
+                          <span className="inline-flex items-center justify-center min-w-[26px] rounded-md bg-[#dcfce7] px-2 py-0.5 text-[11.5px] md:text-[13.5px] font-bold text-[#15803d] tabular-nums">
                             {row.slCombo}
                           </span>
                         </td>
@@ -1054,16 +1054,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Thưởng Bill theo nhân viên
                   </h2>
-                  <p className="text-[13.5px] text-[#64748b]">
+                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-[14.5px] tabular-nums">
+              <div className="flex items-center gap-4 text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
                   Tổng bill:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
@@ -1101,11 +1101,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: row.dot }}
                         />
-                        <span className="text-[15px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
                           {row.name}
                         </span>
                       </div>
-                      <span className="sm:hidden text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="sm:hidden text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
                         {formatVND(row.reward)}
                       </span>
                     </div>
@@ -1117,7 +1117,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       />
                     </div>
 
-                    <div className="hidden sm:flex items-center justify-end gap-2.5 w-[265px] shrink-0 tabular-nums text-[13.5px] text-[#64748b]">
+                    <div className="hidden sm:flex items-center justify-end gap-2.5 w-[265px] shrink-0 tabular-nums text-[11.5px] md:text-[13.5px] text-[#64748b]">
                       <span>
                         15-25: <strong className="text-[#0f172a]">{row.c15to25}</strong>
                       </span>
@@ -1129,7 +1129,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       <span>
                         Tổng: <strong className="text-[#0f172a]">{row.total}</strong>
                       </span>
-                      <span className="text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
+                      <span className="text-[13px] md:text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
                         {formatVND(row.reward)}
                       </span>
                     </div>
@@ -1148,11 +1148,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
                   Danh sách hoá đơn đạt thưởng Bill
                 </h3>
               </div>
-              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
                 {filteredBill.length} bản ghi
               </span>
             </div>
@@ -1160,7 +1160,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1040px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     <th className="py-3 pl-5 pr-3">Hoá đơn</th>
                     <th className="py-3 px-3">Mã hàng</th>
                     <th className="py-3 px-3">Phân loại bill</th>
@@ -1169,7 +1169,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
                   {filteredBill.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-[#64748b]">
@@ -1181,13 +1181,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       const isOver25 = row.giaTriBill >= 25_000_000;
                       return (
                         <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                          <td className="py-3 pl-5 pr-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                          <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                             {row.hoaDon}
                           </td>
-                          <td className="py-3 px-3 text-[14px] text-[#334155]">{row.maHang}</td>
+                          <td className="py-3 px-3 text-[12px] md:text-[14px] text-[#334155]">{row.maHang}</td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[13px] font-bold ${
+                              className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[11px] md:text-[13px] font-bold ${
                                 isOver25
                                   ? 'bg-[#dcfce7] text-[#15803d]'
                                   : 'bg-[#dbeafe] text-[#1d4ed8]'
@@ -1250,16 +1250,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Doanh số VNTT & TTP theo nhân viên
                   </h2>
-                  <p className="text-[13.5px] text-[#64748b]">
+                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-[14.5px] tabular-nums">
+              <div className="flex items-center gap-4 text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
                   Tổng đơn:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
@@ -1296,11 +1296,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: row.dot }}
                         />
-                        <span className="text-[15px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
                           {row.name}
                         </span>
                       </div>
-                      <span className="sm:hidden text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="sm:hidden text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
                         {formatVND(row.revenue)}
                       </span>
                     </div>
@@ -1313,8 +1313,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </div>
 
                     <div className="hidden sm:flex items-center justify-end gap-3 w-[180px] shrink-0 tabular-nums">
-                      <span className="text-[13.5px] text-[#64748b]">{row.orders} đơn</span>
-                      <span className="text-[15px] font-extrabold text-[#0f172a] w-[108px] text-right">
+                      <span className="text-[11.5px] md:text-[13.5px] text-[#64748b]">{row.orders} đơn</span>
+                      <span className="text-[13px] md:text-[15px] font-extrabold text-[#0f172a] w-[108px] text-right">
                         {formatVND(row.revenue)}
                       </span>
                     </div>
@@ -1333,11 +1333,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
                   Danh sách hoá đơn VNTT & TTP
                 </h3>
               </div>
-              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
                 {filteredVntt.length} bản ghi
               </span>
             </div>
@@ -1345,7 +1345,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1120px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     <th className="py-3 pl-5 pr-3">Hoá đơn</th>
                     <th className="py-3 px-3">Mã hàng</th>
                     <th className="py-3 px-3">Khách hàng</th>
@@ -1356,7 +1356,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
                   {filteredVntt.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-12 text-center text-[#64748b]">
@@ -1366,10 +1366,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   ) : (
                     filteredVntt.map((row) => (
                       <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                        <td className="py-3 pl-5 pr-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                        <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                           {row.hoaDon}
                         </td>
-                        <td className="py-3 px-3 text-[14px] text-[#334155]">{row.maHang}</td>
+                        <td className="py-3 px-3 text-[12px] md:text-[14px] text-[#334155]">{row.maHang}</td>
                         <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
                           {row.khachHang}
                         </td>
@@ -1378,7 +1378,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                             {row.phanLoai.map((cat) => (
                               <span
                                 key={cat}
-                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[12.5px] font-bold ${
+                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] md:text-[12.5px] font-bold ${
                                   cat === 'TTP'
                                     ? 'bg-[#fef3c7] text-[#b45309]'
                                     : cat === 'LN'
@@ -1445,8 +1445,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <ClipboardCheck className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-[16.5px] font-bold text-[#0f172a]">Nhập liệu Báo cáo KPI</h2>
-                <p className="text-[13.5px] text-[#64748b]">
+                <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">Nhập liệu Báo cáo KPI</h2>
+                <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
                   Chọn hạng mục KPI, nhân viên hoặc nhập trực tiếp vào bảng bên dưới
                 </p>
               </div>
@@ -1457,13 +1457,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
             >
               <div>
-                <label className="block text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
                   Hạng mục KPI
                 </label>
                 <select
                   value={kpiSelectedRowIdx}
                   onChange={(e) => setKpiSelectedRowIdx(Number(e.target.value))}
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                 >
                   {kpiSelectableRows.map((item, idx) => (
                     <option key={`${item.rowIndex}-${idx}`} value={idx}>
@@ -1474,13 +1474,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
                   Nhân viên
                 </label>
                 <select
                   value={kpiSelectedStaffIdx}
                   onChange={(e) => setKpiSelectedStaffIdx(Number(e.target.value))}
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                 >
                   {kpiStaffNames.map((st, idx) => (
                     <option key={st} value={idx}>
@@ -1491,7 +1491,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
                   Nội dung / Link báo cáo
                 </label>
                 {selectedKpiRow?.type === 'drive_per_staff' &&
@@ -1500,7 +1500,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     href={selectedKpiRow.links[kpiSelectedStaffIdx]}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[12.5px] md:text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span>
                       {selectedKpiRow.values[kpiSelectedStaffIdx] ||
@@ -1513,7 +1513,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     href={selectedKpiRow.links[0]}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[12.5px] md:text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span>{selectedKpiRow.values[0] || 'LIVESTREAM'}</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -1525,14 +1525,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={kpiDraftValue}
                     onChange={(e) => setKpiDraftValue(e.target.value)}
                     placeholder="Nhập nội dung hoặc dán link báo cáo..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 )}
               </div>
 
               <button
                 type="submit"
-                className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Check className="w-4 h-4" />
                 <span>Cập nhật KPI</span>
@@ -1543,14 +1543,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="px-5 py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-[16px] font-bold text-[#0f172a]">
+                <h3 className="text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
                   Bảng nhập liệu KPI theo nhân viên
                 </h3>
-                <p className="text-[13.5px] text-[#64748b] mt-0.5">
+                <p className="text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
                   Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive)
                 </p>
               </div>
-              <span className="text-[13.5px] font-medium text-[#64748b]">
+              <span className="text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
                 Chỉnh sửa trực tiếp trên từng ô để lưu
               </span>
             </div>
@@ -1558,7 +1558,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1120px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     <th className="py-3 pl-5 pr-2 w-[54px]">STT</th>
                     <th className="py-3 px-3 w-[340px]">KPI công việc</th>
                     {kpiStaffNames.map((shortName) => (
@@ -1568,7 +1568,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[14px]">
+                <tbody className="divide-y divide-[#f1f5f9] text-[12px] md:text-[14px]">
                   {bonusData.kpiRows.map((item, rowIdx) => {
                     if (item.type === 'section_header') {
                       return (
@@ -1600,7 +1600,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                               href={url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[14px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                              className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[12px] md:text-[14px] inline-flex items-center justify-center gap-1.5 transition-colors"
                             >
                               <span>{textLabel}</span>
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -1626,7 +1626,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                                   href={url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[13.5px] inline-flex items-center justify-center gap-1.5 px-2 transition-colors whitespace-nowrap"
+                                  className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[11.5px] md:text-[13.5px] inline-flex items-center justify-center gap-1.5 px-2 transition-colors whitespace-nowrap"
                                 >
                                   <span>{label}</span>
                                   <ExternalLink className="w-3 h-3 shrink-0" />
@@ -1654,7 +1654,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                                   handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
                                 }
                                 placeholder="Nhập..."
-                                className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                                className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] md:text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                               />
                             </td>
                           );
@@ -1679,10 +1679,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <Gift className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Nhập phiếu Voucher Sinh Nhật
                   </h2>
-                  <p className="text-[13.5px] text-[#64748b]">
+                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
                   </p>
                 </div>
@@ -1698,7 +1698,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     setVThanhTien('');
                     setVNhanVien('');
                   }}
-                  className="text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  className="text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
                 >
                   Hủy sửa
                 </button>
@@ -1708,29 +1708,29 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <form onSubmit={handleSaveVoucherForm} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Cửa hàng
                   </label>
                   <input
                     type="text"
                     value="HT23"
                     readOnly
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[15px] font-semibold text-[#475569] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[13px] md:text-[15px] font-semibold text-[#475569] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Ngày
                   </label>
                   <input
                     type="date"
                     value={vNgay}
                     onChange={(e) => setVNgay(e.target.value)}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Số HĐ
                   </label>
                   <input
@@ -1739,11 +1739,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={vSoHd}
                     onChange={(e) => setVSoHd(e.target.value)}
                     placeholder="Nhập số hoá đơn..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Tên KH
                   </label>
                   <input
@@ -1751,14 +1751,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={vTenKh}
                     onChange={(e) => setVTenKh(e.target.value)}
                     placeholder="Nhập tên khách hàng..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Sản phẩm
                   </label>
                   <input
@@ -1766,11 +1766,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={vSanPham}
                     onChange={(e) => setVSanPham(e.target.value)}
                     placeholder="Nhập mã / tên sản phẩm..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Thành tiền
                   </label>
                   <input
@@ -1779,17 +1779,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={vThanhTien}
                     onChange={(e) => setVThanhTien(formatVndInput(e.target.value))}
                     placeholder="Nhập thành tiền..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Nhân viên
                   </label>
                   <select
                     value={vNhanVien}
                     onChange={(e) => setVNhanVien(e.target.value)}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     <option value="">Chọn nhân viên...</option>
                     {BONUS_STAFF_LIST.map((st) => (
@@ -1802,7 +1802,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingInline}
-                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{editingVoucherId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
@@ -1817,24 +1817,24 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
                   Danh sách phiếu Voucher SN đã nhập
                 </h3>
               </div>
-              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
                 {filteredVoucherSn.length} bản ghi
               </span>
             </div>
 
             {filteredVoucherSn.length === 0 ? (
-              <div className="py-16 px-4 text-center text-[15px] text-[#64748b]">
+              <div className="py-16 px-4 text-center text-[13px] md:text-[15px] text-[#64748b]">
                 Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1000px] text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                       <th className="py-3 pl-5 pr-3">Cửa hàng</th>
                       <th className="py-3 px-3">Ngày</th>
                       <th className="py-3 px-3">Số HĐ</th>
@@ -1845,7 +1845,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                  <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
                     {filteredVoucherSn.map((row) => (
                       <tr key={row.id} className="hover:bg-[#f8fafc]/80">
                         <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
@@ -1854,7 +1854,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         <td className="py-3 px-3 tabular-nums text-[#334155]">
                           {formatDateVN(row.ngay)}
                         </td>
-                        <td className="py-3 px-3 font-mono-code text-[14px] text-[#334155]">
+                        <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155]">
                           {row.soHd}
                         </td>
                         <td className="py-3 px-3 font-semibold text-[#0f172a]">{row.tenKh}</td>
@@ -1913,10 +1913,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <RefreshCw className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Nhập phiếu Thu Cũ Đổi Mới
                   </h2>
-                  <p className="text-[13.5px] text-[#64748b]">
+                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
                   </p>
                 </div>
@@ -1932,7 +1932,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     setTThanhTien('');
                     setTNhanVien('');
                   }}
-                  className="text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  className="text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
                 >
                   Hủy sửa
                 </button>
@@ -1942,18 +1942,18 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <form onSubmit={handleSaveThuCuForm} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Cửa hàng
                   </label>
                   <input
                     type="text"
                     value="HT23"
                     readOnly
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[15px] font-semibold text-[#475569] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[13px] md:text-[15px] font-semibold text-[#475569] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Hoá đơn đổi
                   </label>
                   <input
@@ -1962,11 +1962,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={tHoaDonDoi}
                     onChange={(e) => setTHoaDonDoi(e.target.value)}
                     placeholder="Nhập số hoá đơn đổi..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Khách hàng
                   </label>
                   <input
@@ -1974,11 +1974,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={tKhachHang}
                     onChange={(e) => setTKhachHang(e.target.value)}
                     placeholder="Nhập tên khách hàng..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Sản phẩm mới
                   </label>
                   <input
@@ -1986,14 +1986,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={tSanPhamMoi}
                     onChange={(e) => setTSanPhamMoi(e.target.value)}
                     placeholder="Nhập mã / tên sản phẩm mới..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_2fr] gap-3 items-end">
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Thành tiền
                   </label>
                   <input
@@ -2002,17 +2002,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     value={tThanhTien}
                     onChange={(e) => setTThanhTien(formatVndInput(e.target.value))}
                     placeholder="Nhập thành tiền..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Nhân viên
                   </label>
                   <select
                     value={tNhanVien}
                     onChange={(e) => setTNhanVien(e.target.value)}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     <option value="">Chọn nhân viên...</option>
                     {BONUS_STAFF_LIST.map((st) => (
@@ -2025,7 +2025,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingInline}
-                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{editingThuCuId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
@@ -2040,11 +2040,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[15.5px] font-bold text-[#0f172a]">
+                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
                   Danh sách phiếu Thu cũ mới đã nhập
                 </h3>
               </div>
-              <span className="text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
                 {filteredThuCu.length} bản ghi
               </span>
             </div>
@@ -2052,7 +2052,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[980px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     <th className="py-3 pl-5 pr-3">Cửa hàng</th>
                     <th className="py-3 px-3">Hoá đơn đổi</th>
                     <th className="py-3 px-3">Khách hàng</th>
@@ -2062,7 +2062,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[14.5px]">
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
                   {filteredThuCu.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-[#64748b]">
@@ -2075,7 +2075,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
                           {row.cuaHang}
                         </td>
-                        <td className="py-3 px-3 font-mono-code text-[14px] text-[#334155] whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                           {row.hoaDonDoi}
                         </td>
                         <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
@@ -2134,11 +2134,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           onClick={() => setModalMode(null)}
         >
           <div
-            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#e2e8f0] shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            className="w-full sm:max-w-lg max-h-[90vh] flex flex-col bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#e2e8f0] shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#e2e8f0]">
-              <h3 className="text-[17.5px] font-bold text-[#0f172a]">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-[#cbd5e1]" />
+            </div>
+
+            <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-[#e2e8f0] shrink-0">
+              <h3 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                 {editingRecordId ? 'Chỉnh sửa bản ghi' : 'Thêm mới'}{' '}
                 {modalMode === 'combo'
                   ? 'Thưởng Combo'
@@ -2155,12 +2159,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmitModal} className="p-5 space-y-3.5">
+            <form onSubmit={handleSubmitModal} className="p-5 space-y-3.5 overflow-y-auto">
               {modalMode === 'combo' && (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Số hoá đơn *
                       </label>
                       <input
@@ -2169,11 +2173,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={cHoaDon}
                         onChange={(e) => setCHoaDon(e.target.value)}
                         placeholder="261206-HT23-..."
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Khách hàng *
                       </label>
                       <input
@@ -2182,13 +2186,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={cKhachHang}
                         onChange={(e) => setCKhachHang(e.target.value)}
                         placeholder="Họ tên khách hàng"
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Mã SP 10K
                       </label>
                       <input
@@ -2196,11 +2200,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={c10K}
                         onChange={(e) => setC10K(e.target.value)}
                         placeholder="VD: BT500, CHOTBTHOA"
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Mã SP 14K
                       </label>
                       <input
@@ -2208,35 +2212,35 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={c14K}
                         onChange={(e) => setC14K(e.target.value)}
                         placeholder="VD: NC345KCM"
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Mã SP 18K
                       </label>
                       <input
                         type="text"
                         value={c18K}
                         onChange={(e) => setC18K(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Charm 24K
                       </label>
                       <input
                         type="text"
                         value={cCharm24K}
                         onChange={(e) => setCCharm24K(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         SL Combo
                       </label>
                       <input
@@ -2244,11 +2248,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         min={1}
                         value={cSlCombo}
                         onChange={(e) => setCSlCombo(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Tiền thưởng (VND)
                       </label>
                       <input
@@ -2256,17 +2260,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         inputMode="numeric"
                         value={cThuong}
                         onChange={(e) => setCThuong(formatVndInput(e.target.value))}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Nhân viên
                       </label>
                       <select
                         value={cNhanVien}
                         onChange={(e) => setCNhanVien(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[12.5px] md:text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
                         {BONUS_STAFF_LIST.map((st) => (
                           <option key={st} value={st}>
@@ -2283,7 +2287,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Số hoá đơn *
                       </label>
                       <input
@@ -2292,17 +2296,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={bHoaDon}
                         onChange={(e) => setBHoaDon(e.target.value)}
                         placeholder="261206-HT23-..."
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Nhân viên
                       </label>
                       <select
                         value={bNhanVien}
                         onChange={(e) => setBNhanVien(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
                         {BONUS_STAFF_LIST.map((st) => (
                           <option key={st} value={st}>
@@ -2313,7 +2317,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                    <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                       Mã hàng
                     </label>
                     <input
@@ -2321,11 +2325,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       value={bMaHang}
                       onChange={(e) => setBMaHang(e.target.value)}
                       placeholder="VD: NC841W, NC841M"
-                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                    <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                       Giá trị Bill (VND) *
                     </label>
                     <input
@@ -2335,7 +2339,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       value={bGiaTri}
                       onChange={(e) => setBGiaTri(formatVndInput(e.target.value))}
                       placeholder="VD: 26.303.300"
-                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
                     />
                   </div>
                 </>
@@ -2345,7 +2349,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Số hoá đơn *
                       </label>
                       <input
@@ -2354,11 +2358,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={vnHoaDon}
                         onChange={(e) => setVnHoaDon(e.target.value)}
                         placeholder="261206-HT23-..."
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Khách hàng
                       </label>
                       <input
@@ -2366,13 +2370,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={vnKhachHang}
                         onChange={(e) => setVnKhachHang(e.target.value)}
                         placeholder="Họ tên khách hàng"
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Mã hàng
                       </label>
                       <input
@@ -2380,11 +2384,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         value={vnMaHang}
                         onChange={(e) => setVnMaHang(e.target.value)}
                         placeholder="VD: VNTT0.5C"
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Phân loại
                       </label>
                       <div className="flex items-center gap-2 h-[40px]">
@@ -2403,7 +2407,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                                     : [...prev, cat]
                                 )
                               }
-                              className={`px-3 py-1.5 rounded-lg text-[13.5px] font-bold border cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-lg text-[11.5px] md:text-[13.5px] font-bold border cursor-pointer ${
                                 active
                                   ? 'bg-[#243b70] text-white border-[#243b70]'
                                   : 'bg-[#f8fafc] text-[#475569] border-[#e2e8f0]'
@@ -2418,7 +2422,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   </div>
                   <div className="grid grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Số lượng
                       </label>
                       <input
@@ -2426,11 +2430,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         min={1}
                         value={vnSoLuong}
                         onChange={(e) => setVnSoLuong(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Thành tiền
                       </label>
                       <input
@@ -2438,17 +2442,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         inputMode="numeric"
                         value={vnThanhTien}
                         onChange={(e) => setVnThanhTien(formatVndInput(e.target.value))}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                         Nhân viên
                       </label>
                       <select
                         value={vnNhanVien}
                         onChange={(e) => setVnNhanVien(e.target.value)}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[12.5px] md:text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
                         {BONUS_STAFF_LIST.map((st) => (
                           <option key={st} value={st}>
@@ -2465,13 +2469,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setModalMode(null)}
-                  className="min-h-[40px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[15px] font-semibold text-[#475569] cursor-pointer"
+                  className="min-h-[40px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[13px] md:text-[15px] font-semibold text-[#475569] cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-5 text-[15px] font-semibold text-white cursor-pointer"
+                  className="min-h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-5 text-[13px] md:text-[15px] font-semibold text-white cursor-pointer"
                 >
                   {editingRecordId ? 'Cập nhật' : 'Lưu bản ghi'}
                 </button>

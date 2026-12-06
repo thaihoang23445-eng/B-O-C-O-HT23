@@ -11,6 +11,7 @@ import {
   Coins,
   FileText,
   Gift,
+  Home,
   Plus,
   Receipt,
   RefreshCw,
@@ -616,7 +617,7 @@ export default function App() {
   return (
     <div
       className={`min-h-screen bg-[#f8fafc] text-[#0f172a] ${
-        activeModule === 'orders' ? 'pb-24 md:pb-6' : 'pb-8'
+        activeModule === 'orders' ? 'pb-28 md:pb-6' : 'pb-20 md:pb-8'
       }`}
     >
       <div className="w-full px-2.5 sm:px-4 lg:px-5 pt-4 sm:pt-5">
@@ -628,17 +629,17 @@ export default function App() {
               onClick={() => setActiveModule('home')}
               aria-label="Quay lại trang bắt đầu"
               title="Về trang bắt đầu"
-              className="mt-0.5 sm:mt-0 min-h-[40px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
+              className="mt-0.5 sm:mt-0 min-h-[40px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Trang chủ</span>
             </button>
 
             <div className="min-w-0">
-              <p className="text-[12.5px] sm:text-[13px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
+              <p className="text-[11px] md:text-[13px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
                 {pageEyebrow}
               </p>
-              <h1 className="mt-0.5 sm:mt-1 text-[24px] sm:text-[30px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
+              <h1 className="mt-0.5 sm:mt-1 text-[18.5px] md:text-[30px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
                 {pageTitle}
                 {pageTitleAccent && (
                   <span className="text-[#243b70]"> {pageTitleAccent}</span>
@@ -667,7 +668,7 @@ export default function App() {
                 title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
                 className={`${
                   activeModule === 'orders' ? 'md:hidden' : ''
-                } min-h-[40px] min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer`}
+                } min-h-[40px] min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer`}
               >
                 <RefreshCw
                   className={`w-4 h-4 ${
@@ -691,7 +692,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('entry')}
-                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[12px] md:text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'entry'
                       ? 'bg-[#243b70] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
@@ -704,7 +705,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('tracking')}
-                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[12px] md:text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'tracking'
                       ? 'bg-[#243b70] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
@@ -725,7 +726,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSummarySubTab('overview')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     summarySubTab === 'overview'
                       ? 'bg-[#243b70] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
@@ -738,7 +739,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSummarySubTab('staff_groups')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     summarySubTab === 'staff_groups'
                       ? 'bg-[#243b70] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
@@ -751,7 +752,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSummarySubTab('kpi')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     summarySubTab === 'kpi'
                       ? 'bg-[#243b70] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
@@ -777,7 +778,7 @@ export default function App() {
                         key={tab.id}
                         type="button"
                         onClick={() => setBonusSubTab(tab.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           active
                             ? 'bg-[#243b70] text-white shadow-xs'
                             : 'text-[#334155] hover:text-[#0f172a]'
@@ -804,7 +805,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setBonusAddTrigger((c) => c + 1)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-1.5 text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Thêm mới</span>
@@ -812,13 +813,13 @@ export default function App() {
               </div>
             )}
 
-            {/* Top Action Pill Buttons for Lịch làm việc (matching screenshot) */}
+            {/* Top Action Pill Buttons for Lịch làm việc (Desktop & Tablet inline) */}
             {activeModule === 'schedule' && (
-              <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+              <div className="hidden sm:flex items-center gap-2 shrink-0 flex-wrap justify-end">
                 <button
                   type="button"
                   onClick={() => setScheduleRegTrigger((c) => c + 1)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-3.5 py-1.5 text-[14px] font-bold text-[#243b70] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-[#243b70] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>ĐK ca tuần</span>
@@ -827,7 +828,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Thêm NV</span>
@@ -853,7 +854,7 @@ export default function App() {
                       showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
                     }
                   }}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-3.5 py-1.5 text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Check className="w-3.5 h-3.5 shrink-0" />
                   <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
@@ -862,6 +863,55 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {/* Mobile 3-Action Bar for Lịch làm việc (full-width ergonomic thumb taps) */}
+        {activeModule === 'schedule' && (
+          <div className="sm:hidden grid grid-cols-3 gap-2 mb-3.5">
+            <button
+              type="button"
+              onClick={() => setScheduleRegTrigger((c) => c + 1)}
+              className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#cbd5e1] bg-white active:bg-[#f1f5f9] px-2 py-2 text-[12px] font-bold text-[#243b70] shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>ĐK ca tuần</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+              className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Thêm NV</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isSavingSchedule}
+              onClick={async () => {
+                if (isSavingSchedule) return;
+                saveWorkScheduleStore(scheduleStore);
+                if (SCHEDULE_API_URL) {
+                  setIsSavingSchedule(true);
+                  const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                  setIsSavingSchedule(false);
+                  showToast(
+                    synced ? 'success' : 'error',
+                    synced
+                      ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
+                      : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
+                  );
+                } else {
+                  showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
+                }
+              }}
+              className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Tablet/Mobile Scrollable 6-Tab Pill Switcher for Báo cáo thưởng */}
         {activeModule === 'bonus' && (
@@ -874,7 +924,7 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setBonusSubTab(tab.id)}
-                  className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0 ${
+                  className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0 ${
                     active
                       ? 'bg-[#243b70] text-white shadow-xs'
                       : 'text-[#475569] hover:text-[#0f172a]'
@@ -894,7 +944,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSummarySubTab('overview')}
-              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] md:text-[14px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'overview'
                   ? 'bg-[#243b70] text-white shadow-xs'
                   : 'text-[#475569]'
@@ -907,7 +957,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSummarySubTab('staff_groups')}
-              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] md:text-[14px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'staff_groups'
                   ? 'bg-[#243b70] text-white shadow-xs'
                   : 'text-[#475569]'
@@ -920,7 +970,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSummarySubTab('kpi')}
-              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] md:text-[14px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'kpi'
                   ? 'bg-[#243b70] text-white shadow-xs'
                   : 'text-[#475569]'
@@ -941,7 +991,7 @@ export default function App() {
           : activeModule === 'bonus'
           ? bonusError
           : ordersError) && (
-          <div className="mb-4 rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-[15px] text-[#be123c] flex items-center justify-between gap-3">
+          <div className="mb-4 rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-[13px] md:text-[15px] text-[#be123c] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span className="truncate">
@@ -961,7 +1011,7 @@ export default function App() {
                   ? loadBonusData({ background: false })
                   : loadOrders({ background: false })
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[14px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[12px] md:text-[14px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Tải lại</span>
@@ -1040,7 +1090,7 @@ export default function App() {
                 setActiveTab('entry');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition-all cursor-pointer ${
+              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[13px] md:text-[15px] font-bold transition-all cursor-pointer ${
                 activeTab === 'entry'
                   ? 'bg-[#243b70] text-white shadow-sm'
                   : 'text-[#475569] active:bg-[#f1f5f9]'
@@ -1056,7 +1106,7 @@ export default function App() {
                 setActiveTab('tracking');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition-all cursor-pointer ${
+              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[13px] md:text-[15px] font-bold transition-all cursor-pointer ${
                 activeTab === 'tracking'
                   ? 'bg-[#243b70] text-white shadow-sm'
                   : 'text-[#475569] active:bg-[#f1f5f9]'
@@ -1065,7 +1115,7 @@ export default function App() {
               <ClipboardList className="w-4 h-4 shrink-0" />
               <span>THEO DÕI</span>
               <span
-                className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[13px] font-bold tabular-nums ${
+                className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] md:text-[13px] font-bold tabular-nums ${
                   activeTab === 'tracking'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#e2e8f0] text-[#334155]'
@@ -1077,6 +1127,24 @@ export default function App() {
           </div>
         </nav>
       )}
+
+      {/* Mobile Fixed Floating Home Button (bottom-right, always visible while scrolling) */}
+      <button
+        type="button"
+        onClick={() => {
+          setActiveModule('home');
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        }}
+        aria-label="Về trang bắt đầu"
+        title="Về trang bắt đầu"
+        className={`md:hidden fixed right-4 z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
+          activeModule === 'orders'
+            ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]'
+            : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'
+        }`}
+      >
+        <Home className="w-5 h-5" strokeWidth={2.2} />
+      </button>
 
       {/* Modals */}
       <PartialReturnModal
@@ -1106,7 +1174,7 @@ export default function App() {
           } left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md`}
         >
           <div
-            className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[15px] font-medium shadow-lg border ${
+            className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] md:text-[15px] font-medium shadow-lg border ${
               toast.type === 'success'
                 ? 'bg-[#0f172a] text-white border-[#1e293b]'
                 : 'bg-[#be123c] text-white border-[#9f1239]'

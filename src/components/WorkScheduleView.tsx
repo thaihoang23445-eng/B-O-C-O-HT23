@@ -308,7 +308,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Tìm nhân viên..."
-          className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-10 pr-4 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
+          className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-10 pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
         />
       </div>
 
@@ -321,7 +321,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               key={w.id}
               type="button"
               onClick={() => setActiveWeek(w.id)}
-              className={`min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+              className={`min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                 active
                   ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
                   : 'text-[#475569] hover:text-[#0f172a] font-medium'
@@ -334,7 +334,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveWeek('all')}
-          className={`min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeWeek === 'all'
               ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
               : 'text-[#475569] hover:text-[#0f172a] font-medium'
@@ -345,18 +345,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       </div>
 
       {/* Inline Shift Legend */}
-      <div className="flex flex-wrap items-center gap-2 text-[14px]">
+      <div className="flex flex-wrap items-center gap-2 text-[12px] md:text-[14px]">
         <span className="text-[#64748b] font-medium">Nhấn vào ô để đổi ca:</span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2.5 py-0.5 text-[13.5px] font-medium text-[#1d4ed8]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8]">
           <strong className="font-extrabold">S</strong> Ca sáng
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] px-2.5 py-0.5 text-[13.5px] font-medium text-[#92400e]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#92400e]">
           <strong className="font-extrabold">C</strong> Ca chiều
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] px-2.5 py-0.5 text-[13.5px] font-medium text-[#334155]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#334155]">
           <strong className="font-extrabold">OFF</strong> Nghỉ
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] px-2.5 py-0.5 text-[13.5px] font-medium text-[#15803d]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#15803d]">
           <strong className="font-extrabold">FULL</strong> Cả ngày
         </span>
       </div>
@@ -366,16 +366,16 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         <div className="overflow-x-auto">
           <table
             className={`w-full text-left border-collapse ${
-              isFullMonth ? 'min-w-[2650px]' : 'min-w-[980px]'
+              isFullMonth ? 'min-w-[2250px] md:min-w-[2650px]' : 'min-w-[650px] md:min-w-[980px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#e2e8f0] bg-[#fcfdff]">
                 <th
-                  className={`py-3.5 pl-5 pr-3 text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle ${
+                  className={`py-3 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'sticky left-0 z-20 bg-[#fcfdff] w-[225px] min-w-[225px] shadow-[1px_0_0_#e2e8f0]'
-                      : 'w-[240px] min-w-[205px]'
+                      ? 'w-[132px] min-w-[132px] md:w-[225px] md:min-w-[225px]'
+                      : 'w-[132px] min-w-[132px] md:w-[240px] md:min-w-[205px] md:shadow-none'
                   }`}
                 >
                   NHÂN VIÊN
@@ -385,24 +385,24 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   return (
                     <th
                       key={day.key}
-                      className={`py-3 px-1.5 text-center align-middle ${
+                      className={`py-2.5 md:py-3 px-1 md:px-1.5 text-center align-middle ${
                         day.isWeekend ? 'bg-[#fefce8]/60' : ''
-                      } ${isFullMonth ? 'w-[70px] min-w-[66px]' : ''}`}
+                      } ${isFullMonth ? 'w-[62px] min-w-[60px] md:w-[70px] md:min-w-[66px]' : ''}`}
                     >
-                      <div className="text-[14.5px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+                      <div className="text-[12px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
                         {day.key}
                       </div>
-                      <div className="text-[13px] font-medium text-[#64748b] mt-0.5 whitespace-nowrap">
+                      <div className="text-[10.5px] md:text-[13px] font-medium text-[#64748b] mt-0.5 whitespace-nowrap">
                         {day.weekdayLabel}
                       </div>
-                      <div className="text-[12.5px] font-medium text-[#64748b] mt-1 tabular-nums whitespace-nowrap">
+                      <div className="text-[10px] md:text-[12.5px] font-medium text-[#64748b] mt-0.5 md:mt-1 tabular-nums whitespace-nowrap">
                         S:{stat.s} · C:{stat.c}
                       </div>
                     </th>
                   );
                 })}
                 {!isFullMonth && (
-                  <th className="py-3.5 pl-2 pr-5 text-center text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] w-[58px] align-middle">
+                  <th className="py-3 md:py-3.5 pl-1.5 pr-3.5 md:pl-2 md:pr-5 text-center text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] w-[48px] md:w-[58px] align-middle">
                     SỬA
                   </th>
                 )}
@@ -413,7 +413,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 <tr>
                   <td
                     colSpan={visibleDays.length + (isFullMonth ? 1 : 2)}
-                    className="py-12 text-center text-[15px] text-[#64748b]"
+                    className="py-12 text-center text-[13px] md:text-[15px] text-[#64748b]"
                   >
                     Không tìm thấy nhân viên phù hợp.
                   </td>
@@ -425,16 +425,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     className="hover:bg-[#f8fafc]/60 transition-colors"
                   >
                     <td
-                      className={`py-3.5 pl-5 pr-3 align-middle ${
-                        isFullMonth
-                          ? 'sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6]'
-                          : ''
+                      className={`py-2.5 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 align-middle sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
+                        isFullMonth ? '' : 'md:shadow-none'
                       }`}
                     >
-                      <div className="text-[15px] font-bold text-[#0f172a] leading-snug whitespace-nowrap">
+                      <div className="text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-snug truncate max-w-[116px] md:max-w-none md:whitespace-nowrap">
                         {member.name}
                       </div>
-                      <div className="text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
+                      <div className="text-[10.5px] md:text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
                         {member.code}
                       </div>
                     </td>
@@ -446,8 +444,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       return (
                         <td
                           key={day.key}
-                          className={`py-2.5 ${
-                            isFullMonth ? 'px-1' : 'px-1.5'
+                          className={`py-2 md:py-2.5 ${
+                            isFullMonth ? 'px-1' : 'px-1 md:px-1.5'
                           } text-center align-middle ${
                             day.isWeekend ? 'bg-[#fefce8]/45' : ''
                           }`}
@@ -460,15 +458,15 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                                 regCode ? ` · ĐK: ${regCode}` : ''
                               }`}
                               className={`w-full ${
-                                isFullMonth ? 'h-[38px] px-1.5' : 'h-[40px] px-2.5'
-                              } rounded-[9px] border text-[14px] font-extrabold transition-all active:scale-[0.97] cursor-pointer flex items-center justify-center ${getShiftCellStyle(
+                                isFullMonth ? 'h-[34px] md:h-[38px] px-1 md:px-1.5' : 'h-[34px] md:h-[40px] px-1.5 md:px-2.5'
+                              } rounded-[8px] md:rounded-[9px] border text-[11.5px] md:text-[14px] font-extrabold transition-all active:scale-[0.97] cursor-pointer flex items-center justify-center ${getShiftCellStyle(
                                 code
                               )}`}
                             >
                               {code || '—'}
                             </button>
                             {regCode && (
-                              <span className="mt-1 text-[12px] font-bold text-[#243b70] leading-none whitespace-nowrap">
+                              <span className="mt-1 text-[10px] md:text-[12px] font-bold text-[#243b70] leading-none whitespace-nowrap">
                                 ĐK: {regCode}
                               </span>
                             )}
@@ -502,11 +500,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#243b70] shrink-0" />
-            <h2 className="text-[15.5px] font-bold text-[#0f172a]">
+            <h2 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
               Danh sách nhân viên theo ca
             </h2>
           </div>
-          <span className="text-[14px] font-medium text-[#64748b]">
+          <span className="text-[12px] md:text-[14px] font-medium text-[#64748b]">
             {isFullMonth ? 'Theo tuần đang chọn' : 'Theo tuần đang chọn'}
           </span>
         </div>
@@ -514,16 +512,16 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         <div className="overflow-x-auto">
           <table
             className={`w-full text-left border-collapse ${
-              isFullMonth ? 'min-w-[3450px]' : 'min-w-[1040px]'
+              isFullMonth ? 'min-w-[2950px] md:min-w-[3450px]' : 'min-w-[760px] md:min-w-[1040px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#eef2f6] bg-[#fcfdff]">
                 <th
-                  className={`py-3 pl-5 pr-3 text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle ${
+                  className={`py-3 pl-3.5 md:pl-5 pr-2.5 md:pr-3 text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'sticky left-0 z-20 bg-[#fcfdff] w-[160px] min-w-[160px] shadow-[1px_0_0_#e2e8f0]'
-                      : 'w-[185px] min-w-[160px]'
+                      ? 'w-[116px] min-w-[116px] md:w-[160px] md:min-w-[160px]'
+                      : 'w-[116px] min-w-[116px] md:w-[185px] md:min-w-[160px] md:shadow-none'
                   }`}
                 >
                   CA LÀM VIỆC
@@ -531,14 +529,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 {visibleDays.map((day) => (
                   <th
                     key={day.key}
-                    className={`py-2.5 px-2 text-center align-middle ${
+                    className={`py-2.5 px-1.5 md:px-2 text-center align-middle ${
                       day.isWeekend ? 'bg-[#fefce8]/60' : ''
-                    } ${isFullMonth ? 'w-[138px] min-w-[132px]' : ''}`}
+                    } ${isFullMonth ? 'w-[125px] min-w-[118px] md:w-[138px] md:min-w-[132px]' : ''}`}
                   >
-                    <div className="text-[14px] font-extrabold text-[#0f172a] tabular-nums">
+                    <div className="text-[12px] md:text-[14px] font-extrabold text-[#0f172a] tabular-nums">
                       {day.key}
                     </div>
-                    <div className="text-[12.5px] font-medium text-[#64748b] whitespace-nowrap">
+                    <div className="text-[10.5px] md:text-[12.5px] font-medium text-[#64748b] whitespace-nowrap">
                       {day.weekdayLabel}
                     </div>
                   </th>
@@ -549,13 +547,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               {/* Row 1: Ca sáng (S) */}
               <tr>
                 <td
-                  className={`py-3.5 pl-5 pr-3 align-top ${
-                    isFullMonth
-                      ? 'sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6]'
-                      : ''
+                  className={`py-3 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 align-top sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
+                    isFullMonth ? '' : 'md:shadow-none'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#dbeafe] px-2.5 py-1 text-[13.5px] font-bold text-[#1d4ed8] whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 md:gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#dbeafe] px-2 md:px-2.5 py-1 text-[11px] md:text-[13.5px] font-bold text-[#1d4ed8] whitespace-nowrap">
                     <Sun className="w-3.5 h-3.5 shrink-0" />
                     <span>Ca sáng (S)</span>
                   </span>
@@ -570,13 +566,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       }`}
                     >
                       {names.length === 0 ? (
-                        <div className="text-center text-[14px] text-[#94a3b8] py-1">—</div>
+                        <div className="text-center text-[12px] md:text-[14px] text-[#94a3b8] py-1">—</div>
                       ) : (
                         <div className="space-y-1.5">
                           {names.map((name) => (
                             <div
                               key={name}
-                              className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-2.5 py-1 text-[13.5px] font-semibold text-[#1e3a8a] truncate"
+                              className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-2 md:px-2.5 py-1 text-[11px] md:text-[13.5px] font-semibold text-[#1e3a8a] truncate"
                             >
                               {name}
                             </div>
@@ -591,13 +587,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               {/* Row 2: Ca chiều (C) */}
               <tr>
                 <td
-                  className={`py-3.5 pl-5 pr-3 align-top ${
-                    isFullMonth
-                      ? 'sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6]'
-                      : ''
+                  className={`py-3 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 align-top sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
+                    isFullMonth ? '' : 'md:shadow-none'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#fde68a] bg-[#fef3c7] px-2.5 py-1 text-[13.5px] font-bold text-[#92400e] whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 md:gap-1.5 rounded-lg border border-[#fde68a] bg-[#fef3c7] px-2 md:px-2.5 py-1 text-[11px] md:text-[13.5px] font-bold text-[#92400e] whitespace-nowrap">
                     <Moon className="w-3.5 h-3.5 shrink-0" />
                     <span>Ca chiều (C)</span>
                   </span>
@@ -612,13 +606,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       }`}
                     >
                       {names.length === 0 ? (
-                        <div className="text-center text-[14px] text-[#94a3b8] py-1">—</div>
+                        <div className="text-center text-[12px] md:text-[14px] text-[#94a3b8] py-1">—</div>
                       ) : (
                         <div className="space-y-1.5">
                           {names.map((name) => (
                             <div
                               key={name}
-                              className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2.5 py-1 text-[13.5px] font-semibold text-[#92400e] truncate"
+                              className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2.5 py-1 text-[11.5px] md:text-[13.5px] font-semibold text-[#92400e] truncate"
                             >
                               {name}
                             </div>
@@ -641,11 +635,15 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           onClick={() => setIsRegisterOpen(false)}
         >
           <div
-            className="w-full sm:max-w-[920px] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#e2e8f0] overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            className="w-full sm:max-w-[920px] max-h-[90vh] flex flex-col bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#e2e8f0] overflow-hidden pb-[env(safe-area-inset-bottom)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-6 pt-5 pb-4">
-              <h3 className="text-[21px] font-extrabold text-[#0f172a] tracking-[-0.015em]">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-[#cbd5e1]" />
+            </div>
+
+            <div className="flex items-center justify-between px-4 sm:px-6 pt-3 sm:pt-5 pb-3 sm:pb-4 border-b border-[#f1f5f9] sm:border-b-0 shrink-0">
+              <h3 className="text-[16px] md:text-[21px] font-extrabold text-[#0f172a] tracking-[-0.015em]">
                 Đăng kí ca làm việc theo tuần
               </h3>
               <button
@@ -658,17 +656,17 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveRegistration} className="px-6 pb-6 space-y-4">
+            <form onSubmit={handleSaveRegistration} className="px-4 sm:px-6 pb-5 sm:pb-6 pt-3 sm:pt-0 space-y-3.5 sm:space-y-4 overflow-y-auto">
               {/* 2-Column Selectors: NHÂN VIÊN & CHỌN TUẦN */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-[13px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
+                  <label className="block text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
                     NHÂN VIÊN
                   </label>
                   <select
                     value={regStaffId}
                     onChange={(e) => setRegStaffId(e.target.value)}
-                    className="w-full h-[44px] rounded-xl border border-[#e2e8f0] bg-white px-3.5 text-[15.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[44px] rounded-xl border border-[#e2e8f0] bg-white px-3.5 text-[13.5px] md:text-[15.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     {store.staff.map((st) => (
                       <option key={st.id} value={st.id}>
@@ -679,7 +677,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[13px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
+                  <label className="block text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
                     CHỌN TUẦN
                   </label>
                   <select
@@ -687,7 +685,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     onChange={(e) =>
                       setRegWeekId(e.target.value as Exclude<WeekTabId, 'all'>)
                     }
-                    className="w-full h-[44px] rounded-xl border border-[#e2e8f0] bg-white px-3.5 text-[15.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none tabular-nums"
+                    className="w-full h-[44px] rounded-xl border border-[#e2e8f0] bg-white px-3.5 text-[13.5px] md:text-[15.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none tabular-nums"
                   >
                     {SCHEDULE_WEEKS.map((w) => (
                       <option key={w.id} value={w.id}>
@@ -700,7 +698,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
               {/* Quick Fill Strip */}
               <div className="rounded-xl bg-[#f8fafc] border border-[#f1f5f9] px-3.5 py-2.5 flex flex-wrap items-center gap-2">
-                <span className="text-[14px] font-medium text-[#64748b] mr-1">
+                <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] mr-1">
                   Điền nhanh cả tuần:
                 </span>
                 {(
@@ -716,7 +714,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     key={item.label}
                     type="button"
                     onClick={() => handleQuickFillReg(item.code)}
-                    className="rounded-full border border-[#e2e8f0] bg-white hover:border-[#243b70] hover:text-[#243b70] px-3 py-1 text-[14px] font-semibold text-[#334155] transition-colors cursor-pointer whitespace-nowrap"
+                    className="rounded-full border border-[#e2e8f0] bg-white hover:border-[#243b70] hover:text-[#243b70] px-3 py-1 text-[12px] md:text-[14px] font-semibold text-[#334155] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {item.label}
                   </button>
@@ -731,10 +729,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     className="rounded-xl border border-[#e2e8f0] bg-white p-3 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
                         {day.key}
                       </span>
-                      <span className="text-[13px] font-medium text-[#64748b] whitespace-nowrap">
+                      <span className="text-[11px] md:text-[13px] font-medium text-[#64748b] whitespace-nowrap">
                         {day.weekdayLabel}
                       </span>
                     </div>
@@ -746,7 +744,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           [day.key]: e.target.value as ShiftCode,
                         }))
                       }
-                      className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2 text-[14px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                      className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2 text-[12px] md:text-[14px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                     >
                       <option value="">— Trống —</option>
                       <option value="S">S (Ca sáng)</option>
@@ -763,14 +761,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsRegisterOpen(false)}
-                  className="min-h-[42px] px-4 rounded-xl text-[15px] font-semibold text-[#475569] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-xl text-[13px] md:text-[15px] font-semibold text-[#475569] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingReg}
-                  className="min-h-[42px] px-5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[15px] font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  className="min-h-[42px] px-5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSavingReg ? 'Đang lưu...' : 'Lưu đăng kí'}</span>
@@ -792,7 +790,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-[#e2e8f0]">
-              <h3 className="text-[18px] font-bold text-[#0f172a]">
+              <h3 className="text-[15.5px] md:text-[18px] font-bold text-[#0f172a]">
                 {editingStaff ? 'Chỉnh sửa nhân sự' : 'Thêm nhân sự mới'}
               </h3>
               <button
@@ -807,7 +805,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
             <form onSubmit={handleSaveStaffModal} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                   Họ và tên nhân viên *
                 </label>
                 <input
@@ -816,12 +814,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   value={staffNameInput}
                   onChange={(e) => setStaffNameInput(e.target.value)}
                   placeholder="VD: Nguyễn Văn A"
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[15.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[13.5px] md:text-[15.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[14px] font-semibold text-[#334155] mb-1">
+                <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                   Mã nhân viên *
                 </label>
                 <input
@@ -830,7 +828,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   value={staffCodeInput}
                   onChange={(e) => setStaffCodeInput(e.target.value)}
                   placeholder="VD: HTJ1235"
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[15.5px] uppercase text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[13.5px] md:text-[15.5px] uppercase text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
                 />
               </div>
 
@@ -839,7 +837,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   <button
                     type="button"
                     onClick={handleDeleteStaff}
-                    className="min-h-[40px] px-3.5 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[14.5px] font-semibold text-[#be123c] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12.5px] md:text-[14.5px] font-semibold text-[#be123c] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Xóa NV</span>
@@ -852,13 +850,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setStaffModalOpen(false)}
-                    className="min-h-[40px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[15px] font-semibold text-[#475569] cursor-pointer"
+                    className="min-h-[40px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[13px] md:text-[15px] font-semibold text-[#475569] cursor-pointer"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-5 text-[15px] font-semibold text-white cursor-pointer"
+                    className="min-h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-5 text-[13px] md:text-[15px] font-semibold text-white cursor-pointer"
                   >
                     {editingStaff ? 'Cập nhật' : 'Thêm nhân sự'}
                   </button>
