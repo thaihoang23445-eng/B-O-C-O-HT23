@@ -221,7 +221,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-[#0f172a] pb-24 md:pb-6">
-      <div className="max-w-[1680px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+      <div className="w-full px-2.5 sm:px-4 lg:px-5 pt-4 sm:pt-5">
         {/* Top Page Header (Matches Canvas reference on desktop, compact on mobile) */}
         <header className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
           <div className="min-w-0">
