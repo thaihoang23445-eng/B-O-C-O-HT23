@@ -43,16 +43,16 @@ export function getPermissionsForRole(role: UserRole): RolePermissions {
 
   return {
     isAdmin,
-    // Nhân viên: được nhập và xóa trong mục Theo dõi đặt hàng
+    // Nhân viên: toàn quyền nhập, sửa, xóa và cập nhật trạng thái trong mục Theo dõi đặt hàng
     canAddOrder: true,
     canDeleteOrder: true,
-    canEditOrder: isAdmin,
-    canUpdateOrderStatus: isAdmin,
-    // Nhân viên: chỉ được nhập và xóa ở mục Voucher SN & Thu cũ mới trong Báo cáo thưởng
+    canEditOrder: true,
+    canUpdateOrderStatus: true,
+    // Nhân viên: được nhập và xóa ở mục Voucher SN & Thu cũ mới, và nhập các ô Video TikTok trong BC KPI
     canAddBonusTab: (tab) => isAdmin || staffAllowedBonusTabs.has(tab),
     canEditBonusTab: () => isAdmin,
     canDeleteBonusTab: (tab) => isAdmin || staffAllowedBonusTabs.has(tab),
-    canEditKpiInline: isAdmin,
+    canEditKpiInline: true,
     // Nhân viên: chỉ được nhập Đăng kí ca trong Lịch làm việc
     canRegisterShift: true,
     canEditOfficialShift: isAdmin,

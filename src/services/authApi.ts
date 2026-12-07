@@ -3,8 +3,149 @@ import type { AuthUser, ManagedAccount, UserRole } from '../types/auth';
 export const AUTH_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT/exec';
 
-// Session token lives strictly in JS memory (never written to localStorage/sessionStorage)
+// Session token kept in memory for fast access and persisted in IndexedDB (never localStorage/sessionStorage)
 let inMemoryToken: string | null = null;
+
+const AUTH_DB_NAME = 'ht23_auth_session_db';
+const AUTH_STORE_NAME = 'sessions';
+const AUTH_SESSION_KEY = 'current';
+const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+interface PersistedAuthSession {
+  token: string;
+  user: AuthUser;
+  expiresAt: number;
+}
+
+function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const decoded = atob(padded);
+    const parsed = JSON.parse(decoded);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractTokenExpiryMs(token: string): number | null {
+  const parts = token.split('.');
+  const candidateSegments =
+    parts.length === 3 ? [parts[1], parts[0]] : parts.length === 2 ? [parts[0], parts[1]] : [];
+
+  for (const seg of candidateSegments) {
+    const payload = decodeBase64UrlJson(seg);
+    if (payload && typeof payload.exp === 'number' && Number.isFinite(payload.exp)) {
+      return payload.exp > 1e12 ? payload.exp : payload.exp * 1000;
+    }
+  }
+  return null;
+}
+
+function openAuthDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(AUTH_DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(AUTH_STORE_NAME)) {
+          db.createObjectStore(AUTH_STORE_NAME);
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function savePersistedSession(token: string, user: AuthUser): Promise<void> {
+  const db = await openAuthDb();
+  if (!db) return;
+  const tokenExp = extractTokenExpiryMs(token);
+  const record: PersistedAuthSession = {
+    token,
+    user,
+    expiresAt: tokenExp ?? Date.now() + DEFAULT_SESSION_TTL_MS,
+  };
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(AUTH_STORE_NAME, 'readwrite');
+      tx.objectStore(AUTH_STORE_NAME).put(record, AUTH_SESSION_KEY);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function readPersistedSession(): Promise<PersistedAuthSession | null> {
+  const db = await openAuthDb();
+  if (!db) return null;
+  return new Promise<PersistedAuthSession | null>((resolve) => {
+    try {
+      const tx = db.transaction(AUTH_STORE_NAME, 'readonly');
+      const req = tx.objectStore(AUTH_STORE_NAME).get(AUTH_SESSION_KEY);
+      req.onsuccess = () => {
+        const val = req.result as PersistedAuthSession | undefined;
+        db.close();
+        if (
+          val &&
+          typeof val.token === 'string' &&
+          val.token.length > 0 &&
+          val.user &&
+          typeof val.user.code === 'string' &&
+          typeof val.user.name === 'string' &&
+          (val.user.role === 'admin' || val.user.role === 'staff')
+        ) {
+          resolve(val);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+async function clearPersistedSession(): Promise<void> {
+  const db = await openAuthDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(AUTH_STORE_NAME, 'readwrite');
+      tx.objectStore(AUTH_STORE_NAME).delete(AUTH_SESSION_KEY);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
 
 export function getAuthToken(): string | null {
   return inMemoryToken;
@@ -12,6 +153,54 @@ export function getAuthToken(): string | null {
 
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
+}
+
+export async function restorePersistedSession(): Promise<AuthUser | null> {
+  const saved = await readPersistedSession();
+  if (!saved) return null;
+
+  const tokenExp = extractTokenExpiryMs(saved.token);
+  const effectiveExp = tokenExp ?? saved.expiresAt;
+  if (effectiveExp <= Date.now() + 15_000) {
+    inMemoryToken = null;
+    await clearPersistedSession();
+    return null;
+  }
+
+  inMemoryToken = saved.token;
+  return saved.user;
+}
+
+export async function verifyCurrentSessionWithServer(): Promise<'valid' | 'invalid' | 'offline'> {
+  if (!inMemoryToken) return 'invalid';
+  try {
+    await postAuthAction<{ users: ManagedAccount[] }>({
+      action: 'list_users',
+      token: inMemoryToken,
+    });
+    return 'valid';
+  } catch (err) {
+    if (err instanceof AuthConnectionError) {
+      return 'offline';
+    }
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    // For staff users, list_users passes server token validation (requireUser_) and then rejects with admin-only message
+    if (msg.includes('quản lý') || msg.includes('admin')) {
+      return 'valid';
+    }
+    if (
+      msg.includes('hết hạn') ||
+      msg.includes('không hợp lệ') ||
+      msg.includes('không còn tồn tại') ||
+      msg.includes('đăng nhập lại') ||
+      msg.includes('thiếu token') ||
+      msg.includes('token')
+    ) {
+      await logoutSession();
+      return 'invalid';
+    }
+    return 'offline';
+  }
 }
 
 export class AuthConnectionError extends Error {
@@ -139,6 +328,7 @@ export async function bootstrapFirstAdmin(input: {
     password: input.password,
   });
   setAuthToken(data.token);
+  await savePersistedSession(data.token, data.user);
   return data;
 }
 
@@ -152,11 +342,13 @@ export async function loginWithStaffCode(input: {
     password: input.password,
   });
   setAuthToken(data.token);
+  await savePersistedSession(data.token, data.user);
   return data;
 }
 
 export async function logoutSession(): Promise<void> {
   setAuthToken(null);
+  await clearPersistedSession();
 }
 
 export async function changeOwnPassword(input: {

@@ -4,8 +4,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Lock,
-  LockOpen,
   Pencil,
   Search,
   Trash2,
@@ -48,7 +46,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [staffFilter, setStaffFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
-  const [deleteUnlocked, setDeleteUnlocked] = useState(true);
 
   const today = getTodayVN();
 
@@ -333,28 +330,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 {filteredOrders.length}
               </span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setDeleteUnlocked((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 sm:py-1 text-[11.5px] md:text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                deleteUnlocked
-                  ? 'bg-[#fff1f2] border-[#fecdd3] text-[#e11d48] hover:bg-[#ffe4e6]'
-                  : 'bg-[#f8fafc] border-[#e2e8f0] text-[#64748b] hover:bg-[#f1f5f9]'
-              }`}
-            >
-              {deleteUnlocked ? (
-                <>
-                  <LockOpen className="w-3 h-3" />
-                  <span>Chủ sở hữu: Đang mở xóa</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3 h-3" />
-                  <span>Chủ sở hữu: Khóa xóa</span>
-                </>
-              )}
-            </button>
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
@@ -486,14 +461,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         )}
                         <button
                           type="button"
-                          disabled={!deleteUnlocked}
                           onClick={() => onDeleteOrder(order)}
                           aria-label="Xóa đơn hàng"
-                          className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg ${
-                            deleteUnlocked
-                              ? 'text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer'
-                              : 'text-[#cbd5e1] cursor-not-allowed'
-                          }`}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -831,18 +801,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           )}
                           <button
                             type="button"
-                            disabled={!deleteUnlocked}
                             onClick={() => onDeleteOrder(order)}
-                            title={
-                              deleteUnlocked
-                                ? 'Xóa đơn hàng'
-                                : 'Mở khóa quyền chủ sở hữu để xóa'
-                            }
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              deleteUnlocked
-                                ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
-                                : 'text-[#cbd5e1] cursor-not-allowed'
-                            }`}
+                            title="Xóa đơn hàng"
+                            className="p-1.5 rounded-lg transition-colors text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

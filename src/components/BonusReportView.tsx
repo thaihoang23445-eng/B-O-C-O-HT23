@@ -34,6 +34,7 @@ import {
   postBonusRowToSheet,
   updateBonusRowInSheet,
   type LiveBonusData,
+  type LiveKpiSheetRow,
 } from '../services/bonusApi';
 
 interface BonusReportViewProps {
@@ -79,16 +80,22 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   // ==================== KPI TAB STATE ====================
   const kpiSelectableRows = useMemo(
-    () => bonusData.kpiRows.filter((r) => r.type !== 'section_header'),
-    [bonusData.kpiRows]
+    () =>
+      bonusData.kpiRows.filter((r) =>
+        isAdmin ? r.type !== 'section_header' : r.type === 'input'
+      ),
+    [bonusData.kpiRows, isAdmin]
   );
 
   const [kpiSelectedRowIdx, setKpiSelectedRowIdx] = useState<number>(0);
   const [kpiSelectedStaffIdx, setKpiSelectedStaffIdx] = useState<number>(0);
   const [kpiDraftValue, setKpiDraftValue] = useState<string>('');
   const kpiInputRef = useRef<HTMLInputElement>(null);
+  const kpiFocusValueRef = useRef<Record<string, string>>({});
 
-  const selectedKpiRow = kpiSelectableRows[kpiSelectedRowIdx] || kpiSelectableRows[0];
+  const safeKpiRowIdx =
+    kpiSelectedRowIdx < kpiSelectableRows.length ? kpiSelectedRowIdx : 0;
+  const selectedKpiRow = kpiSelectableRows[safeKpiRowIdx] || kpiSelectableRows[0];
   const kpiStaffNames =
     bonusData.kpiStaffNames.length > 0 ? bonusData.kpiStaffNames : [...BONUS_KPI_SHORT_STAFF];
 
@@ -109,7 +116,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   const handleSaveKpiTopForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !selectedKpiRow) return;
+    if (!selectedKpiRow) return;
+    if (!isAdmin && selectedKpiRow.type !== 'input') return;
     const trimmed = kpiDraftValue.trim();
 
     onUpdateBonusData((prev) => ({
@@ -158,6 +166,34 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         return { ...row, values: nextVals };
       }),
     }));
+  };
+
+  const handleInlineKpiBlur = async (
+    row: LiveKpiSheetRow,
+    staffIdx: number,
+    value: string
+  ) => {
+    if (!isAdmin && row.type !== 'input') return;
+    const cellKey = `${row.rowIndex}:${staffIdx}`;
+    const trimmed = value.trim();
+    const initialVal = (kpiFocusValueRef.current[cellKey] ?? '').trim();
+    if (trimmed === initialVal) return;
+
+    kpiFocusValueRef.current[cellKey] = trimmed;
+    const staffName = kpiStaffNames[staffIdx] || '';
+    const { synced } = await postBonusRowToSheet(BONUS_SHEET_NAMES.kpi, [
+      row.rowIndex,
+      row.label,
+      staffName,
+      trimmed,
+    ]);
+    if (synced) {
+      onRefreshBonus();
+    }
+    onNotify?.(
+      'success',
+      `Đã lưu Video TikTok cho ${staffName}${synced ? ' lên Google Sheets' : ''}.`
+    );
   };
 
   // ==================== VOUCHER SN INLINE FORM STATE ====================
@@ -1456,16 +1492,20 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 4: BC KPI ==================== */}
       {activeSubTab === 'kpi' && (
         <>
-          {isAdmin && (
+          {kpiSelectableRows.length > 0 && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
                 <ClipboardCheck className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">Nhập liệu Báo cáo KPI</h2>
+                <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                  {isAdmin ? 'Nhập liệu Báo cáo KPI' : 'Nhập liệu Video TikTok (BC KPI)'}
+                </h2>
                 <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                  Chọn hạng mục KPI, nhân viên hoặc nhập trực tiếp vào bảng bên dưới
+                  {isAdmin
+                    ? 'Chọn hạng mục KPI, nhân viên hoặc nhập trực tiếp vào bảng bên dưới'
+                    : 'Chọn dòng Video TikTok và nhân viên, hoặc nhập trực tiếp vào các ô bên dưới'}
                 </p>
               </div>
             </div>
@@ -1479,13 +1519,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   Hạng mục KPI
                 </label>
                 <select
-                  value={kpiSelectedRowIdx}
+                  value={safeKpiRowIdx}
                   onChange={(e) => setKpiSelectedRowIdx(Number(e.target.value))}
                   className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                 >
                   {kpiSelectableRows.map((item, idx) => (
                     <option key={`${item.rowIndex}-${idx}`} value={idx}>
-                      {item.stt !== '—' ? `${item.stt}. ${item.label}` : `${item.label} #${idx}`}
+                      {item.stt !== '—' ? `${item.stt}. ${item.label}` : `${item.label} #${idx + 1}`}
                     </option>
                   ))}
                 </select>
@@ -1571,8 +1611,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
               <span className="text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
                 {isAdmin
-                  ? 'Chỉnh sửa trực tiếp trên từng ô để lưu'
-                  : 'Chế độ xem (chỉ Quản lý được chỉnh sửa KPI)'}
+                  ? 'Chỉnh sửa trực tiếp trên từng ô để tự động lưu'
+                  : 'Nhân viên được nhập trực tiếp vào các ô Video TikTok (rời ô hoặc Enter để lưu)'}
               </span>
             </div>
 
@@ -1659,7 +1699,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       );
                     }
 
-                    // Inline editable TikTok video inputs
+                    // Inline editable TikTok video inputs (editable by both Admin and Staff)
                     return (
                       <tr key={`inp-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
                         <td className="py-2 pl-5 pr-2 text-[#94a3b8]">{item.stt}</td>
@@ -1668,21 +1708,26 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           const val = item.values[sIdx] || '';
                           return (
                             <td key={shortName} className="py-1.5 px-2">
-                              {isAdmin ? (
-                                <input
-                                  type="text"
-                                  value={val}
-                                  onChange={(e) =>
-                                    handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
+                              <input
+                                type="text"
+                                value={val}
+                                onFocus={() => {
+                                  kpiFocusValueRef.current[`${item.rowIndex}:${sIdx}`] = val;
+                                }}
+                                onChange={(e) =>
+                                  handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
+                                }
+                                onBlur={(e) =>
+                                  void handleInlineKpiBlur(item, sIdx, e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
                                   }
-                                  placeholder="Nhập..."
-                                  className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] md:text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
-                                />
-                              ) : (
-                                <div className="w-full h-[36px] rounded-lg border border-[#f1f5f9] bg-[#f8fafc] px-2.5 text-[12px] md:text-[14px] text-[#475569] flex items-center truncate">
-                                  {val || '—'}
-                                </div>
-                              )}
+                                }}
+                                placeholder="Nhập..."
+                                className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] md:text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                              />
                             </td>
                           );
                         })}

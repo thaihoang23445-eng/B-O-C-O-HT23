@@ -322,7 +322,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
             <strong className="text-[#1e293b]">Quản lý (Admin):</strong> Toàn quyền trên tất cả phân hệ và quản lý tài khoản nhân viên.
           </p>
           <p>
-            <strong className="text-[#1e293b]">Nhân viên:</strong> Nhập/xóa mục Voucher SN &amp; Thu cũ mới, Đăng kí ca tuần, và Nhập/xóa mục Theo dõi đặt hàng.
+            <strong className="text-[#1e293b]">Nhân viên:</strong> Toàn quyền nhập/sửa/xóa và cập nhật trạng thái mục Theo dõi đặt hàng, nhập Video TikTok trong BC KPI, nhập/xóa Voucher SN &amp; Thu cũ mới, và Đăng kí ca tuần.
           </p>
         </div>
       </div>

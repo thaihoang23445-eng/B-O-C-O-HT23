@@ -92,7 +92,11 @@ import {
   getPermissionsForRole,
   type AuthUser,
 } from './types/auth';
-import { logoutSession } from './services/authApi';
+import {
+  logoutSession,
+  restorePersistedSession,
+  verifyCurrentSessionWithServer,
+} from './services/authApi';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
@@ -142,8 +146,9 @@ export default function App() {
   // Smooth mobile pinch-to-zoom that springs back to default 1x size when fingers are released
   usePinchSpringBack();
 
-  // Authenticated session (Bearer token kept strictly in JS memory)
+  // Authenticated session (restored from IndexedDB across reloads, validated against server)
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [accountManagerOpen, setAccountManagerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
@@ -151,6 +156,40 @@ export default function App() {
     () => getPermissionsForRole(currentUser?.role || 'staff'),
     [currentUser?.role]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    const initSession = async () => {
+      try {
+        const restored = await restorePersistedSession();
+        if (cancelled) return;
+        if (restored) {
+          setCurrentUser(restored);
+          setIsRestoringSession(false);
+          const status = await verifyCurrentSessionWithServer();
+          if (!cancelled && status === 'invalid') {
+            setCurrentUser(null);
+            setAccountManagerOpen(false);
+            setChangePasswordOpen(false);
+            setActiveModule('home');
+            setToast({
+              type: 'error',
+              message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+            });
+          }
+          return;
+        }
+      } finally {
+        if (!cancelled) {
+          setIsRestoringSession(false);
+        }
+      }
+    };
+    void initSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the existing order module
   const [activeModule, setActiveModule] = useState<AppModule>('home');
@@ -477,7 +516,7 @@ export default function App() {
     void loadOrders({ background: true });
   };
 
-  // Status toggles on tracking view (Admin only)
+  // Status toggles on tracking view
   const handleToggleHasGoods = (order: OrderRecord) => {
     if (!permissions.canUpdateOrderStatus) return;
     const nextVal = !order.daCoHang;
@@ -496,14 +535,21 @@ export default function App() {
   const handleToggleReturned = (order: OrderRecord) => {
     if (!permissions.canUpdateOrderStatus) return;
     const nextVal = !order.traHang;
+    const patch: Partial<OrderRecord> = {
+      traHang: nextVal,
+      ngayTra: nextVal ? getTodayVN() : '',
+    };
+    if (nextVal && !order.daCoHang) {
+      patch.daCoHang = true;
+      patch.ngayNhanHang = order.ngayNhanHang || getTodayVN();
+    }
     void syncOrderUpdate(
       order,
-      {
-        traHang: nextVal,
-        ngayTra: nextVal ? getTodayVN() : '',
-      },
+      patch,
       nextVal
-        ? `Đã xác nhận trả hàng cho ${order.khachHang} trên Google Sheets.`
+        ? !order.daCoHang
+          ? `Đã xác nhận trả hàng và tự động chuyển sang "Đã có hàng" cho ${order.khachHang} trên Google Sheets.`
+          : `Đã xác nhận trả hàng cho ${order.khachHang} trên Google Sheets.`
         : `Đã hoàn tác trạng thái trả hàng cho ${order.khachHang} trên Google Sheets.`
     );
   };
@@ -585,6 +631,20 @@ export default function App() {
     setChangePasswordOpen(false);
     setActiveModule('home');
   };
+
+  // Wait briefly for persisted session restoration before rendering login screen
+  if (isRestoringSession) {
+    return (
+      <div className="min-h-screen bg-[#f1f5f9] flex items-center justify-center px-4">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="w-10 h-10 rounded-full border-3 border-[#cbd5e1] border-t-[#243b70] animate-spin" />
+          <p className="text-[13.5px] font-medium text-[#475569]">
+            Đang khôi phục phiên đăng nhập...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Authentication Gate: Require Mã NV + Mật khẩu login
   if (!currentUser) {
