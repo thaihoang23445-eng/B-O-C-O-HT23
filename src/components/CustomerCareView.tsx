@@ -194,6 +194,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   const [selectedMessageCustomerId, setSelectedMessageCustomerId] = useState<string | null>(null);
   const [pronounOverride, setPronounOverride] = useState<'chị' | 'anh' | null>(null);
   const [copiedMessage, setCopiedMessage] = useState(false);
+  const [copiedPhoneKey, setCopiedPhoneKey] = useState<string | null>(null);
   const messageTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Tab 2 calendar selected day
@@ -361,6 +362,93 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
       }
       onNotify('success', 'Đã bôi đen nội dung tin nhắn để sao chép.');
     }
+  };
+
+  const handleCopyPhone = async (
+    phone: string,
+    key: string,
+    e?: React.MouseEvent
+  ) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const cleanPhone = (phone || '').trim();
+    if (!cleanPhone) return;
+
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(cleanPhone);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = cleanPhone;
+        temp.setAttribute('readonly', '');
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.focus();
+        temp.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(temp);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedPhoneKey(key);
+      onNotify('success', `Đã copy số điện thoại ${cleanPhone}.`);
+      window.setTimeout(() => {
+        setCopiedPhoneKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } else {
+      onNotify('error', 'Không thể tự động copy số điện thoại trên trình duyệt này.');
+    }
+  };
+
+  const renderCopyPhoneBtn = (
+    phone: string,
+    key: string,
+    compact = false
+  ) => {
+    const clean = (phone || '').trim();
+    if (!clean) return null;
+    const isCopied = copiedPhoneKey === key;
+    return (
+      <button
+        type="button"
+        onClick={(e) => handleCopyPhone(clean, key, e)}
+        title={`Copy số ${clean}`}
+        aria-label={`Copy số điện thoại ${clean}`}
+        className={`inline-flex items-center gap-1 rounded-md border font-semibold transition-all active:scale-[0.97] cursor-pointer shrink-0 ${
+          compact ? 'px-1.5 py-0.5 text-[10.5px]' : 'px-2 py-0.5 text-[11px]'
+        } ${
+          isCopied
+            ? 'bg-[#dcfce7] border-[#86efac] text-[#15803d]'
+            : 'bg-[#f6f1ea] hover:bg-[#eadfcf] border-[#e3d7c8] text-[#6b3f1a]'
+        }`}
+      >
+        {isCopied ? (
+          <>
+            <Check className="w-3 h-3 shrink-0" />
+            <span>Đã copy</span>
+          </>
+        ) : (
+          <>
+            <Copy className="w-3 h-3 shrink-0" />
+            <span>Copy số</span>
+          </>
+        )}
+      </button>
+    );
   };
 
   const openAddModal = () => {
@@ -766,14 +854,17 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                             {/* Contact, Address & Revenue */}
                             <div className="mt-3 space-y-1.5 text-[12px] md:text-[13px] text-[#4f4338]">
-                              <div className="flex items-center gap-2">
-                                <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
-                                <a
-                                  href={`tel:${customer.sdt}`}
-                                  className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums"
-                                >
-                                  {customer.sdt}
-                                </a>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                                  <a
+                                    href={`tel:${customer.sdt}`}
+                                    className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums truncate"
+                                  >
+                                    {customer.sdt}
+                                  </a>
+                                </div>
+                                {renderCopyPhoneBtn(customer.sdt, `today-${customer.id}`)}
                               </div>
 
                               <div className="flex items-start gap-2">
@@ -893,12 +984,15 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             </div>
 
                             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3f5d4a]">
-                              <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
-                                <Phone className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
-                                <a href={`tel:${customer.sdt}`} className="hover:underline">
-                                  {customer.sdt}
-                                </a>
-                              </span>
+                              <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+                                  <Phone className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
+                                  <a href={`tel:${customer.sdt}`} className="hover:underline">
+                                    {customer.sdt}
+                                  </a>
+                                </span>
+                                {renderCopyPhoneBtn(customer.sdt, `cared-${customer.id}`, true)}
+                              </div>
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">
                                 <Check className="w-3 h-3 shrink-0" />
                                 <span>Đã chăm sóc</span>
@@ -962,19 +1056,26 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 </button>
               </div>
 
-              <p className="mt-2 text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
+              <div className="mt-2 text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
                 {selectedMessageCustomer ? (
-                  <>
-                    Nội dung cá nhân hóa cho{' '}
-                    <strong className="text-[#1c140d]">
-                      {selectedMessageCustomer.tenKh}
-                    </strong>{' '}
-                    ({selectedMessageCustomer.sdt}).
-                  </>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span>
+                      Nội dung cá nhân hóa cho{' '}
+                      <strong className="text-[#1c140d]">
+                        {selectedMessageCustomer.tenKh}
+                      </strong>{' '}
+                      ({selectedMessageCustomer.sdt})
+                    </span>
+                    {renderCopyPhoneBtn(
+                      selectedMessageCustomer.sdt,
+                      `msg-${selectedMessageCustomer.id}`,
+                      true
+                    )}
+                  </div>
                 ) : (
                   'Chọn "Mẫu tin nhắn" trên thẻ khách hàng để xem nội dung cá nhân hóa.'
                 )}
-              </p>
+              </div>
 
               {/* Quick Pronoun Switcher when personalizing */}
               <div className="mt-3 flex items-center justify-between gap-2">
@@ -1178,10 +1279,17 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   {selectedDayCustomers.map((customer) => {
                     const tierStyle = getTierBadgeStyle(customer.cap);
                     return (
-                      <button
+                      <div
                         key={customer.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setPreviewCustomerModal(customer)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setPreviewCustomerModal(customer);
+                          }
+                        }}
                         className="w-full text-left rounded-xl bg-white border border-[#e8dfd3] hover:border-[#b59472] p-3 transition-all cursor-pointer group"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1191,10 +1299,13 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                           <ChevronRight className="w-4 h-4 text-[#9a8b7c] group-hover:text-[#70441e] group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
 
-                        <div className="mt-1.5 flex items-center justify-between gap-2">
-                          <span className="text-[11.5px] md:text-[12px] text-[#7c6d5f] tabular-nums">
-                            {customer.sdt}
-                          </span>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="text-[11.5px] md:text-[12px] font-semibold text-[#5b4b3c] tabular-nums">
+                              {customer.sdt}
+                            </span>
+                            {renderCopyPhoneBtn(customer.sdt, `cal-${customer.id}`, true)}
+                          </div>
                           {customer.cap ? (
                             <span
                               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${tierStyle.pill}`}
@@ -1203,7 +1314,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             </span>
                           ) : null}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1265,7 +1376,15 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                               </button>
                             </td>
                             <td className="py-3.5 px-4 text-[#3f342b] tabular-nums whitespace-nowrap">
-                              {customer.sdt}
+                              <div className="inline-flex items-center gap-2">
+                                <a
+                                  href={`tel:${customer.sdt}`}
+                                  className="font-semibold hover:text-[#70441e]"
+                                >
+                                  {customer.sdt}
+                                </a>
+                                {renderCopyPhoneBtn(customer.sdt, `list-dt-${customer.id}`, true)}
+                              </div>
                             </td>
                             <td className="py-3.5 px-4 text-[#4f4338] tabular-nums whitespace-nowrap">
                               {customer.ngaySinh}
@@ -1368,14 +1487,17 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                         )}
                       </div>
 
-                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
-                        <a
-                          href={`tel:${customer.sdt}`}
-                          className="inline-flex items-center gap-1.5 font-semibold text-[#3f342b] tabular-nums"
-                        >
-                          <Phone className="w-3.5 h-3.5 text-[#9a8b7c]" />
-                          {customer.sdt}
-                        </a>
+                      <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap text-[12px]">
+                        <div className="inline-flex items-center gap-1.5">
+                          <a
+                            href={`tel:${customer.sdt}`}
+                            className="inline-flex items-center gap-1.5 font-semibold text-[#3f342b] tabular-nums"
+                          >
+                            <Phone className="w-3.5 h-3.5 text-[#9a8b7c]" />
+                            {customer.sdt}
+                          </a>
+                          {renderCopyPhoneBtn(customer.sdt, `list-mb-${customer.id}`, true)}
+                        </div>
 
                         <span className="tabular-nums">
                           {customer.dsTichLuy > 0 ? (
@@ -1458,13 +1580,19 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
             <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
               <div className="rounded-xl bg-white border border-[#e8dfd3] p-3.5 space-y-1.5 text-[12.5px] md:text-[13.5px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 font-semibold text-[#1c140d] tabular-nums">
-                    <Phone className="w-3.5 h-3.5 text-[#8b5425]" />
-                    <a href={`tel:${previewCustomerModal.sdt}`}>
-                      {previewCustomerModal.sdt}
-                    </a>
-                  </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="inline-flex items-center gap-2">
+                    <span className="inline-flex items-center gap-2 font-semibold text-[#1c140d] tabular-nums">
+                      <Phone className="w-3.5 h-3.5 text-[#8b5425]" />
+                      <a href={`tel:${previewCustomerModal.sdt}`}>
+                        {previewCustomerModal.sdt}
+                      </a>
+                    </span>
+                    {renderCopyPhoneBtn(
+                      previewCustomerModal.sdt,
+                      `modal-${previewCustomerModal.id}`
+                    )}
+                  </div>
                   {previewCustomerModal.cap && (
                     <span
                       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
