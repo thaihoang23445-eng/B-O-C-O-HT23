@@ -1353,6 +1353,8 @@ export default function App() {
               orders={orders}
               activeSubTab={summarySubTab}
               bonusData={bonusData}
+              onRefreshReport={() => loadSummaryReport({ background: false })}
+              onNotify={showToast}
             />
           )}
 

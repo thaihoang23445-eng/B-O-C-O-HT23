@@ -70,6 +70,7 @@ export interface LiveDailySalesEntry {
 
 export interface LiveWeeklyTarget {
   id: number;
+  rowNumber?: number; // 1-based Google Sheet row
   label: string;
   target: number;
   projected: number;
@@ -107,6 +108,7 @@ export interface HT23ReportData {
   title: string;
   todayTargetLabel: string;
   todayIso: string;
+  monthTargetRowNumber?: number; // 1-based Google Sheet row for A19 (TARGET CỬA HÀNG)
   storeMonthTarget: number;
   storeActual: number;
   storeCompletionPct: number;
@@ -667,6 +669,7 @@ export function parseHT23ReportSheet(rows: unknown[][]): HT23ReportData {
     if (!label || !label.toUpperCase().includes('TUẦN')) break;
     weeklyTargets.push({
       id: weeklyTargets.length + 1,
+      rowNumber: rIdx + 1,
       label,
       target: toNumber(r[7]),
       projected: toNumber(r[8]),
@@ -705,6 +708,7 @@ export function parseHT23ReportSheet(rows: unknown[][]): HT23ReportData {
     title,
     todayTargetLabel,
     todayIso,
+    monthTargetRowNumber: storeTargetHeaderIdx + 2,
     storeMonthTarget,
     storeActual,
     storeCompletionPct:
@@ -756,6 +760,59 @@ export async function fetchHT23ReportFromSheet(): Promise<HT23ReportData> {
     : [];
 
   return parseHT23ReportSheet(rows);
+}
+
+export interface SaveStoreTargetsPayload {
+  monthTargetRow: number;
+  storeMonthTarget: number;
+  storeTodayTarget: number;
+  weeklyTargets: Array<{
+    row: number;
+    label: string;
+    target: number;
+  }>;
+}
+
+/**
+ * Syncs edited monthly & weekly store targets to the Google Sheet Summary tab.
+ * Requires `action === 'update_targets'` handler in the Report Apps Script doPost(e).
+ */
+export async function saveStoreTargetsToSheet(
+  payload: SaveStoreTargetsPayload
+): Promise<{ synced: boolean; unsupported?: boolean }> {
+  try {
+    const res = await fetch(REPORT_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'update_targets',
+        ...payload,
+      }),
+    });
+
+    if (!res.ok) return { synced: false };
+    const txt = await res.text();
+    if (!txt || txt.includes('<!DOCTYPE')) {
+      return { synced: false, unsupported: true };
+    }
+    try {
+      const json = JSON.parse(txt) as Record<string, unknown>;
+      if (json.updated === true || json.action === 'update_targets') {
+        return { synced: true };
+      }
+      if (json.error) {
+        return { synced: false, unsupported: true };
+      }
+      return { synced: false, unsupported: true };
+    } catch {
+      return { synced: false, unsupported: true };
+    }
+  } catch {
+    return { synced: false };
+  }
 }
 
 export function loadCachedHT23Report(): HT23ReportData | null {

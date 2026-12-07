@@ -10,6 +10,7 @@ import {
 } from '../data/ht23ReportData';
 import {
   normalizeKpiChecklistRow,
+  saveStoreTargetsToSheet,
   type HT23ReportData,
 } from '../services/reportApi';
 import {
@@ -54,6 +55,8 @@ interface SummaryReportViewProps {
   orders: OrderRecord[];
   activeSubTab: SummarySubTab;
   bonusData?: LiveBonusData;
+  onRefreshReport?: () => Promise<void> | void;
+  onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
 export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
@@ -61,6 +64,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   orders,
   activeSubTab,
   bonusData,
+  onRefreshReport,
+  onNotify,
 }) => {
   const [targetOverride, setTargetOverride] = useState<TargetOverrideConfig | null>(
     loadTargetOverride
@@ -69,6 +74,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [rankingPeriod, setRankingPeriod] = useState<'day' | 'week' | 'month'>('month');
   const [showFullMonth, setShowFullMonth] = useState(false);
   const [showEditTargetModal, setShowEditTargetModal] = useState(false);
+  const [isSavingTarget, setIsSavingTarget] = useState(false);
 
   // Edit target modal draft state
   const [draftMonthTarget, setDraftMonthTarget] = useState('');
@@ -109,7 +115,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     setShowEditTargetModal(true);
   };
 
-  const handleSaveTarget = (e: React.FormEvent) => {
+  const handleSaveTarget = async (e: React.FormEvent) => {
     e.preventDefault();
     const parseDigits = (s: string, fallback: number) => {
       const d = s.replace(/[^\d]/g, '');
@@ -125,9 +131,43 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         parseDigits(draftWeekly[3], reportData.weeklyTargets[3]?.target ?? 525600000),
       ],
     };
-    setTargetOverride(next);
-    saveTargetOverride(next);
-    setShowEditTargetModal(false);
+
+    setIsSavingTarget(true);
+    try {
+      const res = await saveStoreTargetsToSheet({
+        monthTargetRow: reportData.monthTargetRowNumber || 19,
+        storeMonthTarget: next.storeMonthTarget,
+        storeTodayTarget: next.storeTodayTarget,
+        weeklyTargets: [0, 1, 2, 3].map((idx) => ({
+          row: reportData.weeklyTargets[idx]?.rowNumber || 62 + idx,
+          label: reportData.weeklyTargets[idx]?.label || `TUẦN ${idx + 1}`,
+          target: next.weeklyTargets[idx],
+        })),
+      });
+
+      if (res.synced) {
+        setTargetOverride(null);
+        saveTargetOverride(null);
+        setShowEditTargetModal(false);
+        await onRefreshReport?.();
+        onNotify?.(
+          'success',
+          'Đã cập nhật Target lên Google Sheets (đồng bộ tất cả thiết bị).'
+        );
+      } else {
+        setTargetOverride(next);
+        saveTargetOverride(next);
+        setShowEditTargetModal(false);
+        onNotify?.(
+          'error',
+          res.unsupported
+            ? 'Mới lưu tạm trên thiết bị này: Apps Script Báo cáo chưa có lệnh cập nhật Target lên Google Sheets.'
+            : 'Không thể kết nối Google Sheets để lưu Target. Đã lưu tạm trên thiết bị này.'
+        );
+      }
+    } finally {
+      setIsSavingTarget(false);
+    }
   };
 
   const handleResetTargetToSheet = () => {
@@ -1699,16 +1739,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={isSavingTarget}
                     onClick={() => setShowEditTargetModal(false)}
-                    className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[13px] md:text-[15px] font-semibold text-[#475569] cursor-pointer"
+                    className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[13px] md:text-[15px] font-semibold text-[#475569] disabled:opacity-50 cursor-pointer"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-4 text-[13px] md:text-[15px] font-semibold text-white cursor-pointer"
+                    disabled={isSavingTarget}
+                    className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4 text-[13px] md:text-[15px] font-semibold text-white cursor-pointer"
                   >
-                    Lưu Target
+                    {isSavingTarget ? 'Đang lưu...' : 'Lưu Target'}
                   </button>
                 </div>
               </div>
