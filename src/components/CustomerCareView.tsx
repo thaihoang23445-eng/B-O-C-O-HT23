@@ -515,7 +515,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
   return (
     <div className="min-h-screen bg-[#faf7f2] text-[#1c140d] pb-24 md:pb-10">
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+      <div className="w-full px-3 sm:px-5 lg:px-7 pt-4 sm:pt-6">
         {/* Top Header matching Screenshots 1, 2, 3 */}
         <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 mb-4 sm:mb-5">
           <div className="flex items-start sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
@@ -682,7 +682,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
         {/* TAB 1: HÔM NAY */}
         {activeTab === 'today' && (
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_390px] gap-4 sm:gap-5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] 2xl:grid-cols-[1fr_460px] gap-4 sm:gap-5 items-start">
             {/* Left Column: Pending Today + Cared Today */}
             <div className="space-y-4 sm:space-y-5">
               {/* Pending Birthday Customers Container */}
@@ -725,7 +725,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3 sm:gap-3.5">
                     {todayPendingCustomers.map((customer) => {
                       const tierStyle = getTierBadgeStyle(customer.cap);
                       const isMsgSelected = selectedMessageCustomerId === customer.id;
@@ -859,7 +859,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
                     {todayCaredCustomers.map((customer) => {
                       const tierStyle = getTierBadgeStyle(customer.cap);
                       return (
@@ -1042,7 +1042,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
         {/* TAB 2: LỊCH THÁNG 12 */}
         {activeTab === 'calendar' && (
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4 sm:gap-5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] 2xl:grid-cols-[1fr_420px] gap-4 sm:gap-5 items-start">
             {/* Left White Calendar Card */}
             <section className="rounded-2xl bg-white border border-[#e8dfd3] p-3.5 sm:p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5 sm:mb-4">
@@ -1071,7 +1071,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 {Array.from({ length: DEC_2026_LEADING_BLANKS }).map((_, idx) => (
                   <div
                     key={`blank-${idx}`}
-                    className="rounded-xl bg-[#fcfaf7] border border-transparent min-h-[60px] sm:min-h-[112px]"
+                    className="rounded-xl bg-[#fcfaf7] border border-transparent min-h-[60px] sm:min-h-[124px] xl:min-h-[136px]"
                   />
                 ))}
 
@@ -1086,7 +1086,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                       key={day}
                       type="button"
                       onClick={() => setSelectedCalendarDay(day)}
-                      className={`text-left rounded-xl p-1.5 sm:p-2 min-h-[60px] sm:min-h-[112px] flex flex-col justify-between transition-all cursor-pointer ${
+                      className={`text-left rounded-xl p-1.5 sm:p-2.5 min-h-[60px] sm:min-h-[124px] xl:min-h-[136px] flex flex-col justify-between transition-all cursor-pointer ${
                         isSelected
                           ? 'border-2 border-[#70441e] bg-[#fdfaf5] shadow-xs'
                           : 'border border-[#eee6dc] bg-white hover:border-[#cbb69c]'
