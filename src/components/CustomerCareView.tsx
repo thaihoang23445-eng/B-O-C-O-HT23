@@ -534,7 +534,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <p className="text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#8a7c6d] truncate">
                 HUY THANH JEWELRY · CỬA HÀNG HT 23 · THÁNG 12
               </p>
-              <h1 className="mt-0.5 font-serif-display text-[21px] sm:text-[26px] md:text-[32px] font-bold tracking-[-0.01em] text-[#1c140d] leading-tight">
+              <h1 className="mt-0.5 text-[21px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight">
                 CHĂM SÓC SINH NHẬT HT23{' '}
                 <span className="text-[#8b5425] tabular-nums">
                   ({customers.length})
@@ -690,7 +690,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-4">
                   <div className="flex items-center gap-2 min-w-0">
                     <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#70441e] shrink-0" />
-                    <h2 className="font-serif-display text-[17px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
+                    <h2 className="tracking-[-0.015em] text-[17px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
                       Sinh nhật hôm nay · {todayInfo.formatted}
                     </h2>
                   </div>
@@ -838,7 +838,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   <div className="flex items-center gap-2 min-w-0">
                     <CheckCircle2 className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#15803d] shrink-0" />
                     <div className="min-w-0">
-                      <h2 className="font-serif-display text-[16.5px] sm:text-[19px] md:text-[21px] font-bold text-[#14532d] truncate">
+                      <h2 className="tracking-[-0.015em] text-[16.5px] sm:text-[19px] md:text-[21px] font-bold text-[#14532d] truncate">
                         Khách đã chăm sóc hôm nay
                       </h2>
                       <p className="text-[11px] md:text-[12px] text-[#3f7a56]">
@@ -938,7 +938,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <MessageSquare className="w-4 h-4 text-[#70441e] shrink-0" />
-                  <h2 className="font-serif-display text-[16.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
+                  <h2 className="tracking-[-0.015em] text-[16.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
                     Mẫu tin nhắn chăm sóc
                   </h2>
                 </div>
@@ -1046,7 +1046,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             {/* Left White Calendar Card */}
             <section className="rounded-2xl bg-white border border-[#e8dfd3] p-3.5 sm:p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5 sm:mb-4">
-                <h2 className="font-serif-display text-[18px] sm:text-[21px] md:text-[23px] font-bold text-[#1c140d]">
+                <h2 className="tracking-[-0.015em] text-[18px] sm:text-[21px] md:text-[23px] font-bold text-[#1c140d]">
                   Lịch sinh nhật Tháng 12
                 </h2>
                 <span className="text-[11.5px] md:text-[12.5px] text-[#8a7c6d]">
@@ -1159,7 +1159,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             {/* Right Warm Sand Day Detail Sidebar */}
             <aside className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-4 xl:sticky xl:top-5">
               <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="font-serif-display text-[17px] sm:text-[19px] font-bold text-[#1c140d]">
+                <h3 className="tracking-[-0.015em] text-[17px] sm:text-[19px] font-bold text-[#1c140d]">
                   Ngày {selectedCalendarDay}/12
                 </h3>
                 <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-0.5 text-[11.5px] font-bold text-white tabular-nums">
@@ -1443,7 +1443,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#8a7c6d]">
                   {previewCustomerModal.maKh} · SINH NHẬT {previewCustomerModal.ngaySinh}
                 </p>
-                <h3 className="mt-0.5 font-serif-display text-[19px] font-bold text-[#1c140d] uppercase">
+                <h3 className="mt-0.5 tracking-[-0.015em] text-[19px] font-bold text-[#1c140d] uppercase">
                   {previewCustomerModal.tenKh}
                 </h3>
               </div>
@@ -1574,7 +1574,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 sm:px-5 py-4 bg-[#f3ece2] border-b border-[#e6dcd0]">
-              <h3 className="font-serif-display text-[18px] sm:text-[20px] font-bold text-[#1c140d]">
+              <h3 className="tracking-[-0.015em] text-[18px] sm:text-[20px] font-bold text-[#1c140d]">
                 {editingCustomer ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng sinh nhật'}
               </h3>
               <button
@@ -1743,7 +1743,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             className="w-full max-w-sm rounded-2xl bg-white border border-[#e8dfd3] p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-serif-display text-[18px] font-bold text-[#1c140d]">
+            <h3 className="tracking-[-0.015em] text-[18px] font-bold text-[#1c140d]">
               Xác nhận xóa khách hàng
             </h3>
             <p className="mt-2 text-[13px] text-[#685a4d] leading-relaxed">

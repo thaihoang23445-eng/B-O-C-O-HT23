@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, ExternalLink, FolderOpen, X } from 'lucide-react';
 import type { OrderRecord } from '../types/order';
-import { formatVND } from '../services/sheetsApi';
+import { formatVND, getTodayVN } from '../services/sheetsApi';
 import {
   formatDecimalVN,
   formatPctVN,
@@ -39,6 +39,37 @@ interface SummaryReportViewProps {
   bonusData?: LiveBonusData;
 }
 
+const WEEKDAY_NAMES_UPPER = [
+  'CHỦ NHẬT',
+  'THỨ HAI',
+  'THỨ BA',
+  'THỨ TƯ',
+  'THỨ NĂM',
+  'THỨ SÁU',
+  'THỨ BẢY',
+];
+
+function getUtcWeekdayFromIso(iso: string): number {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return 1;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+}
+
+interface SalesWeekDaySlot {
+  dayName: string;
+  date: string; // DD-MM
+  isoDate: string; // YYYY-MM-DD
+  dailyIdx: number; // index in reportData.dailySales / staff.dailySales (-1 if from weekDaysHeader only)
+  sheetWeekIdx: number; // matching index in reportData.weekDaysHeader (-1 if none)
+}
+
+interface SalesWeekGroup {
+  weekNumber: number;
+  label: string; // e.g. "Tuần 1"
+  rangeLabel: string; // e.g. "01–06/12"
+  days: SalesWeekDaySlot[];
+}
+
 export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   reportData,
   orders,
@@ -48,6 +79,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [rankingPeriod, setRankingPeriod] = useState<'day' | 'week' | 'month'>('month');
   const [showFullMonth, setShowFullMonth] = useState(false);
+  const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
 
   // Store targets directly from Google Sheets
   const effectiveMonthTarget = reportData.storeMonthTarget;
@@ -204,6 +236,121 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
   const maxGroupCount = reportData.productGroupsCurrent[0]?.count || 1;
   const isAheadOfSchedule = reportData.storeMissingUntilToday < 0;
+
+  // Build selectable Monday-to-Sunday weeks from full-month dailySales (with sheet fallback)
+  const todayIsoVN = useMemo(() => getTodayVN(), []);
+  const salesWeekGroups = useMemo<SalesWeekGroup[]>(() => {
+    const sheetHeaderIdxByIso = new Map<string, number>();
+    reportData.weekDaysHeader.forEach((h, idx) => {
+      if (h.isoDate) sheetHeaderIdxByIso.set(h.isoDate, idx);
+    });
+
+    if (reportData.dailySales.length === 0) {
+      return [
+        {
+          weekNumber: 1,
+          label: 'Tuần 1',
+          rangeLabel:
+            reportData.weekDaysHeader.length > 0
+              ? `${reportData.weekDaysHeader[0].date} – ${
+                  reportData.weekDaysHeader[reportData.weekDaysHeader.length - 1].date
+                }`
+              : '',
+          days: reportData.weekDaysHeader.map((h, idx) => ({
+            dayName: h.dayName,
+            date: h.date,
+            isoDate: h.isoDate,
+            dailyIdx: -1,
+            sheetWeekIdx: idx,
+          })),
+        },
+      ];
+    }
+
+    const rawWeeks: SalesWeekDaySlot[][] = [];
+    let current: SalesWeekDaySlot[] = [];
+
+    reportData.dailySales.forEach((entry, idx) => {
+      const dow = getUtcWeekdayFromIso(entry.isoDate);
+      if (current.length > 0 && dow === 1) {
+        rawWeeks.push(current);
+        current = [];
+      }
+      current.push({
+        dayName: WEEKDAY_NAMES_UPPER[dow],
+        date: entry.label,
+        isoDate: entry.isoDate,
+        dailyIdx: idx,
+        sheetWeekIdx: sheetHeaderIdxByIso.get(entry.isoDate) ?? -1,
+      });
+    });
+    if (current.length > 0) {
+      rawWeeks.push(current);
+    }
+
+    return rawWeeks.map((days, idx) => {
+      const first = days[0];
+      const last = days[days.length - 1];
+      const monthPart = first.date.includes('-') ? first.date.split('-')[1] : '';
+      const startDd = first.date.split('-')[0] || first.date;
+      const endDd = last.date.split('-')[0] || last.date;
+      const rangeLabel = monthPart
+        ? `${startDd}–${endDd}/${monthPart}`
+        : `${first.date}–${last.date}`;
+      return {
+        weekNumber: idx + 1,
+        label: `Tuần ${idx + 1}`,
+        rangeLabel,
+        days,
+      };
+    });
+  }, [reportData.dailySales, reportData.weekDaysHeader]);
+
+  // Default to the week containing today (or reportData.todayIso), falling back to Week 1
+  const defaultSalesWeekIdx = useMemo(() => {
+    const targetIso = reportData.todayIso || todayIsoVN;
+    const matchIdx = salesWeekGroups.findIndex((wk) =>
+      wk.days.some((d) => d.isoDate === targetIso)
+    );
+    if (matchIdx >= 0) return matchIdx;
+    const vnIdx = salesWeekGroups.findIndex((wk) =>
+      wk.days.some((d) => d.isoDate === todayIsoVN)
+    );
+    return vnIdx >= 0 ? vnIdx : 0;
+  }, [salesWeekGroups, reportData.todayIso, todayIsoVN]);
+
+  const activeSalesWeekIdx =
+    selectedSalesWeekIdx !== null && selectedSalesWeekIdx < salesWeekGroups.length
+      ? selectedSalesWeekIdx
+      : defaultSalesWeekIdx;
+
+  const activeSalesWeek = salesWeekGroups[activeSalesWeekIdx] || salesWeekGroups[0];
+
+  const activeWeekRows = useMemo(() => {
+    if (!activeSalesWeek) {
+      return { staffRows: [], dayTotals: [] as number[], grandTotal: 0 };
+    }
+    const dayTotals = activeSalesWeek.days.map(() => 0);
+    let grandTotal = 0;
+
+    const staffRows = reportData.staff.map((staff) => {
+      const values = activeSalesWeek.days.map((slot, colIdx) => {
+        let val = 0;
+        if (slot.dailyIdx >= 0 && slot.dailyIdx < staff.dailySales.length) {
+          val = staff.dailySales[slot.dailyIdx] || 0;
+        } else if (slot.sheetWeekIdx >= 0 && slot.sheetWeekIdx < staff.weekDaily.length) {
+          val = staff.weekDaily[slot.sheetWeekIdx] || 0;
+        }
+        dayTotals[colIdx] += val;
+        return val;
+      });
+      const total = values.reduce((sum, v) => sum + v, 0);
+      grandTotal += total;
+      return { staff, values, total };
+    });
+
+    return { staffRows, dayTotals, grandTotal };
+  }, [activeSalesWeek, reportData.staff]);
 
   return (
     <div className="space-y-4">
@@ -862,39 +1009,103 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </section>
 
-          {/* Section 2: Doanh số theo Tuần (Heatmap Matrix) */}
+          {/* Section 2: Doanh số theo Tuần (Interactive Week Switcher + Heatmap Matrix) */}
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#eef2f6]">
-              <h2 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">Doanh số theo Tuần</h2>
+            <div className="px-4 sm:px-5 py-4 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+                  Doanh số theo Tuần
+                </h2>
+                {activeSalesWeek && (
+                  <p className="text-[12px] md:text-[13.5px] text-[#64748b] mt-0.5 tabular-nums">
+                    Đang xem <strong className="text-[#243b70]">{activeSalesWeek.label}</strong> ({activeSalesWeek.rangeLabel}) · Tổng tuần:{' '}
+                    <strong className="text-[#243b70]">{formatShortVND(activeWeekRows.grandTotal)}</strong>
+                  </p>
+                )}
+              </div>
+
+              {/* Week Selector Pills */}
+              <div
+                role="tablist"
+                aria-label="Chọn tuần xem doanh số"
+                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+              >
+                {salesWeekGroups.map((wk, idx) => {
+                  const isActive = idx === activeSalesWeekIdx;
+                  return (
+                    <button
+                      key={wk.weekNumber}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setSelectedSalesWeekIdx(idx)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] md:text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                        isActive
+                          ? 'bg-[#243b70] text-white shadow-xs'
+                          : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
+                      }`}
+                    >
+                      <span>{wk.label}</span>
+                      <span
+                        className={`text-[10.5px] md:text-[11.5px] font-semibold ${
+                          isActive ? 'text-white/80' : 'text-[#64748b]'
+                        }`}
+                      >
+                        ({wk.rangeLabel})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] md:min-w-[1040px] text-left border-collapse">
+              <table className="w-full min-w-[740px] md:min-w-[980px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                    <th className="sticky left-0 z-10 bg-white py-3 pl-4 md:pl-5 pr-3 w-[145px] md:w-[200px] shadow-[1px_0_0_#eef2f6] md:shadow-none">Nhân viên</th>
-                    {reportData.weekDaysHeader.map((d) => (
-                      <th key={d.date || d.dayName} className="py-3 px-2 text-right">
-                        <div>{d.dayName}</div>
-                        <div className="text-[10.5px] md:text-[12px] font-medium text-[#94a3b8] tabular-nums">
-                          {d.date}
-                        </div>
-                      </th>
-                    ))}
-                    <th className="py-3 pl-2 pr-4 md:pr-5 text-right w-[110px] md:w-[135px]">Tổng tuần</th>
+                    <th className="sticky left-0 z-10 bg-white py-3 pl-4 md:pl-5 pr-3 w-[145px] md:w-[200px] shadow-[1px_0_0_#eef2f6] md:shadow-none">
+                      Nhân viên
+                    </th>
+                    {(activeSalesWeek?.days || []).map((d) => {
+                      const isTodayCol = d.isoDate === todayIsoVN;
+                      return (
+                        <th
+                          key={d.isoDate || d.date}
+                          className={`py-3 px-2 text-right ${isTodayCol ? 'bg-[#eff6ff]/70' : ''}`}
+                        >
+                          <div className={isTodayCol ? 'text-[#243b70]' : ''}>{d.dayName}</div>
+                          <div
+                            className={`text-[10.5px] md:text-[12px] font-medium tabular-nums ${
+                              isTodayCol ? 'text-[#2563eb] font-bold' : 'text-[#94a3b8]'
+                            }`}
+                          >
+                            {d.date}
+                          </div>
+                        </th>
+                      );
+                    })}
+                    <th className="py-3 pl-2 pr-4 md:pr-5 text-right w-[115px] md:w-[140px]">
+                      Tổng tuần
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
-                  {reportData.staff.map((staff) => (
+                  {activeWeekRows.staffRows.map(({ staff, values, total }) => (
                     <tr key={staff.name} className="hover:bg-[#f8fafc]/70">
                       <td className="sticky left-0 z-10 bg-white py-3 pl-4 md:pl-5 pr-3 font-bold text-[#0f172a] whitespace-nowrap shadow-[1px_0_0_#eef2f6] md:shadow-none">
                         {staff.name}
                       </td>
-                      {reportData.weekDaysHeader.map((_, idx) => {
-                        const val = staff.weekDaily[idx];
+                      {values.map((val, idx) => {
+                        const slot = activeSalesWeek?.days[idx];
+                        const isTodayCol = slot?.isoDate === todayIsoVN;
                         return (
-                          <td key={idx} className="py-2.5 px-1.5 text-right tabular-nums">
-                            {val ? (
+                          <td
+                            key={slot?.isoDate || idx}
+                            className={`py-2.5 px-1.5 text-right tabular-nums ${
+                              isTodayCol ? 'bg-[#eff6ff]/40' : ''
+                            }`}
+                          >
+                            {val > 0 ? (
                               <div className="rounded-lg bg-[#fde8e8] px-3 py-1.5 font-bold text-[#0f172a]">
                                 {formatShortVND(val)}
                               </div>
@@ -904,13 +1115,44 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           </td>
                         );
                       })}
-                      <td className="py-2.5 pl-1.5 pr-5 text-right tabular-nums">
-                        <div className="rounded-lg bg-[#fde8e8] px-3 py-1.5 font-extrabold text-[#243b70]">
-                          {formatShortVND(staff.weekTotal)}
+                      <td className="py-2.5 pl-1.5 pr-4 md:pr-5 text-right tabular-nums">
+                        <div
+                          className={`rounded-lg px-3 py-1.5 font-extrabold ${
+                            total > 0
+                              ? 'bg-[#fde8e8] text-[#243b70]'
+                              : 'bg-[#f1f5f9] text-[#64748b]'
+                          }`}
+                        >
+                          {total > 0 ? formatShortVND(total) : '0'}
                         </div>
                       </td>
                     </tr>
                   ))}
+
+                  {/* Store Weekly Totals Footer Row */}
+                  <tr className="bg-[#f8fafc] border-t border-[#e2e8f0]">
+                    <td className="sticky left-0 z-10 bg-[#f8fafc] py-3 pl-4 md:pl-5 pr-3 text-[11.5px] md:text-[13.5px] font-extrabold uppercase text-[#0f172a] whitespace-nowrap shadow-[1px_0_0_#eef2f6] md:shadow-none">
+                      Tổng cửa hàng
+                    </td>
+                    {activeWeekRows.dayTotals.map((daySum, idx) => (
+                      <td key={idx} className="py-2.5 px-1.5 text-right tabular-nums">
+                        {daySum > 0 ? (
+                          <div className="rounded-lg bg-[#eff6ff] px-3 py-1.5 font-extrabold text-[#243b70]">
+                            {formatShortVND(daySum)}
+                          </div>
+                        ) : (
+                          <span className="text-[#94a3b8] px-3">—</span>
+                        )}
+                      </td>
+                    ))}
+                    <td className="py-2.5 pl-1.5 pr-4 md:pr-5 text-right tabular-nums">
+                      <div className="rounded-lg bg-[#243b70] px-3 py-1.5 font-extrabold text-white">
+                        {activeWeekRows.grandTotal > 0
+                          ? formatShortVND(activeWeekRows.grandTotal)
+                          : '0'}
+                      </div>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
