@@ -256,6 +256,7 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 async function startServer(): Promise<void> {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
@@ -677,6 +678,11 @@ async function startServer(): Promise<void> {
     store.users = store.users.filter((u) => u.code !== targetCode);
     writeAuthStore(store);
     res.json({ ok: true });
+  });
+
+  // Always return JSON 404 for unknown /api routes rather than falling back to index.html
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint không tồn tại.' });
   });
 
   // Frontend serving: Vite dev middleware in dev, static dist/ in production

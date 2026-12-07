@@ -11,16 +11,64 @@ export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
 }
 
+export class AuthConnectionError extends Error {
+  readonly kind: 'proxy_cookie' | 'html_fallback' | 'network' | 'http';
+  readonly status?: number;
+
+  constructor(
+    message: string,
+    kind: 'proxy_cookie' | 'html_fallback' | 'network' | 'http',
+    status?: number
+  ) {
+    super(message);
+    this.name = 'AuthConnectionError';
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
 async function parseJsonResponse<T>(res: Response): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const finalUrl = res.url || '';
+
+  if (
+    finalUrl.includes('__cookie_check') ||
+    finalUrl.includes('accounts.google.com')
+  ) {
+    throw new AuthConnectionError(
+      'Trình duyệt cần xác thực phiên truy cập trước khi kết nối máy chủ.',
+      'proxy_cookie',
+      res.status
+    );
+  }
+
   const text = await res.text();
+  const trimmed = text.trim();
+
+  if (
+    !contentType.includes('application/json') &&
+    (trimmed.startsWith('<!') || trimmed.startsWith('<html'))
+  ) {
+    throw new AuthConnectionError(
+      'Máy chủ xác thực chưa phản hồi JSON. Vui lòng mở bằng trình duyệt Chrome/Safari hoặc tải lại trang.',
+      'html_fallback',
+      res.status
+    );
+  }
+
   let data: Record<string, unknown> = {};
-  if (text) {
+  if (trimmed) {
     try {
-      data = JSON.parse(text) as Record<string, unknown>;
+      data = JSON.parse(trimmed) as Record<string, unknown>;
     } catch {
-      throw new Error('Phản hồi từ máy chủ không hợp lệ.');
+      throw new AuthConnectionError(
+        'Phản hồi từ máy chủ không hợp lệ.',
+        'http',
+        res.status
+      );
     }
   }
+
   if (!res.ok) {
     throw new Error(
       typeof data.error === 'string' && data.error
@@ -33,6 +81,7 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = {
+    Accept: 'application/json',
     'Content-Type': 'application/json',
     ...(extra || {}),
   };
@@ -42,12 +91,57 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
-export async function fetchAuthStatus(): Promise<{
+async function fetchAuthEndpoint(
+  url: string,
+  init?: RequestInit
+): Promise<Response> {
+  try {
+    return await fetch(url, {
+      credentials: 'include',
+      cache: 'no-store',
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.headers || {}),
+      },
+    });
+  } catch {
+    throw new AuthConnectionError(
+      'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra mạng và thử lại.',
+      'network'
+    );
+  }
+}
+
+export async function fetchAuthStatus(retries = 2): Promise<{
   initialized: boolean;
   envAdminConfigured: boolean;
 }> {
-  const res = await fetch('/api/auth/status', { cache: 'no-store' });
-  return parseJsonResponse(res);
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetchAuthEndpoint('/api/auth/status', {
+        method: 'GET',
+      });
+      return await parseJsonResponse(res);
+    } catch (err) {
+      lastError = err;
+      // Don't retry if proxy cookie handshake is explicitly required
+      if (err instanceof AuthConnectionError && err.kind === 'proxy_cookie') {
+        throw err;
+      }
+      if (attempt < retries) {
+        await new Promise((resolve) =>
+          window.setTimeout(resolve, 700 * (attempt + 1))
+        );
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new AuthConnectionError('Không thể kết nối máy chủ xác thực.', 'network');
 }
 
 export async function bootstrapFirstAdmin(input: {
@@ -55,7 +149,7 @@ export async function bootstrapFirstAdmin(input: {
   name: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetch('/api/auth/bootstrap-admin', {
+  const res = await fetchAuthEndpoint('/api/auth/bootstrap-admin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -69,7 +163,7 @@ export async function loginWithStaffCode(input: {
   code: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetch('/api/auth/login', {
+  const res = await fetchAuthEndpoint('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -82,7 +176,7 @@ export async function loginWithStaffCode(input: {
 export async function logoutSession(): Promise<void> {
   if (!inMemoryToken) return;
   try {
-    await fetch('/api/auth/logout', {
+    await fetchAuthEndpoint('/api/auth/logout', {
       method: 'POST',
       headers: authHeaders(),
     });
@@ -97,7 +191,7 @@ export async function changeOwnPassword(input: {
   currentPassword: string;
   newPassword: string;
 }): Promise<void> {
-  const res = await fetch('/api/auth/change-password', {
+  const res = await fetchAuthEndpoint('/api/auth/change-password', {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -106,10 +200,9 @@ export async function changeOwnPassword(input: {
 }
 
 export async function fetchManagedAccounts(): Promise<ManagedAccount[]> {
-  const res = await fetch('/api/auth/users', {
+  const res = await fetchAuthEndpoint('/api/auth/users', {
     method: 'GET',
     headers: authHeaders(),
-    cache: 'no-store',
   });
   const data = await parseJsonResponse<{ users: ManagedAccount[] }>(res);
   return data.users || [];
@@ -121,7 +214,7 @@ export async function createManagedAccount(input: {
   role: UserRole;
   password: string;
 }): Promise<ManagedAccount> {
-  const res = await fetch('/api/auth/users', {
+  const res = await fetchAuthEndpoint('/api/auth/users', {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -134,7 +227,7 @@ export async function updateManagedAccount(
   code: string,
   input: { name?: string; role?: UserRole; password?: string }
 ): Promise<ManagedAccount> {
-  const res = await fetch(`/api/auth/users/${encodeURIComponent(code)}`, {
+  const res = await fetchAuthEndpoint(`/api/auth/users/${encodeURIComponent(code)}`, {
     method: 'PATCH',
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -144,7 +237,7 @@ export async function updateManagedAccount(
 }
 
 export async function deleteManagedAccount(code: string): Promise<void> {
-  const res = await fetch(`/api/auth/users/${encodeURIComponent(code)}`, {
+  const res = await fetchAuthEndpoint(`/api/auth/users/${encodeURIComponent(code)}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });

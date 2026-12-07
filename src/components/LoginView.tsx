@@ -5,12 +5,14 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  RefreshCw,
   ShieldCheck,
   UserCheck,
   UserCircle2,
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import {
+  AuthConnectionError,
   bootstrapFirstAdmin,
   fetchAuthStatus,
   loginWithStaffCode,
@@ -32,28 +34,48 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    fetchAuthStatus()
-      .then((status) => {
-        if (!active) return;
-        setNeedsInitialSetup(!status.initialized);
-        if (!status.initialized) {
-          setCode('ADMIN');
-          setName('Quản lý cửa hàng');
+  const [connectionFailed, setConnectionFailed] = useState(false);
+
+  const checkAuthStatus = React.useCallback(async () => {
+    setIsLoadingStatus(true);
+    setConnectionFailed(false);
+    setErrorMsg(null);
+
+    try {
+      const status = await fetchAuthStatus(2);
+      setNeedsInitialSetup(!status.initialized);
+      if (!status.initialized) {
+        setCode((prev) => prev || 'ADMIN');
+        setName((prev) => prev || 'Quản lý cửa hàng');
+      }
+    } catch (err) {
+      // If mobile browser/PWA needs a top-level proxy cookie handshake, reload once automatically
+      if (err instanceof AuthConnectionError && err.kind === 'proxy_cookie') {
+        try {
+          const lastReload = Number(sessionStorage.getItem('ht23_auth_reload_ts') || '0');
+          if (Date.now() - lastReload > 15000) {
+            sessionStorage.setItem('ht23_auth_reload_ts', String(Date.now()));
+            window.location.reload();
+            return;
+          }
+        } catch {
+          // ignore storage errors
         }
-      })
-      .catch(() => {
-        if (!active) return;
-        setErrorMsg('Không thể kết nối máy chủ xác thực. Vui lòng tải lại trang.');
-      })
-      .finally(() => {
-        if (active) setIsLoadingStatus(false);
-      });
-    return () => {
-      active = false;
-    };
+      }
+      setConnectionFailed(true);
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Không thể kết nối máy chủ xác thực. Vui lòng thử lại.'
+      );
+    } finally {
+      setIsLoadingStatus(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void checkAuthStatus();
+  }, [checkAuthStatus]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,9 +174,30 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {errorMsg && (
-                <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-[12.5px] md:text-[13.5px] font-medium text-[#be123c] flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                  <span>{errorMsg}</span>
+                <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-[12.5px] md:text-[13.5px] font-medium text-[#be123c] space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                  {connectionFailed && (
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      <button
+                        type="button"
+                        onClick={() => void checkAuthStatus()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[12px] font-bold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Thử kết nối lại</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.location.reload()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#be123c] px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#9f1239] cursor-pointer"
+                      >
+                        <span>Tải lại trang</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
