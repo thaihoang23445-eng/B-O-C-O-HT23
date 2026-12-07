@@ -679,125 +679,283 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveRegistration} className="px-4 sm:px-6 pb-5 sm:pb-6 pt-3 sm:pt-0 space-y-3.5 sm:space-y-4 overflow-y-auto">
-              {/* 2-Column Selectors: NHÂN VIÊN & CHỌN TUẦN */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
-                    NHÂN VIÊN
-                  </label>
-                  <select
-                    value={regStaffId}
-                    onChange={(e) => setRegStaffId(e.target.value)}
-                    className="w-full h-[44px] rounded-xl border border-[#e2e8f0] bg-white px-3.5 text-[13.5px] md:text-[15.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
-                  >
-                    {store.staff.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name} ({st.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
-                    CHỌN TUẦN
-                  </label>
-                  <select
-                    value={regWeekId}
-                    onChange={(e) =>
-                      setRegWeekId(e.target.value as Exclude<WeekTabId, 'all'>)
-                    }
-                    className="w-full h-[44px] rounded-xl border border-[#e2e8f0] bg-white px-3.5 text-[13.5px] md:text-[15.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none tabular-nums"
-                  >
-                    {SCHEDULE_WEEKS.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Quick Fill Strip */}
-              <div className="rounded-xl bg-[#f8fafc] border border-[#f1f5f9] px-3.5 py-2.5 flex flex-wrap items-center gap-2">
-                <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] mr-1">
-                  Điền nhanh cả tuần:
-                </span>
-                {(
-                  [
-                    { code: 'S', label: 'S (Ca sáng)' },
-                    { code: 'C', label: 'C (Ca chiều)' },
-                    { code: 'OFF', label: 'OFF (Nghỉ)' },
-                    { code: 'FULL', label: 'FULL (Cả ngày)' },
-                    { code: 'P', label: 'P (Phép)' },
-                    { code: '', label: 'Xóa trống' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => handleQuickFillReg(item.code)}
-                    className="rounded-full border border-[#e2e8f0] bg-white hover:border-[#243b70] hover:text-[#243b70] px-3 py-1 text-[12px] md:text-[14px] font-semibold text-[#334155] transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Day Cards Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-                {regWeekDays.map((day) => (
-                  <div
-                    key={day.key}
-                    className="rounded-xl border border-[#e2e8f0] bg-white p-3 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
-                        {day.key}
-                      </span>
-                      <span className="text-[11px] md:text-[13px] font-medium text-[#64748b] whitespace-nowrap">
-                        {day.weekdayLabel}
-                      </span>
-                    </div>
+            <form
+              onSubmit={handleSaveRegistration}
+              className="flex flex-col min-h-0 flex-1 overflow-hidden"
+            >
+              <div className="px-4 sm:px-6 pb-4 pt-3 sm:pt-1 space-y-4 overflow-y-auto flex-1">
+                {/* 2-Column Selectors: NHÂN VIÊN & CHỌN TUẦN */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
+                      NHÂN VIÊN
+                    </label>
                     <select
-                      value={regDraft[day.key] || ''}
-                      onChange={(e) =>
-                        setRegDraft((prev) => ({
-                          ...prev,
-                          [day.key]: e.target.value as ShiftCode,
-                        }))
-                      }
-                      className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2 text-[12px] md:text-[14px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                      value={regStaffId}
+                      onChange={(e) => setRegStaffId(e.target.value)}
+                      className="w-full h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[14px] md:text-[15px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                     >
-                      <option value="">— Trống —</option>
-                      <option value="S">S (Ca sáng)</option>
-                      <option value="C">C (Ca chiều)</option>
-                      <option value="OFF">OFF (Nghỉ)</option>
-                      <option value="FULL">FULL (Cả ngày)</option>
-                      <option value="P">P (Phép)</option>
+                      {store.staff.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name} ({st.code})
+                        </option>
+                      ))}
                     </select>
                   </div>
-                ))}
+
+                  <div>
+                    <label className="block text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
+                      CHỌN TUẦN
+                    </label>
+                    <select
+                      value={regWeekId}
+                      onChange={(e) =>
+                        setRegWeekId(e.target.value as Exclude<WeekTabId, 'all'>)
+                      }
+                      className="w-full h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[14px] md:text-[15px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none tabular-nums"
+                    >
+                      {SCHEDULE_WEEKS.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Quick Fill Strip */}
+                <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] md:text-[13.5px] font-semibold text-[#64748b] mr-1">
+                    Điền nhanh cả tuần:
+                  </span>
+                  {(
+                    [
+                      {
+                        code: 'S',
+                        label: 'S · Sáng',
+                        cls: 'bg-[#dbeafe] border-[#bfdbfe] text-[#1d4ed8] hover:bg-[#bfdbfe]',
+                      },
+                      {
+                        code: 'C',
+                        label: 'C · Chiều',
+                        cls: 'bg-[#fef0bd] border-[#fde68a] text-[#92400e] hover:bg-[#fde68a]',
+                      },
+                      {
+                        code: 'OFF',
+                        label: 'OFF · Nghỉ',
+                        cls: 'bg-[#e5e7eb] border-[#d1d5db] text-[#334155] hover:bg-[#d1d5db]',
+                      },
+                      {
+                        code: 'FULL',
+                        label: 'FULL · Cả ngày',
+                        cls: 'bg-[#dcfce7] border-[#bbf7d0] text-[#15803d] hover:bg-[#bbf7d0]',
+                      },
+                      {
+                        code: 'P',
+                        label: 'P · Phép',
+                        cls: 'bg-[#f3e8ff] border-[#d8b4fe] text-[#7e22ce] hover:bg-[#e9d5ff]',
+                      },
+                      {
+                        code: '',
+                        label: 'Xóa trống',
+                        cls: 'bg-white border-[#cbd5e1] text-[#64748b] hover:border-[#fca5a5] hover:text-[#dc2626]',
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => handleQuickFillReg(item.code)}
+                      className={`rounded-lg border px-2.5 py-1 text-[12px] md:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${item.cls}`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Clean Aligned 7-Day 1-Tap Shift Rows */}
+                <div className="rounded-2xl border border-[#e2e8f0] bg-white divide-y divide-[#eef2f6] overflow-hidden">
+                  {regWeekDays.map((day) => {
+                    const currentCode = regDraft[day.key] || '';
+                    const isWeekend =
+                      day.weekdayLabel === 'Thứ Bảy' || day.weekdayLabel === 'Chủ Nhật';
+                    const activeDesc =
+                      currentCode === 'S'
+                        ? 'Ca sáng'
+                        : currentCode === 'C'
+                        ? 'Ca chiều'
+                        : currentCode === 'OFF'
+                        ? 'Nghỉ'
+                        : currentCode === 'FULL'
+                        ? 'Cả ngày'
+                        : currentCode === 'P'
+                        ? 'Phép'
+                        : 'Chưa chọn';
+
+                    const shiftOptions: ReadonlyArray<{
+                      code: Exclude<ShiftCode, ''>;
+                      label: string;
+                      activeCls: string;
+                      idleCls: string;
+                    }> = [
+                      {
+                        code: 'S',
+                        label: 'S',
+                        activeCls:
+                          'bg-[#2563eb] border-[#1d4ed8] text-white shadow-[0_2px_6px_rgba(37,99,235,0.28)]',
+                        idleCls:
+                          'bg-[#f8fafc] border-[#e2e8f0] text-[#334155] hover:bg-[#eff6ff] hover:border-[#93c5fd] hover:text-[#1d4ed8]',
+                      },
+                      {
+                        code: 'C',
+                        label: 'C',
+                        activeCls:
+                          'bg-[#d97706] border-[#b45309] text-white shadow-[0_2px_6px_rgba(217,119,6,0.28)]',
+                        idleCls:
+                          'bg-[#f8fafc] border-[#e2e8f0] text-[#334155] hover:bg-[#fffbeb] hover:border-[#fcd34d] hover:text-[#92400e]',
+                      },
+                      {
+                        code: 'OFF',
+                        label: 'OFF',
+                        activeCls:
+                          'bg-[#475569] border-[#334155] text-white shadow-[0_2px_6px_rgba(71,85,105,0.25)]',
+                        idleCls:
+                          'bg-[#f8fafc] border-[#e2e8f0] text-[#334155] hover:bg-[#f1f5f9] hover:border-[#94a3b8] hover:text-[#0f172a]',
+                      },
+                      {
+                        code: 'FULL',
+                        label: 'FULL',
+                        activeCls:
+                          'bg-[#16a34a] border-[#15803d] text-white shadow-[0_2px_6px_rgba(22,163,74,0.28)]',
+                        idleCls:
+                          'bg-[#f8fafc] border-[#e2e8f0] text-[#334155] hover:bg-[#f0fdf4] hover:border-[#86efac] hover:text-[#15803d]',
+                      },
+                      {
+                        code: 'P',
+                        label: 'P',
+                        activeCls:
+                          'bg-[#7e22ce] border-[#6b21a8] text-white shadow-[0_2px_6px_rgba(126,34,206,0.28)]',
+                        idleCls:
+                          'bg-[#f8fafc] border-[#e2e8f0] text-[#334155] hover:bg-[#faf5ff] hover:border-[#d8b4fe] hover:text-[#7e22ce]',
+                      },
+                    ];
+
+                    return (
+                      <div
+                        key={day.key}
+                        className={`px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 transition-colors ${
+                          isWeekend ? 'bg-[#fcfcfd]' : 'bg-white'
+                        }`}
+                      >
+                        {/* Date & Weekday (never wraps) */}
+                        <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:w-[195px] shrink-0">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`inline-flex items-center justify-center rounded-lg px-2.5 py-1 text-[13px] md:text-[14px] font-extrabold tabular-nums whitespace-nowrap ${
+                                isWeekend
+                                  ? 'bg-[#eff6ff] text-[#243b70]'
+                                  : 'bg-[#f1f5f9] text-[#0f172a]'
+                              }`}
+                            >
+                              {day.key}
+                            </span>
+                            <span
+                              className={`text-[13.5px] md:text-[14.5px] font-bold whitespace-nowrap ${
+                                isWeekend ? 'text-[#243b70]' : 'text-[#334155]'
+                              }`}
+                            >
+                              {day.weekdayLabel}
+                            </span>
+                          </div>
+
+                          {/* Mobile status label */}
+                          <span
+                            className={`sm:hidden text-[12px] font-semibold ${
+                              currentCode ? 'text-[#0f172a]' : 'text-[#94a3b8]'
+                            }`}
+                          >
+                            {activeDesc}
+                          </span>
+                        </div>
+
+                        {/* 1-Tap Color-Coded Shift Buttons */}
+                        <div className="grid grid-cols-5 gap-1.5 sm:flex sm:items-center sm:gap-2 flex-1 sm:justify-center">
+                          {shiftOptions.map((opt) => {
+                            const isSelected = currentCode === opt.code;
+                            return (
+                              <button
+                                key={opt.code}
+                                type="button"
+                                onClick={() =>
+                                  setRegDraft((prev) => ({
+                                    ...prev,
+                                    [day.key]: prev[day.key] === opt.code ? '' : opt.code,
+                                  }))
+                                }
+                                className={`h-[38px] sm:h-[36px] sm:min-w-[66px] px-2 sm:px-3 rounded-xl border text-[12.5px] md:text-[13.5px] font-extrabold tracking-[0.01em] transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+                                  isSelected ? opt.activeCls : opt.idleCls
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Desktop Selected Status + Clear */}
+                        <div className="hidden sm:flex items-center justify-end gap-2 w-[112px] shrink-0">
+                          <span
+                            className={`text-[12.5px] md:text-[13px] font-semibold whitespace-nowrap ${
+                              currentCode ? 'text-[#0f172a]' : 'text-[#94a3b8]'
+                            }`}
+                          >
+                            {activeDesc}
+                          </span>
+                          {currentCode && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRegDraft((prev) => ({
+                                  ...prev,
+                                  [day.key]: '',
+                                }))
+                              }
+                              title="Xóa ca ngày này"
+                              aria-label={`Xóa ca ngày ${day.key}`}
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-md text-[#94a3b8] hover:text-[#dc2626] hover:bg-[#fef2f2] transition-colors cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Footer Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsRegisterOpen(false)}
-                  className="min-h-[42px] px-4 rounded-xl text-[13px] md:text-[15px] font-semibold text-[#475569] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingReg}
-                  className="min-h-[42px] px-5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>{isSavingReg ? 'Đang lưu...' : 'Lưu đăng kí'}</span>
-                </button>
+              {/* Pinned Footer Buttons (never clipped) */}
+              <div className="px-4 sm:px-6 py-3.5 border-t border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-3 shrink-0">
+                <p className="hidden sm:block text-[12px] text-[#64748b]">
+                  Nhấn vào ca để chọn nhanh · Nhấn lại ca đang chọn để bỏ chọn
+                </p>
+                <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setIsRegisterOpen(false)}
+                    className="min-h-[42px] px-4 rounded-xl border border-[#cbd5e1] bg-white text-[13.5px] md:text-[14.5px] font-semibold text-[#475569] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingReg}
+                    className="min-h-[42px] px-5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13.5px] md:text-[14.5px] font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>{isSavingReg ? 'Đang lưu...' : 'Lưu đăng kí'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
