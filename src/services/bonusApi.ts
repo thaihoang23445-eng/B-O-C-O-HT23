@@ -35,6 +35,8 @@ export interface LiveKpiSheetRow {
   type: 'drive_per_staff' | 'single_link' | 'section_header' | 'input';
   values: string[]; // 5 cols [Nhi, Vy, Quỳnh, Thu, Trang]
   links: string[]; // 5 cols [Link Nhi .. Link Trang]
+  sheetStt?: string; // Original col A value on Google Sheet (e.g. "3" on row 5 merged cell)
+  sheetLabel?: string; // Original col B value on Google Sheet (e.g. "BÁO CÁO VIDEO TIKTOK (5 VIDEO)")
 }
 
 export interface LiveBonusData {
@@ -378,6 +380,7 @@ function parseKpiSheet(rows: unknown[][]): {
 
   const kpiRows: LiveKpiSheetRow[] = [];
   let inTikTokSection = false;
+  let tiktokVideoNum = 0;
 
   for (let rIdx = hIdx + 1; rIdx < rows.length; rIdx++) {
     const r = rows[rIdx] || [];
@@ -388,27 +391,47 @@ function parseKpiSheet(rows: unknown[][]): {
     const nonEmptyLinks = links.filter((l) => /^https?:\/\//i.test(l));
 
     if (label.toUpperCase().includes('VIDEO TIKTOK')) {
+      // Ignore accidental duplicate rows appended after section 3 already exists
+      if (tiktokVideoNum > 0) {
+        continue;
+      }
       inTikTokSection = true;
+      // Visual header row only (no input boxes on this row)
       kpiRows.push({
         rowIndex: rIdx + 1,
         stt: stt || '3',
         label,
+        type: 'section_header',
+        values: ['', '', '', '', ''],
+        links: ['', '', '', '', ''],
+      });
+      // Row 5 on Google Sheets is the 1st of the 5 Video TikTok cells (C5:G5)
+      tiktokVideoNum = 1;
+      kpiRows.push({
+        rowIndex: rIdx + 1,
+        stt: '—',
+        label: `Link video ${tiktokVideoNum}`,
         type: 'input',
         values,
         links,
+        sheetStt: stt || '3',
+        sheetLabel: label,
       });
       continue;
     }
 
     if (!stt && !label) {
-      if (inTikTokSection) {
+      if (inTikTokSection && tiktokVideoNum < 5) {
+        tiktokVideoNum += 1;
         kpiRows.push({
           rowIndex: rIdx + 1,
           stt: '—',
-          label: 'Video TikTok (bổ sung)',
+          label: `Link video ${tiktokVideoNum}`,
           type: 'input',
           values,
           links,
+          sheetStt: '',
+          sheetLabel: '',
         });
       }
       continue;
@@ -441,7 +464,7 @@ function parseKpiSheet(rows: unknown[][]): {
       kpiRows.push({
         rowIndex: rIdx + 1,
         stt: stt || '—',
-        label: label || 'Video TikTok (bổ sung)',
+        label: label || `Link video ${tiktokVideoNum + 1}`,
         type: 'input',
         values,
         links,
@@ -449,25 +472,26 @@ function parseKpiSheet(rows: unknown[][]): {
     }
   }
 
-  // Ensure at least 5 TikTok input rows exist under section 3 if the sheet didn't pad empty trailing rows
-  const tiktokSectionIdx = kpiRows.findIndex(
-    (k) => k.label.toUpperCase().includes('VIDEO TIKTOK')
-  );
+  // Ensure exactly 5 Link video rows exist under the TikTok section header
+  const tiktokSectionIdx = kpiRows.findIndex((k) => k.type === 'section_header');
   if (tiktokSectionIdx >= 0) {
     let existingInputs = 0;
-    for (let i = tiktokSectionIdx; i < kpiRows.length; i++) {
+    for (let i = tiktokSectionIdx + 1; i < kpiRows.length; i++) {
       if (kpiRows[i].type === 'input') existingInputs++;
       else break;
     }
     const missing = Math.max(0, 5 - existingInputs);
     for (let m = 0; m < missing; m++) {
-      kpiRows.splice(tiktokSectionIdx + existingInputs + m, 0, {
+      const videoNum = existingInputs + m + 1;
+      kpiRows.splice(tiktokSectionIdx + 1 + existingInputs + m, 0, {
         rowIndex: kpiRows[tiktokSectionIdx].rowIndex + existingInputs + m,
         stt: '—',
-        label: 'Video TikTok (bổ sung)',
+        label: `Link video ${videoNum}`,
         type: 'input',
         values: ['', '', '', '', ''],
         links: ['', '', '', '', ''],
+        sheetStt: '',
+        sheetLabel: '',
       });
     }
   }
@@ -489,9 +513,7 @@ export function computeTikTokPostCountsByStaff(
     return result;
   }
 
-  const tiktokRows = bonusData.kpiRows.filter(
-    (r) => r.type === 'input' || r.label.toUpperCase().includes('VIDEO TIKTOK')
-  );
+  const tiktokRows = bonusData.kpiRows.filter((r) => r.type === 'input');
   const kpiStaffNorm = (
     bonusData.kpiStaffNames.length > 0 ? bonusData.kpiStaffNames : [...BONUS_KPI_SHORT_STAFF]
   ).map((s) => s.normalize('NFC').trim().toLowerCase());

@@ -34,7 +34,6 @@ import {
   postBonusRowToSheet,
   updateBonusRowInSheet,
   type LiveBonusData,
-  type LiveKpiSheetRow,
 } from '../services/bonusApi';
 
 interface BonusReportViewProps {
@@ -79,19 +78,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   }, [activeSubTab]);
 
   // ==================== KPI TAB STATE ====================
+  // Top selector strictly lists the 5 Video TikTok report rows (Link video 1..5)
   const kpiSelectableRows = useMemo(
-    () =>
-      bonusData.kpiRows.filter((r) =>
-        isAdmin ? r.type !== 'section_header' : r.type === 'input'
-      ),
-    [bonusData.kpiRows, isAdmin]
+    () => bonusData.kpiRows.filter((r) => r.type === 'input').slice(0, 5),
+    [bonusData.kpiRows]
   );
 
   const [kpiSelectedRowIdx, setKpiSelectedRowIdx] = useState<number>(0);
   const [kpiSelectedStaffIdx, setKpiSelectedStaffIdx] = useState<number>(0);
   const [kpiDraftValue, setKpiDraftValue] = useState<string>('');
+  const [isSavingKpi, setIsSavingKpi] = useState(false);
   const kpiInputRef = useRef<HTMLInputElement>(null);
-  const kpiFocusValueRef = useRef<Record<string, string>>({});
 
   const safeKpiRowIdx =
     kpiSelectedRowIdx < kpiSelectableRows.length ? kpiSelectedRowIdx : 0;
@@ -101,99 +98,65 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   useEffect(() => {
     if (!selectedKpiRow) return;
-    if (selectedKpiRow.type === 'single_link') {
-      setKpiDraftValue(selectedKpiRow.links[0] || selectedKpiRow.values[0] || '');
-    } else if (selectedKpiRow.type === 'drive_per_staff') {
-      setKpiDraftValue(
-        selectedKpiRow.links[kpiSelectedStaffIdx] ||
-          selectedKpiRow.values[kpiSelectedStaffIdx] ||
-          ''
-      );
-    } else {
-      setKpiDraftValue(selectedKpiRow.values[kpiSelectedStaffIdx] || '');
-    }
+    setKpiDraftValue(selectedKpiRow.values[kpiSelectedStaffIdx] || '');
   }, [selectedKpiRow, kpiSelectedStaffIdx]);
 
   const handleSaveKpiTopForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedKpiRow) return;
-    if (!isAdmin && selectedKpiRow.type !== 'input') return;
+    if (!selectedKpiRow || isSavingKpi) return;
     const trimmed = kpiDraftValue.trim();
 
+    // Build updated 5-staff values array for this exact Google Sheet row (rows 5..9 -> C5:G9)
+    const nextVals = [...selectedKpiRow.values];
+    while (nextVals.length < 5) nextVals.push('');
+    nextVals[kpiSelectedStaffIdx] = trimmed;
+
+    // Optimistic update in UI table
     onUpdateBonusData((prev) => ({
       ...prev,
       kpiRows: prev.kpiRows.map((row) => {
-        if (row.rowIndex !== selectedKpiRow.rowIndex) return row;
-        if (row.type === 'single_link') {
-          const nextLinks = [...row.links];
-          nextLinks[0] = trimmed || nextLinks[0];
-          return { ...row, links: nextLinks };
-        }
-        if (row.type === 'drive_per_staff') {
-          const nextLinks = [...row.links];
-          nextLinks[kpiSelectedStaffIdx] = trimmed;
-          return { ...row, links: nextLinks };
-        }
-        const nextVals = [...row.values];
-        nextVals[kpiSelectedStaffIdx] = trimmed;
+        if (row.type !== 'input' || row.rowIndex !== selectedKpiRow.rowIndex) return row;
         return { ...row, values: nextVals };
       }),
     }));
 
-    const staffName = kpiStaffNames[kpiSelectedStaffIdx] || '';
-    const { synced } = await postBonusRowToSheet(BONUS_SHEET_NAMES.kpi, [
-      selectedKpiRow.rowIndex,
-      selectedKpiRow.label,
-      staffName,
-      trimmed,
-    ]);
-    if (synced) {
-      onRefreshBonus();
+    // Preserve col A & col B on row 5 (merged header cell) while writing exact C..G row on Google Sheets
+    const isFirstTikTokRow = Boolean(selectedKpiRow.sheetLabel) || safeKpiRowIdx === 0;
+    const sheetRowPayload: Array<string | number> = [
+      isFirstTikTokRow ? Number(selectedKpiRow.sheetStt) || 3 : '',
+      isFirstTikTokRow
+        ? selectedKpiRow.sheetLabel || 'BÁO CÁO VIDEO TIKTOK (5 VIDEO)'
+        : '',
+      nextVals[0] || '',
+      nextVals[1] || '',
+      nextVals[2] || '',
+      nextVals[3] || '',
+      nextVals[4] || '',
+    ];
+
+    setIsSavingKpi(true);
+    try {
+      const staffName = kpiStaffNames[kpiSelectedStaffIdx] || '';
+      const { synced } = await updateBonusRowInSheet(
+        BONUS_SHEET_NAMES.kpi,
+        selectedKpiRow.rowIndex,
+        sheetRowPayload
+      );
+      if (synced) {
+        onRefreshBonus();
+        onNotify?.(
+          'success',
+          `Đã cập nhật ${selectedKpiRow.label} của ${staffName} lên Google Sheets.`
+        );
+      } else {
+        onNotify?.(
+          'error',
+          `Đã cập nhật ${selectedKpiRow.label} tạm trên máy, nhưng chưa đồng bộ được lên Google Sheets.`
+        );
+      }
+    } finally {
+      setIsSavingKpi(false);
     }
-    onNotify?.(
-      'success',
-      `Đã cập nhật KPI cho ${staffName}${synced ? ' lên Google Sheets' : ''}.`
-    );
-  };
-
-  const handleInlineKpiInput = (rowIndex: number, staffIdx: number, value: string) => {
-    onUpdateBonusData((prev) => ({
-      ...prev,
-      kpiRows: prev.kpiRows.map((row) => {
-        if (row.rowIndex !== rowIndex) return row;
-        const nextVals = [...row.values];
-        nextVals[staffIdx] = value;
-        return { ...row, values: nextVals };
-      }),
-    }));
-  };
-
-  const handleInlineKpiBlur = async (
-    row: LiveKpiSheetRow,
-    staffIdx: number,
-    value: string
-  ) => {
-    if (!isAdmin && row.type !== 'input') return;
-    const cellKey = `${row.rowIndex}:${staffIdx}`;
-    const trimmed = value.trim();
-    const initialVal = (kpiFocusValueRef.current[cellKey] ?? '').trim();
-    if (trimmed === initialVal) return;
-
-    kpiFocusValueRef.current[cellKey] = trimmed;
-    const staffName = kpiStaffNames[staffIdx] || '';
-    const { synced } = await postBonusRowToSheet(BONUS_SHEET_NAMES.kpi, [
-      row.rowIndex,
-      row.label,
-      staffName,
-      trimmed,
-    ]);
-    if (synced) {
-      onRefreshBonus();
-    }
-    onNotify?.(
-      'success',
-      `Đã lưu Video TikTok cho ${staffName}${synced ? ' lên Google Sheets' : ''}.`
-    );
   };
 
   // ==================== VOUCHER SN INLINE FORM STATE ====================
@@ -1500,12 +1463,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
               <div>
                 <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
-                  {isAdmin ? 'Nhập liệu Báo cáo KPI' : 'Nhập liệu Video TikTok (BC KPI)'}
+                  Nhập liệu Video TikTok (BC KPI)
                 </h2>
                 <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                  {isAdmin
-                    ? 'Chọn hạng mục KPI, nhân viên hoặc nhập trực tiếp vào bảng bên dưới'
-                    : 'Chọn dòng Video TikTok và nhân viên, hoặc nhập trực tiếp vào các ô bên dưới'}
+                  Chọn dòng Link video (1–5), nhân viên, dán link rồi bấm Cập nhật KPI để ghi vào bảng và Google Sheets
                 </p>
               </div>
             </div>
@@ -1516,7 +1477,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             >
               <div>
                 <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
-                  Hạng mục KPI
+                  Báo cáo video
                 </label>
                 <select
                   value={safeKpiRowIdx}
@@ -1525,7 +1486,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 >
                   {kpiSelectableRows.map((item, idx) => (
                     <option key={`${item.rowIndex}-${idx}`} value={idx}>
-                      {item.stt !== '—' ? `${item.stt}. ${item.label}` : `${item.label} #${idx + 1}`}
+                      {item.label}
                     </option>
                   ))}
                 </select>
@@ -1550,50 +1511,25 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
               <div>
                 <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
-                  Nội dung / Link báo cáo
+                  Nội dung / Link video
                 </label>
-                {selectedKpiRow?.type === 'drive_per_staff' &&
-                selectedKpiRow.links[kpiSelectedStaffIdx] ? (
-                  <a
-                    href={selectedKpiRow.links[kpiSelectedStaffIdx]}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[12.5px] md:text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span>
-                      {selectedKpiRow.values[kpiSelectedStaffIdx] ||
-                        `${kpiStaffNames[kpiSelectedStaffIdx]}-Drive`}
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                ) : selectedKpiRow?.type === 'single_link' && selectedKpiRow.links[0] ? (
-                  <a
-                    href={selectedKpiRow.links[0]}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full h-[42px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3 text-[12.5px] md:text-[14.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span>{selectedKpiRow.values[0] || 'LIVESTREAM'}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                ) : (
-                  <input
-                    ref={kpiInputRef}
-                    type="text"
-                    value={kpiDraftValue}
-                    onChange={(e) => setKpiDraftValue(e.target.value)}
-                    placeholder="Nhập nội dung hoặc dán link báo cáo..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
-                  />
-                )}
+                <input
+                  ref={kpiInputRef}
+                  type="text"
+                  value={kpiDraftValue}
+                  onChange={(e) => setKpiDraftValue(e.target.value)}
+                  placeholder="Dán link video TikTok (để trống để xóa)..."
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                />
               </div>
 
               <button
                 type="submit"
-                className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                disabled={isSavingKpi}
+                className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Check className="w-4 h-4" />
-                <span>Cập nhật KPI</span>
+                <span>{isSavingKpi ? 'Đang cập nhật...' : 'Cập nhật KPI'}</span>
               </button>
             </form>
           </section>
@@ -1606,13 +1542,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   Bảng nhập liệu KPI theo nhân viên
                 </h3>
                 <p className="text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
-                  Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive)
+                  Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive hoặc xem video)
                 </p>
               </div>
               <span className="text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
-                {isAdmin
-                  ? 'Chỉnh sửa trực tiếp trên từng ô để tự động lưu'
-                  : 'Nhân viên được nhập trực tiếp vào các ô Video TikTok (rời ô hoặc Enter để lưu)'}
+                Để thêm hoặc sửa Link video, vui lòng chọn ở khung phía trên và bấm Cập nhật KPI
               </span>
             </div>
 
@@ -1699,53 +1633,39 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       );
                     }
 
-                    // Inline editable TikTok video inputs (editable by both Admin and Staff)
-                    const isPrimaryTikTokRow = item.stt !== '—';
+                    // Read-only Link video cells (updated strictly via top "Cập nhật KPI" form)
                     return (
-                      <tr
-                        key={`inp-${rowIdx}`}
-                        className={isPrimaryTikTokRow ? 'bg-[#fcfdff] hover:bg-[#f8fafc]' : 'hover:bg-[#f8fafc]/60'}
-                      >
-                        <td
-                          className={`py-2 pl-5 pr-2 ${
-                            isPrimaryTikTokRow ? 'font-semibold text-[#64748b]' : 'text-[#94a3b8]'
-                          }`}
-                        >
-                          {item.stt}
-                        </td>
-                        <td
-                          className={`py-2 px-3 ${
-                            isPrimaryTikTokRow
-                              ? 'font-bold text-[#0f172a] uppercase tracking-[0.01em]'
-                              : 'font-semibold text-[#334155]'
-                          }`}
-                        >
-                          {item.label}
-                        </td>
+                      <tr key={`inp-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
+                        <td className="py-2 pl-5 pr-2 text-[#94a3b8]">{item.stt}</td>
+                        <td className="py-2 px-3 font-semibold text-[#334155]">{item.label}</td>
                         {kpiStaffNames.map((shortName, sIdx) => {
-                          const val = item.values[sIdx] || '';
+                          const val = (item.values[sIdx] || '').trim();
+                          const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
                           return (
-                            <td key={shortName} className="py-1.5 px-2">
-                              <input
-                                type="text"
-                                value={val}
-                                onFocus={() => {
-                                  kpiFocusValueRef.current[`${item.rowIndex}:${sIdx}`] = val;
-                                }}
-                                onChange={(e) =>
-                                  handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
-                                }
-                                onBlur={(e) =>
-                                  void handleInlineKpiBlur(item, sIdx, e.target.value)
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.currentTarget.blur();
-                                  }
-                                }}
-                                placeholder="Nhập..."
-                                className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] md:text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
-                              />
+                            <td key={shortName} className="py-1.5 px-2 max-w-[190px]">
+                              {isHttpUrl ? (
+                                <a
+                                  href={val}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={val}
+                                  className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-2.5 text-[12px] md:text-[13.5px] font-semibold text-[#243b70] inline-flex items-center justify-between gap-1.5 transition-colors"
+                                >
+                                  <span className="truncate">{val}</span>
+                                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                </a>
+                              ) : (
+                                <div
+                                  title={val || undefined}
+                                  className={`w-full h-[36px] rounded-lg border px-2.5 text-[12px] md:text-[13.5px] flex items-center select-none ${
+                                    val
+                                      ? 'border-[#e2e8f0] bg-[#f8fafc] font-medium text-[#0f172a]'
+                                      : 'border-[#f1f5f9] bg-[#f8fafc]/70 text-[#94a3b8]'
+                                  }`}
+                                >
+                                  <span className="truncate">{val || '—'}</span>
+                                </div>
+                              )}
                             </td>
                           );
                         })}
