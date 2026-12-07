@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Award,
   BarChart2,
+  CalendarPlus,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -1099,10 +1100,17 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScheduleRegTrigger((c) => c + 1)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-[#243b70] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[48px] inline-flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] hover:from-[#1d4ed8] hover:via-[#4338ca] hover:to-[#6d28d9] active:scale-[0.98] pl-2.5 pr-5 py-2 text-[14px] md:text-[15.5px] font-extrabold text-white shadow-[0_6px_18px_rgba(79,70,229,0.34)] transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>ĐK ca tuần</span>
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-white/20 ring-1 ring-white/25 shrink-0">
+                    <CalendarPlus className="w-4.5 h-4.5 text-white" />
+                  </span>
+                  <span className="flex flex-col items-start leading-tight">
+                    <span>Đăng kí ca tuần</span>
+                    <span className="text-[10px] font-semibold text-white/85">
+                      Chọn ca S · C · OFF · FULL · P
+                    </span>
+                  </span>
                 </button>
 
                 {permissions.canManageScheduleStaff && (
@@ -1150,57 +1158,71 @@ export default function App() {
 
         {/* Mobile Action Bar for Lịch làm việc */}
         {activeModule === 'schedule' && (
-          <div
-            className={`sm:hidden grid gap-2 mb-3.5 ${
-              permissions.isAdmin ? 'grid-cols-3' : 'grid-cols-1'
-            }`}
-          >
+          <div className="sm:hidden space-y-2.5 mb-3.5">
             <button
               type="button"
               onClick={() => setScheduleRegTrigger((c) => c + 1)}
-              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white active:bg-[#f1f5f9] px-3 py-2 text-[12.5px] font-bold text-[#243b70] shadow-xs cursor-pointer whitespace-nowrap"
+              className="w-full min-h-[58px] inline-flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.99] px-3.5 py-2.5 text-white shadow-[0_6px_18px_rgba(79,70,229,0.34)] transition-transform cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>ĐK ca tuần</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/20 ring-1 ring-white/25 shrink-0">
+                  <CalendarPlus className="w-5 h-5 text-white" />
+                </span>
+                <span className="flex flex-col items-start text-left leading-tight min-w-0">
+                  <span className="text-[15.5px] font-extrabold tracking-[-0.01em]">
+                    Đăng kí ca tuần
+                  </span>
+                  <span className="text-[11.5px] font-medium text-white/85 truncate">
+                    Chọn nhanh ca S · C · OFF · FULL · P
+                  </span>
+                </span>
+              </span>
+              <span className="inline-flex items-center rounded-xl bg-white/20 px-2.5 py-1 text-[11.5px] font-bold whitespace-nowrap shrink-0">
+                Đăng kí →
+              </span>
             </button>
 
-            {permissions.canManageScheduleStaff && (
-              <button
-                type="button"
-                onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>Thêm NV</span>
-              </button>
-            )}
+            {(permissions.canManageScheduleStaff || permissions.canSaveOfficialSchedule) && (
+              <div className="grid grid-cols-2 gap-2">
+                {permissions.canManageScheduleStaff && (
+                  <button
+                    type="button"
+                    onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-3 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span>Thêm NV</span>
+                  </button>
+                )}
 
-            {permissions.canSaveOfficialSchedule && (
-              <button
-                type="button"
-                disabled={isSavingSchedule}
-                onClick={async () => {
-                  if (isSavingSchedule) return;
-                  saveWorkScheduleStore(scheduleStore);
-                  if (SCHEDULE_API_URL) {
-                    setIsSavingSchedule(true);
-                    const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                    setIsSavingSchedule(false);
-                    showToast(
-                      synced ? 'success' : 'error',
-                      synced
-                        ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
-                        : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
-                    );
-                  } else {
-                    showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
-                  }
-                }}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-              >
-                <Check className="w-3.5 h-3.5 shrink-0" />
-                <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
-              </button>
+                {permissions.canSaveOfficialSchedule && (
+                  <button
+                    type="button"
+                    disabled={isSavingSchedule}
+                    onClick={async () => {
+                      if (isSavingSchedule) return;
+                      saveWorkScheduleStore(scheduleStore);
+                      if (SCHEDULE_API_URL) {
+                        setIsSavingSchedule(true);
+                        const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                        setIsSavingSchedule(false);
+                        showToast(
+                          synced ? 'success' : 'error',
+                          synced
+                            ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
+                            : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
+                        );
+                      } else {
+                        showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
+                      }
+                    }}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-3 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -1353,8 +1375,6 @@ export default function App() {
               orders={orders}
               activeSubTab={summarySubTab}
               bonusData={bonusData}
-              onRefreshReport={() => loadSummaryReport({ background: false })}
-              onNotify={showToast}
             />
           )}
 

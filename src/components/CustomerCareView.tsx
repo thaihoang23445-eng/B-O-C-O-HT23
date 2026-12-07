@@ -4,6 +4,7 @@ import {
   Award,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronRight,
   Copy,
   Gift,
@@ -13,6 +14,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -37,6 +39,7 @@ import {
   toggleBirthdayCustomerCaredInSheet,
   updateBirthdayCustomerInSheet,
 } from '../services/customerCareApi';
+import { getTodayVN } from '../services/sheetsApi';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface CustomerCareViewProps {
@@ -133,6 +136,40 @@ function normalizeSearchText(text: string): string {
     .toLowerCase();
 }
 
+const CARED_TODAY_DATES_STORAGE_KEY = 'ht23_customer_care_cared_dates_v1';
+
+function loadCaredTodayMap(todayIso: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(CARED_TODAY_DATES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const pruned: Record<string, string> = {};
+    let hadStale = false;
+    for (const [id, dateStr] of Object.entries(parsed)) {
+      if (dateStr === todayIso) {
+        pruned[id] = dateStr;
+      } else {
+        hadStale = true;
+      }
+    }
+    if (hadStale) {
+      localStorage.setItem(CARED_TODAY_DATES_STORAGE_KEY, JSON.stringify(pruned));
+    }
+    return pruned;
+  } catch {
+    return {};
+  }
+}
+
+function saveCaredTodayMap(map: Record<string, string>) {
+  try {
+    localStorage.setItem(CARED_TODAY_DATES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   customers,
   isSyncing,
@@ -143,11 +180,15 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   onNotify,
 }) => {
   const todayInfo = useMemo(() => getTodayVNCalendarInfo(), []);
+  const todayIso = useMemo(() => getTodayVN(), []);
 
   const [activeTab, setActiveTab] = useState<CustomerCareTab>('today');
   const [searchQuery, setSearchQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<TierFilter>('all');
   const [isSaving, setIsSaving] = useState(false);
+  const [caredTodayMap, setCaredTodayMap] = useState<Record<string, string>>(() =>
+    loadCaredTodayMap(getTodayVN())
+  );
 
   // Tab 1 message selection
   const [selectedMessageCustomerId, setSelectedMessageCustomerId] = useState<string | null>(null);
@@ -191,6 +232,24 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     [filteredCustomers, todayInfo.day]
   );
 
+  // Pending today birthday customers (disappear immediately when marked "Đã chăm sóc")
+  const todayPendingCustomers = useMemo(
+    () => todayFilteredCustomers.filter((c) => !c.daChamSoc),
+    [todayFilteredCustomers]
+  );
+
+  // Customers marked cared today — auto-disappears when date changes tomorrow
+  const todayCaredCustomers = useMemo(
+    () =>
+      filteredCustomers.filter(
+        (c) =>
+          c.daChamSoc &&
+          (caredTodayMap[c.id] === todayIso ||
+            parseBirthdayDay(c.ngaySinh) === todayInfo.day)
+      ),
+    [filteredCustomers, caredTodayMap, todayIso, todayInfo.day]
+  );
+
   // Map day 1..31 -> filtered customers for calendar
   const customersByDay = useMemo(() => {
     const map: Record<number, BirthdayCustomer[]> = {};
@@ -222,11 +281,22 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   );
 
   const handleToggleCared = async (customer: BirthdayCustomer) => {
-    if (!isAdmin) return;
     const nextVal = !customer.daChamSoc;
+    const prevCaredDate = caredTodayMap[customer.id];
+
     onUpdateCustomers((prev) =>
       prev.map((c) => (c.id === customer.id ? { ...c, daChamSoc: nextVal } : c))
     );
+    setCaredTodayMap((prev) => {
+      const next = { ...prev };
+      if (nextVal) {
+        next[customer.id] = todayIso;
+      } else {
+        delete next[customer.id];
+      }
+      saveCaredTodayMap(next);
+      return next;
+    });
     if (previewCustomerModal?.id === customer.id) {
       setPreviewCustomerModal((prev) => (prev ? { ...prev, daChamSoc: nextVal } : null));
     }
@@ -238,6 +308,16 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           c.id === customer.id ? { ...c, daChamSoc: customer.daChamSoc } : c
         )
       );
+      setCaredTodayMap((prev) => {
+        const next = { ...prev };
+        if (prevCaredDate) {
+          next[customer.id] = prevCaredDate;
+        } else {
+          delete next[customer.id];
+        }
+        saveCaredTodayMap(next);
+        return next;
+      });
       if (previewCustomerModal?.id === customer.id) {
         setPreviewCustomerModal((prev) =>
           prev ? { ...prev, daChamSoc: customer.daChamSoc } : null
@@ -253,8 +333,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     onNotify(
       'success',
       nextVal
-        ? `Đã đánh dấu chăm sóc xong cho ${customer.tenKh} trên Google Sheets.`
-        : `Đã bỏ đánh dấu chăm sóc cho ${customer.tenKh} trên Google Sheets.`
+        ? `Đã chăm sóc ${customer.tenKh} — chuyển sang mục Đã chăm sóc hôm nay.`
+        : `Đã hoàn tác trạng thái chăm sóc cho ${customer.tenKh}.`
     );
   };
 
@@ -595,7 +675,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
           <p className="text-[11.5px] md:text-[13px] font-medium text-[#7c6d5f] tabular-nums lg:text-right">
             {activeTab === 'today'
-              ? `Hiển thị ${todayFilteredCustomers.length} khách sinh nhật ngày ${todayInfo.formatted}`
+              ? `Còn ${todayPendingCustomers.length} chờ chăm sóc · ${todayCaredCustomers.length} đã chăm sóc hôm nay (${todayInfo.formatted})`
               : `Đang lọc ${filteredCustomers.length} / ${customers.length} khách hàng`}
           </p>
         </section>
@@ -603,153 +683,255 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
         {/* TAB 1: HÔM NAY */}
         {activeTab === 'today' && (
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_390px] gap-4 sm:gap-5 items-start">
-            {/* Left Warm Sand Container */}
-            <section className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-5">
-              <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-4">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#70441e] shrink-0" />
-                  <h2 className="font-serif-display text-[17px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
-                    Sinh nhật hôm nay · {todayInfo.formatted}
-                  </h2>
+            {/* Left Column: Pending Today + Cared Today */}
+            <div className="space-y-4 sm:space-y-5">
+              {/* Pending Birthday Customers Container */}
+              <section className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-5">
+                <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-4">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#70441e] shrink-0" />
+                    <h2 className="font-serif-display text-[17px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
+                      Sinh nhật hôm nay · {todayInfo.formatted}
+                    </h2>
+                  </div>
+
+                  <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-1 text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
+                    {todayPendingCustomers.length} chờ chăm sóc
+                  </span>
                 </div>
 
-                <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-1 text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
-                  {todayFilteredCustomers.length} khách
-                </span>
-              </div>
+                {todayPendingCustomers.length === 0 ? (
+                  <div className="rounded-xl bg-white border border-[#e8dfd3] py-10 px-4 text-center">
+                    {todayFilteredCustomers.length > 0 ? (
+                      <>
+                        <CheckCircle2 className="w-9 h-9 text-[#16a34a] mx-auto mb-2" />
+                        <p className="text-[14px] md:text-[15.5px] font-bold text-[#15803d]">
+                          Đã chăm sóc hết khách sinh nhật hôm nay!
+                        </p>
+                        <p className="mt-1 text-[12px] md:text-[13.5px] text-[#685a4d]">
+                          Danh sách khách vừa chăm sóc được lưu ở mục bên dưới và tự động làm mới vào ngày mai.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <Gift className="w-8 h-8 text-[#c4b19b] mx-auto mb-2" />
+                        <p className="text-[13.5px] md:text-[15px] font-semibold text-[#4a3b2e]">
+                          Không tìm thấy khách hàng sinh nhật phù hợp bộ lọc.
+                        </p>
+                        <p className="mt-1 text-[12px] md:text-[13.5px] text-[#8a7c6d]">
+                          Thử chọn "Tất cả" hoặc xóa từ khóa tìm kiếm để xem đủ danh sách.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
+                    {todayPendingCustomers.map((customer) => {
+                      const tierStyle = getTierBadgeStyle(customer.cap);
+                      const isMsgSelected = selectedMessageCustomerId === customer.id;
+                      return (
+                        <article
+                          key={customer.id}
+                          className={`rounded-xl bg-white border p-3.5 sm:p-4 transition-all flex flex-col justify-between ${
+                            isMsgSelected
+                              ? 'border-[#70441e] ring-1 ring-[#70441e]/25 shadow-sm'
+                              : 'border-[#e8dfd3] hover:border-[#cbb69c]'
+                          }`}
+                        >
+                          <div>
+                            {/* Name + Tier Pill */}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
+                                  {customer.tenKh}
+                                </h3>
+                                <p className="mt-0.5 text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
+                                  <span className="font-mono-code">{customer.maKh}</span>
+                                  {' · '}
+                                  {customer.ngaySinh}
+                                </p>
+                              </div>
 
-              {todayFilteredCustomers.length === 0 ? (
-                <div className="rounded-xl bg-white border border-[#e8dfd3] py-12 px-4 text-center">
-                  <Gift className="w-8 h-8 text-[#c4b19b] mx-auto mb-2" />
-                  <p className="text-[13.5px] md:text-[15px] font-semibold text-[#4a3b2e]">
-                    Không tìm thấy khách hàng sinh nhật phù hợp bộ lọc.
-                  </p>
-                  <p className="mt-1 text-[12px] md:text-[13.5px] text-[#8a7c6d]">
-                    Thử chọn "Tất cả" hoặc xóa từ khóa tìm kiếm để xem đủ danh sách.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
-                  {todayFilteredCustomers.map((customer) => {
-                    const tierStyle = getTierBadgeStyle(customer.cap);
-                    const isMsgSelected = selectedMessageCustomerId === customer.id;
-                    return (
-                      <article
-                        key={customer.id}
-                        className={`rounded-xl bg-white border p-3.5 sm:p-4 transition-all flex flex-col justify-between ${
-                          isMsgSelected
-                            ? 'border-[#70441e] ring-1 ring-[#70441e]/25 shadow-sm'
-                            : customer.daChamSoc
-                            ? 'border-[#bfe0cd] bg-[#fafdfb]'
-                            : 'border-[#e8dfd3] hover:border-[#cbb69c]'
-                        }`}
-                      >
-                        <div>
-                          {/* Name + Tier Pill */}
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h3 className="text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
-                                {customer.tenKh}
-                              </h3>
-                              <p className="mt-0.5 text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
-                                <span className="font-mono-code">{customer.maKh}</span>
-                                {' · '}
-                                {customer.ngaySinh}
-                              </p>
-                            </div>
-
-                            {customer.cap && (
-                              <span
-                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
-                              >
+                              {customer.cap && (
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
-                                />
-                                {customer.cap}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Contact, Address & Revenue */}
-                          <div className="mt-3 space-y-1.5 text-[12px] md:text-[13px] text-[#4f4338]">
-                            <div className="flex items-center gap-2">
-                              <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
-                              <a
-                                href={`tel:${customer.sdt}`}
-                                className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums"
-                              >
-                                {customer.sdt}
-                              </a>
-                            </div>
-
-                            <div className="flex items-start gap-2">
-                              <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
-                              <span className="leading-snug text-[#685a4d]">
-                                {customer.diaChi || 'Chưa cập nhật địa chỉ'}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
-                              <span className="text-[#685a4d]">
-                                DS tích lũy:{' '}
-                                <strong
-                                  className={`tabular-nums ${
-                                    customer.dsTichLuy > 0
-                                      ? 'text-[#8b5425] font-bold'
-                                      : 'text-[#8a7c6d] font-medium'
-                                  }`}
+                                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
                                 >
-                                  {formatCurrencyVND(customer.dsTichLuy)}
-                                </strong>
-                              </span>
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
+                                  />
+                                  {customer.cap}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Contact, Address & Revenue */}
+                            <div className="mt-3 space-y-1.5 text-[12px] md:text-[13px] text-[#4f4338]">
+                              <div className="flex items-center gap-2">
+                                <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                                <a
+                                  href={`tel:${customer.sdt}`}
+                                  className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums"
+                                >
+                                  {customer.sdt}
+                                </a>
+                              </div>
+
+                              <div className="flex items-start gap-2">
+                                <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
+                                <span className="leading-snug text-[#685a4d]">
+                                  {customer.diaChi || 'Chưa cập nhật địa chỉ'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                                <span className="text-[#685a4d]">
+                                  DS tích lũy:{' '}
+                                  <strong
+                                    className={`tabular-nums ${
+                                      customer.dsTichLuy > 0
+                                        ? 'text-[#8b5425] font-bold'
+                                        : 'text-[#8a7c6d] font-medium'
+                                    }`}
+                                  >
+                                    {formatCurrencyVND(customer.dsTichLuy)}
+                                  </strong>
+                                </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        {/* Footer Actions */}
-                        <div className="mt-3.5 pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectMessageForCustomer(customer)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
-                              isMsgSelected
-                                ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a]'
-                                : 'bg-[#f6f1ea] hover:bg-[#ede3d5] text-[#3d3126] border border-[#e6dcd0]'
-                            }`}
-                          >
-                            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                            <span>Mẫu tin nhắn</span>
-                          </button>
+                          {/* Footer Actions (Visible & Clickable for both Admin and Staff) */}
+                          <div className="mt-3.5 pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectMessageForCustomer(customer)}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                                isMsgSelected
+                                  ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a]'
+                                  : 'bg-[#f6f1ea] hover:bg-[#ede3d5] text-[#3d3126] border border-[#e6dcd0]'
+                              }`}
+                            >
+                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                              <span>Mẫu tin nhắn</span>
+                            </button>
 
-                          {isAdmin ? (
                             <button
                               type="button"
                               onClick={() => handleToggleCared(customer)}
-                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer border ${
-                                customer.daChamSoc
-                                  ? 'bg-[#e8f5ee] text-[#156d3e] border-[#bfe0cd] hover:bg-[#dcf0e5]'
-                                  : 'bg-white hover:bg-[#f9f5ef] text-[#3d3126] border-[#e6dcd0]'
-                              }`}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5 shrink-0" />
-                              <span>
-                                {customer.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
-                              </span>
-                            </button>
-                          ) : customer.daChamSoc ? (
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd] px-2.5 py-1 text-[11px] font-semibold">
-                              <Check className="w-3 h-3 shrink-0" />
                               <span>Đã chăm sóc</span>
-                            </span>
-                          ) : null}
-                        </div>
-                      </article>
-                    );
-                  })}
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* New Section: Customers Cared Today (auto-clears next day) */}
+              <section className="rounded-2xl bg-[#eef8f1] border border-[#cde7d5] p-3.5 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#15803d] shrink-0" />
+                    <div className="min-w-0">
+                      <h2 className="font-serif-display text-[16.5px] sm:text-[19px] md:text-[21px] font-bold text-[#14532d] truncate">
+                        Khách đã chăm sóc hôm nay
+                      </h2>
+                      <p className="text-[11px] md:text-[12px] text-[#3f7a56]">
+                        Danh sách ngày {todayInfo.formatted} · Tự động ẩn khi sang ngày hôm sau
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="inline-flex items-center rounded-full bg-[#15803d] px-3 py-1 text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
+                    {todayCaredCustomers.length} đã chăm sóc
+                  </span>
                 </div>
-              )}
-            </section>
+
+                {todayCaredCustomers.length === 0 ? (
+                  <div className="rounded-xl bg-white/80 border border-dashed border-[#b7dfc4] py-6 px-4 text-center">
+                    <p className="text-[12.5px] md:text-[13.5px] font-medium text-[#4d7c5f]">
+                      Chưa có khách hàng nào được đánh dấu "Đã chăm sóc" trong hôm nay.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {todayCaredCustomers.map((customer) => {
+                      const tierStyle = getTierBadgeStyle(customer.cap);
+                      return (
+                        <article
+                          key={customer.id}
+                          className="rounded-xl bg-white border border-[#bfe0cd] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(21,128,61,0.05)]"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="text-[13.5px] md:text-[15px] font-extrabold text-[#14532d] uppercase leading-snug">
+                                  {customer.tenKh}
+                                </h3>
+                                <p className="mt-0.5 text-[11px] md:text-[12px] font-medium text-[#5f7d6a] tabular-nums">
+                                  <span className="font-mono-code">{customer.maKh}</span>
+                                  {' · '}
+                                  {customer.ngaySinh}
+                                </p>
+                              </div>
+
+                              {customer.cap && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
+                                  />
+                                  {customer.cap}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3f5d4a]">
+                              <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+                                <Phone className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
+                                <a href={`tel:${customer.sdt}`} className="hover:underline">
+                                  {customer.sdt}
+                                </a>
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">
+                                <Check className="w-3 h-3 shrink-0" />
+                                <span>Đã chăm sóc</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 pt-2.5 border-t border-[#e7f4eb] flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectMessageForCustomer(customer)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4faf6] hover:bg-[#e6f4ea] border border-[#cde6d6] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534] transition-colors cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                              <span>Xem tin nhắn</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCared(customer)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#fef2f2] border border-[#e2e8f0] hover:border-[#fecaca] px-2.5 py-1 text-[11.5px] font-semibold text-[#64748b] hover:text-[#dc2626] transition-colors cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3 shrink-0" />
+                              <span>Hoàn tác</span>
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
 
             {/* Right Sticky Message Template Card */}
             <aside className="rounded-2xl bg-white border border-[#e8dfd3] p-4 sm:p-5 xl:sticky xl:top-5">
@@ -1344,8 +1526,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
             </div>
 
-            {isAdmin && (
-              <div className="px-4 sm:px-5 py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
+            <div className="px-4 sm:px-5 py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
+              {isAdmin ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1358,23 +1540,25 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Chỉnh sửa</span>
                 </button>
+              ) : (
+                <span />
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleCared(previewCustomerModal)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-semibold cursor-pointer ${
-                    previewCustomerModal.daChamSoc
-                      ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd]'
-                      : 'bg-[#6b3f1a] hover:bg-[#573214] text-white'
-                  }`}
-                >
-                  <Check className="w-4 h-4" />
-                  <span>
-                    {previewCustomerModal.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
-                  </span>
-                </button>
-              </div>
-            )}
+              <button
+                type="button"
+                onClick={() => handleToggleCared(previewCustomerModal)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-bold cursor-pointer ${
+                  previewCustomerModal.daChamSoc
+                    ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd]'
+                    : 'bg-[#15803d] hover:bg-[#166534] text-white'
+                }`}
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {previewCustomerModal.daChamSoc ? 'Đã chăm sóc (Hoàn tác)' : 'Đã chăm sóc'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}

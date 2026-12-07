@@ -10,13 +10,14 @@ export const SCHEDULE_API_URL =
 
 export const SCHEDULE_SHEET_NAME = 'T12';
 
-const VALID_SHIFTS = new Set<ShiftCode>(['', 'S', 'C', 'OFF', 'FULL']);
+const VALID_SHIFTS = new Set<ShiftCode>(['', 'S', 'C', 'OFF', 'FULL', 'P']);
 
 function normalizeShift(raw: unknown): ShiftCode {
   const s = String(raw ?? '')
     .trim()
     .toUpperCase();
   if (s === 'F' || s === 'FULL') return 'FULL';
+  if (s === 'P' || s === 'PHÉP' || s === 'PHEP') return 'P';
   if (s === 'S' || s === 'C' || s === 'OFF') return s;
   return VALID_SHIFTS.has(s as ShiftCode) ? (s as ShiftCode) : '';
 }

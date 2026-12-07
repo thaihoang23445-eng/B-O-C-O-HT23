@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ExternalLink, FolderOpen, Pencil, RotateCcw, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, FolderOpen, X } from 'lucide-react';
 import type { OrderRecord } from '../types/order';
 import { formatVND } from '../services/sheetsApi';
 import {
@@ -10,7 +10,6 @@ import {
 } from '../data/ht23ReportData';
 import {
   normalizeKpiChecklistRow,
-  saveStoreTargetsToSheet,
   type HT23ReportData,
 } from '../services/reportApi';
 import {
@@ -18,36 +17,19 @@ import {
   type LiveBonusData,
 } from '../services/bonusApi';
 
-interface TargetOverrideConfig {
-  storeMonthTarget: number;
-  storeTodayTarget: number;
-  weeklyTargets: [number, number, number, number];
-}
-
-const TARGET_OVERRIDE_KEY = 'ht23_report_target_override_v1';
-
-function loadTargetOverride(): TargetOverrideConfig | null {
-  try {
-    const raw = localStorage.getItem(TARGET_OVERRIDE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as TargetOverrideConfig;
-    if (!parsed || typeof parsed.storeMonthTarget !== 'number') return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function saveTargetOverride(cfg: TargetOverrideConfig | null) {
-  try {
-    if (!cfg) {
-      localStorage.removeItem(TARGET_OVERRIDE_KEY);
-    } else {
-      localStorage.setItem(TARGET_OVERRIDE_KEY, JSON.stringify(cfg));
-    }
-  } catch {
-    // ignore storage errors
-  }
+/**
+ * Extracts numeric per-staff target from KPI target description (e.g. "20 đánh giá/nv" -> 20,
+ * "Min 5 bill / nv" -> 5, "1sp/nv" -> 1, "15 KH/nv" -> 15).
+ * Returns null if the row does not specify a fixed numeric target per staff.
+ */
+function extractPerStaffTarget(targetDesc: string): number | null {
+  if (!targetDesc) return null;
+  const match = targetDesc.match(
+    /(\d+(?:[.,]\d+)?)\s*[^\n/]*?\/\s*(?:1\s*)?(?:nv|nhân\s*viên)\b/i
+  );
+  if (!match) return null;
+  const val = Number(match[1].replace(',', '.'));
+  return Number.isFinite(val) && val > 0 ? val : null;
 }
 
 interface SummaryReportViewProps {
@@ -55,8 +37,6 @@ interface SummaryReportViewProps {
   orders: OrderRecord[];
   activeSubTab: SummarySubTab;
   bonusData?: LiveBonusData;
-  onRefreshReport?: () => Promise<void> | void;
-  onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
 export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
@@ -64,141 +44,31 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   orders,
   activeSubTab,
   bonusData,
-  onRefreshReport,
-  onNotify,
 }) => {
-  const [targetOverride, setTargetOverride] = useState<TargetOverrideConfig | null>(
-    loadTargetOverride
-  );
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [rankingPeriod, setRankingPeriod] = useState<'day' | 'week' | 'month'>('month');
   const [showFullMonth, setShowFullMonth] = useState(false);
-  const [showEditTargetModal, setShowEditTargetModal] = useState(false);
-  const [isSavingTarget, setIsSavingTarget] = useState(false);
 
-  // Edit target modal draft state
-  const [draftMonthTarget, setDraftMonthTarget] = useState('');
-  const [draftTodayTarget, setDraftTodayTarget] = useState('');
-  const [draftWeekly, setDraftWeekly] = useState<[string, string, string, string]>([
-    '',
-    '',
-    '',
-    '',
-  ]);
-
-  // Effective store targets: live from Google Sheets unless overridden locally
-  const effectiveMonthTarget =
-    targetOverride?.storeMonthTarget ?? reportData.storeMonthTarget;
-  const effectiveTodayTarget =
-    targetOverride?.storeTodayTarget ?? reportData.storeTodayTarget;
-  const effectiveWeeklyTargets = useMemo<[number, number, number, number]>(() => {
-    if (targetOverride?.weeklyTargets) {
-      return targetOverride.weeklyTargets;
-    }
-    return [
+  // Store targets directly from Google Sheets
+  const effectiveMonthTarget = reportData.storeMonthTarget;
+  const effectiveWeeklyTargets = useMemo<[number, number, number, number]>(
+    () => [
       reportData.weeklyTargets[0]?.target ?? 539100000,
       reportData.weeklyTargets[1]?.target ?? 463900000,
       reportData.weeklyTargets[2]?.target ?? 550400000,
       reportData.weeklyTargets[3]?.target ?? 525600000,
-    ];
-  }, [targetOverride, reportData.weeklyTargets]);
-
-  const openEditTarget = () => {
-    setDraftMonthTarget(Math.round(effectiveMonthTarget).toLocaleString('vi-VN'));
-    setDraftTodayTarget(Math.round(effectiveTodayTarget).toLocaleString('vi-VN'));
-    setDraftWeekly([
-      Math.round(effectiveWeeklyTargets[0]).toLocaleString('vi-VN'),
-      Math.round(effectiveWeeklyTargets[1]).toLocaleString('vi-VN'),
-      Math.round(effectiveWeeklyTargets[2]).toLocaleString('vi-VN'),
-      Math.round(effectiveWeeklyTargets[3]).toLocaleString('vi-VN'),
-    ]);
-    setShowEditTargetModal(true);
-  };
-
-  const handleSaveTarget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const parseDigits = (s: string, fallback: number) => {
-      const d = s.replace(/[^\d]/g, '');
-      return d ? Number(d) : fallback;
-    };
-    const next: TargetOverrideConfig = {
-      storeMonthTarget: parseDigits(draftMonthTarget, reportData.storeMonthTarget),
-      storeTodayTarget: parseDigits(draftTodayTarget, reportData.storeTodayTarget),
-      weeklyTargets: [
-        parseDigits(draftWeekly[0], reportData.weeklyTargets[0]?.target ?? 539100000),
-        parseDigits(draftWeekly[1], reportData.weeklyTargets[1]?.target ?? 463900000),
-        parseDigits(draftWeekly[2], reportData.weeklyTargets[2]?.target ?? 550400000),
-        parseDigits(draftWeekly[3], reportData.weeklyTargets[3]?.target ?? 525600000),
-      ],
-    };
-
-    setIsSavingTarget(true);
-    try {
-      const res = await saveStoreTargetsToSheet({
-        monthTargetRow: reportData.monthTargetRowNumber || 19,
-        storeMonthTarget: next.storeMonthTarget,
-        storeTodayTarget: next.storeTodayTarget,
-        weeklyTargets: [0, 1, 2, 3].map((idx) => ({
-          row: reportData.weeklyTargets[idx]?.rowNumber || 62 + idx,
-          label: reportData.weeklyTargets[idx]?.label || `TUẦN ${idx + 1}`,
-          target: next.weeklyTargets[idx],
-        })),
-      });
-
-      if (res.synced) {
-        setTargetOverride(null);
-        saveTargetOverride(null);
-        setShowEditTargetModal(false);
-        await onRefreshReport?.();
-        onNotify?.(
-          'success',
-          'Đã cập nhật Target lên Google Sheets (đồng bộ tất cả thiết bị).'
-        );
-      } else {
-        setTargetOverride(next);
-        saveTargetOverride(next);
-        setShowEditTargetModal(false);
-        onNotify?.(
-          'error',
-          res.unsupported
-            ? 'Mới lưu tạm trên thiết bị này: Apps Script Báo cáo chưa có lệnh cập nhật Target lên Google Sheets.'
-            : 'Không thể kết nối Google Sheets để lưu Target. Đã lưu tạm trên thiết bị này.'
-        );
-      }
-    } finally {
-      setIsSavingTarget(false);
-    }
-  };
-
-  const handleResetTargetToSheet = () => {
-    setTargetOverride(null);
-    saveTargetOverride(null);
-    setShowEditTargetModal(false);
-  };
+    ],
+    [reportData.weeklyTargets]
+  );
 
   const staffCount = reportData.staff.length || 5;
   const storeActual = reportData.storeActual;
 
-  // Derived store percentages (uses exact Sheet values when not overridden)
-  const storeCompletionPct = targetOverride
-    ? effectiveMonthTarget > 0
-      ? (storeActual / effectiveMonthTarget) * 100
-      : 0
-    : reportData.storeCompletionPct;
-
+  const storeCompletionPct = reportData.storeCompletionPct;
   const projectedMonthEnd = reportData.storeProjectedRevenue;
-  const projectedMonthPct = targetOverride
-    ? effectiveMonthTarget > 0
-      ? (projectedMonthEnd / effectiveMonthTarget) * 100
-      : 0
-    : reportData.storeProjectedPct;
-
+  const projectedMonthPct = reportData.storeProjectedPct;
   const projectedWithOrders = reportData.storeProjectedWithOrdersRevenue;
-  const projectedWithOrdersPct = targetOverride
-    ? effectiveMonthTarget > 0
-      ? (projectedWithOrders / effectiveMonthTarget) * 100
-      : 0
-    : reportData.storeProjectedWithOrdersPct;
+  const projectedWithOrdersPct = reportData.storeProjectedWithOrdersPct;
 
   const staffMonthlyTarget = Math.round(effectiveMonthTarget / staffCount);
 
@@ -251,11 +121,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             ? s.todayTarget
             : rankingPeriod === 'week'
             ? weekTargetPerStaff
-            : targetOverride
-            ? staffMonthlyTarget
             : s.monthTarget || staffMonthlyTarget;
         const pct =
-          rankingPeriod === 'month' && !targetOverride && s.monthPct > 0
+          rankingPeriod === 'month' && s.monthPct > 0
             ? s.monthPct
             : target > 0
             ? (val / target) * 100
@@ -263,24 +131,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         return { ...s, displayVal: val, displayTarget: target, displayPct: pct };
       })
       .sort((a, b) => b.displayVal - a.displayVal);
-  }, [
-    reportData.staff,
-    rankingPeriod,
-    effectiveWeeklyTargets,
-    staffCount,
-    targetOverride,
-    staffMonthlyTarget,
-  ]);
+  }, [reportData.staff, rankingPeriod, effectiveWeeklyTargets, staffCount, staffMonthlyTarget]);
 
   // Daily chart rows (entire store or filtered by selectedStaff)
   const chartDailyRows = useMemo(() => {
     const base = showFullMonth ? reportData.dailySales : reportData.dailySales.slice(0, 10);
     if (!selectedStaff) {
-      if (!targetOverride) return base;
-      return base.map((d) => ({
-        ...d,
-        dailyTarget: d.dailyTarget ? effectiveTodayTarget : null,
-      }));
+      return base;
     }
 
     const staff = reportData.staff.find((s) => s.name === selectedStaff);
@@ -295,14 +152,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         dailyTarget: tVal > 0 ? Math.round(tVal) : null,
       };
     });
-  }, [
-    showFullMonth,
-    reportData.dailySales,
-    reportData.staff,
-    selectedStaff,
-    targetOverride,
-    effectiveTodayTarget,
-  ]);
+  }, [showFullMonth, reportData.dailySales, reportData.staff, selectedStaff]);
 
   const chartTotalSales = useMemo(
     () => chartDailyRows.reduce((s, r) => s + r.sales, 0),
@@ -315,14 +165,14 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     return Math.max(maxSale, maxTarget, 10000000);
   }, [chartDailyRows]);
 
-  // Weekly target cards directly from Sheet (with optional target override)
+  // Weekly target cards directly from Sheet
   const weeklyCards = useMemo(() => {
     return [0, 1, 2, 3].map((idx) => {
       const sheetWk = reportData.weeklyTargets[idx];
       const target = effectiveWeeklyTargets[idx];
       const actual = sheetWk?.actual ?? 0;
       const projected = sheetWk?.projected ?? 0;
-      const missing = targetOverride ? target - actual : sheetWk?.missing ?? target - actual;
+      const missing = sheetWk?.missing ?? target - actual;
       return {
         label: sheetWk?.label || `TUẦN ${idx + 1}`,
         actual,
@@ -331,7 +181,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         missing,
       };
     });
-  }, [reportData.weeklyTargets, effectiveWeeklyTargets, targetOverride]);
+  }, [reportData.weeklyTargets, effectiveWeeklyTargets]);
 
   const toggleStaffFilter = (name: string) => {
     setSelectedStaff((prev) => (prev === name ? null : name));
@@ -369,14 +219,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <span className="text-[11px] md:text-[13px] font-bold uppercase tracking-[0.06em] text-[#64748b]">
                     Tiến độ target cửa hàng
                   </span>
-                  <button
-                    type="button"
-                    onClick={openEditTarget}
-                    className="inline-flex items-center gap-1 text-[12px] md:text-[14px] font-semibold text-[#243b70] hover:text-[#1c2f5c] hover:underline cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>Sửa Target</span>
-                  </button>
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-baseline gap-2">
@@ -455,7 +297,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     Target hôm nay (Cửa hàng)
                   </p>
                   <p className="mt-1.5 text-[21px] md:text-[30px] font-extrabold text-[#9333ea] tabular-nums leading-tight">
-                    {formatShortVND(effectiveTodayTarget)}
+                    {formatShortVND(reportData.storeTodayTarget)}
                   </p>
                   <p className="mt-1 text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     {staffCount} nhân viên · Nhấp tên để lọc
@@ -490,11 +332,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
             <div className="flex lg:grid lg:grid-cols-5 gap-3 overflow-x-auto lg:overflow-visible snap-x snap-mandatory no-scrollbar pb-0.5">
               {reportData.staff.map((staff) => {
-                const targetForStaff = targetOverride
-                  ? staffMonthlyTarget
-                  : staff.monthTarget || staffMonthlyTarget;
+                const targetForStaff = staff.monthTarget || staffMonthlyTarget;
                 const monthPct =
-                  !targetOverride && staff.monthPct > 0
+                  staff.monthPct > 0
                     ? staff.monthPct
                     : targetForStaff > 0
                     ? (staff.monthActual / targetForStaff) * 100
@@ -1255,7 +1095,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
-                Thiết lập & Theo dõi Chỉ tiêu KPI
+                Theo dõi Target & Chỉ tiêu KPI
               </h2>
               <p className="text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
                 Target tháng hiện tại:{' '}
@@ -1268,33 +1108,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </strong>
               </p>
             </div>
-
-            <div className="flex items-center gap-2">
-              {targetOverride && (
-                <button
-                  type="button"
-                  onClick={handleResetTargetToSheet}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] px-3.5 py-2 text-[12px] md:text-[14px] font-semibold text-[#475569] cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Theo Sheet</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={openEditTarget}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-2 text-[12.5px] md:text-[14.5px] font-semibold text-white cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Chỉnh sửa Target</span>
-              </button>
-            </div>
           </div>
 
           {/* Live KPI Checklist from Google Sheet R3..R15 */}
           {reportData.kpiChecklist.length > 0 && (
             <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-              <div className="px-4 md:px-6 py-3.5 md:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 md:px-6 py-3.5 md:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-[15.5px] md:text-[19px] font-extrabold text-[#0f172a]">
                     Bảng Chỉ tiêu KPI Hoạt động & Chăm sóc Khách hàng
@@ -1302,6 +1121,17 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <p className="text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
                     Đồng bộ trực tiếp từ Google Sheets · Nhấp biểu tượng thư mục để mở bằng chứng Drive
                   </p>
+                </div>
+
+                {/* Achieved vs In-Progress Legend */}
+                <div className="flex flex-wrap items-center gap-2 text-[11.5px] md:text-[12.5px] font-bold">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#dcfce7] border border-[#22c55e] px-2.5 py-1 text-[#15803d]">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16a34a] shrink-0" />
+                    <span>Đạt chỉ tiêu</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#fde8e8] border border-[#fecdd3] px-2.5 py-1 text-[#9f1239]">
+                    <span>Chưa đạt chỉ tiêu</span>
+                  </span>
                 </div>
               </div>
 
@@ -1320,6 +1150,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         total: liveTikTokCounts.reduce((s, n) => s + n, 0),
                       }
                     : baseRow;
+                  const targetPerStaff = extractPerStaffTarget(row.targetDesc);
                   return (
                     <div key={row.id} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2.5">
@@ -1346,31 +1177,56 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         {row.counts.map((cnt, idx) => {
                           const folderId = row.driveFolders[idx];
                           const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
+                          const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
                           return (
                             <div
                               key={idx}
-                              className="rounded-lg bg-[#f8fafc] border border-[#eef2f6] px-1 py-1.5 flex flex-col items-center justify-center gap-1"
+                              title={
+                                isMet
+                                  ? `Đạt chỉ tiêu (${cnt}/${targetPerStaff})`
+                                  : targetPerStaff !== null
+                                  ? `${cnt}/${targetPerStaff}`
+                                  : undefined
+                              }
+                              className={`rounded-lg px-1 py-1.5 flex flex-col items-center justify-center gap-1 border ${
+                                isMet
+                                  ? 'bg-[#dcfce7] border-[#22c55e] shadow-[0_1px_4px_rgba(22,163,74,0.16)]'
+                                  : 'bg-[#f8fafc] border-[#eef2f6]'
+                              }`}
                             >
-                              <span className="text-[10.5px] font-semibold text-[#64748b] truncate max-w-full">
+                              <span
+                                className={`text-[10.5px] truncate max-w-full ${
+                                  isMet
+                                    ? 'font-bold text-[#166534]'
+                                    : 'font-semibold text-[#64748b]'
+                                }`}
+                              >
                                 {shortName}
                               </span>
-                              <div className="flex items-center justify-center gap-1">
-                                <span
-                                  className={`text-[14px] font-extrabold tabular-nums leading-none ${
-                                    cnt > 0
-                                      ? 'rounded-md bg-[#fde8e8] px-1.5 py-0.5 text-[#0f172a]'
-                                      : 'text-[#94a3b8] font-semibold'
-                                  }`}
-                                >
-                                  {cnt}
-                                </span>
+                              <div className="flex items-center justify-center gap-0.5">
+                                {isMet ? (
+                                  <span className="inline-flex items-center gap-0.5 text-[14px] font-extrabold text-[#15803d] tabular-nums leading-none">
+                                    <CheckCircle2 className="w-3 h-3 text-[#16a34a] shrink-0" />
+                                    <span>{cnt}</span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`text-[14px] font-extrabold tabular-nums leading-none ${
+                                      cnt > 0
+                                        ? 'rounded-md bg-[#fde8e8] px-1.5 py-0.5 text-[#0f172a]'
+                                        : 'text-[#94a3b8] font-semibold'
+                                    }`}
+                                  >
+                                    {cnt}
+                                  </span>
+                                )}
                                 {folderId && (
                                   <a
                                     href={`https://drive.google.com/drive/folders/${folderId}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     aria-label={`Mở Drive của ${shortName}`}
-                                    className="inline-flex items-center justify-center w-5 h-5 rounded bg-[#eff6ff] text-[#243b70]"
+                                    className="inline-flex items-center justify-center w-4.5 h-4.5 rounded bg-[#eff6ff] text-[#243b70]"
                                   >
                                     <FolderOpen className="w-3 h-3" />
                                   </a>
@@ -1414,6 +1270,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             total: liveTikTokCounts.reduce((s, n) => s + n, 0),
                           }
                         : baseRow;
+                      const targetPerStaff = extractPerStaffTarget(row.targetDesc);
                       return (
                         <tr key={row.id} className="hover:bg-[#f8fafc]/80">
                           <td className="py-4 pl-6 pr-3 text-[16px] font-bold text-[#0f172a] leading-snug align-middle">
@@ -1424,11 +1281,27 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           </td>
                           {row.counts.map((cnt, idx) => {
                             const folderId = row.driveFolders[idx];
+                            const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
                             return (
                               <td key={idx} className="py-3.5 px-2 text-center align-middle">
                                 <div className="inline-flex items-center justify-center gap-2">
-                                  {cnt > 0 ? (
-                                    <span className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#fde8e8] px-3 py-1.5 text-[22px] font-extrabold text-[#0f172a] leading-none">
+                                  {isMet ? (
+                                    <span
+                                      title={`Đạt chỉ tiêu (${cnt}/${targetPerStaff})`}
+                                      className="inline-flex items-center justify-center gap-1 min-w-[60px] rounded-xl bg-[#dcfce7] border-2 border-[#22c55e] px-2.5 py-1.5 text-[21px] font-extrabold text-[#15803d] shadow-[0_2px_8px_rgba(22,163,74,0.2)] leading-none"
+                                    >
+                                      <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0" />
+                                      <span>{cnt}</span>
+                                    </span>
+                                  ) : cnt > 0 ? (
+                                    <span
+                                      title={
+                                        targetPerStaff !== null
+                                          ? `Chưa đạt chỉ tiêu (${cnt}/${targetPerStaff})`
+                                          : undefined
+                                      }
+                                      className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#fde8e8] px-3 py-1.5 text-[22px] font-extrabold text-[#0f172a] leading-none"
+                                    >
                                       {cnt}
                                     </span>
                                   ) : (
@@ -1486,11 +1359,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             {/* Mobile Compact Cards (< md) */}
             <div className="md:hidden divide-y divide-[#eef2f6]">
               {reportData.staff.map((staff) => {
-                const targetForStaff = targetOverride
-                  ? staffMonthlyTarget
-                  : staff.monthTarget || staffMonthlyTarget;
+                const targetForStaff = staff.monthTarget || staffMonthlyTarget;
                 const pct =
-                  !targetOverride && staff.monthPct > 0
+                  staff.monthPct > 0
                     ? staff.monthPct
                     : targetForStaff > 0
                     ? (staff.monthActual / targetForStaff) * 100
@@ -1576,11 +1447,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-[#eef2f6] text-[15px] tabular-nums">
                   {reportData.staff.map((staff) => {
-                    const targetForStaff = targetOverride
-                      ? staffMonthlyTarget
-                      : staff.monthTarget || staffMonthlyTarget;
+                    const targetForStaff = staff.monthTarget || staffMonthlyTarget;
                     const pct =
-                      !targetOverride && staff.monthPct > 0
+                      staff.monthPct > 0
                         ? staff.monthPct
                         : targetForStaff > 0
                         ? (staff.monthActual / targetForStaff) * 100
@@ -1633,130 +1502,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </div>
         </section>
-      )}
-
-      {/* Edit Target Modal */}
-      {showEditTargetModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] sm:p-4"
-          onClick={() => setShowEditTargetModal(false)}
-        >
-          <div
-            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#e2e8f0] shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#e2e8f0]">
-              <h3 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
-                Chỉnh sửa Target Cửa hàng HT23
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowEditTargetModal(false)}
-                className="p-1.5 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveTarget} className="p-5 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
-                    Target cả tháng (VND)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={draftMonthTarget}
-                    onChange={(e) => {
-                      const d = e.target.value.replace(/[^\d]/g, '');
-                      setDraftMonthTarget(d ? Number(d).toLocaleString('vi-VN') : '');
-                    }}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[15.5px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
-                    Target hôm nay (VND)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={draftTodayTarget}
-                    onChange={(e) => {
-                      const d = e.target.value.replace(/[^\d]/g, '');
-                      setDraftTodayTarget(d ? Number(d).toLocaleString('vi-VN') : '');
-                    }}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[15.5px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[12px] md:text-[14px] font-semibold text-[#334155] mb-2">
-                  Target theo từng tuần (VND)
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  {([0, 1, 2, 3] as const).map((idx) => (
-                    <div key={idx}>
-                      <label className="block text-[11px] md:text-[13px] font-medium text-[#64748b] mb-1">
-                        Tuần {idx + 1}
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={draftWeekly[idx]}
-                        onChange={(e) => {
-                          const d = e.target.value.replace(/[^\d]/g, '');
-                          const formatted = d ? Number(d).toLocaleString('vi-VN') : '';
-                          setDraftWeekly((prev) => {
-                            const copy = [...prev] as [string, string, string, string];
-                            copy[idx] = formatted;
-                            return copy;
-                          });
-                        }}
-                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
-                {targetOverride ? (
-                  <button
-                    type="button"
-                    onClick={handleResetTargetToSheet}
-                    className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-3.5 text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Khôi phục theo Sheet</span>
-                  </button>
-                ) : (
-                  <span />
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isSavingTarget}
-                    onClick={() => setShowEditTargetModal(false)}
-                    className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[13px] md:text-[15px] font-semibold text-[#475569] disabled:opacity-50 cursor-pointer"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSavingTarget}
-                    className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4 text-[13px] md:text-[15px] font-semibold text-white cursor-pointer"
-                  >
-                    {isSavingTarget ? 'Đang lưu...' : 'Lưu Target'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
       )}
     </div>
   );

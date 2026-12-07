@@ -30,7 +30,7 @@ interface WorkScheduleViewProps {
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
-const SHIFT_CYCLE: ShiftCode[] = ['S', 'C', 'OFF', 'FULL', ''];
+const SHIFT_CYCLE: ShiftCode[] = ['S', 'C', 'OFF', 'FULL', 'P', ''];
 
 function getShiftCellStyle(code: ShiftCode): string {
   switch (code) {
@@ -42,6 +42,8 @@ function getShiftCellStyle(code: ShiftCode): string {
       return 'bg-[#e5e7eb] border-[#d1d5db] text-[#334155] hover:bg-[#dcdfe4]';
     case 'FULL':
       return 'bg-[#dcfce7] border-[#bbf7d0] text-[#15803d] hover:bg-[#cef8dc]';
+    case 'P':
+      return 'bg-[#f3e8ff] border-[#d8b4fe] text-[#7e22ce] hover:bg-[#e9d5ff]';
     default:
       return 'bg-white border-[#e2e8f0] text-[#94a3b8] hover:border-[#cbd5e1] hover:bg-[#f8fafc]';
   }
@@ -360,7 +362,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         <span className="text-[#64748b] font-medium">
           {isAdmin
             ? 'Nhấn vào ô để đổi ca:'
-            : 'Ký hiệu ca làm việc (dùng nút "ĐK ca tuần" để đăng kí ca):'}
+            : 'Ký hiệu ca làm việc (nhấn "Đăng kí ca tuần" để đăng kí ca):'}
         </span>
         <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8]">
           <strong className="font-extrabold">S</strong> Ca sáng
@@ -373,6 +375,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         </span>
         <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#15803d]">
           <strong className="font-extrabold">FULL</strong> Cả ngày
+        </span>
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#f3e8ff] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#7e22ce]">
+          <strong className="font-extrabold">P</strong> Phép
         </span>
       </div>
 
@@ -725,6 +730,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     { code: 'C', label: 'C (Ca chiều)' },
                     { code: 'OFF', label: 'OFF (Nghỉ)' },
                     { code: 'FULL', label: 'FULL (Cả ngày)' },
+                    { code: 'P', label: 'P (Phép)' },
                     { code: '', label: 'Xóa trống' },
                   ] as const
                 ).map((item) => (
@@ -769,6 +775,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       <option value="C">C (Ca chiều)</option>
                       <option value="OFF">OFF (Nghỉ)</option>
                       <option value="FULL">FULL (Cả ngày)</option>
+                      <option value="P">P (Phép)</option>
                     </select>
                   </div>
                 ))}

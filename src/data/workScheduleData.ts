@@ -1,4 +1,4 @@
-export type ShiftCode = '' | 'S' | 'C' | 'OFF' | 'FULL';
+export type ShiftCode = '' | 'S' | 'C' | 'OFF' | 'FULL' | 'P';
 
 export type WeekTabId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'all';
 
