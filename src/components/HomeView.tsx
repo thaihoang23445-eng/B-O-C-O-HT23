@@ -5,6 +5,7 @@ import {
   BarChart3,
   CalendarDays,
   ClipboardList,
+  Gift,
   RefreshCw,
 } from 'lucide-react';
 import type { AppModule, OrderRecord } from '../types/order';
@@ -118,6 +119,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
       hoverArrow: 'group-hover:bg-[#059669] group-hover:text-white',
       dashColor: 'text-[#059669]',
     },
+    {
+      id: 'customer_care',
+      index: '05',
+      title: 'Chăm sóc khách hàng',
+      subtitle:
+        'Chăm sóc sinh nhật khách hàng HT23 theo ngày, lịch tháng và hạng thẻ.',
+      highlights: [
+        'Khách sinh nhật hôm nay & mẫu tin nhắn',
+        'Lịch sinh nhật trực quan theo tháng 12',
+        'Danh sách khách hàng, doanh số & hạng thẻ',
+      ],
+      actionLabel: 'Mở chăm sóc KH',
+      icon: Gift,
+      iconBg: 'bg-[#f3ece2]',
+      iconText: 'text-[#70441e]',
+      hoverBorder: 'hover:border-[#cbb090]',
+      hoverArrow: 'group-hover:bg-[#70441e] group-hover:text-white',
+      dashColor: 'text-[#8b5425]',
+    },
   ];
 
   return (
@@ -149,12 +169,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </header>
 
-        {/* Full-Height 4 Module Cards (Compact on mobile, tall 4-column on desktop) */}
+        {/* Full-Height 5 Equal-Sized Module Cards */}
         <section
           aria-label="Danh mục chức năng"
           className="flex-1 flex flex-col"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5 flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 auto-rows-fr gap-3 sm:gap-4 xl:gap-5 flex-1">
             {modules.map((mod) => {
               const Icon = mod.icon;
               return (
@@ -162,44 +182,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={mod.id}
                   type="button"
                   onClick={() => onSelectModule(mod.id)}
-                  className={`group text-left flex flex-col justify-between rounded-2xl border bg-white p-4 sm:p-6 md:p-7 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_12px_32px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer h-full sm:min-h-[340px] ${
+                  className={`group w-full h-full text-left flex flex-col items-stretch justify-between rounded-2xl border bg-white p-4 sm:p-5 xl:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_12px_32px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer sm:min-h-[340px] ${
                     mod.featured
                       ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/10 hover:border-[#243b70]'
                       : `border-[#e2e8f0] ${mod.hoverBorder}`
                   }`}
                 >
-                  <div className="flex flex-col flex-1">
+                  <div className="w-full flex flex-col flex-1">
                     {/* Top Row: Icon + Quiet Index */}
-                    <div className="flex items-center sm:items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 sm:block">
+                    <div className="w-full flex items-center sm:items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 sm:block min-w-0">
                         <div
-                          className={`w-11 h-11 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
+                          className={`w-11 h-11 sm:w-13 sm:h-13 xl:w-14 xl:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
                         >
-                          <Icon className="w-5 h-5 sm:w-7 sm:h-7" />
+                          <Icon className="w-5 h-5 sm:w-6 sm:h-6 xl:w-7 xl:h-7" />
                         </div>
                         <h2 className="sm:hidden text-[16.5px] font-extrabold text-[#0f172a] tracking-[-0.02em] group-hover:text-[#243b70] transition-colors leading-snug">
                           {mod.title}
                         </h2>
                       </div>
-                      <span className="text-[12px] md:text-[15px] font-bold text-[#cbd5e1] group-hover:text-[#64748b] tabular-nums transition-colors">
+                      <span className="text-[12px] md:text-[14px] xl:text-[15px] font-bold text-[#cbd5e1] group-hover:text-[#64748b] tabular-nums transition-colors shrink-0">
                         {mod.index}
                       </span>
                     </div>
 
-                    {/* Desktop Title & Shared Subtitle */}
-                    <h2 className="hidden sm:block mt-6 md:mt-7 text-[21px] md:text-[27px] font-extrabold text-[#0f172a] tracking-[-0.02em] group-hover:text-[#243b70] transition-colors leading-snug">
+                    {/* Desktop Title & Shared Subtitle (aligned rails across all 5 cards) */}
+                    <h2 className="hidden sm:flex sm:items-start mt-5 xl:mt-6 sm:min-h-[54px] xl:min-h-[64px] text-[19px] lg:text-[18.5px] xl:text-[22px] 2xl:text-[24px] font-extrabold text-[#0f172a] tracking-[-0.02em] group-hover:text-[#243b70] transition-colors leading-snug">
                       {mod.title}
                     </h2>
-                    <p className="mt-2 sm:mt-2.5 text-[12.5px] md:text-[15.5px] text-[#64748b] leading-relaxed">
+                    <p className="mt-2 sm:mt-2 sm:min-h-[66px] xl:min-h-[74px] text-[12.5px] lg:text-[13px] xl:text-[14.5px] text-[#64748b] leading-relaxed">
                       {mod.subtitle}
                     </p>
 
                     {/* Key Capabilities List */}
-                    <ul className="mt-3 pt-2.5 sm:mt-6 sm:pt-5 border-t border-[#f1f5f9] space-y-1.5 sm:space-y-2.5">
+                    <ul className="w-full mt-3 pt-2.5 sm:mt-5 sm:pt-4 border-t border-[#f1f5f9] space-y-1.5 sm:space-y-2.5 flex-1">
                       {mod.highlights.map((item) => (
                         <li
                           key={item}
-                          className="flex items-start gap-2 sm:gap-2.5 text-[12px] md:text-[15px] font-medium text-[#334155]"
+                          className="flex items-start gap-2 text-[12px] lg:text-[13px] xl:text-[14.5px] font-medium text-[#334155]"
                         >
                           <span
                             aria-hidden="true"
@@ -214,12 +234,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </div>
 
                   {/* Bottom Direct Action Bar */}
-                  <div className="mt-3.5 pt-2.5 sm:mt-8 sm:pt-4 border-t border-[#f1f5f9] flex items-center justify-between gap-3">
-                    <span className="text-[12.5px] md:text-[15px] font-bold text-[#243b70]">
+                  <div className="w-full mt-3.5 pt-2.5 sm:mt-6 sm:pt-4 border-t border-[#f1f5f9] flex items-center justify-between gap-2.5">
+                    <span className="text-[12.5px] lg:text-[13px] xl:text-[14.5px] font-bold text-[#243b70] truncate">
                       {mod.actionLabel}
                     </span>
                     <span
-                      className={`inline-flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#f1f5f9] text-[#475569] transition-colors shrink-0 ${mod.hoverArrow}`}
+                      className={`inline-flex items-center justify-center w-8 h-8 xl:w-9 xl:h-9 rounded-full bg-[#f1f5f9] text-[#475569] transition-colors shrink-0 ${mod.hoverArrow}`}
                     >
                       <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
                     </span>

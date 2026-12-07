@@ -31,6 +31,10 @@
   .font-mono-code {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+
+  .font-serif-display {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  }
 }
 
 .no-scrollbar {

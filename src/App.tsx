@@ -58,6 +58,12 @@ import {
   saveWorkScheduleToSheet,
   SCHEDULE_API_URL,
 } from './services/scheduleApi';
+import {
+  loadBirthdayCustomers,
+  saveBirthdayCustomers,
+  type BirthdayCustomer,
+} from './data/customerCareData';
+import { fetchBirthdayCustomersFromSheet } from './services/customerCareApi';
 import type { SummarySubTab } from './data/ht23ReportData';
 import type { BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
@@ -66,6 +72,7 @@ import { OrderTrackingView } from './components/OrderTrackingView';
 import { SummaryReportView } from './components/SummaryReportView';
 import { BonusReportView } from './components/BonusReportView';
 import { WorkScheduleView } from './components/WorkScheduleView';
+import { CustomerCareView } from './components/CustomerCareView';
 import {
   DeleteConfirmModal,
   EditOrderModal,
@@ -163,6 +170,12 @@ export default function App() {
   const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
   const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+
+  // Hydrate Birthday Customer Care immediately from localStorage cache, then live-sync 623 rows from Google Sheets
+  const [birthdayCustomers, setBirthdayCustomers] = useState<BirthdayCustomer[]>(() =>
+    loadBirthdayCustomers()
+  );
+  const [isSyncingCustomerCare, setIsSyncingCustomerCare] = useState(false);
 
   const hasDataRef = useRef(rawOrders.length > 0);
   useEffect(() => {
@@ -296,13 +309,55 @@ export default function App() {
     }
   }, []);
 
-  // Silently sync latest Orders, Summary Report, Bonus Report & Work Schedule from Google Sheets on app open
+  const handleUpdateBirthdayCustomers = useCallback(
+    (updater: (prev: BirthdayCustomer[]) => BirthdayCustomer[]) => {
+      setBirthdayCustomers((prev) => {
+        const next = updater(prev);
+        saveBirthdayCustomers(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const loadCustomerCareData = useCallback(
+    async (options?: { notifyOnError?: boolean }) => {
+      setIsSyncingCustomerCare(true);
+      try {
+        const fresh = await fetchBirthdayCustomersFromSheet();
+        if (fresh.length > 0) {
+          setBirthdayCustomers(fresh);
+          saveBirthdayCustomers(fresh);
+        }
+      } catch (err) {
+        if (options?.notifyOnError) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Không thể đồng bộ danh sách Chăm sóc khách hàng từ Google Sheets.';
+          showToast('error', msg);
+        }
+      } finally {
+        setIsSyncingCustomerCare(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Silently sync latest Orders, Summary Report, Bonus Report, Work Schedule & Customer Care on app open
   useEffect(() => {
     loadOrders({ background: hasDataRef.current });
     loadSummaryReport({ background: true });
     loadBonusData({ background: true });
     loadScheduleData();
-  }, [loadOrders, loadSummaryReport, loadBonusData, loadScheduleData]);
+    loadCustomerCareData();
+  }, [
+    loadOrders,
+    loadSummaryReport,
+    loadBonusData,
+    loadScheduleData,
+    loadCustomerCareData,
+  ]);
 
   // Merge Google Sheets rows with any local status toggles / edits / deletions
   const orders = useMemo(() => {
@@ -507,7 +562,12 @@ export default function App() {
         staffList={scheduleStore.staff.map((s) => s.name)}
         reportData={reportData}
         bonusTotalReward={bonusTotalReward}
-        isSyncing={isSyncingOrders || isSyncingReport || isSyncingBonus}
+        isSyncing={
+          isSyncingOrders ||
+          isSyncingReport ||
+          isSyncingBonus ||
+          isSyncingCustomerCare
+        }
         onSelectModule={(mod) => {
           setActiveModule(mod);
           if (mod === 'summary') {
@@ -516,6 +576,8 @@ export default function App() {
             loadBonusData({ background: true });
           } else if (mod === 'schedule') {
             loadScheduleData();
+          } else if (mod === 'customer_care') {
+            loadCustomerCareData();
           }
           window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
         }}
@@ -524,8 +586,62 @@ export default function App() {
           loadSummaryReport({ background: false });
           loadBonusData({ background: false });
           loadScheduleData();
+          loadCustomerCareData();
         }}
       />
+    );
+  }
+
+  // Dedicated Warm Ivory Huy Thanh Jewelry Theme for Chăm sóc khách hàng
+  if (activeModule === 'customer_care') {
+    return (
+      <>
+        <CustomerCareView
+          customers={birthdayCustomers}
+          isSyncing={isSyncingCustomerCare}
+          onUpdateCustomers={handleUpdateBirthdayCustomers}
+          onRefresh={() => loadCustomerCareData({ notifyOnError: true })}
+          onBackHome={() => {
+            setActiveModule('home');
+            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          }}
+          onNotify={showToast}
+        />
+
+        {/* Mobile Fixed Floating Home Button (always stays bottom-right while scrolling) */}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule('home');
+            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          }}
+          aria-label="Về trang bắt đầu"
+          title="Về trang bắt đầu"
+          className="md:hidden fixed right-4 bottom-[calc(20px+env(safe-area-inset-bottom))] z-40 w-12 h-12 rounded-full bg-[#6b3f1a] active:bg-[#573214] active:scale-95 text-white shadow-[0_8px_24px_rgba(107,63,26,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer"
+        >
+          <Home className="w-5 h-5" strokeWidth={2.2} />
+        </button>
+
+        {/* Floating Toast Notification */}
+        {toast && (
+          <div className="fixed bottom-5 left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md">
+            <div
+              className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] md:text-[15px] font-medium shadow-lg border ${
+                toast.type === 'success'
+                  ? 'bg-[#1c140d] text-white border-[#3a2a1d]'
+                  : 'bg-[#be123c] text-white border-[#9f1239]'
+              }`}
+            >
+              {toast.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#34d399] shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#fecdd3] shrink-0" />
+              )}
+              <span>{toast.message}</span>
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -586,7 +702,7 @@ export default function App() {
 
   // Dynamic Header Copy for Sub-Modules
   const headerConfig: Record<
-    Exclude<AppModule, 'home'>,
+    Exclude<AppModule, 'home' | 'customer_care'>,
     { eyebrow: string; title: string; titleAccent?: string }
   > = {
     orders: {

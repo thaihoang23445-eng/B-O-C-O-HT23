@@ -1,0 +1,1572 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Award,
+  Calendar,
+  Check,
+  ChevronRight,
+  Copy,
+  Gift,
+  MapPin,
+  MessageSquare,
+  Pencil,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  buildBirthdayMessage,
+  displayDateToInput,
+  formatCurrencyVND,
+  getTodayVNCalendarInfo,
+  inferPronoun,
+  normalizeDateToDisplay,
+  parseBirthdayDay,
+  type BirthdayCustomer,
+  type CustomerCareTab,
+  type CustomerTier,
+} from '../data/customerCareData';
+import {
+  addBirthdayCustomerToSheet,
+  deleteBirthdayCustomerFromSheet,
+  toggleBirthdayCustomerCaredInSheet,
+  updateBirthdayCustomerInSheet,
+} from '../services/customerCareApi';
+import { PWAInstallButton } from './PWAInstallButton';
+
+interface CustomerCareViewProps {
+  customers: BirthdayCustomer[];
+  isSyncing: boolean;
+  onUpdateCustomers: (
+    updater: (prev: BirthdayCustomer[]) => BirthdayCustomer[]
+  ) => void;
+  onRefresh: () => void;
+  onBackHome: () => void;
+  onNotify: (type: 'success' | 'error', message: string) => void;
+}
+
+type TierFilter = 'all' | 'KH Thân thiết' | 'Thẻ Gold' | 'Thẻ Platinum';
+
+const TIER_FILTERS: Array<{
+  id: TierFilter;
+  label: string;
+  dotColor?: string;
+}> = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'KH Thân thiết', label: 'KH Thân thiết', dotColor: '#16803d' },
+  { id: 'Thẻ Gold', label: 'Thẻ Gold', dotColor: '#d97706' },
+  { id: 'Thẻ Platinum', label: 'Thẻ Platinum', dotColor: '#7c3aed' },
+];
+
+const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+// December 2026 starts on Tuesday (T3) => 1 leading empty cell under T2, 31 days total
+const DEC_2026_LEADING_BLANKS = 1;
+const DEC_2026_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
+
+function getTierBadgeStyle(cap: CustomerTier): {
+  pill: string;
+  dot: string;
+  chip: string;
+} {
+  switch (cap) {
+    case 'KH Thân thiết':
+      return {
+        pill: 'bg-[#e8f5ee] text-[#156d3e] border border-[#cde6d7]',
+        dot: 'bg-[#16803d]',
+        chip: 'bg-[#e6f3ec] text-[#1f5136]',
+      };
+    case 'Thẻ Gold':
+      return {
+        pill: 'bg-[#fef3c7] text-[#a16207] border border-[#fde68a]',
+        dot: 'bg-[#d97706]',
+        chip: 'bg-[#fcf0c8] text-[#7c4d0f]',
+      };
+    case 'Thẻ Platinum':
+      return {
+        pill: 'bg-[#f3e8ff] text-[#6b21a8] border border-[#e9d5ff]',
+        dot: 'bg-[#7c3aed]',
+        chip: 'bg-[#f1e5fd] text-[#5e238f]',
+      };
+    default:
+      return {
+        pill: '',
+        dot: 'bg-[#a39585]',
+        chip: 'bg-[#f2ede6] text-[#453d36]',
+      };
+  }
+}
+
+interface CustomerFormState {
+  maKh: string;
+  tenKh: string;
+  sdt: string;
+  ngaySinhInput: string; // YYYY-MM-DD
+  diaChi: string;
+  dsTichLuy: string;
+  cap: CustomerTier;
+  ghiChu: string;
+}
+
+const EMPTY_FORM: CustomerFormState = {
+  maKh: '',
+  tenKh: '',
+  sdt: '',
+  ngaySinhInput: '1995-12-07',
+  diaChi: 'Thành phố Nha Trang, Khánh Hòa',
+  dsTichLuy: '',
+  cap: 'KH Thân thiết',
+  ghiChu: '',
+};
+
+function normalizeSearchText(text: string): string {
+  return (text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase();
+}
+
+export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
+  customers,
+  isSyncing,
+  onUpdateCustomers,
+  onRefresh,
+  onBackHome,
+  onNotify,
+}) => {
+  const todayInfo = useMemo(() => getTodayVNCalendarInfo(), []);
+
+  const [activeTab, setActiveTab] = useState<CustomerCareTab>('today');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [tierFilter, setTierFilter] = useState<TierFilter>('all');
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Tab 1 message selection
+  const [selectedMessageCustomerId, setSelectedMessageCustomerId] = useState<string | null>(null);
+  const [pronounOverride, setPronounOverride] = useState<'chị' | 'anh' | null>(null);
+  const [copiedMessage, setCopiedMessage] = useState(false);
+  const messageTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Tab 2 calendar selected day
+  const [selectedCalendarDay, setSelectedCalendarDay] = useState<number>(todayInfo.day);
+  const [previewCustomerModal, setPreviewCustomerModal] = useState<BirthdayCustomer | null>(null);
+
+  // Add / Edit & Delete modals
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<BirthdayCustomer | null>(null);
+  const [formState, setFormState] = useState<CustomerFormState>(EMPTY_FORM);
+  const [deleteTarget, setDeleteTarget] = useState<BirthdayCustomer | null>(null);
+
+  // Filtered customers across search + tier (diacritic-insensitive)
+  const filteredCustomers = useMemo(() => {
+    const q = normalizeSearchText(searchQuery.trim());
+    return customers.filter((c) => {
+      if (tierFilter !== 'all' && c.cap !== tierFilter) return false;
+      if (!q) return true;
+      return (
+        normalizeSearchText(c.tenKh).includes(q) ||
+        normalizeSearchText(c.sdt).includes(q) ||
+        normalizeSearchText(c.maKh).includes(q) ||
+        normalizeSearchText(c.diaChi).includes(q)
+      );
+    });
+  }, [customers, searchQuery, tierFilter]);
+
+  // All today customers (unfiltered count for tab badge) & filtered today customers
+  const todayAllCustomers = useMemo(
+    () => customers.filter((c) => parseBirthdayDay(c.ngaySinh) === todayInfo.day),
+    [customers, todayInfo.day]
+  );
+
+  const todayFilteredCustomers = useMemo(
+    () => filteredCustomers.filter((c) => parseBirthdayDay(c.ngaySinh) === todayInfo.day),
+    [filteredCustomers, todayInfo.day]
+  );
+
+  // Map day 1..31 -> filtered customers for calendar
+  const customersByDay = useMemo(() => {
+    const map: Record<number, BirthdayCustomer[]> = {};
+    for (let d = 1; d <= 31; d++) map[d] = [];
+    for (const c of filteredCustomers) {
+      const day = parseBirthdayDay(c.ngaySinh);
+      if (day && map[day]) {
+        map[day].push(c);
+      }
+    }
+    return map;
+  }, [filteredCustomers]);
+
+  const selectedDayCustomers = customersByDay[selectedCalendarDay] || [];
+
+  const selectedMessageCustomer = useMemo(
+    () => customers.find((c) => c.id === selectedMessageCustomerId) || null,
+    [customers, selectedMessageCustomerId]
+  );
+
+  const activePronoun: 'chị' | 'anh' = useMemo(() => {
+    if (pronounOverride) return pronounOverride;
+    return selectedMessageCustomer ? inferPronoun(selectedMessageCustomer.tenKh) : 'chị';
+  }, [pronounOverride, selectedMessageCustomer]);
+
+  const activeMessageText = useMemo(
+    () => buildBirthdayMessage(selectedMessageCustomer, activePronoun),
+    [selectedMessageCustomer, activePronoun]
+  );
+
+  const handleToggleCared = async (customer: BirthdayCustomer) => {
+    const nextVal = !customer.daChamSoc;
+    onUpdateCustomers((prev) =>
+      prev.map((c) => (c.id === customer.id ? { ...c, daChamSoc: nextVal } : c))
+    );
+    if (previewCustomerModal?.id === customer.id) {
+      setPreviewCustomerModal((prev) => (prev ? { ...prev, daChamSoc: nextVal } : null));
+    }
+
+    const res = await toggleBirthdayCustomerCaredInSheet(customer, nextVal);
+    if (!res.synced) {
+      onUpdateCustomers((prev) =>
+        prev.map((c) =>
+          c.id === customer.id ? { ...c, daChamSoc: customer.daChamSoc } : c
+        )
+      );
+      if (previewCustomerModal?.id === customer.id) {
+        setPreviewCustomerModal((prev) =>
+          prev ? { ...prev, daChamSoc: customer.daChamSoc } : null
+        );
+      }
+      onNotify(
+        'error',
+        res.error || 'Không thể lưu trạng thái chăm sóc lên Google Sheets.'
+      );
+      return;
+    }
+
+    onNotify(
+      'success',
+      nextVal
+        ? `Đã đánh dấu chăm sóc xong cho ${customer.tenKh} trên Google Sheets.`
+        : `Đã bỏ đánh dấu chăm sóc cho ${customer.tenKh} trên Google Sheets.`
+    );
+  };
+
+  const handleSelectMessageForCustomer = (customer: BirthdayCustomer) => {
+    setSelectedMessageCustomerId(customer.id);
+    setPronounOverride(null);
+    setCopiedMessage(false);
+    // On mobile, scroll gently to the message box
+    if (window.innerWidth < 1280 && messageTextareaRef.current) {
+      messageTextareaRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const handleCopyMessage = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMessage(true);
+      onNotify('success', 'Đã sao chép mẫu tin nhắn chăm sóc.');
+      window.setTimeout(() => setCopiedMessage(false), 2000);
+    } catch {
+      if (messageTextareaRef.current) {
+        messageTextareaRef.current.focus();
+        messageTextareaRef.current.select();
+      }
+      onNotify('success', 'Đã bôi đen nội dung tin nhắn để sao chép.');
+    }
+  };
+
+  const openAddModal = () => {
+    setEditingCustomer(null);
+    const defaultDay =
+      activeTab === 'calendar' ? selectedCalendarDay : todayInfo.day;
+    setFormState({
+      ...EMPTY_FORM,
+      maKh: `KH${Math.floor(1380000 + Math.random() * 90000)}`,
+      ngaySinhInput: `1995-12-${String(defaultDay).padStart(2, '0')}`,
+    });
+    setFormModalOpen(true);
+  };
+
+  const openEditModal = (customer: BirthdayCustomer) => {
+    setEditingCustomer(customer);
+    setFormState({
+      maKh: customer.maKh,
+      tenKh: customer.tenKh,
+      sdt: customer.sdt,
+      ngaySinhInput: displayDateToInput(customer.ngaySinh) || '1995-12-07',
+      diaChi: customer.diaChi,
+      dsTichLuy: customer.dsTichLuy > 0 ? String(customer.dsTichLuy) : '',
+      cap: customer.cap,
+      ghiChu: customer.ghiChu || '',
+    });
+    setFormModalOpen(true);
+  };
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSaving) return;
+
+    const tenKh = formState.tenKh.trim().toUpperCase();
+    const sdt = formState.sdt.trim();
+    if (!tenKh) {
+      onNotify('error', 'Vui lòng nhập tên khách hàng.');
+      return;
+    }
+    if (!sdt) {
+      onNotify('error', 'Vui lòng nhập số điện thoại khách hàng.');
+      return;
+    }
+    const maKh =
+      formState.maKh.trim().toUpperCase() ||
+      `KH${Math.floor(1380000 + Math.random() * 90000)}`;
+    const ngaySinh = normalizeDateToDisplay(formState.ngaySinhInput) || todayInfo.formatted;
+    const rawNumber = Number(formState.dsTichLuy.replace(/[^\d]/g, ''));
+    const dsTichLuy = Number.isFinite(rawNumber) ? rawNumber : 0;
+
+    setIsSaving(true);
+    try {
+      if (editingCustomer) {
+        const updatedRecord: BirthdayCustomer = {
+          ...editingCustomer,
+          maKh,
+          tenKh,
+          sdt,
+          ngaySinh,
+          diaChi: formState.diaChi.trim(),
+          dsTichLuy,
+          cap: formState.cap,
+          ghiChu: formState.ghiChu.trim(),
+        };
+        const res = await updateBirthdayCustomerInSheet(
+          updatedRecord,
+          editingCustomer
+        );
+        if (!res.synced) {
+          onNotify(
+            'error',
+            res.error || 'Không thể cập nhật khách hàng lên Google Sheets.'
+          );
+          return;
+        }
+        onUpdateCustomers((prev) =>
+          prev.map((c) => (c.id === editingCustomer.id ? updatedRecord : c))
+        );
+        setFormModalOpen(false);
+        setEditingCustomer(null);
+        onNotify('success', `Đã cập nhật khách hàng ${tenKh} lên Google Sheets.`);
+        onRefresh();
+      } else {
+        const newRecord: BirthdayCustomer = {
+          id: `${maKh}-${Date.now()}`,
+          maKh,
+          tenKh,
+          sdt,
+          ngaySinh,
+          diaChi: formState.diaChi.trim() || 'Thành phố Nha Trang, Khánh Hòa',
+          dsTichLuy,
+          cap: formState.cap,
+          daChamSoc: false,
+          ghiChu: formState.ghiChu.trim(),
+        };
+        const res = await addBirthdayCustomerToSheet(newRecord);
+        if (!res.synced) {
+          onNotify(
+            'error',
+            res.error || 'Không thể thêm khách hàng lên Google Sheets.'
+          );
+          return;
+        }
+        const savedRecord: BirthdayCustomer = {
+          ...newRecord,
+          rowNumber: res.rowNumber,
+          id: res.rowNumber ? `${maKh}-${res.rowNumber}` : newRecord.id,
+        };
+        onUpdateCustomers((prev) => [savedRecord, ...prev]);
+        setFormModalOpen(false);
+        setEditingCustomer(null);
+        onNotify('success', `Đã thêm khách hàng ${tenKh} lên Google Sheets.`);
+        onRefresh();
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isSaving) return;
+    const target = deleteTarget;
+    setIsSaving(true);
+    try {
+      const res = await deleteBirthdayCustomerFromSheet(target);
+      if (!res.synced) {
+        onNotify(
+          'error',
+          res.error || 'Không thể xóa khách hàng trên Google Sheets.'
+        );
+        return;
+      }
+      onUpdateCustomers((prev) =>
+        prev
+          .filter((c) => c.id !== target.id)
+          .map((c) =>
+            target.rowNumber && c.rowNumber && c.rowNumber > target.rowNumber
+              ? { ...c, rowNumber: c.rowNumber - 1 }
+              : c
+          )
+      );
+      if (selectedMessageCustomerId === target.id) {
+        setSelectedMessageCustomerId(null);
+      }
+      setDeleteTarget(null);
+      onNotify('success', `Đã xóa khách hàng ${target.tenKh} trên Google Sheets.`);
+      onRefresh();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#faf7f2] text-[#1c140d] pb-24 md:pb-10">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+        {/* Top Header matching Screenshots 1, 2, 3 */}
+        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 mb-4 sm:mb-5">
+          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBackHome}
+              aria-label="Quay lại trang bắt đầu"
+              title="Về trang bắt đầu"
+              className="mt-0.5 sm:mt-0 min-h-[38px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Trang chủ</span>
+            </button>
+
+            <div className="min-w-0">
+              <p className="text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#8a7c6d] truncate">
+                HUY THANH JEWELRY · CỬA HÀNG HT 23 · THÁNG 12
+              </p>
+              <h1 className="mt-0.5 font-serif-display text-[21px] sm:text-[26px] md:text-[32px] font-bold tracking-[-0.01em] text-[#1c140d] leading-tight">
+                CHĂM SÓC SINH NHẬT HT23{' '}
+                <span className="text-[#8b5425] tabular-nums">
+                  ({customers.length})
+                </span>
+              </h1>
+            </div>
+          </div>
+
+          {/* Right Action Controls: 3-Tab Switcher + Thêm khách hàng */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="hidden sm:block">
+              <PWAInstallButton />
+            </div>
+
+            <nav
+              aria-label="Chuyển chế độ xem chăm sóc khách hàng"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#f1e9de] border border-[#e6dcd0] p-1 overflow-x-auto no-scrollbar max-w-full"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab('today')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'today'
+                    ? 'bg-[#6b3f1a] text-white shadow-xs'
+                    : 'text-[#3f342b] hover:text-[#1c140d]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Hôm nay ({todayAllCustomers.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('calendar')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'calendar'
+                    ? 'bg-[#6b3f1a] text-white shadow-xs'
+                    : 'text-[#3f342b] hover:text-[#1c140d]'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>Lịch tháng 12</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('list')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'list'
+                    ? 'bg-[#6b3f1a] text-white shadow-xs'
+                    : 'text-[#3f342b] hover:text-[#1c140d]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>Danh sách</span>
+              </button>
+            </nav>
+
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isSyncing}
+              title="Đồng bộ danh sách từ Google Sheets"
+              aria-label="Đồng bộ từ Google Sheets"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[#5b4b3c] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] active:scale-[0.98] px-3.5 sm:px-4 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-semibold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Thêm khách hàng</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Search & Tier Filter Bar */}
+        <section
+          aria-label="Tìm kiếm và lọc hạng thẻ"
+          className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 mb-4 sm:mb-5"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-[240px] md:w-[260px]">
+              <Search className="w-4 h-4 text-[#9a8b7c] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm tên, SĐT, mã KH..."
+                className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-[#e5dacb] focus:border-[#70441e] focus:outline-none focus:ring-2 focus:ring-[#70441e]/15 text-[12.5px] md:text-[13.5px] text-[#1c140d] placeholder:text-[#a69889]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9a8b7c] hover:text-[#4a3b2e] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full py-0.5">
+              {TIER_FILTERS.map((tier) => {
+                const active = tierFilter === tier.id;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    onClick={() => setTierFilter(tier.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-1.5 text-[11.5px] md:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a] shadow-xs'
+                        : 'bg-white text-[#3f342b] border border-[#e5dacb] hover:border-[#c8b6a0]'
+                    }`}
+                  >
+                    {tier.dotColor && (
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: active ? '#ffffff' : tier.dotColor,
+                        }}
+                      />
+                    )}
+                    <span>{tier.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <p className="text-[11.5px] md:text-[13px] font-medium text-[#7c6d5f] tabular-nums lg:text-right">
+            {activeTab === 'today'
+              ? `Hiển thị ${todayFilteredCustomers.length} khách sinh nhật ngày ${todayInfo.formatted}`
+              : `Đang lọc ${filteredCustomers.length} / ${customers.length} khách hàng`}
+          </p>
+        </section>
+
+        {/* TAB 1: HÔM NAY */}
+        {activeTab === 'today' && (
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_390px] gap-4 sm:gap-5 items-start">
+            {/* Left Warm Sand Container */}
+            <section className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-5">
+              <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-4">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#70441e] shrink-0" />
+                  <h2 className="font-serif-display text-[17px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
+                    Sinh nhật hôm nay · {todayInfo.formatted}
+                  </h2>
+                </div>
+
+                <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-1 text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
+                  {todayFilteredCustomers.length} khách
+                </span>
+              </div>
+
+              {todayFilteredCustomers.length === 0 ? (
+                <div className="rounded-xl bg-white border border-[#e8dfd3] py-12 px-4 text-center">
+                  <Gift className="w-8 h-8 text-[#c4b19b] mx-auto mb-2" />
+                  <p className="text-[13.5px] md:text-[15px] font-semibold text-[#4a3b2e]">
+                    Không tìm thấy khách hàng sinh nhật phù hợp bộ lọc.
+                  </p>
+                  <p className="mt-1 text-[12px] md:text-[13.5px] text-[#8a7c6d]">
+                    Thử chọn "Tất cả" hoặc xóa từ khóa tìm kiếm để xem đủ danh sách.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
+                  {todayFilteredCustomers.map((customer) => {
+                    const tierStyle = getTierBadgeStyle(customer.cap);
+                    const isMsgSelected = selectedMessageCustomerId === customer.id;
+                    return (
+                      <article
+                        key={customer.id}
+                        className={`rounded-xl bg-white border p-3.5 sm:p-4 transition-all flex flex-col justify-between ${
+                          isMsgSelected
+                            ? 'border-[#70441e] ring-1 ring-[#70441e]/25 shadow-sm'
+                            : customer.daChamSoc
+                            ? 'border-[#bfe0cd] bg-[#fafdfb]'
+                            : 'border-[#e8dfd3] hover:border-[#cbb69c]'
+                        }`}
+                      >
+                        <div>
+                          {/* Name + Tier Pill */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
+                                {customer.tenKh}
+                              </h3>
+                              <p className="mt-0.5 text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
+                                <span className="font-mono-code">{customer.maKh}</span>
+                                {' · '}
+                                {customer.ngaySinh}
+                              </p>
+                            </div>
+
+                            {customer.cap && (
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
+                                />
+                                {customer.cap}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Contact, Address & Revenue */}
+                          <div className="mt-3 space-y-1.5 text-[12px] md:text-[13px] text-[#4f4338]">
+                            <div className="flex items-center gap-2">
+                              <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                              <a
+                                href={`tel:${customer.sdt}`}
+                                className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums"
+                              >
+                                {customer.sdt}
+                              </a>
+                            </div>
+
+                            <div className="flex items-start gap-2">
+                              <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
+                              <span className="leading-snug text-[#685a4d]">
+                                {customer.diaChi || 'Chưa cập nhật địa chỉ'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                              <span className="text-[#685a4d]">
+                                DS tích lũy:{' '}
+                                <strong
+                                  className={`tabular-nums ${
+                                    customer.dsTichLuy > 0
+                                      ? 'text-[#8b5425] font-bold'
+                                      : 'text-[#8a7c6d] font-medium'
+                                  }`}
+                                >
+                                  {formatCurrencyVND(customer.dsTichLuy)}
+                                </strong>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Footer Actions */}
+                        <div className="mt-3.5 pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectMessageForCustomer(customer)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                              isMsgSelected
+                                ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a]'
+                                : 'bg-[#f6f1ea] hover:bg-[#ede3d5] text-[#3d3126] border border-[#e6dcd0]'
+                            }`}
+                          >
+                            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                            <span>Mẫu tin nhắn</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCared(customer)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer border ${
+                              customer.daChamSoc
+                                ? 'bg-[#e8f5ee] text-[#156d3e] border-[#bfe0cd] hover:bg-[#dcf0e5]'
+                                : 'bg-white hover:bg-[#f9f5ef] text-[#3d3126] border-[#e6dcd0]'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {customer.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
+                            </span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Right Sticky Message Template Card */}
+            <aside className="rounded-2xl bg-white border border-[#e8dfd3] p-4 sm:p-5 xl:sticky xl:top-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MessageSquare className="w-4 h-4 text-[#70441e] shrink-0" />
+                  <h2 className="font-serif-display text-[16.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
+                    Mẫu tin nhắn chăm sóc
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyMessage(activeMessageText)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#f3ece2] hover:bg-[#e8dccb] border border-[#e3d7c8] px-2.5 py-1 text-[11.5px] font-semibold text-[#5b3516] transition-colors cursor-pointer shrink-0"
+                >
+                  {copiedMessage ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#15803d]" />
+                      <span>Đã chép</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Sao chép</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <p className="mt-2 text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
+                {selectedMessageCustomer ? (
+                  <>
+                    Nội dung cá nhân hóa cho{' '}
+                    <strong className="text-[#1c140d]">
+                      {selectedMessageCustomer.tenKh}
+                    </strong>{' '}
+                    ({selectedMessageCustomer.sdt}).
+                  </>
+                ) : (
+                  'Chọn "Mẫu tin nhắn" trên thẻ khách hàng để xem nội dung cá nhân hóa.'
+                )}
+              </p>
+
+              {/* Quick Pronoun Switcher when personalizing */}
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 rounded-lg bg-[#f5efe6] p-0.5 border border-[#e8dfd3]">
+                  <button
+                    type="button"
+                    onClick={() => setPronounOverride('chị')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      activePronoun === 'chị'
+                        ? 'bg-[#6b3f1a] text-white'
+                        : 'text-[#6d5c4e] hover:text-[#1c140d]'
+                    }`}
+                  >
+                    Xưng Chị
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPronounOverride('anh')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      activePronoun === 'anh'
+                        ? 'bg-[#6b3f1a] text-white'
+                        : 'text-[#6d5c4e] hover:text-[#1c140d]'
+                    }`}
+                  >
+                    Xưng Anh
+                  </button>
+                </div>
+
+                {selectedMessageCustomer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMessageCustomerId(null);
+                      setPronounOverride(null);
+                    }}
+                    className="text-[11.5px] font-semibold text-[#8b5425] hover:underline cursor-pointer"
+                  >
+                    Mặc định
+                  </button>
+                )}
+              </div>
+
+              {/* Selectable Soft Beige Message Box */}
+              <div className="mt-3 rounded-xl bg-[#f7f2eb] border border-[#eae1d5] p-3.5 sm:p-4">
+                <textarea
+                  ref={messageTextareaRef}
+                  readOnly
+                  value={activeMessageText}
+                  rows={11}
+                  onClick={(e) => {
+                    e.currentTarget.focus();
+                    e.currentTarget.select();
+                  }}
+                  aria-label="Nội dung mẫu tin nhắn chăm sóc sinh nhật"
+                  className="w-full bg-transparent resize-none focus:outline-none text-[12.5px] md:text-[13.5px] leading-[1.65] text-[#2a2018] cursor-text"
+                />
+              </div>
+
+              <p className="mt-2.5 text-[11.5px] md:text-[12px] text-[#8a7c6d]">
+                Nhấn vào khung văn bản để bôi đen toàn bộ nội dung tin nhắn.
+              </p>
+            </aside>
+          </div>
+        )}
+
+        {/* TAB 2: LỊCH THÁNG 12 */}
+        {activeTab === 'calendar' && (
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4 sm:gap-5 items-start">
+            {/* Left White Calendar Card */}
+            <section className="rounded-2xl bg-white border border-[#e8dfd3] p-3.5 sm:p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5 sm:mb-4">
+                <h2 className="font-serif-display text-[18px] sm:text-[21px] md:text-[23px] font-bold text-[#1c140d]">
+                  Lịch sinh nhật Tháng 12
+                </h2>
+                <span className="text-[11.5px] md:text-[12.5px] text-[#8a7c6d]">
+                  Nhấn vào ngày để xem danh sách chi tiết
+                </span>
+              </div>
+
+              {/* Weekday Header Pills */}
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2">
+                {WEEKDAYS.map((wd) => (
+                  <div
+                    key={wd}
+                    className="rounded-lg bg-[#f3ece2] py-1.5 text-center text-[11px] sm:text-[12px] font-bold text-[#7d6c5d]"
+                  >
+                    {wd}
+                  </div>
+                ))}
+              </div>
+
+              {/* 7-Column Calendar Grid */}
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                {Array.from({ length: DEC_2026_LEADING_BLANKS }).map((_, idx) => (
+                  <div
+                    key={`blank-${idx}`}
+                    className="rounded-xl bg-[#fcfaf7] border border-transparent min-h-[60px] sm:min-h-[112px]"
+                  />
+                ))}
+
+                {DEC_2026_DAYS.map((day) => {
+                  const dayList = customersByDay[day] || [];
+                  const isSelected = selectedCalendarDay === day;
+                  const visibleChips = dayList.slice(0, 3);
+                  const overflowCount = Math.max(0, dayList.length - 3);
+
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => setSelectedCalendarDay(day)}
+                      className={`text-left rounded-xl p-1.5 sm:p-2 min-h-[60px] sm:min-h-[112px] flex flex-col justify-between transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-2 border-[#70441e] bg-[#fdfaf5] shadow-xs'
+                          : 'border border-[#eee6dc] bg-white hover:border-[#cbb69c]'
+                      }`}
+                    >
+                      <div className="w-full">
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span
+                            className={`text-[12px] sm:text-[13px] font-bold tabular-nums ${
+                              isSelected ? 'text-[#70441e]' : 'text-[#2b2119]'
+                            }`}
+                          >
+                            {day}
+                          </span>
+                          {dayList.length > 0 && (
+                            <span
+                              className={`inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold tabular-nums ${
+                                isSelected
+                                  ? 'bg-[#6b3f1a] text-white'
+                                  : 'bg-[#f3ece2] text-[#7d6c5d]'
+                              }`}
+                            >
+                              {dayList.length}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Desktop/Tablet Name Chips */}
+                        <div className="hidden sm:flex flex-col gap-1">
+                          {visibleChips.map((c) => {
+                            const style = getTierBadgeStyle(c.cap);
+                            return (
+                              <span
+                                key={c.id}
+                                className={`block w-full truncate rounded px-1.5 py-0.5 text-[10px] md:text-[10.5px] font-semibold leading-tight ${style.chip}`}
+                              >
+                                {c.tenKh}
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        {/* Mobile Tier Dots */}
+                        {dayList.length > 0 && (
+                          <div className="flex sm:hidden flex-wrap gap-1 mt-1">
+                            {dayList.slice(0, 4).map((c) => {
+                              const style = getTierBadgeStyle(c.cap);
+                              return (
+                                <span
+                                  key={c.id}
+                                  className={`w-1.5 h-1.5 rounded-full ${style.dot}`}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {overflowCount > 0 && (
+                        <span className="hidden sm:block mt-1 text-[10px] font-semibold text-[#8a7c6d] tabular-nums">
+                          +{overflowCount} khách
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Right Warm Sand Day Detail Sidebar */}
+            <aside className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-4 xl:sticky xl:top-5">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="font-serif-display text-[17px] sm:text-[19px] font-bold text-[#1c140d]">
+                  Ngày {selectedCalendarDay}/12
+                </h3>
+                <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-0.5 text-[11.5px] font-bold text-white tabular-nums">
+                  {selectedDayCustomers.length} khách
+                </span>
+              </div>
+
+              {selectedDayCustomers.length === 0 ? (
+                <div className="rounded-xl bg-white border border-[#e8dfd3] py-8 px-4 text-center">
+                  <p className="text-[12.5px] font-medium text-[#7c6d5f]">
+                    Không có khách hàng sinh nhật ngày {selectedCalendarDay}/12 khớp bộ lọc.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[680px] overflow-y-auto pr-0.5">
+                  {selectedDayCustomers.map((customer) => {
+                    const tierStyle = getTierBadgeStyle(customer.cap);
+                    return (
+                      <button
+                        key={customer.id}
+                        type="button"
+                        onClick={() => setPreviewCustomerModal(customer)}
+                        className="w-full text-left rounded-xl bg-white border border-[#e8dfd3] hover:border-[#b59472] p-3 transition-all cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12.5px] md:text-[13.5px] font-extrabold text-[#1c140d] uppercase truncate">
+                            {customer.tenKh}
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-[#9a8b7c] group-hover:text-[#70441e] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        </div>
+
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[11.5px] md:text-[12px] text-[#7c6d5f] tabular-nums">
+                            {customer.sdt}
+                          </span>
+                          {customer.cap ? (
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${tierStyle.pill}`}
+                            >
+                              {customer.cap}
+                            </span>
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+
+        {/* TAB 3: DANH SÁCH */}
+        {activeTab === 'list' && (
+          <section>
+            {/* Desktop Table matching Screenshot 3 */}
+            <div className="hidden md:block rounded-2xl bg-white border border-[#e8dfd3] overflow-hidden shadow-[0_1px_3px_rgba(28,20,13,0.03)]">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="bg-[#f3ece2] text-[#6d5c4e] text-[12.5px] font-bold">
+                      <th className="py-3.5 px-4 whitespace-nowrap">Mã KH</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Tên khách hàng</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Điện thoại</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Ngày sinh</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap text-right">
+                        DS tích lũy
+                      </th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Cấp</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap text-right">
+                        Thao tác
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f1eae1] text-[13.5px]">
+                    {filteredCustomers.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="py-12 px-4 text-center text-[#8a7c6d] font-medium"
+                        >
+                          Không có khách hàng nào khớp điều kiện tìm kiếm.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCustomers.map((customer) => {
+                        const tierStyle = getTierBadgeStyle(customer.cap);
+                        return (
+                          <tr
+                            key={customer.id}
+                            className="hover:bg-[#fcfaf6] transition-colors"
+                          >
+                            <td className="py-3.5 px-4 font-mono-code text-[12.5px] text-[#7c6d5f] whitespace-nowrap">
+                              {customer.maKh}
+                            </td>
+                            <td className="py-3.5 px-4 font-bold text-[#1c140d] uppercase">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewCustomerModal(customer)}
+                                className="text-left hover:text-[#70441e] transition-colors cursor-pointer"
+                              >
+                                {customer.tenKh}
+                              </button>
+                            </td>
+                            <td className="py-3.5 px-4 text-[#3f342b] tabular-nums whitespace-nowrap">
+                              {customer.sdt}
+                            </td>
+                            <td className="py-3.5 px-4 text-[#4f4338] tabular-nums whitespace-nowrap">
+                              {customer.ngaySinh}
+                            </td>
+                            <td className="py-3.5 px-4 text-right tabular-nums whitespace-nowrap">
+                              {customer.dsTichLuy > 0 ? (
+                                <span className="font-bold text-[#8b5425]">
+                                  {formatCurrencyVND(customer.dsTichLuy)}
+                                </span>
+                              ) : (
+                                <span className="text-[#a39585]">—</span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              {customer.cap ? (
+                                <span
+                                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${tierStyle.pill}`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`}
+                                  />
+                                  {customer.cap}
+                                </span>
+                              ) : (
+                                <span className="text-[#a39585]">—</span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(customer)}
+                                  title="Chỉnh sửa thông tin khách hàng"
+                                  aria-label={`Sửa ${customer.tenKh}`}
+                                  className="p-1.5 rounded-lg text-[#6d5c4e] hover:text-[#70441e] hover:bg-[#f3ece2] transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(customer)}
+                                  title="Xóa khách hàng"
+                                  aria-label={`Xóa ${customer.tenKh}`}
+                                  className="p-1.5 rounded-lg text-[#dc2626] hover:text-[#b91c1c] hover:bg-[#fef2f2] transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Mobile Card List (Zero Horizontal Scroll) */}
+            <div className="md:hidden space-y-2.5">
+              {filteredCustomers.length === 0 ? (
+                <div className="rounded-xl bg-white border border-[#e8dfd3] py-10 px-4 text-center text-[13px] text-[#8a7c6d]">
+                  Không có khách hàng nào khớp điều kiện tìm kiếm.
+                </div>
+              ) : (
+                filteredCustomers.map((customer) => {
+                  const tierStyle = getTierBadgeStyle(customer.cap);
+                  return (
+                    <div
+                      key={customer.id}
+                      className="rounded-xl bg-white border border-[#e8dfd3] p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewCustomerModal(customer)}
+                            className="text-left text-[13.5px] font-extrabold text-[#1c140d] uppercase leading-snug cursor-pointer"
+                          >
+                            {customer.tenKh}
+                          </button>
+                          <p className="mt-0.5 text-[11px] text-[#8a7c6d] tabular-nums">
+                            <span className="font-mono-code">{customer.maKh}</span>
+                            {' · '}
+                            {customer.ngaySinh}
+                          </p>
+                        </div>
+
+                        {customer.cap && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
+                            {customer.cap}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                        <a
+                          href={`tel:${customer.sdt}`}
+                          className="inline-flex items-center gap-1.5 font-semibold text-[#3f342b] tabular-nums"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-[#9a8b7c]" />
+                          {customer.sdt}
+                        </a>
+
+                        <span className="tabular-nums">
+                          {customer.dsTichLuy > 0 ? (
+                            <strong className="text-[#8b5425]">
+                              {formatCurrencyVND(customer.dsTichLuy)}
+                            </strong>
+                          ) : (
+                            <span className="text-[#a39585]">DS: —</span>
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 pt-2.5 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCustomerModal(customer)}
+                          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#70441e] cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Xem mẫu tin nhắn</span>
+                        </button>
+
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(customer)}
+                            className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#f3ece2] cursor-pointer"
+                            aria-label={`Sửa ${customer.tenKh}`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(customer)}
+                            className="p-1.5 rounded-lg text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
+                            aria-label={`Xóa ${customer.tenKh}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Quick Customer Detail & Birthday Message Modal (when clicking from Calendar or List) */}
+      {previewCustomerModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1c140d]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPreviewCustomerModal(null)}
+        >
+          <div
+            className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-[#faf7f2] border border-[#e5dacb] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-4 bg-[#f3ece2] border-b border-[#e6dcd0]">
+              <div className="min-w-0">
+                <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#8a7c6d]">
+                  {previewCustomerModal.maKh} · SINH NHẬT {previewCustomerModal.ngaySinh}
+                </p>
+                <h3 className="mt-0.5 font-serif-display text-[19px] font-bold text-[#1c140d] uppercase">
+                  {previewCustomerModal.tenKh}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewCustomerModal(null)}
+                className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#e7dccd] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
+              <div className="rounded-xl bg-white border border-[#e8dfd3] p-3.5 space-y-1.5 text-[12.5px] md:text-[13.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 font-semibold text-[#1c140d] tabular-nums">
+                    <Phone className="w-3.5 h-3.5 text-[#8b5425]" />
+                    <a href={`tel:${previewCustomerModal.sdt}`}>
+                      {previewCustomerModal.sdt}
+                    </a>
+                  </span>
+                  {previewCustomerModal.cap && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        getTierBadgeStyle(previewCustomerModal.cap).pill
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          getTierBadgeStyle(previewCustomerModal.cap).dot
+                        }`}
+                      />
+                      {previewCustomerModal.cap}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-start gap-2 text-[#685a4d]">
+                  <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
+                  <span>{previewCustomerModal.diaChi || 'Chưa cập nhật địa chỉ'}</span>
+                </div>
+
+                <div className="flex items-center gap-2 text-[#685a4d]">
+                  <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                  <span>
+                    DS tích lũy:{' '}
+                    <strong className="text-[#8b5425] tabular-nums">
+                      {formatCurrencyVND(previewCustomerModal.dsTichLuy)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[12px] font-bold text-[#5b4b3c]">
+                    Mẫu tin nhắn chúc mừng sinh nhật
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyMessage(buildBirthdayMessage(previewCustomerModal))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#6b3f1a] hover:bg-[#573214] px-2.5 py-1 text-[11.5px] font-semibold text-white cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Sao chép</span>
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={9}
+                  value={buildBirthdayMessage(previewCustomerModal)}
+                  onClick={(e) => {
+                    e.currentTarget.focus();
+                    e.currentTarget.select();
+                  }}
+                  className="w-full rounded-xl bg-white border border-[#e8dfd3] p-3 text-[12.5px] leading-relaxed text-[#2a2018] resize-none focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewCustomerModal;
+                  setPreviewCustomerModal(null);
+                  openEditModal(target);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#e3d7c8] px-3.5 py-2 text-[12.5px] font-semibold text-[#4a3b2e] hover:bg-[#faf7f2] cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Chỉnh sửa</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleToggleCared(previewCustomerModal)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-semibold cursor-pointer ${
+                  previewCustomerModal.daChamSoc
+                    ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd]'
+                    : 'bg-[#6b3f1a] hover:bg-[#573214] text-white'
+                }`}
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {previewCustomerModal.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Customer Modal */}
+      {formModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1c140d]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setFormModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-[#faf7f2] border border-[#e5dacb] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 sm:px-5 py-4 bg-[#f3ece2] border-b border-[#e6dcd0]">
+              <h3 className="font-serif-display text-[18px] sm:text-[20px] font-bold text-[#1c140d]">
+                {editingCustomer ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng sinh nhật'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setFormModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#e7dccd] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitForm}
+              className="p-4 sm:p-5 space-y-3.5 overflow-y-auto"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                    Mã khách hàng
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.maKh}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, maKh: e.target.value }))
+                    }
+                    placeholder="KH1380001"
+                    className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] font-mono-code text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                    Hạng thẻ
+                  </label>
+                  <select
+                    value={formState.cap}
+                    onChange={(e) =>
+                      setFormState((s) => ({
+                        ...s,
+                        cap: e.target.value as CustomerTier,
+                      }))
+                    }
+                    className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                  >
+                    <option value="">Chưa phân hạng</option>
+                    <option value="KH Thân thiết">KH Thân thiết</option>
+                    <option value="Thẻ Gold">Thẻ Gold</option>
+                    <option value="Thẻ Platinum">Thẻ Platinum</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                  Tên khách hàng *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formState.tenKh}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, tenKh: e.target.value }))
+                  }
+                  placeholder="NGUYỄN THỊ MINH ANH"
+                  className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                    Số điện thoại *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={formState.sdt}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, sdt: e.target.value }))
+                    }
+                    placeholder="0905xxxxxx"
+                    className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] tabular-nums text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                    Ngày sinh *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={formState.ngaySinhInput}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, ngaySinhInput: e.target.value }))
+                    }
+                    className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] tabular-nums text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                  Doanh số tích lũy (VNĐ)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formState.dsTichLuy}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, dsTichLuy: e.target.value }))
+                  }
+                  placeholder="2500000"
+                  className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] tabular-nums text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11.5px] font-bold text-[#5b4b3c] mb-1">
+                  Địa chỉ
+                </label>
+                <input
+                  type="text"
+                  value={formState.diaChi}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, diaChi: e.target.value }))
+                  }
+                  placeholder="Phường Lộc Thọ, Thành phố Nha Trang, Khánh Hòa"
+                  className="w-full rounded-xl bg-white border border-[#e5dacb] px-3 py-2 text-[13px] text-[#1c140d] focus:border-[#70441e] focus:outline-none"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFormModalOpen(false)}
+                  className="rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] px-4 py-2 text-[13px] font-semibold text-[#5b4b3c] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="rounded-xl bg-[#6b3f1a] hover:bg-[#573214] disabled:opacity-60 px-5 py-2 text-[13px] font-semibold text-white shadow-xs cursor-pointer"
+                >
+                  {isSaving
+                    ? 'Đang lưu...'
+                    : editingCustomer
+                    ? 'Lưu thay đổi'
+                    : 'Thêm khách hàng'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1c140d]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-[#e8dfd3] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-serif-display text-[18px] font-bold text-[#1c140d]">
+              Xác nhận xóa khách hàng
+            </h3>
+            <p className="mt-2 text-[13px] text-[#685a4d] leading-relaxed">
+              Bạn có chắc chắn muốn xóa{' '}
+              <strong className="text-[#1c140d]">{deleteTarget.tenKh}</strong> (
+              {deleteTarget.maKh}) khỏi danh sách chăm sóc sinh nhật không?
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] px-4 py-2 text-[13px] font-semibold text-[#5b4b3c] cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleConfirmDelete}
+                className="rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] disabled:opacity-60 px-4 py-2 text-[13px] font-semibold text-white cursor-pointer"
+              >
+                {isSaving ? 'Đang xóa...' : 'Xóa khách hàng'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
