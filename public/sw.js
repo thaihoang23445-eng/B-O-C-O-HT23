@@ -1,4 +1,5 @@
-const CACHE_NAME = 'ql-don-dat-hang-v2-auth';
+const CACHE_NAME = 'ql-don-dat-hang-v3-auth-gas';
+const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -57,6 +58,11 @@ self.addEventListener('fetch', (event) => {
       url.pathname.startsWith('/node_modules/') ||
       url.pathname === '/sw.js')
   ) {
+    return;
+  }
+
+  // Never cache the Auth Apps Script endpoint so authentication status is always live
+  if (url.href.includes(AUTH_SCRIPT_ID)) {
     return;
   }
 

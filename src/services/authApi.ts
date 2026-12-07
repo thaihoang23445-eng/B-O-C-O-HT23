@@ -1,6 +1,9 @@
 import type { AuthUser, ManagedAccount, UserRole } from '../types/auth';
 
-// Session Bearer token lives strictly in JS memory (never written to localStorage/sessionStorage)
+export const AUTH_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT/exec';
+
+// Session token lives strictly in JS memory (never written to localStorage/sessionStorage)
 let inMemoryToken: string | null = null;
 
 export function getAuthToken(): string | null {
@@ -27,30 +30,13 @@ export class AuthConnectionError extends Error {
   }
 }
 
-async function parseJsonResponse<T>(res: Response): Promise<T> {
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  const finalUrl = res.url || '';
-
-  if (
-    finalUrl.includes('__cookie_check') ||
-    finalUrl.includes('accounts.google.com')
-  ) {
-    throw new AuthConnectionError(
-      'Trình duyệt cần xác thực phiên truy cập trước khi kết nối máy chủ.',
-      'proxy_cookie',
-      res.status
-    );
-  }
-
+async function parseAuthJsonResponse<T>(res: Response): Promise<T> {
   const text = await res.text();
   const trimmed = text.trim();
 
-  if (
-    !contentType.includes('application/json') &&
-    (trimmed.startsWith('<!') || trimmed.startsWith('<html'))
-  ) {
+  if (trimmed.startsWith('<!') || trimmed.startsWith('<html')) {
     throw new AuthConnectionError(
-      'Máy chủ xác thực chưa phản hồi JSON. Vui lòng mở bằng trình duyệt Chrome/Safari hoặc tải lại trang.',
+      'Máy chủ xác thực Google Apps Script trả về trang HTML thay vì JSON. Hãy kiểm tra quyền triển khai "Ai có quyền truy cập: Bất kỳ ai".',
       'html_fallback',
       res.status
     );
@@ -62,7 +48,7 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
       data = JSON.parse(trimmed) as Record<string, unknown>;
     } catch {
       throw new AuthConnectionError(
-        'Phản hồi từ máy chủ không hợp lệ.',
+        'Phản hồi từ máy chủ xác thực không hợp lệ.',
         'http',
         res.status
       );
@@ -76,41 +62,37 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
         : `Yêu cầu thất bại (HTTP ${res.status}).`
     );
   }
+
+  if (typeof data.error === 'string' && data.error) {
+    throw new Error(data.error);
+  }
+
   return data as T;
 }
 
-function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    ...(extra || {}),
-  };
-  if (inMemoryToken) {
-    headers.Authorization = `Bearer ${inMemoryToken}`;
-  }
-  return headers;
-}
-
-async function fetchAuthEndpoint(
-  url: string,
-  init?: RequestInit
-): Promise<Response> {
+async function postAuthAction<T>(
+  payload: Record<string, unknown>
+): Promise<T> {
+  let res: Response;
   try {
-    return await fetch(url, {
-      credentials: 'include',
-      cache: 'no-store',
-      ...init,
+    // Use text/plain to avoid CORS preflight with Google Apps Script Web Apps (works on all iOS/Android/Desktop browsers)
+    res = await fetch(AUTH_APPS_SCRIPT_URL, {
+      method: 'POST',
       headers: {
-        Accept: 'application/json',
-        ...(init?.headers || {}),
+        'Content-Type': 'text/plain;charset=utf-8',
       },
+      redirect: 'follow',
+      cache: 'no-store',
+      body: JSON.stringify(payload),
     });
   } catch {
     throw new AuthConnectionError(
-      'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra mạng và thử lại.',
+      'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra kết nối mạng và thử lại.',
       'network'
     );
   }
+
+  return parseAuthJsonResponse<T>(res);
 }
 
 export async function fetchAuthStatus(retries = 2): Promise<{
@@ -121,19 +103,20 @@ export async function fetchAuthStatus(retries = 2): Promise<{
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetchAuthEndpoint('/api/auth/status', {
+      const res = await fetch(`${AUTH_APPS_SCRIPT_URL}?action=status&_t=${Date.now()}`, {
         method: 'GET',
+        redirect: 'follow',
+        cache: 'no-store',
       });
-      return await parseJsonResponse(res);
+      return await parseAuthJsonResponse<{
+        initialized: boolean;
+        envAdminConfigured: boolean;
+      }>(res);
     } catch (err) {
       lastError = err;
-      // Don't retry if proxy cookie handshake is explicitly required
-      if (err instanceof AuthConnectionError && err.kind === 'proxy_cookie') {
-        throw err;
-      }
       if (attempt < retries) {
         await new Promise((resolve) =>
-          window.setTimeout(resolve, 700 * (attempt + 1))
+          window.setTimeout(resolve, 600 * (attempt + 1))
         );
       }
     }
@@ -149,12 +132,12 @@ export async function bootstrapFirstAdmin(input: {
   name: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetchAuthEndpoint('/api/auth/bootstrap-admin', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+  const data = await postAuthAction<{ token: string; user: AuthUser }>({
+    action: 'bootstrap_admin',
+    code: input.code,
+    name: input.name,
+    password: input.password,
   });
-  const data = await parseJsonResponse<{ token: string; user: AuthUser }>(res);
   setAuthToken(data.token);
   return data;
 }
@@ -163,48 +146,42 @@ export async function loginWithStaffCode(input: {
   code: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetchAuthEndpoint('/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+  const data = await postAuthAction<{ token: string; user: AuthUser }>({
+    action: 'login',
+    code: input.code,
+    password: input.password,
   });
-  const data = await parseJsonResponse<{ token: string; user: AuthUser }>(res);
   setAuthToken(data.token);
   return data;
 }
 
 export async function logoutSession(): Promise<void> {
-  if (!inMemoryToken) return;
-  try {
-    await fetchAuthEndpoint('/api/auth/logout', {
-      method: 'POST',
-      headers: authHeaders(),
-    });
-  } catch {
-    // ignore network failure on logout
-  } finally {
-    setAuthToken(null);
-  }
+  setAuthToken(null);
 }
 
 export async function changeOwnPassword(input: {
   currentPassword: string;
   newPassword: string;
 }): Promise<void> {
-  const res = await fetchAuthEndpoint('/api/auth/change-password', {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify(input),
+  if (!inMemoryToken) {
+    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  await postAuthAction<{ ok: boolean }>({
+    action: 'change_password',
+    token: inMemoryToken,
+    currentPassword: input.currentPassword,
+    newPassword: input.newPassword,
   });
-  await parseJsonResponse<{ ok: boolean }>(res);
 }
 
 export async function fetchManagedAccounts(): Promise<ManagedAccount[]> {
-  const res = await fetchAuthEndpoint('/api/auth/users', {
-    method: 'GET',
-    headers: authHeaders(),
+  if (!inMemoryToken) {
+    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  const data = await postAuthAction<{ users: ManagedAccount[] }>({
+    action: 'list_users',
+    token: inMemoryToken,
   });
-  const data = await parseJsonResponse<{ users: ManagedAccount[] }>(res);
   return data.users || [];
 }
 
@@ -214,12 +191,17 @@ export async function createManagedAccount(input: {
   role: UserRole;
   password: string;
 }): Promise<ManagedAccount> {
-  const res = await fetchAuthEndpoint('/api/auth/users', {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify(input),
+  if (!inMemoryToken) {
+    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  const data = await postAuthAction<{ user: ManagedAccount }>({
+    action: 'create_user',
+    token: inMemoryToken,
+    code: input.code,
+    name: input.name,
+    role: input.role,
+    password: input.password,
   });
-  const data = await parseJsonResponse<{ user: ManagedAccount }>(res);
   return data.user;
 }
 
@@ -227,19 +209,27 @@ export async function updateManagedAccount(
   code: string,
   input: { name?: string; role?: UserRole; password?: string }
 ): Promise<ManagedAccount> {
-  const res = await fetchAuthEndpoint(`/api/auth/users/${encodeURIComponent(code)}`, {
-    method: 'PATCH',
-    headers: authHeaders(),
-    body: JSON.stringify(input),
+  if (!inMemoryToken) {
+    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  const data = await postAuthAction<{ user: ManagedAccount }>({
+    action: 'update_user',
+    token: inMemoryToken,
+    targetCode: code,
+    name: input.name,
+    role: input.role,
+    password: input.password,
   });
-  const data = await parseJsonResponse<{ user: ManagedAccount }>(res);
   return data.user;
 }
 
 export async function deleteManagedAccount(code: string): Promise<void> {
-  const res = await fetchAuthEndpoint(`/api/auth/users/${encodeURIComponent(code)}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
+  if (!inMemoryToken) {
+    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  await postAuthAction<{ ok: boolean }>({
+    action: 'delete_user',
+    token: inMemoryToken,
+    targetCode: code,
   });
-  await parseJsonResponse<{ ok: boolean }>(res);
 }
