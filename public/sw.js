@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v4-session-kpi';
+const CACHE_NAME = 'ql-don-dat-hang-v5-tiktok-partial';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',

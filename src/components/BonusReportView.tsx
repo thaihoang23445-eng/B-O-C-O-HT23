@@ -1700,10 +1700,28 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     }
 
                     // Inline editable TikTok video inputs (editable by both Admin and Staff)
+                    const isPrimaryTikTokRow = item.stt !== '—';
                     return (
-                      <tr key={`inp-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
-                        <td className="py-2 pl-5 pr-2 text-[#94a3b8]">{item.stt}</td>
-                        <td className="py-2 px-3 font-semibold text-[#334155]">{item.label}</td>
+                      <tr
+                        key={`inp-${rowIdx}`}
+                        className={isPrimaryTikTokRow ? 'bg-[#fcfdff] hover:bg-[#f8fafc]' : 'hover:bg-[#f8fafc]/60'}
+                      >
+                        <td
+                          className={`py-2 pl-5 pr-2 ${
+                            isPrimaryTikTokRow ? 'font-semibold text-[#64748b]' : 'text-[#94a3b8]'
+                          }`}
+                        >
+                          {item.stt}
+                        </td>
+                        <td
+                          className={`py-2 px-3 ${
+                            isPrimaryTikTokRow
+                              ? 'font-bold text-[#0f172a] uppercase tracking-[0.01em]'
+                              : 'font-semibold text-[#334155]'
+                          }`}
+                        >
+                          {item.label}
+                        </td>
                         {kpiStaffNames.map((shortName, sIdx) => {
                           const val = item.values[sIdx] || '';
                           return (

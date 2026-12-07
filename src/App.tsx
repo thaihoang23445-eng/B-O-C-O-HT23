@@ -554,16 +554,23 @@ export default function App() {
     );
   };
 
-  const handleConfirmPartialReturn = (order: OrderRecord, code: string) => {
+  const handleConfirmPartialReturn = (
+    order: OrderRecord,
+    nextMaHang: string,
+    preReturnedCode: string
+  ) => {
     if (!permissions.canUpdateOrderStatus) return;
-    const nextNote = upsertPreReturnedNote(order.ghiChu, code);
+    const nextNote = upsertPreReturnedNote(order.ghiChu, preReturnedCode);
     setPartialReturnTarget(null);
     void syncOrderUpdate(
       order,
-      { ghiChu: nextNote },
-      code
-        ? `Đã ghi nhận trả trước mã ${code} cho ${order.khachHang} lên Google Sheets.`
-        : `Đã xóa thông tin trả trước cho ${order.khachHang} trên Google Sheets.`
+      {
+        maHang: nextMaHang,
+        ghiChu: nextNote,
+      },
+      preReturnedCode
+        ? `Đã chuyển mã ${preReturnedCode} sang Trả trước cho ${order.khachHang} trên Google Sheets.`
+        : `Đã cập nhật lại thông tin trả trước cho ${order.khachHang} trên Google Sheets.`
     );
   };
 
@@ -682,6 +689,7 @@ export default function App() {
             setActiveModule(mod);
             if (mod === 'summary') {
               loadSummaryReport({ background: true });
+              loadBonusData({ background: true });
             } else if (mod === 'bonus') {
               loadBonusData({ background: true });
             } else if (mod === 'schedule') {
@@ -1344,6 +1352,7 @@ export default function App() {
               reportData={reportData}
               orders={orders}
               activeSubTab={summarySubTab}
+              bonusData={bonusData}
             />
           )}
 

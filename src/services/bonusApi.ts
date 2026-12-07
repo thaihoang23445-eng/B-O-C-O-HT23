@@ -393,7 +393,7 @@ function parseKpiSheet(rows: unknown[][]): {
         rowIndex: rIdx + 1,
         stt: stt || '3',
         label,
-        type: 'section_header',
+        type: 'input',
         values,
         links,
       });
@@ -450,17 +450,19 @@ function parseKpiSheet(rows: unknown[][]): {
   }
 
   // Ensure at least 5 TikTok input rows exist under section 3 if the sheet didn't pad empty trailing rows
-  const tiktokSectionIdx = kpiRows.findIndex((k) => k.type === 'section_header');
+  const tiktokSectionIdx = kpiRows.findIndex(
+    (k) => k.label.toUpperCase().includes('VIDEO TIKTOK')
+  );
   if (tiktokSectionIdx >= 0) {
     let existingInputs = 0;
-    for (let i = tiktokSectionIdx + 1; i < kpiRows.length; i++) {
+    for (let i = tiktokSectionIdx; i < kpiRows.length; i++) {
       if (kpiRows[i].type === 'input') existingInputs++;
       else break;
     }
     const missing = Math.max(0, 5 - existingInputs);
     for (let m = 0; m < missing; m++) {
-      kpiRows.splice(tiktokSectionIdx + 1 + existingInputs + m, 0, {
-        rowIndex: kpiRows[tiktokSectionIdx].rowIndex + existingInputs + m + 1,
+      kpiRows.splice(tiktokSectionIdx + existingInputs + m, 0, {
+        rowIndex: kpiRows[tiktokSectionIdx].rowIndex + existingInputs + m,
         stt: '—',
         label: 'Video TikTok (bổ sung)',
         type: 'input',
@@ -471,6 +473,45 @@ function parseKpiSheet(rows: unknown[][]): {
   }
 
   return { staffNames, kpiRows };
+}
+
+/**
+ * Counts actual non-empty Video TikTok posts per staff member from BÁO CÁO KPI rows.
+ * Prevents off-by-one sheet COUNTA formulas (e.g. accidentally counting "LIVESTREAM") from showing 1 when empty.
+ */
+export function computeTikTokPostCountsByStaff(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[]
+): number[] {
+  const countLen = targetShortNames.length || BONUS_KPI_SHORT_STAFF.length;
+  const result = new Array<number>(countLen).fill(0);
+  if (!bonusData || !Array.isArray(bonusData.kpiRows) || bonusData.kpiRows.length === 0) {
+    return result;
+  }
+
+  const tiktokRows = bonusData.kpiRows.filter(
+    (r) => r.type === 'input' || r.label.toUpperCase().includes('VIDEO TIKTOK')
+  );
+  const kpiStaffNorm = (
+    bonusData.kpiStaffNames.length > 0 ? bonusData.kpiStaffNames : [...BONUS_KPI_SHORT_STAFF]
+  ).map((s) => s.normalize('NFC').trim().toLowerCase());
+
+  for (let i = 0; i < countLen; i++) {
+    const targetName = (targetShortNames[i] || '').normalize('NFC').trim().toLowerCase();
+    const matchedIdx = targetName ? kpiStaffNorm.indexOf(targetName) : -1;
+    const colIdx = matchedIdx >= 0 ? matchedIdx : i;
+
+    let count = 0;
+    for (const row of tiktokRows) {
+      const val = (row.values[colIdx] || '').trim();
+      if (val && val.toUpperCase() !== 'LIVESTREAM') {
+        count += 1;
+      }
+    }
+    result[i] = count;
+  }
+
+  return result;
 }
 
 function parseVoucherSnSheet(rows: unknown[][]): {

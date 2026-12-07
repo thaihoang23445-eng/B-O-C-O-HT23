@@ -769,9 +769,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-2.5 whitespace-nowrap">
+                      <td className="py-3 px-2.5 max-w-[170px] whitespace-normal leading-snug">
                         {preReturnedCode ? (
-                          <span className="font-semibold text-[#ea580c] text-[12px] md:text-[14px]">
+                          <span className="font-semibold text-[#ea580c] text-[12px] md:text-[14px] break-words">
                             {preReturnedCode}
                           </span>
                         ) : (

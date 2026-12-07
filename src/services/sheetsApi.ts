@@ -118,15 +118,23 @@ export function upsertPreReturnedNote(ghiChu: string, code: string): string {
 }
 
 /**
+ * Splits a product code string separated by commas or newlines into individual trimmed codes.
+ */
+export function splitProductCodes(raw: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,\n\r]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
  * Cleans multi-line product codes into comma-separated single line display.
  */
 export function formatProductCodes(raw: string): string {
   if (!raw) return '—';
-  return raw
-    .split(/[\n\r]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .join(', ');
+  const parts = splitProductCodes(raw);
+  return parts.length > 0 ? parts.join(', ') : '—';
 }
 
 /**

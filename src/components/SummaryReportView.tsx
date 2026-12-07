@@ -12,6 +12,10 @@ import {
   normalizeKpiChecklistRow,
   type HT23ReportData,
 } from '../services/reportApi';
+import {
+  computeTikTokPostCountsByStaff,
+  type LiveBonusData,
+} from '../services/bonusApi';
 
 interface TargetOverrideConfig {
   storeMonthTarget: number;
@@ -49,12 +53,14 @@ interface SummaryReportViewProps {
   reportData: HT23ReportData;
   orders: OrderRecord[];
   activeSubTab: SummarySubTab;
+  bonusData?: LiveBonusData;
 }
 
 export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   reportData,
   orders,
   activeSubTab,
+  bonusData,
 }) => {
   const [targetOverride, setTargetOverride] = useState<TargetOverrideConfig | null>(
     loadTargetOverride
@@ -1262,7 +1268,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               {/* Mobile Compact Zero-Scroll Cards (< md) */}
               <div className="md:hidden divide-y divide-[#eef2f6]">
                 {reportData.kpiChecklist.map((rawRow) => {
-                  const row = normalizeKpiChecklistRow(rawRow);
+                  const baseRow = normalizeKpiChecklistRow(rawRow);
+                  const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
+                  const liveTikTokCounts = isTikTokPostRow
+                    ? computeTikTokPostCountsByStaff(bonusData, reportData.kpiShortNames)
+                    : null;
+                  const row = liveTikTokCounts
+                    ? {
+                        ...baseRow,
+                        counts: liveTikTokCounts,
+                        total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                      }
+                    : baseRow;
                   return (
                     <div key={row.id} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2.5">
@@ -1345,7 +1362,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-[#eef2f6] text-[15.5px] tabular-nums">
                     {reportData.kpiChecklist.map((rawRow) => {
-                      const row = normalizeKpiChecklistRow(rawRow);
+                      const baseRow = normalizeKpiChecklistRow(rawRow);
+                      const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
+                      const liveTikTokCounts = isTikTokPostRow
+                        ? computeTikTokPostCountsByStaff(bonusData, reportData.kpiShortNames)
+                        : null;
+                      const row = liveTikTokCounts
+                        ? {
+                            ...baseRow,
+                            counts: liveTikTokCounts,
+                            total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                          }
+                        : baseRow;
                       return (
                         <tr key={row.id} className="hover:bg-[#f8fafc]/80">
                           <td className="py-4 pl-6 pr-3 text-[16px] font-bold text-[#0f172a] leading-snug align-middle">

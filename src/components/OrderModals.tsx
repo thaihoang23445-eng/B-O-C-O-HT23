@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowRight, Plus, RotateCcw, X } from 'lucide-react';
 import type { OrderLocalOverride, OrderRecord } from '../types/order';
 import {
   extractPreReturnedCode,
   parseVNDInput,
+  splitProductCodes,
 } from '../services/sheetsApi';
 
 interface PartialReturnModalProps {
   order: OrderRecord | null;
   onClose: () => void;
-  onConfirm: (order: OrderRecord, productCode: string) => void;
+  onConfirm: (order: OrderRecord, nextMaHang: string, preReturnedCode: string) => void;
 }
 
 export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
@@ -17,19 +18,47 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
   onClose,
   onConfirm,
 }) => {
-  const [code, setCode] = useState('');
+  const [remainingItems, setRemainingItems] = useState<string[]>([]);
+  const [returnedItems, setReturnedItems] = useState<string[]>([]);
+  const [customCode, setCustomCode] = useState('');
 
   useEffect(() => {
     if (order) {
-      setCode(extractPreReturnedCode(order.ghiChu));
+      setRemainingItems(splitProductCodes(order.maHang));
+      setReturnedItems(splitProductCodes(extractPreReturnedCode(order.ghiChu)));
+      setCustomCode('');
     }
   }, [order]);
 
   if (!order) return null;
 
+  const handleSelectForReturn = (index: number) => {
+    const picked = remainingItems[index];
+    if (!picked) return;
+    setRemainingItems((prev) => prev.filter((_, i) => i !== index));
+    setReturnedItems((prev) => [...prev, picked]);
+  };
+
+  const handleUndoReturn = (index: number) => {
+    const restored = returnedItems[index];
+    if (!restored) return;
+    setReturnedItems((prev) => prev.filter((_, i) => i !== index));
+    setRemainingItems((prev) => [...prev, restored]);
+  };
+
+  const handleAddCustomCode = () => {
+    const additions = splitProductCodes(customCode);
+    if (additions.length === 0) return;
+    setReturnedItems((prev) => [...prev, ...additions]);
+    setCustomCode('');
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onConfirm(order, code.trim());
+    const pendingAdditions = splitProductCodes(customCode);
+    const finalReturned =
+      pendingAdditions.length > 0 ? [...returnedItems, ...pendingAdditions] : returnedItems;
+    onConfirm(order, remainingItems.join(', '), finalReturned.join(', '));
   };
 
   return (
@@ -38,7 +67,7 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#e2e8f0] shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#e2e8f0] shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sm:hidden flex justify-center pt-2.5 pb-1">
@@ -47,7 +76,9 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
 
         <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-[#e2e8f0]">
           <div className="min-w-0 pr-2">
-            <h3 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">Ghi nhận trả 1 phần</h3>
+            <h3 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+              Ghi nhận trả 1 phần
+            </h3>
             <p className="text-[12px] md:text-[14px] text-[#64748b] mt-0.5 truncate">
               {order.khachHang} {order.maDon ? `· ${order.maDon}` : ''}
             </p>
@@ -63,21 +94,102 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Available Product Code Buttons from Mã hàng */}
           <div>
-            <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1.5">
-              Mã sản phẩm đã trả trước
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <label className="text-[12px] md:text-[14px] font-bold text-[#0f172a]">
+                Mã hàng còn lại trong đơn
+              </label>
+              <span className="text-[11px] md:text-[12.5px] font-medium text-[#64748b]">
+                Bấm vào mã để chuyển sang Trả trước
+              </span>
+            </div>
+
+            {remainingItems.length > 0 ? (
+              <div className="flex flex-wrap gap-2 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3">
+                {remainingItems.map((item, idx) => (
+                  <button
+                    key={`${item}-${idx}`}
+                    type="button"
+                    onClick={() => handleSelectForReturn(idx)}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg border border-[#cbd5e1] bg-white hover:border-[#ea580c] hover:bg-[#fff7ed] hover:text-[#c2410c] active:scale-[0.97] px-3 py-1.5 text-[13px] md:text-[14px] font-bold text-[#1e293b] shadow-2xs transition-all cursor-pointer"
+                  >
+                    <span>{item}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#94a3b8]" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-3.5 py-3 text-[12.5px] md:text-[13.5px] text-[#64748b] text-center">
+                Không còn mã hàng nào trong cột Mã hàng.
+              </div>
+            )}
+          </div>
+
+          {/* Selected Pre-Returned Codes */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <label className="text-[12px] md:text-[14px] font-bold text-[#c2410c]">
+                Đã chọn trả 1 phần (cột Trả trước)
+              </label>
+              {returnedItems.length > 0 && (
+                <span className="text-[11px] md:text-[12.5px] font-medium text-[#64748b]">
+                  Bấm ↺ để hoàn lại về Mã hàng
+                </span>
+              )}
+            </div>
+
+            {returnedItems.length > 0 ? (
+              <div className="flex flex-wrap gap-2 rounded-xl border border-[#fed7aa] bg-[#fff7ed] p-3">
+                {returnedItems.map((item, idx) => (
+                  <button
+                    key={`ret-${item}-${idx}`}
+                    type="button"
+                    onClick={() => handleUndoReturn(idx)}
+                    title="Bấm để hoàn mã này về cột Mã hàng"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-[#fdba74] bg-white hover:bg-[#ffedd5] px-3 py-1 text-[13px] md:text-[14px] font-bold text-[#c2410c] transition-colors cursor-pointer"
+                  >
+                    <span>{item}</span>
+                    <RotateCcw className="w-3.5 h-3.5 text-[#ea580c]" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-[#fed7aa] bg-[#fff7ed]/40 px-3.5 py-3 text-[12.5px] md:text-[13.5px] text-[#9a3412]/75 text-center">
+                Chưa chọn sản phẩm trả trước.
+              </div>
+            )}
+          </div>
+
+          {/* Optional Manual Add */}
+          <div>
+            <label className="block text-[11.5px] md:text-[13px] font-semibold text-[#475569] mb-1">
+              Hoặc nhập thêm mã trả trước khác (nếu cần)
             </label>
-            <input
-              type="text"
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="VD: BTAM66 (để trống để xóa)"
-              className="w-full h-[46px] sm:h-[42px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[14px] md:text-[15.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12"
-            />
-            <p className="mt-1.5 text-[11.5px] md:text-[13.5px] text-[#64748b]">
-              Sẽ lưu vào ghi chú dạng <span className="font-mono-code text-[#ea580c]">[Trả trước: MÃ SP]</span> và hiển thị ở cột Trả trước.
-            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={customCode}
+                onChange={(e) => setCustomCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && customCode.trim()) {
+                    e.preventDefault();
+                    handleAddCustomCode();
+                  }
+                }}
+                placeholder="VD: BTAM66"
+                className="flex-1 h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13.5px] md:text-[14.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomCode}
+                disabled={!customCode.trim()}
+                className="h-[40px] px-3 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] disabled:opacity-45 text-[12.5px] md:text-[13.5px] font-semibold text-[#334155] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2.5 pt-2">
