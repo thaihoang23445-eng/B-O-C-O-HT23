@@ -1,0 +1,703 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import type { Request, Response, NextFunction } from 'express';
+
+type UserRole = 'admin' | 'staff';
+
+interface StoredUser {
+  code: string;
+  name: string;
+  role: UserRole;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AuthStoreData {
+  users: StoredUser[];
+}
+
+interface SessionPayload {
+  code: string;
+  name: string;
+  role: UserRole;
+  jti: string;
+  iat: number;
+  exp: number;
+}
+
+interface AuthenticatedRequest extends Request {
+  user?: SessionPayload;
+}
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+// Ephemeral fallback signing key when SESSION_SECRET is not provided in env
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+
+// Strict path confinement inside workspace .data directory
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const AUTH_STORE_FILE = path.resolve(DATA_DIR, 'auth-users.json');
+if (!AUTH_STORE_FILE.startsWith(DATA_DIR + path.sep)) {
+  throw new Error('Invalid auth storage path configuration.');
+}
+
+// In-memory revoked token IDs and login rate limiter
+const revokedTokenIds = new Map<string, number>();
+const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+const CODE_REGEX = /^[A-Z0-9_-]{2,24}$/;
+
+function normalizeCode(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toUpperCase();
+}
+
+function normalizeName(raw: unknown): string {
+  return String(raw ?? '')
+    .normalize('NFC')
+    .trim()
+    .slice(0, 80);
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function timingSafeCompareStrings(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function getEnvAdminConfig(): { code: string; name: string; password: string } | null {
+  const password = (process.env.ADMIN_PASSWORD || '').trim();
+  if (!password) return null;
+  const code = normalizeCode(process.env.ADMIN_CODE || 'ADMIN') || 'ADMIN';
+  const name = normalizeName(process.env.ADMIN_NAME || 'Quản lý cửa hàng') || 'Quản lý cửa hàng';
+  return { code, name, password };
+}
+
+function readAuthStore(): AuthStoreData {
+  try {
+    if (!fs.existsSync(AUTH_STORE_FILE)) {
+      return { users: [] };
+    }
+    const raw = fs.readFileSync(AUTH_STORE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<AuthStoreData>;
+    if (!parsed || !Array.isArray(parsed.users)) {
+      return { users: [] };
+    }
+    return {
+      users: parsed.users.filter(
+        (u): u is StoredUser =>
+          Boolean(u) &&
+          typeof u.code === 'string' &&
+          typeof u.name === 'string' &&
+          (u.role === 'admin' || u.role === 'staff') &&
+          typeof u.passwordHash === 'string'
+      ),
+    };
+  } catch {
+    return { users: [] };
+  }
+}
+
+function writeAuthStore(data: AuthStoreData): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  const tmpFile = path.resolve(DATA_DIR, `auth-users.${process.pid}.tmp`);
+  if (!tmpFile.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Invalid temporary storage path.');
+  }
+  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  fs.renameSync(tmpFile, AUTH_STORE_FILE);
+}
+
+function hasAnyAdminConfigured(): boolean {
+  if (getEnvAdminConfig()) return true;
+  const store = readAuthStore();
+  return store.users.some((u) => u.role === 'admin');
+}
+
+function signToken(payload: Omit<SessionPayload, 'jti' | 'iat' | 'exp'>): string {
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload: SessionPayload = {
+    ...payload,
+    jti: crypto.randomBytes(16).toString('hex'),
+    iat: now,
+    exp: now + SESSION_TTL_SECONDS,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${signature}`;
+}
+
+function verifyToken(token: string): SessionPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, signature] = parts;
+  if (!encoded || !signature) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8')
+    ) as SessionPayload;
+    const now = Math.floor(Date.now() / 1000);
+    if (!parsed || typeof parsed.code !== 'string' || typeof parsed.exp !== 'number') {
+      return null;
+    }
+    if (parsed.exp <= now) return null;
+    if (revokedTokenIds.has(parsed.jti)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function pruneSecurityMaps(): void {
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const [jti, exp] of revokedTokenIds.entries()) {
+    if (exp <= nowSec) revokedTokenIds.delete(jti);
+  }
+  const nowMs = Date.now();
+  for (const [ip, rec] of failedLoginAttempts.entries()) {
+    if (rec.resetAt <= nowMs) failedLoginAttempts.delete(ip);
+  }
+}
+
+function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Vui lòng đăng nhập để tiếp tục.' });
+    return;
+  }
+  const token = authHeader.slice(7).trim();
+  const session = verifyToken(token);
+  if (!session) {
+    res.status(401).json({ error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' });
+    return;
+  }
+
+  // Re-verify active role from store or env admin on every request so role changes take effect immediately
+  const envAdmin = getEnvAdminConfig();
+  if (envAdmin && session.code === envAdmin.code) {
+    req.user = { ...session, name: envAdmin.name, role: 'admin' };
+    next();
+    return;
+  }
+
+  const store = readAuthStore();
+  const dbUser = store.users.find((u) => u.code === session.code);
+  if (!dbUser) {
+    res.status(401).json({ error: 'Tài khoản không còn tồn tại hoặc đã bị thu hồi.' });
+    return;
+  }
+
+  req.user = { ...session, name: dbUser.name, role: dbUser.role };
+  next();
+}
+
+function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user || req.user.role !== 'admin') {
+    res.status(403).json({ error: 'Chức năng này chỉ dành cho Quản lý (Admin).' });
+    return;
+  }
+  next();
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '64kb' }));
+
+  // Prevent browser/proxy/SW caching of auth endpoints and service worker script
+  app.use('/api/auth', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+  app.use('/sw.js', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    next();
+  });
+
+  // Public auth status (no sensitive info exposed)
+  app.get('/api/auth/status', (_req, res) => {
+    const envAdmin = getEnvAdminConfig();
+    res.json({
+      initialized: hasAnyAdminConfigured(),
+      envAdminConfigured: Boolean(envAdmin),
+    });
+  });
+
+  // First-run one-time Admin claim when no ADMIN_PASSWORD env and no admin user exist yet
+  app.post('/api/auth/bootstrap-admin', (req, res) => {
+    if (hasAnyAdminConfigured()) {
+      res.status(409).json({
+        error: 'Hệ thống đã có tài khoản Quản lý. Vui lòng đăng nhập.',
+      });
+      return;
+    }
+
+    const code = normalizeCode(req.body?.code);
+    const name = normalizeName(req.body?.name);
+    const password = String(req.body?.password ?? '');
+
+    if (!CODE_REGEX.test(code)) {
+      res.status(400).json({
+        error: 'Mã NV quản lý phải gồm 2–24 ký tự chữ/số không dấu (vd: ADMIN hoặc HTJ1231).',
+      });
+      return;
+    }
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Vui lòng nhập họ tên Quản lý.' });
+      return;
+    }
+    if (password.length < 4 || password.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu phải có từ 4 đến 128 ký tự.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const store = readAuthStore();
+    if (store.users.some((u) => u.role === 'admin')) {
+      res.status(409).json({
+        error: 'Hệ thống đã có tài khoản Quản lý. Vui lòng đăng nhập.',
+      });
+      return;
+    }
+
+    const adminUser: StoredUser = {
+      code,
+      name,
+      role: 'admin',
+      passwordHash: hashPassword(password),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    store.users = [adminUser, ...store.users.filter((u) => u.code !== code)];
+    writeAuthStore(store);
+
+    const token = signToken({
+      code: adminUser.code,
+      name: adminUser.name,
+      role: adminUser.role,
+    });
+
+    res.status(201).json({
+      token,
+      user: {
+        code: adminUser.code,
+        name: adminUser.name,
+        role: adminUser.role,
+      },
+    });
+  });
+
+  // Login with Mã NV + Mật khẩu
+  app.post('/api/auth/login', (req, res) => {
+    pruneSecurityMaps();
+    const ip = getClientIp(req);
+    const attempt = failedLoginAttempts.get(ip);
+    if (attempt && attempt.count >= 10 && attempt.resetAt > Date.now()) {
+      res.status(429).json({
+        error: 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 5 phút.',
+      });
+      return;
+    }
+
+    const code = normalizeCode(req.body?.code);
+    const password = String(req.body?.password ?? '');
+
+    if (!code || !password) {
+      res.status(400).json({ error: 'Vui lòng nhập đầy đủ Mã NV và Mật khẩu.' });
+      return;
+    }
+
+    // 1. Check overriding environment Admin credential first
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin && code === envAdmin.code) {
+      if (timingSafeCompareStrings(password, envAdmin.password)) {
+        failedLoginAttempts.delete(ip);
+        const token = signToken({
+          code: envAdmin.code,
+          name: envAdmin.name,
+          role: 'admin',
+        });
+        res.json({
+          token,
+          user: {
+            code: envAdmin.code,
+            name: envAdmin.name,
+            role: 'admin' as UserRole,
+          },
+        });
+        return;
+      }
+      const nextCount = (attempt?.count || 0) + 1;
+      failedLoginAttempts.set(ip, {
+        count: nextCount,
+        resetAt: Date.now() + 5 * 60 * 1000,
+      });
+      res.status(401).json({ error: 'Mã NV hoặc mật khẩu không chính xác.' });
+      return;
+    }
+
+    // 2. Verify against hashed user store
+    const store = readAuthStore();
+    const found = store.users.find((u) => u.code === code);
+    if (!found || !verifyPassword(password, found.passwordHash)) {
+      const nextCount = (attempt?.count || 0) + 1;
+      failedLoginAttempts.set(ip, {
+        count: nextCount,
+        resetAt: Date.now() + 5 * 60 * 1000,
+      });
+      res.status(401).json({ error: 'Mã NV hoặc mật khẩu không chính xác.' });
+      return;
+    }
+
+    failedLoginAttempts.delete(ip);
+    const token = signToken({
+      code: found.code,
+      name: found.name,
+      role: found.role,
+    });
+
+    res.json({
+      token,
+      user: {
+        code: found.code,
+        name: found.name,
+        role: found.role,
+      },
+    });
+  });
+
+  // Current authenticated user
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    res.json({
+      user: {
+        code: req.user!.code,
+        name: req.user!.name,
+        role: req.user!.role,
+      },
+    });
+  });
+
+  // Logout (revoke current session token)
+  app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res) => {
+    if (req.user) {
+      revokedTokenIds.set(req.user.jti, req.user.exp);
+    }
+    res.json({ ok: true });
+  });
+
+  // Change own password
+  app.post('/api/auth/change-password', requireAuth, (req: AuthenticatedRequest, res) => {
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const newPassword = String(req.body?.newPassword ?? '');
+
+    if (newPassword.length < 4 || newPassword.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu mới phải có từ 4 đến 128 ký tự.' });
+      return;
+    }
+
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin && req.user!.code === envAdmin.code) {
+      res.status(400).json({
+        error: 'Tài khoản Quản lý cấu hình qua biến môi trường cần đổi mật khẩu trong phần Secrets.',
+      });
+      return;
+    }
+
+    const store = readAuthStore();
+    const userIdx = store.users.findIndex((u) => u.code === req.user!.code);
+    if (userIdx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+      return;
+    }
+
+    if (!verifyPassword(currentPassword, store.users[userIdx].passwordHash)) {
+      res.status(400).json({ error: 'Mật khẩu hiện tại không đúng.' });
+      return;
+    }
+
+    store.users[userIdx] = {
+      ...store.users[userIdx],
+      passwordHash: hashPassword(newPassword),
+      updatedAt: new Date().toISOString(),
+    };
+    writeAuthStore(store);
+    res.json({ ok: true });
+  });
+
+  // Admin: List all accounts (never returns passwordHash)
+  app.get('/api/auth/users', requireAuth, requireAdmin, (_req, res) => {
+    const store = readAuthStore();
+    const envAdmin = getEnvAdminConfig();
+    const users = store.users.map((u) => ({
+      code: u.code,
+      name: u.name,
+      role: u.role,
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+      isEnvManaged: false,
+    }));
+
+    if (envAdmin && !users.some((u) => u.code === envAdmin.code)) {
+      users.unshift({
+        code: envAdmin.code,
+        name: envAdmin.name,
+        role: 'admin',
+        createdAt: '',
+        updatedAt: '',
+        isEnvManaged: true,
+      });
+    }
+
+    res.json({ users });
+  });
+
+  // Admin: Create new staff/admin account
+  app.post('/api/auth/users', requireAuth, requireAdmin, (req, res) => {
+    const code = normalizeCode(req.body?.code);
+    const name = normalizeName(req.body?.name);
+    const role: UserRole = req.body?.role === 'admin' ? 'admin' : 'staff';
+    const password = String(req.body?.password ?? '');
+
+    if (!CODE_REGEX.test(code)) {
+      res.status(400).json({
+        error: 'Mã NV chỉ gồm 2–24 ký tự chữ không dấu, số, gạch ngang/dưới (vd: HTJ213).',
+      });
+      return;
+    }
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Vui lòng nhập họ tên nhân viên.' });
+      return;
+    }
+    if (password.length < 4 || password.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu phải có từ 4 đến 128 ký tự.' });
+      return;
+    }
+
+    const envAdmin = getEnvAdminConfig();
+    const store = readAuthStore();
+    if (
+      (envAdmin && envAdmin.code === code) ||
+      store.users.some((u) => u.code === code)
+    ) {
+      res.status(409).json({ error: `Mã NV ${code} đã tồn tại.` });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const created: StoredUser = {
+      code,
+      name,
+      role,
+      passwordHash: hashPassword(password),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    store.users.push(created);
+    writeAuthStore(store);
+
+    res.status(201).json({
+      user: {
+        code: created.code,
+        name: created.name,
+        role: created.role,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+        isEnvManaged: false,
+      },
+    });
+  });
+
+  // Admin: Update staff/admin account (name, role, optional password reset)
+  app.patch('/api/auth/users/:code', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
+    const targetCode = normalizeCode(req.params.code);
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin && targetCode === envAdmin.code) {
+      res.status(400).json({
+        error: 'Không thể sửa tài khoản Quản lý mặc định từ biến môi trường.',
+      });
+      return;
+    }
+
+    const store = readAuthStore();
+    const idx = store.users.findIndex((u) => u.code === targetCode);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+      return;
+    }
+
+    const current = store.users[idx];
+    const nextName =
+      req.body?.name !== undefined ? normalizeName(req.body.name) : current.name;
+    const nextRole: UserRole =
+      req.body?.role === 'admin'
+        ? 'admin'
+        : req.body?.role === 'staff'
+        ? 'staff'
+        : current.role;
+    const nextPassword =
+      typeof req.body?.password === 'string' && req.body.password.length > 0
+        ? req.body.password
+        : null;
+
+    if (!nextName || nextName.length < 2) {
+      res.status(400).json({ error: 'Vui lòng nhập họ tên hợp lệ.' });
+      return;
+    }
+    if (nextPassword && (nextPassword.length < 4 || nextPassword.length > 128)) {
+      res.status(400).json({ error: 'Mật khẩu mới phải có từ 4 đến 128 ký tự.' });
+      return;
+    }
+
+    // Prevent demoting the last admin
+    if (current.role === 'admin' && nextRole !== 'admin') {
+      const remainingAdmins =
+        store.users.filter((u) => u.role === 'admin' && u.code !== targetCode).length +
+        (envAdmin ? 1 : 0);
+      if (remainingAdmins === 0) {
+        res.status(400).json({
+          error: 'Hệ thống phải giữ lại ít nhất 1 tài khoản Quản lý (Admin).',
+        });
+        return;
+      }
+    }
+
+    store.users[idx] = {
+      ...current,
+      name: nextName,
+      role: nextRole,
+      passwordHash: nextPassword ? hashPassword(nextPassword) : current.passwordHash,
+      updatedAt: new Date().toISOString(),
+    };
+    writeAuthStore(store);
+
+    res.json({
+      user: {
+        code: store.users[idx].code,
+        name: store.users[idx].name,
+        role: store.users[idx].role,
+        createdAt: store.users[idx].createdAt,
+        updatedAt: store.users[idx].updatedAt,
+        isEnvManaged: false,
+      },
+    });
+  });
+
+  // Admin: Delete account
+  app.delete('/api/auth/users/:code', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
+    const targetCode = normalizeCode(req.params.code);
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin && targetCode === envAdmin.code) {
+      res.status(400).json({
+        error: 'Không thể xóa tài khoản Quản lý cấu hình từ biến môi trường.',
+      });
+      return;
+    }
+    if (req.user?.code === targetCode) {
+      res.status(400).json({ error: 'Không thể tự xóa tài khoản đang đăng nhập.' });
+      return;
+    }
+
+    const store = readAuthStore();
+    const target = store.users.find((u) => u.code === targetCode);
+    if (!target) {
+      res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+      return;
+    }
+
+    if (target.role === 'admin') {
+      const remainingAdmins =
+        store.users.filter((u) => u.role === 'admin' && u.code !== targetCode).length +
+        (envAdmin ? 1 : 0);
+      if (remainingAdmins === 0) {
+        res.status(400).json({
+          error: 'Hệ thống phải giữ lại ít nhất 1 tài khoản Quản lý (Admin).',
+        });
+        return;
+      }
+    }
+
+    store.users = store.users.filter((u) => u.code !== targetCode);
+    writeAuthStore(store);
+    res.json({ ok: true });
+  });
+
+  // Frontend serving: Vite dev middleware in dev, static dist/ in production
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`HT23 Store App running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+void startServer();

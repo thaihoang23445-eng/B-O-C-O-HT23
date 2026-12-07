@@ -42,6 +42,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface CustomerCareViewProps {
   customers: BirthdayCustomer[];
   isSyncing: boolean;
+  isAdmin: boolean;
   onUpdateCustomers: (
     updater: (prev: BirthdayCustomer[]) => BirthdayCustomer[]
   ) => void;
@@ -135,6 +136,7 @@ function normalizeSearchText(text: string): string {
 export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   customers,
   isSyncing,
+  isAdmin,
   onUpdateCustomers,
   onRefresh,
   onBackHome,
@@ -220,6 +222,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   );
 
   const handleToggleCared = async (customer: BirthdayCustomer) => {
+    if (!isAdmin) return;
     const nextVal = !customer.daChamSoc;
     onUpdateCustomers((prev) =>
       prev.map((c) => (c.id === customer.id ? { ...c, daChamSoc: nextVal } : c))
@@ -521,14 +524,16 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] active:scale-[0.98] px-3.5 sm:px-4 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-semibold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Thêm khách hàng</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] active:scale-[0.98] px-3.5 sm:px-4 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-semibold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Thêm khách hàng</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -717,20 +722,27 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             <span>Mẫu tin nhắn</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleToggleCared(customer)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer border ${
-                              customer.daChamSoc
-                                ? 'bg-[#e8f5ee] text-[#156d3e] border-[#bfe0cd] hover:bg-[#dcf0e5]'
-                                : 'bg-white hover:bg-[#f9f5ef] text-[#3d3126] border-[#e6dcd0]'
-                            }`}
-                          >
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {customer.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
+                          {isAdmin ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCared(customer)}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer border ${
+                                customer.daChamSoc
+                                  ? 'bg-[#e8f5ee] text-[#156d3e] border-[#bfe0cd] hover:bg-[#dcf0e5]'
+                                  : 'bg-white hover:bg-[#f9f5ef] text-[#3d3126] border-[#e6dcd0]'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {customer.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
+                              </span>
+                            </button>
+                          ) : customer.daChamSoc ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd] px-2.5 py-1 text-[11px] font-semibold">
+                              <Check className="w-3 h-3 shrink-0" />
+                              <span>Đã chăm sóc</span>
                             </span>
-                          </button>
+                          ) : null}
                         </div>
                       </article>
                     );
@@ -1100,26 +1112,30 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                               )}
                             </td>
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(customer)}
-                                  title="Chỉnh sửa thông tin khách hàng"
-                                  aria-label={`Sửa ${customer.tenKh}`}
-                                  className="p-1.5 rounded-lg text-[#6d5c4e] hover:text-[#70441e] hover:bg-[#f3ece2] transition-colors cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteTarget(customer)}
-                                  title="Xóa khách hàng"
-                                  aria-label={`Xóa ${customer.tenKh}`}
-                                  className="p-1.5 rounded-lg text-[#dc2626] hover:text-[#b91c1c] hover:bg-[#fef2f2] transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
+                              {isAdmin ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(customer)}
+                                    title="Chỉnh sửa thông tin khách hàng"
+                                    aria-label={`Sửa ${customer.tenKh}`}
+                                    className="p-1.5 rounded-lg text-[#6d5c4e] hover:text-[#70441e] hover:bg-[#f3ece2] transition-colors cursor-pointer"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteTarget(customer)}
+                                    title="Xóa khách hàng"
+                                    aria-label={`Xóa ${customer.tenKh}`}
+                                    className="p-1.5 rounded-lg text-[#dc2626] hover:text-[#b91c1c] hover:bg-[#fef2f2] transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[#c5b9aa]">—</span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -1200,24 +1216,26 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                           <span>Xem mẫu tin nhắn</span>
                         </button>
 
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(customer)}
-                            className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#f3ece2] cursor-pointer"
-                            aria-label={`Sửa ${customer.tenKh}`}
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(customer)}
-                            className="p-1.5 rounded-lg text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
-                            aria-label={`Xóa ${customer.tenKh}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        {isAdmin && (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(customer)}
+                              className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#f3ece2] cursor-pointer"
+                              aria-label={`Sửa ${customer.tenKh}`}
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(customer)}
+                              className="p-1.5 rounded-lg text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
+                              aria-label={`Xóa ${customer.tenKh}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1326,35 +1344,37 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
             </div>
 
-            <div className="px-4 sm:px-5 py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const target = previewCustomerModal;
-                  setPreviewCustomerModal(null);
-                  openEditModal(target);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#e3d7c8] px-3.5 py-2 text-[12.5px] font-semibold text-[#4a3b2e] hover:bg-[#faf7f2] cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Chỉnh sửa</span>
-              </button>
+            {isAdmin && (
+              <div className="px-4 sm:px-5 py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewCustomerModal;
+                    setPreviewCustomerModal(null);
+                    openEditModal(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#e3d7c8] px-3.5 py-2 text-[12.5px] font-semibold text-[#4a3b2e] hover:bg-[#faf7f2] cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Chỉnh sửa</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleToggleCared(previewCustomerModal)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-semibold cursor-pointer ${
-                  previewCustomerModal.daChamSoc
-                    ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd]'
-                    : 'bg-[#6b3f1a] hover:bg-[#573214] text-white'
-                }`}
-              >
-                <Check className="w-4 h-4" />
-                <span>
-                  {previewCustomerModal.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
-                </span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleCared(previewCustomerModal)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-semibold cursor-pointer ${
+                    previewCustomerModal.daChamSoc
+                      ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd]'
+                      : 'bg-[#6b3f1a] hover:bg-[#573214] text-white'
+                  }`}
+                >
+                  <Check className="w-4 h-4" />
+                  <span>
+                    {previewCustomerModal.daChamSoc ? 'Đã chăm sóc' : 'Đánh dấu xong'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

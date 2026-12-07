@@ -1,0 +1,288 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  UserCheck,
+  UserCircle2,
+} from 'lucide-react';
+import type { AuthUser } from '../types/auth';
+import {
+  bootstrapFirstAdmin,
+  fetchAuthStatus,
+  loginWithStaffCode,
+} from '../services/authApi';
+
+interface LoginViewProps {
+  onAuthenticated: (user: AuthUser) => void;
+}
+
+export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
+  const [isLoadingStatus, setIsLoadingStatus] = useState(true);
+  const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
+
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthStatus()
+      .then((status) => {
+        if (!active) return;
+        setNeedsInitialSetup(!status.initialized);
+        if (!status.initialized) {
+          setCode('ADMIN');
+          setName('Quản lý cửa hàng');
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setErrorMsg('Không thể kết nối máy chủ xác thực. Vui lòng tải lại trang.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingStatus(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    setErrorMsg(null);
+
+    const normalizedCode = code.trim().toUpperCase();
+    if (!normalizedCode) {
+      setErrorMsg('Vui lòng nhập Mã nhân viên.');
+      return;
+    }
+    if (!password) {
+      setErrorMsg('Vui lòng nhập mật khẩu.');
+      return;
+    }
+
+    if (needsInitialSetup) {
+      if (name.trim().length < 2) {
+        setErrorMsg('Vui lòng nhập họ tên Quản lý.');
+        return;
+      }
+      if (password.length < 4) {
+        setErrorMsg('Mật khẩu cần tối thiểu 4 ký tự.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg('Mật khẩu nhập lại chưa khớp.');
+        return;
+      }
+
+      setIsSubmitting(true);
+      try {
+        const { user } = await bootstrapFirstAdmin({
+          code: normalizedCode,
+          name: name.trim(),
+          password,
+        });
+        onAuthenticated(user);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Không thể khởi tạo tài khoản Quản lý.'
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const { user } = await loginWithStaffCode({
+        code: normalizedCode,
+        password,
+      });
+      onAuthenticated(user);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Đăng nhập thất bại.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-[100dvh] bg-[#f8fafc] text-[#0f172a] flex flex-col justify-center items-center px-4 py-8">
+      <div className="w-full max-w-[440px]">
+        {/* Store Identity Header */}
+        <div className="text-center mb-6">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#243b70] text-white shadow-[0_10px_28px_rgba(36,59,112,0.22)] mb-4">
+            {needsInitialSetup ? (
+              <ShieldCheck className="w-7 h-7" />
+            ) : (
+              <Lock className="w-7 h-7" />
+            )}
+          </div>
+          <p className="text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.16em] text-[#64748b]">
+            HT23 · 102 QUANG TRUNG · QUẢN LÝ CỬA HÀNG
+          </p>
+          <h1 className="mt-1.5 text-[23px] md:text-[28px] font-extrabold tracking-[-0.025em] text-[#0f172a]">
+            {needsInitialSetup
+              ? 'Thiết lập Quản lý lần đầu'
+              : 'Đăng nhập hệ thống'}
+          </h1>
+          <p className="mt-1.5 text-[13px] md:text-[14.5px] text-[#64748b] leading-relaxed">
+            {needsInitialSetup
+              ? 'Tạo tài khoản Quản lý (Admin) đầu tiên để quản trị cửa hàng và cấp tài khoản cho nhân viên.'
+              : 'Sử dụng Mã nhân viên (Mã NV) và mật khẩu do Quản lý cấp.'}
+          </p>
+        </div>
+
+        {/* Auth Form Card */}
+        <div className="rounded-2xl bg-white border border-[#e2e8f0] shadow-[0_8px_30px_rgba(15,23,42,0.05)] p-5 sm:p-7">
+          {isLoadingStatus ? (
+            <div className="py-10 text-center text-[13.5px] text-[#64748b]">
+              Đang kiểm tra trạng thái hệ thống...
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {errorMsg && (
+                <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-[12.5px] md:text-[13.5px] font-medium text-[#be123c] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="login-staff-code"
+                  className="block text-[12px] md:text-[13.5px] font-bold text-[#334155] mb-1.5"
+                >
+                  Mã nhân viên (Mã NV)
+                </label>
+                <div className="relative">
+                  <UserCircle2 className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-staff-code"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="characters"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    placeholder="VD: ADMIN hoặc HTJ1231"
+                    className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] font-semibold font-mono-code text-[#0f172a] placeholder:font-sans placeholder:font-normal placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {needsInitialSetup && (
+                <div>
+                  <label
+                    htmlFor="setup-admin-name"
+                    className="block text-[12px] md:text-[13.5px] font-bold text-[#334155] mb-1.5"
+                  >
+                    Họ tên Quản lý
+                  </label>
+                  <div className="relative">
+                    <UserCheck className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="setup-admin-name"
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="VD: Lâm Đạo Thắng"
+                      className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-[12px] md:text-[13.5px] font-bold text-[#334155] mb-1.5"
+                >
+                  {needsInitialSetup ? 'Tạo mật khẩu Quản lý' : 'Mật khẩu'}
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={needsInitialSetup ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu..."
+                    className="w-full h-[46px] pl-10 pr-11 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {needsInitialSetup && (
+                <div>
+                  <label
+                    htmlFor="setup-confirm-password"
+                    className="block text-[12px] md:text-[13.5px] font-bold text-[#334155] mb-1.5"
+                  >
+                    Xác nhận mật khẩu
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="setup-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Nhập lại mật khẩu..."
+                      className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full h-[48px] mt-1 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.99] disabled:opacity-60 text-white text-[14px] md:text-[15.5px] font-bold shadow-[0_4px_14px_rgba(36,59,112,0.25)] transition-all cursor-pointer"
+              >
+                {isSubmitting
+                  ? 'Đang xử lý...'
+                  : needsInitialSetup
+                  ? 'Tạo tài khoản Quản lý & Bắt đầu'
+                  : 'Đăng nhập'}
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Role Scope Reminder */}
+        <div className="mt-4 rounded-xl bg-white/80 border border-[#e2e8f0] px-4 py-3 text-[11.5px] md:text-[13px] text-[#64748b] space-y-1">
+          <p>
+            <strong className="text-[#1e293b]">Quản lý (Admin):</strong> Toàn quyền trên tất cả phân hệ và quản lý tài khoản nhân viên.
+          </p>
+          <p>
+            <strong className="text-[#1e293b]">Nhân viên:</strong> Nhập/xóa mục Voucher SN &amp; Thu cũ mới, Đăng kí ca tuần, và Nhập/xóa mục Theo dõi đặt hàng.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};

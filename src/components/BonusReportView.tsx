@@ -39,6 +39,7 @@ import {
 interface BonusReportViewProps {
   activeSubTab: BonusSubTab;
   bonusData: LiveBonusData;
+  isAdmin: boolean;
   onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
   onRefreshBonus: () => void;
   addModalTrigger: number;
@@ -58,6 +59,7 @@ function formatVndInput(val: string): string {
 export const BonusReportView: React.FC<BonusReportViewProps> = ({
   activeSubTab,
   bonusData,
+  isAdmin,
   onUpdateBonusData,
   onRefreshBonus,
   addModalTrigger,
@@ -107,7 +109,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   const handleSaveKpiTopForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedKpiRow) return;
+    if (!isAdmin || !selectedKpiRow) return;
     const trimmed = kpiDraftValue.trim();
 
     onUpdateBonusData((prev) => ({
@@ -446,6 +448,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [vnNhanVien, setVnNhanVien] = useState<string>(BONUS_STAFF_LIST[3]);
 
   const openAddForActiveTab = () => {
+    if (!isAdmin && activeSubTab !== 'voucher_sn' && activeSubTab !== 'thu_cu_moi') {
+      return;
+    }
     setEditingRecordId(null);
     if (activeSubTab === 'combo') {
       setCHoaDon('');
@@ -1008,31 +1013,35 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           {row.nhanVien}
                         </td>
                         <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditCombo(row)}
-                              title="Chỉnh sửa"
-                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onUpdateBonusData((prev) => ({
-                                  ...prev,
-                                  combo: prev.combo.filter((c) => c.id !== row.id),
-                                  comboStaffSummary: [],
-                                }));
-                                onNotify?.('success', `Đã xóa đơn Combo ${row.hoaDon}.`);
-                              }}
-                              title="Xóa"
-                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          {isAdmin ? (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditCombo(row)}
+                                title="Chỉnh sửa"
+                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateBonusData((prev) => ({
+                                    ...prev,
+                                    combo: prev.combo.filter((c) => c.id !== row.id),
+                                    comboStaffSummary: [],
+                                  }));
+                                  onNotify?.('success', `Đã xóa đơn Combo ${row.hoaDon}.`);
+                                }}
+                                title="Xóa"
+                                className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[#cbd5e1]">—</span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1203,31 +1212,35 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                             {row.nhanVien}
                           </td>
                           <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditBill(row)}
-                                title="Chỉnh sửa"
-                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onUpdateBonusData((prev) => ({
-                                    ...prev,
-                                    bill: prev.bill.filter((b) => b.id !== row.id),
-                                    billStaffSummary: [],
-                                  }));
-                                  onNotify?.('success', `Đã xóa đơn thưởng Bill ${row.hoaDon}.`);
-                                }}
-                                title="Xóa"
-                                className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            {isAdmin ? (
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditBill(row)}
+                                  title="Chỉnh sửa"
+                                  className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateBonusData((prev) => ({
+                                      ...prev,
+                                      bill: prev.bill.filter((b) => b.id !== row.id),
+                                      billStaffSummary: [],
+                                    }));
+                                    onNotify?.('success', `Đã xóa đơn thưởng Bill ${row.hoaDon}.`);
+                                  }}
+                                  title="Xóa"
+                                  className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[#cbd5e1]">—</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1401,30 +1414,34 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           {row.nhanVien}
                         </td>
                         <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditVntt(row)}
-                              title="Chỉnh sửa"
-                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onUpdateBonusData((prev) => ({
-                                  ...prev,
-                                  vntt: prev.vntt.filter((v) => v.id !== row.id),
-                                }));
-                                onNotify?.('success', `Đã xóa đơn VNTT ${row.hoaDon}.`);
-                              }}
-                              title="Xóa"
-                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          {isAdmin ? (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditVntt(row)}
+                                title="Chỉnh sửa"
+                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateBonusData((prev) => ({
+                                    ...prev,
+                                    vntt: prev.vntt.filter((v) => v.id !== row.id),
+                                  }));
+                                  onNotify?.('success', `Đã xóa đơn VNTT ${row.hoaDon}.`);
+                                }}
+                                title="Xóa"
+                                className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[#cbd5e1]">—</span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1439,6 +1456,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 4: BC KPI ==================== */}
       {activeSubTab === 'kpi' && (
         <>
+          {isAdmin && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
@@ -1539,6 +1557,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </button>
             </form>
           </section>
+          )}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="px-5 py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
@@ -1551,7 +1570,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </p>
               </div>
               <span className="text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
-                Chỉnh sửa trực tiếp trên từng ô để lưu
+                {isAdmin
+                  ? 'Chỉnh sửa trực tiếp trên từng ô để lưu'
+                  : 'Chế độ xem (chỉ Quản lý được chỉnh sửa KPI)'}
               </span>
             </div>
 
@@ -1647,15 +1668,21 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           const val = item.values[sIdx] || '';
                           return (
                             <td key={shortName} className="py-1.5 px-2">
-                              <input
-                                type="text"
-                                value={val}
-                                onChange={(e) =>
-                                  handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
-                                }
-                                placeholder="Nhập..."
-                                className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] md:text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
-                              />
+                              {isAdmin ? (
+                                <input
+                                  type="text"
+                                  value={val}
+                                  onChange={(e) =>
+                                    handleInlineKpiInput(item.rowIndex, sIdx, e.target.value)
+                                  }
+                                  placeholder="Nhập..."
+                                  className="w-full h-[36px] rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] md:text-[14px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                                />
+                              ) : (
+                                <div className="w-full h-[36px] rounded-lg border border-[#f1f5f9] bg-[#f8fafc] px-2.5 text-[12px] md:text-[14px] text-[#475569] flex items-center truncate">
+                                  {val || '—'}
+                                </div>
+                              )}
                             </td>
                           );
                         })}
@@ -1865,23 +1892,25 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         <td className="py-3 px-4 font-medium text-[#334155]">{row.nhanVien}</td>
                         <td className="py-3 pl-3 pr-5 text-right">
                           <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingVoucherId(row.id);
-                                setVNgay(row.ngay);
-                                setVSoHd(row.soHd);
-                                setVTenKh(row.tenKh);
-                                setVSanPham(row.sanPham);
-                                setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                                setVNhanVien(row.nhanVien);
-                                voucherHdRef.current?.focus();
-                              }}
-                              title="Chỉnh sửa"
-                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingVoucherId(row.id);
+                                  setVNgay(row.ngay);
+                                  setVSoHd(row.soHd);
+                                  setVTenKh(row.tenKh);
+                                  setVSanPham(row.sanPham);
+                                  setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                                  setVNhanVien(row.nhanVien);
+                                  voucherHdRef.current?.focus();
+                                }}
+                                title="Chỉnh sửa"
+                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={deletingRowId === row.id}
@@ -2090,22 +2119,24 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         </td>
                         <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingThuCuId(row.id);
-                                setTHoaDonDoi(row.hoaDonDoi);
-                                setTKhachHang(row.khachHang);
-                                setTSanPhamMoi(row.sanPhamMoi);
-                                setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                                setTNhanVien(row.nhanVien);
-                                thuCuHdRef.current?.focus();
-                              }}
-                              title="Chỉnh sửa"
-                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingThuCuId(row.id);
+                                  setTHoaDonDoi(row.hoaDonDoi);
+                                  setTKhachHang(row.khachHang);
+                                  setTSanPhamMoi(row.sanPhamMoi);
+                                  setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                                  setTNhanVien(row.nhanVien);
+                                  thuCuHdRef.current?.focus();
+                                }}
+                                title="Chỉnh sửa"
+                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={deletingRowId === row.id}

@@ -73,6 +73,11 @@ import { SummaryReportView } from './components/SummaryReportView';
 import { BonusReportView } from './components/BonusReportView';
 import { WorkScheduleView } from './components/WorkScheduleView';
 import { CustomerCareView } from './components/CustomerCareView';
+import { LoginView } from './components/LoginView';
+import {
+  AccountManagementModal,
+  ChangePasswordModal,
+} from './components/AccountManagementModal';
 import {
   DeleteConfirmModal,
   EditOrderModal,
@@ -83,6 +88,11 @@ import {
   PWAInstallButton,
 } from './components/PWAInstallButton';
 import { usePinchSpringBack } from './hooks/usePinchSpringBack';
+import {
+  getPermissionsForRole,
+  type AuthUser,
+} from './types/auth';
+import { logoutSession } from './services/authApi';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
@@ -131,6 +141,16 @@ function saveCachedOrders(orders: OrderRecord[]) {
 export default function App() {
   // Smooth mobile pinch-to-zoom that springs back to default 1x size when fingers are released
   usePinchSpringBack();
+
+  // Authenticated session (Bearer token kept strictly in JS memory)
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [accountManagerOpen, setAccountManagerOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+
+  const permissions = useMemo(
+    () => getPermissionsForRole(currentUser?.role || 'staff'),
+    [currentUser?.role]
+  );
 
   // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the existing order module
   const [activeModule, setActiveModule] = useState<AppModule>('home');
@@ -457,8 +477,9 @@ export default function App() {
     void loadOrders({ background: true });
   };
 
-  // Status toggles on tracking view
+  // Status toggles on tracking view (Admin only)
   const handleToggleHasGoods = (order: OrderRecord) => {
+    if (!permissions.canUpdateOrderStatus) return;
     const nextVal = !order.daCoHang;
     void syncOrderUpdate(
       order,
@@ -473,6 +494,7 @@ export default function App() {
   };
 
   const handleToggleReturned = (order: OrderRecord) => {
+    if (!permissions.canUpdateOrderStatus) return;
     const nextVal = !order.traHang;
     void syncOrderUpdate(
       order,
@@ -487,6 +509,7 @@ export default function App() {
   };
 
   const handleConfirmPartialReturn = (order: OrderRecord, code: string) => {
+    if (!permissions.canUpdateOrderStatus) return;
     const nextNote = upsertPreReturnedNote(order.ghiChu, code);
     setPartialReturnTarget(null);
     void syncOrderUpdate(
@@ -499,6 +522,7 @@ export default function App() {
   };
 
   const handleSaveEditOrder = (order: OrderRecord, updates: OrderLocalOverride) => {
+    if (!permissions.canEditOrder) return;
     setEditTarget(null);
     void syncOrderUpdate(
       order,
@@ -554,41 +578,106 @@ export default function App() {
     return comboTotal + billTotal;
   }, [bonusData]);
 
+  const handleLogout = async () => {
+    await logoutSession();
+    setCurrentUser(null);
+    setAccountManagerOpen(false);
+    setChangePasswordOpen(false);
+    setActiveModule('home');
+  };
+
+  // Authentication Gate: Require Mã NV + Mật khẩu login
+  if (!currentUser) {
+    return (
+      <LoginView
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+          setActiveModule('home');
+          showToast(
+            'success',
+            `Xin chào ${user.name} (${user.role === 'admin' ? 'Quản lý' : 'Nhân viên'}).`
+          );
+        }}
+      />
+    );
+  }
+
   // Start Screen (Home Portal)
   if (activeModule === 'home') {
     return (
-      <HomeView
-        orders={orders}
-        staffList={scheduleStore.staff.map((s) => s.name)}
-        reportData={reportData}
-        bonusTotalReward={bonusTotalReward}
-        isSyncing={
-          isSyncingOrders ||
-          isSyncingReport ||
-          isSyncingBonus ||
-          isSyncingCustomerCare
-        }
-        onSelectModule={(mod) => {
-          setActiveModule(mod);
-          if (mod === 'summary') {
-            loadSummaryReport({ background: true });
-          } else if (mod === 'bonus') {
-            loadBonusData({ background: true });
-          } else if (mod === 'schedule') {
-            loadScheduleData();
-          } else if (mod === 'customer_care') {
-            loadCustomerCareData();
+      <>
+        <HomeView
+          currentUser={currentUser}
+          orders={orders}
+          staffList={scheduleStore.staff.map((s) => s.name)}
+          reportData={reportData}
+          bonusTotalReward={bonusTotalReward}
+          isSyncing={
+            isSyncingOrders ||
+            isSyncingReport ||
+            isSyncingBonus ||
+            isSyncingCustomerCare
           }
-          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-        }}
-        onRefresh={() => {
-          loadOrders({ background: false });
-          loadSummaryReport({ background: false });
-          loadBonusData({ background: false });
-          loadScheduleData();
-          loadCustomerCareData();
-        }}
-      />
+          onSelectModule={(mod) => {
+            setActiveModule(mod);
+            if (mod === 'summary') {
+              loadSummaryReport({ background: true });
+            } else if (mod === 'bonus') {
+              loadBonusData({ background: true });
+            } else if (mod === 'schedule') {
+              loadScheduleData();
+            } else if (mod === 'customer_care') {
+              loadCustomerCareData();
+            }
+            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          }}
+          onRefresh={() => {
+            loadOrders({ background: false });
+            loadSummaryReport({ background: false });
+            loadBonusData({ background: false });
+            loadScheduleData();
+            loadCustomerCareData();
+          }}
+          onOpenAccountManager={() => setAccountManagerOpen(true)}
+          onOpenChangePassword={() => setChangePasswordOpen(true)}
+          onLogout={() => void handleLogout()}
+        />
+
+        {permissions.canManageAccounts && (
+          <AccountManagementModal
+            open={accountManagerOpen}
+            currentUser={currentUser}
+            storeStaff={scheduleStore.staff}
+            onClose={() => setAccountManagerOpen(false)}
+            onNotify={showToast}
+          />
+        )}
+
+        <ChangePasswordModal
+          open={changePasswordOpen}
+          onClose={() => setChangePasswordOpen(false)}
+          onNotify={showToast}
+        />
+
+        {toast && (
+          <div className="fixed bottom-5 left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md">
+            <div
+              className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] md:text-[15px] font-medium shadow-lg border ${
+                toast.type === 'success'
+                  ? 'bg-[#0f172a] text-white border-[#1e293b]'
+                  : 'bg-[#be123c] text-white border-[#9f1239]'
+              }`}
+            >
+              {toast.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#34d399] shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#fecdd3] shrink-0" />
+              )}
+              <span>{toast.message}</span>
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -599,6 +688,7 @@ export default function App() {
         <CustomerCareView
           customers={birthdayCustomers}
           isSyncing={isSyncingCustomerCare}
+          isAdmin={permissions.canManageCustomerCare}
           onUpdateCustomers={handleUpdateBirthdayCustomers}
           onRefresh={() => loadCustomerCareData({ notifyOnError: true })}
           onBackHome={() => {
@@ -922,14 +1012,16 @@ export default function App() {
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBonus ? 'animate-spin' : ''}`} />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setBonusAddTrigger((c) => c + 1)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Thêm mới</span>
-                </button>
+                {permissions.canAddBonusTab(bonusSubTab) && (
+                  <button
+                    type="button"
+                    onClick={() => setBonusAddTrigger((c) => c + 1)}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Thêm mới</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -945,91 +1037,103 @@ export default function App() {
                   <span>ĐK ca tuần</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Thêm NV</span>
-                </button>
+                {permissions.canManageScheduleStaff && (
+                  <button
+                    type="button"
+                    onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Thêm NV</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  disabled={isSavingSchedule}
-                  onClick={async () => {
-                    if (isSavingSchedule) return;
-                    saveWorkScheduleStore(scheduleStore);
-                    if (SCHEDULE_API_URL) {
-                      setIsSavingSchedule(true);
-                      const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                      setIsSavingSchedule(false);
-                      showToast(
-                        synced ? 'success' : 'error',
-                        synced
-                          ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
-                          : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
-                      );
-                    } else {
-                      showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
-                    }
-                  }}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
-                </button>
+                {permissions.canSaveOfficialSchedule && (
+                  <button
+                    type="button"
+                    disabled={isSavingSchedule}
+                    onClick={async () => {
+                      if (isSavingSchedule) return;
+                      saveWorkScheduleStore(scheduleStore);
+                      if (SCHEDULE_API_URL) {
+                        setIsSavingSchedule(true);
+                        const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                        setIsSavingSchedule(false);
+                        showToast(
+                          synced ? 'success' : 'error',
+                          synced
+                            ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
+                            : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
+                        );
+                      } else {
+                        showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
+                      }
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
         </header>
 
-        {/* Mobile 3-Action Bar for Lịch làm việc (full-width ergonomic thumb taps) */}
+        {/* Mobile Action Bar for Lịch làm việc */}
         {activeModule === 'schedule' && (
-          <div className="sm:hidden grid grid-cols-3 gap-2 mb-3.5">
+          <div
+            className={`sm:hidden grid gap-2 mb-3.5 ${
+              permissions.isAdmin ? 'grid-cols-3' : 'grid-cols-1'
+            }`}
+          >
             <button
               type="button"
               onClick={() => setScheduleRegTrigger((c) => c + 1)}
-              className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#cbd5e1] bg-white active:bg-[#f1f5f9] px-2 py-2 text-[12px] font-bold text-[#243b70] shadow-xs cursor-pointer whitespace-nowrap"
+              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white active:bg-[#f1f5f9] px-3 py-2 text-[12.5px] font-bold text-[#243b70] shadow-xs cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>ĐK ca tuần</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-              className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>Thêm NV</span>
-            </button>
+            {permissions.canManageScheduleStaff && (
+              <button
+                type="button"
+                onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Thêm NV</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              disabled={isSavingSchedule}
-              onClick={async () => {
-                if (isSavingSchedule) return;
-                saveWorkScheduleStore(scheduleStore);
-                if (SCHEDULE_API_URL) {
-                  setIsSavingSchedule(true);
-                  const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                  setIsSavingSchedule(false);
-                  showToast(
-                    synced ? 'success' : 'error',
-                    synced
-                      ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
-                      : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
-                  );
-                } else {
-                  showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
-                }
-              }}
-              className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <Check className="w-3.5 h-3.5 shrink-0" />
-              <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
-            </button>
+            {permissions.canSaveOfficialSchedule && (
+              <button
+                type="button"
+                disabled={isSavingSchedule}
+                onClick={async () => {
+                  if (isSavingSchedule) return;
+                  saveWorkScheduleStore(scheduleStore);
+                  if (SCHEDULE_API_URL) {
+                    setIsSavingSchedule(true);
+                    const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                    setIsSavingSchedule(false);
+                    showToast(
+                      synced ? 'success' : 'error',
+                      synced
+                        ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
+                        : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
+                    );
+                  } else {
+                    showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
+                  }
+                }}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-2 py-2 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1148,9 +1252,12 @@ export default function App() {
                 staffList={staffList}
                 isLoading={isLoadingOrders}
                 isSaving={isSavingOrder}
+                canEditOrder={permissions.canEditOrder}
                 onSaveOrder={handleSaveOrder}
                 onRefresh={() => loadOrders({ background: false })}
-                onEditOrder={(order) => setEditTarget(order)}
+                onEditOrder={(order) => {
+                  if (permissions.canEditOrder) setEditTarget(order);
+                }}
                 onDeleteOrder={(order) => setDeleteTarget(order)}
               />
             ) : (
@@ -1158,10 +1265,16 @@ export default function App() {
                 orders={orders}
                 staffList={staffList}
                 isLoading={isLoadingOrders}
+                canEditOrder={permissions.canEditOrder}
+                canUpdateOrderStatus={permissions.canUpdateOrderStatus}
                 onToggleHasGoods={handleToggleHasGoods}
                 onToggleReturned={handleToggleReturned}
-                onPartialReturn={(order) => setPartialReturnTarget(order)}
-                onEditOrder={(order) => setEditTarget(order)}
+                onPartialReturn={(order) => {
+                  if (permissions.canUpdateOrderStatus) setPartialReturnTarget(order);
+                }}
+                onEditOrder={(order) => {
+                  if (permissions.canEditOrder) setEditTarget(order);
+                }}
                 onDeleteOrder={(order) => setDeleteTarget(order)}
               />
             ))}
@@ -1178,6 +1291,7 @@ export default function App() {
             <BonusReportView
               activeSubTab={bonusSubTab}
               bonusData={bonusData}
+              isAdmin={permissions.isAdmin}
               onUpdateBonusData={handleUpdateBonusData}
               onRefreshBonus={() => loadBonusData({ background: true })}
               addModalTrigger={bonusAddTrigger}
@@ -1188,6 +1302,8 @@ export default function App() {
           {activeModule === 'schedule' && (
             <WorkScheduleView
               store={scheduleStore}
+              isAdmin={permissions.isAdmin}
+              currentUserCode={currentUser.code}
               onUpdateStore={handleUpdateScheduleStore}
               openRegisterTrigger={scheduleRegTrigger}
               openAddStaffTrigger={scheduleAddStaffTrigger}

@@ -6,13 +6,19 @@ import {
   CalendarDays,
   ClipboardList,
   Gift,
+  KeyRound,
+  LogOut,
   RefreshCw,
+  Shield,
+  Users,
 } from 'lucide-react';
 import type { AppModule, OrderRecord } from '../types/order';
+import type { AuthUser } from '../types/auth';
 import type { HT23ReportData } from '../services/reportApi';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeViewProps {
+  currentUser: AuthUser;
   orders: OrderRecord[];
   staffList: string[];
   reportData: HT23ReportData;
@@ -20,12 +26,19 @@ interface HomeViewProps {
   isSyncing: boolean;
   onSelectModule: (module: AppModule) => void;
   onRefresh: () => void;
+  onOpenAccountManager: () => void;
+  onOpenChangePassword: () => void;
+  onLogout: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
+  currentUser,
   isSyncing,
   onSelectModule,
   onRefresh,
+  onOpenAccountManager,
+  onOpenChangePassword,
+  onLogout,
 }) => {
   const modules: Array<{
     id: AppModule;
@@ -144,7 +157,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-[#0f172a]">
       <div className="w-full flex-1 flex flex-col px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7">
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-2.5 mb-4 sm:mb-7 shrink-0">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4 sm:mb-7 shrink-0">
           <div className="min-w-0">
             <p className="text-[10.5px] md:text-[13px] font-semibold uppercase tracking-[0.11em] sm:tracking-[0.14em] text-[#64748b] truncate">
               HT23 · 102 QUANG TRUNG · QUẢN LÝ CỬA HÀNG
@@ -154,17 +167,71 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 min-h-[40px]">
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] md:text-[11.5px] font-bold ${
+                  currentUser.role === 'admin'
+                    ? 'bg-[#eef2fb] text-[#243b70]'
+                    : 'bg-[#f1f5f9] text-[#475569]'
+                }`}
+              >
+                {currentUser.role === 'admin' && <Shield className="w-3 h-3 shrink-0" />}
+                {currentUser.role === 'admin' ? 'Quản lý' : 'Nhân viên'}
+              </span>
+              <span className="text-[12px] md:text-[13.5px] font-bold text-[#0f172a] truncate max-w-[140px] sm:max-w-[180px]">
+                {currentUser.name}
+              </span>
+              <span className="hidden md:inline font-mono-code text-[11.5px] text-[#64748b]">
+                ({currentUser.code})
+              </span>
+            </div>
+
+            {currentUser.role === 'admin' && (
+              <button
+                type="button"
+                onClick={onOpenAccountManager}
+                title="Quản lý tài khoản & phân quyền"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[12px] md:text-[13.5px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                <span>Tài khoản</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              title="Đổi mật khẩu"
+              aria-label="Đổi mật khẩu"
+              className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer shrink-0"
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
+
             <PWAInstallButton />
+
             <button
               type="button"
               onClick={onRefresh}
               disabled={isSyncing}
               title="Đồng bộ dữ liệu mới nhất"
+              aria-label="Đồng bộ dữ liệu"
               className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:px-3.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Đồng bộ</span>
+              <span className="hidden md:inline">Đồng bộ</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Đăng xuất"
+              aria-label="Đăng xuất"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:px-3 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12px] md:text-[13.5px] font-semibold text-[#be123c] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">Thoát</span>
             </button>
           </div>
         </header>

@@ -34,9 +34,24 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function (err) {
-            console.error('Đăng ký Service Worker thất bại:', err);
+          var hadController = Boolean(navigator.serviceWorker.controller);
+          var hasReloaded = false;
+
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (hadController && !hasReloaded) {
+              hasReloaded = true;
+              window.location.reload();
+            }
           });
+
+          navigator.serviceWorker
+            .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+            .then(function (reg) {
+              reg.update().catch(function () {});
+            })
+            .catch(function (err) {
+              console.error('Đăng ký Service Worker thất bại:', err);
+            });
         });
       }
     </script>

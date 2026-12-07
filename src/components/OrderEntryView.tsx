@@ -22,6 +22,7 @@ interface OrderEntryViewProps {
   staffList: string[];
   isLoading: boolean;
   isSaving: boolean;
+  canEditOrder?: boolean;
   onSaveOrder: (values: OrderFormValues) => Promise<boolean>;
   onRefresh: () => void;
   onEditOrder: (order: OrderRecord) => void;
@@ -46,6 +47,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   staffList,
   isLoading,
   isSaving,
+  canEditOrder = true,
   onSaveOrder,
   onRefresh,
   onEditOrder,
@@ -452,14 +454,16 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                   )}
 
                   <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onEditOrder(order)}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#e2e8f0] bg-white text-[12px] md:text-[14px] font-semibold text-[#334155] active:bg-[#f1f5f9] cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Sửa</span>
-                    </button>
+                    {canEditOrder && (
+                      <button
+                        type="button"
+                        onClick={() => onEditOrder(order)}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#e2e8f0] bg-white text-[12px] md:text-[14px] font-semibold text-[#334155] active:bg-[#f1f5f9] cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Sửa</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onDeleteOrder(order)}
@@ -563,14 +567,16 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     </td>
                     <td className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => onEditOrder(order)}
-                          title="Chỉnh sửa đơn hàng"
-                          className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
+                        {canEditOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onEditOrder(order)}
+                            title="Chỉnh sửa đơn hàng"
+                            className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onDeleteOrder(order)}

@@ -24,6 +24,8 @@ interface OrderTrackingViewProps {
   orders: OrderRecord[];
   staffList: string[];
   isLoading: boolean;
+  canEditOrder?: boolean;
+  canUpdateOrderStatus?: boolean;
   onToggleHasGoods: (order: OrderRecord) => void;
   onToggleReturned: (order: OrderRecord) => void;
   onPartialReturn: (order: OrderRecord) => void;
@@ -35,6 +37,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   orders,
   staffList,
   isLoading,
+  canEditOrder = true,
+  canUpdateOrderStatus = true,
   onToggleHasGoods,
   onToggleReturned,
   onPartialReturn,
@@ -470,14 +474,16 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onEditOrder(order)}
-                          aria-label="Chỉnh sửa đơn hàng"
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
+                        {canEditOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onEditOrder(order)}
+                            aria-label="Chỉnh sửa đơn hàng"
+                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={!deleteUnlocked}
@@ -552,8 +558,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                     <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => onToggleHasGoods(order)}
-                        className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[10px] px-3 py-2 text-[12.5px] md:text-[14.5px] font-semibold transition-all active:scale-[0.98] cursor-pointer ${
+                        disabled={!canUpdateOrderStatus}
+                        onClick={() => canUpdateOrderStatus && onToggleHasGoods(order)}
+                        className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[10px] px-3 py-2 text-[12.5px] md:text-[14.5px] font-semibold transition-all ${
+                          canUpdateOrderStatus
+                            ? 'active:scale-[0.98] cursor-pointer'
+                            : 'cursor-default opacity-90'
+                        } ${
                           order.daCoHang
                             ? 'bg-[#10b981] text-white shadow-xs'
                             : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
@@ -575,8 +586,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       {order.traHang ? (
                         <button
                           type="button"
-                          onClick={() => onToggleReturned(order)}
-                          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-[#e11d48] px-3 py-2 text-[12.5px] md:text-[14.5px] font-semibold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+                          disabled={!canUpdateOrderStatus}
+                          onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                          className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-[#e11d48] px-3 py-2 text-[12.5px] md:text-[14.5px] font-semibold text-white shadow-xs transition-all ${
+                            canUpdateOrderStatus
+                              ? 'active:scale-[0.98] cursor-pointer'
+                              : 'cursor-default opacity-90'
+                          }`}
                         >
                           <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
                           <span>Đã trả</span>
@@ -585,19 +601,26 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => onToggleReturned(order)}
-                            className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[10px] border border-[#e2e8f0] bg-white px-2.5 py-2 text-[12px] md:text-[14px] font-semibold text-[#475569] active:bg-[#f1f5f9] transition-colors cursor-pointer whitespace-nowrap"
+                            disabled={!canUpdateOrderStatus}
+                            onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                            className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[10px] border border-[#e2e8f0] bg-white px-2.5 py-2 text-[12px] md:text-[14px] font-semibold text-[#475569] transition-colors whitespace-nowrap ${
+                              canUpdateOrderStatus
+                                ? 'active:bg-[#f1f5f9] cursor-pointer'
+                                : 'cursor-default opacity-90'
+                            }`}
                           >
                             <X className="w-3.5 h-3.5 shrink-0" />
                             <span>Chưa trả</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onPartialReturn(order)}
-                            className="min-h-[42px] inline-flex items-center justify-center rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-[12px] md:text-[14px] font-semibold text-[#c2410c] active:bg-[#ffedd5] transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            Trả 1 phần
-                          </button>
+                          {canUpdateOrderStatus && (
+                            <button
+                              type="button"
+                              onClick={() => onPartialReturn(order)}
+                              className="min-h-[42px] inline-flex items-center justify-center rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-[12px] md:text-[14px] font-semibold text-[#c2410c] active:bg-[#ffedd5] transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Trả 1 phần
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
@@ -706,8 +729,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       <td className="py-3 px-2.5 text-center whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => onToggleHasGoods(order)}
-                          className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold transition-all cursor-pointer ${
+                          disabled={!canUpdateOrderStatus}
+                          onClick={() => canUpdateOrderStatus && onToggleHasGoods(order)}
+                          className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold transition-all ${
+                            canUpdateOrderStatus
+                              ? 'cursor-pointer'
+                              : 'cursor-default opacity-90'
+                          } ${
                             order.daCoHang
                               ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
                               : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
@@ -733,8 +761,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         {order.traHang ? (
                           <button
                             type="button"
-                            onClick={() => onToggleReturned(order)}
-                            className="inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] hover:bg-[#be123c] px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all cursor-pointer"
+                            disabled={!canUpdateOrderStatus}
+                            onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                            className={`inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all ${
+                              canUpdateOrderStatus
+                                ? 'hover:bg-[#be123c] cursor-pointer'
+                                : 'cursor-default opacity-90'
+                            }`}
                           >
                             <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
                             <span>Đã trả</span>
@@ -743,19 +776,26 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => onToggleReturned(order)}
-                              className="inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#e2e8f0]/70 px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#475569] transition-colors cursor-pointer"
+                              disabled={!canUpdateOrderStatus}
+                              onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                              className={`inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#475569] transition-colors ${
+                                canUpdateOrderStatus
+                                  ? 'hover:bg-[#e2e8f0]/70 cursor-pointer'
+                                  : 'cursor-default opacity-90'
+                              }`}
                             >
                               <X className="w-3 h-3 shrink-0" />
                               <span>Chưa trả</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onPartialReturn(order)}
-                              className="inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] hover:bg-[#ffedd5] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors cursor-pointer"
-                            >
-                              Trả 1 phần
-                            </button>
+                            {canUpdateOrderStatus && (
+                              <button
+                                type="button"
+                                onClick={() => onPartialReturn(order)}
+                                className="inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] hover:bg-[#ffedd5] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors cursor-pointer"
+                              >
+                                Trả 1 phần
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
@@ -779,14 +819,16 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       </td>
                       <td className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onEditOrder(order)}
-                            title="Chỉnh sửa đơn hàng"
-                            className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
+                          {canEditOrder && (
+                            <button
+                              type="button"
+                              onClick={() => onEditOrder(order)}
+                              title="Chỉnh sửa đơn hàng"
+                              className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={!deleteUnlocked}

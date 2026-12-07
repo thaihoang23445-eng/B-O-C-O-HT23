@@ -1,7 +1,5 @@
-const CACHE_NAME = 'ql-don-dat-hang-v1';
+const CACHE_NAME = 'ql-don-dat-hang-v2-auth';
 const APP_SHELL_ASSETS = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/icon.svg',
   '/apple-touch-icon.png',
@@ -36,19 +34,33 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // Let POST and non-GET requests (such as saving orders to Google Apps Script) go straight to network
+  // Never intercept non-GET requests (login, CRUD, Google Apps Script POSTs)
   if (request.method !== 'GET') {
     return;
   }
 
   const url = new URL(request.url);
 
-  // Skip non-http(s) schemes (e.g. chrome-extension)
+  // Skip non-http(s) schemes
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return;
   }
 
-  // Network-first for Google Apps Script API calls so order data stays fresh, with cache fallback offline
+  const isSameOrigin = url.origin === self.location.origin;
+
+  // Never cache backend API routes (auth status, login, user management) or Vite dev modules
+  if (
+    isSameOrigin &&
+    (url.pathname.startsWith('/api/') ||
+      url.pathname.startsWith('/src/') ||
+      url.pathname.startsWith('/@') ||
+      url.pathname.startsWith('/node_modules/') ||
+      url.pathname === '/sw.js')
+  ) {
+    return;
+  }
+
+  // Network-first for Google Apps Script API calls with offline cache fallback
   if (
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('script.googleusercontent.com')
@@ -67,10 +79,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigation with cached app shell fallback when offline
+  // Network-first for HTML navigations so mobile PWA always gets latest app & login screen
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
@@ -85,8 +97,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with background refresh for same-origin static assets & Google Fonts
-  const isSameOrigin = url.origin === self.location.origin;
+  // Network-first for JS/CSS bundles on same origin so updates appear immediately on mobile
+  if (
+    isSameOrigin &&
+    (url.pathname.startsWith('/assets/') ||
+      url.pathname.endsWith('.js') ||
+      url.pathname.endsWith('.css'))
+  ) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Cache-first for static icons & Google Fonts
   const isGoogleFonts =
     url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
 
