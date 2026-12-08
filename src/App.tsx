@@ -10,9 +10,11 @@ import {
   ClipboardCheck,
   ClipboardList,
   Coins,
+  FileDown,
   FileText,
   Gift,
   Home,
+  Loader2,
   Plus,
   Receipt,
   RefreshCw,
@@ -95,9 +97,10 @@ import {
 } from './types/auth';
 import {
   logoutSession,
+  readPersistedUserSync,
   restorePersistedSession,
-  verifyCurrentSessionWithServer,
 } from './services/authApi';
+import { exportCombinedReportPdf } from './services/pdfExport';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
@@ -147,11 +150,14 @@ export default function App() {
   // Smooth mobile pinch-to-zoom that springs back to default 1x size when fingers are released
   usePinchSpringBack();
 
-  // Authenticated session (restored from IndexedDB across reloads, validated against server)
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [isRestoringSession, setIsRestoringSession] = useState(true);
+  // Authenticated session (permanently persisted across reloads & time until explicit logout)
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => readPersistedUserSync());
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(
+    () => readPersistedUserSync() === null
+  );
   const [accountManagerOpen, setAccountManagerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const permissions = useMemo(
     () => getPermissionsForRole(currentUser?.role || 'staff'),
@@ -165,20 +171,7 @@ export default function App() {
         const restored = await restorePersistedSession();
         if (cancelled) return;
         if (restored) {
-          setCurrentUser(restored);
-          setIsRestoringSession(false);
-          const status = await verifyCurrentSessionWithServer();
-          if (!cancelled && status === 'invalid') {
-            setCurrentUser(null);
-            setAccountManagerOpen(false);
-            setChangePasswordOpen(false);
-            setActiveModule('home');
-            setToast({
-              type: 'error',
-              message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-            });
-          }
-          return;
+          setCurrentUser((prev) => prev ?? restored);
         }
       } finally {
         if (!cancelled) {
@@ -930,6 +923,58 @@ export default function App() {
           {/* Right Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
+
+            {activeModule === 'summary' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (isExportingPdf) return;
+                  setIsExportingPdf(true);
+                  try {
+                    let latestBonus = bonusData;
+                    if (!latestBonus.lastSyncedAt) {
+                      try {
+                        const freshBonus = await fetchAllBonusSheets();
+                        latestBonus = freshBonus;
+                        setBonusData(freshBonus);
+                        saveCachedBonusData(freshBonus);
+                        hasBonusCacheRef.current = true;
+                      } catch {
+                        // Fall back cleanly to currently loaded bonus data if offline
+                      }
+                    }
+                    await exportCombinedReportPdf({
+                      reportData,
+                      bonusData: latestBonus,
+                      orders,
+                      exportedBy: currentUser?.name,
+                    });
+                    showToast(
+                      'success',
+                      'Đã xuất file PDF Báo cáo tổng hợp & Báo cáo thưởng thành công.'
+                    );
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error
+                        ? err.message
+                        : 'Không thể xuất file PDF. Vui lòng thử lại.';
+                    showToast('error', msg);
+                  } finally {
+                    setIsExportingPdf(false);
+                  }
+                }}
+                disabled={isExportingPdf}
+                title="Xuất file PDF gồm Báo cáo tổng hợp và Báo cáo thưởng"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-3 sm:px-3.5 py-2 text-[12px] md:text-[13.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <FileDown className="w-4 h-4 shrink-0" />
+                )}
+                <span>{isExportingPdf ? 'Đang xuất...' : 'Xuất PDF'}</span>
+              </button>
+            )}
 
             {activeModule !== 'bonus' && activeModule !== 'schedule' && (
               <button

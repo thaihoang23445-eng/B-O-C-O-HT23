@@ -3,44 +3,82 @@ import type { AuthUser, ManagedAccount, UserRole } from '../types/auth';
 export const AUTH_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT/exec';
 
-// Session token kept in memory for fast access and persisted in IndexedDB (never localStorage/sessionStorage)
+// Session token kept in memory and IndexedDB; only non-sensitive user profile is mirrored in localStorage for instant permanent hydration
 let inMemoryToken: string | null = null;
 
 const AUTH_DB_NAME = 'ht23_auth_session_db';
 const AUTH_STORE_NAME = 'sessions';
 const AUTH_SESSION_KEY = 'current';
-const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const AUTH_USER_STORAGE_KEY = 'ht23_persisted_auth_user_v1';
 
 interface PersistedAuthSession {
   token: string;
   user: AuthUser;
-  expiresAt: number;
+  savedAt: number;
 }
 
-function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+function isValidAuthUser(val: unknown): val is AuthUser {
+  if (!val || typeof val !== 'object') return false;
+  const u = val as Partial<AuthUser>;
+  return (
+    typeof u.code === 'string' &&
+    u.code.length > 0 &&
+    typeof u.name === 'string' &&
+    u.name.length > 0 &&
+    (u.role === 'admin' || u.role === 'staff')
+  );
+}
+
+function requestPersistentBrowserStorage(): void {
   try {
-    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-    const decoded = atob(padded);
-    const parsed = JSON.parse(decoded);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+      void navigator.storage.persist().catch(() => {});
+    }
+  } catch {
+    // ignore browser permission/unsupported errors
+  }
+}
+
+export function readPersistedUserSync(): AuthUser | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(AUTH_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (isValidAuthUser(parsed)) {
+      return {
+        code: parsed.code,
+        name: parsed.name,
+        role: parsed.role,
+      };
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-function extractTokenExpiryMs(token: string): number | null {
-  const parts = token.split('.');
-  const candidateSegments =
-    parts.length === 3 ? [parts[1], parts[0]] : parts.length === 2 ? [parts[0], parts[1]] : [];
-
-  for (const seg of candidateSegments) {
-    const payload = decodeBase64UrlJson(seg);
-    if (payload && typeof payload.exp === 'number' && Number.isFinite(payload.exp)) {
-      return payload.exp > 1e12 ? payload.exp : payload.exp * 1000;
-    }
+function writePersistedUserSync(user: AuthUser): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const safeProfile: AuthUser = {
+      code: user.code,
+      name: user.name,
+      role: user.role,
+    };
+    localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(safeProfile));
+  } catch {
+    // ignore storage quota errors
   }
-  return null;
+}
+
+function clearPersistedUserSync(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function openAuthDb(): Promise<IDBDatabase | null> {
@@ -63,13 +101,15 @@ function openAuthDb(): Promise<IDBDatabase | null> {
 }
 
 async function savePersistedSession(token: string, user: AuthUser): Promise<void> {
+  writePersistedUserSync(user);
+  requestPersistentBrowserStorage();
+
   const db = await openAuthDb();
   if (!db) return;
-  const tokenExp = extractTokenExpiryMs(token);
   const record: PersistedAuthSession = {
     token,
-    user,
-    expiresAt: tokenExp ?? Date.now() + DEFAULT_SESSION_TTL_MS,
+    user: { code: user.code, name: user.name, role: user.role },
+    savedAt: Date.now(),
   };
   await new Promise<void>((resolve) => {
     try {
@@ -98,18 +138,18 @@ async function readPersistedSession(): Promise<PersistedAuthSession | null> {
       const tx = db.transaction(AUTH_STORE_NAME, 'readonly');
       const req = tx.objectStore(AUTH_STORE_NAME).get(AUTH_SESSION_KEY);
       req.onsuccess = () => {
-        const val = req.result as PersistedAuthSession | undefined;
+        const val = req.result as Partial<PersistedAuthSession> | undefined;
         db.close();
-        if (
-          val &&
-          typeof val.token === 'string' &&
-          val.token.length > 0 &&
-          val.user &&
-          typeof val.user.code === 'string' &&
-          typeof val.user.name === 'string' &&
-          (val.user.role === 'admin' || val.user.role === 'staff')
-        ) {
-          resolve(val);
+        if (val && typeof val.token === 'string' && val.token.length > 0 && isValidAuthUser(val.user)) {
+          resolve({
+            token: val.token,
+            user: {
+              code: val.user.code,
+              name: val.user.name,
+              role: val.user.role,
+            },
+            savedAt: typeof val.savedAt === 'number' ? val.savedAt : Date.now(),
+          });
         } else {
           resolve(null);
         }
@@ -126,6 +166,7 @@ async function readPersistedSession(): Promise<PersistedAuthSession | null> {
 }
 
 async function clearPersistedSession(): Promise<void> {
+  clearPersistedUserSync();
   const db = await openAuthDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
@@ -157,50 +198,21 @@ export function setAuthToken(token: string | null): void {
 
 export async function restorePersistedSession(): Promise<AuthUser | null> {
   const saved = await readPersistedSession();
-  if (!saved) return null;
-
-  const tokenExp = extractTokenExpiryMs(saved.token);
-  const effectiveExp = tokenExp ?? saved.expiresAt;
-  if (effectiveExp <= Date.now() + 15_000) {
-    inMemoryToken = null;
-    await clearPersistedSession();
-    return null;
+  if (saved) {
+    inMemoryToken = saved.token;
+    writePersistedUserSync(saved.user);
+    requestPersistentBrowserStorage();
+    return saved.user;
   }
 
-  inMemoryToken = saved.token;
-  return saved.user;
-}
-
-export async function verifyCurrentSessionWithServer(): Promise<'valid' | 'invalid' | 'offline'> {
-  if (!inMemoryToken) return 'invalid';
-  try {
-    await postAuthAction<{ users: ManagedAccount[] }>({
-      action: 'list_users',
-      token: inMemoryToken,
-    });
-    return 'valid';
-  } catch (err) {
-    if (err instanceof AuthConnectionError) {
-      return 'offline';
-    }
-    const msg = err instanceof Error ? err.message.toLowerCase() : '';
-    // For staff users, list_users passes server token validation (requireUser_) and then rejects with admin-only message
-    if (msg.includes('quản lý') || msg.includes('admin')) {
-      return 'valid';
-    }
-    if (
-      msg.includes('hết hạn') ||
-      msg.includes('không hợp lệ') ||
-      msg.includes('không còn tồn tại') ||
-      msg.includes('đăng nhập lại') ||
-      msg.includes('thiếu token') ||
-      msg.includes('token')
-    ) {
-      await logoutSession();
-      return 'invalid';
-    }
-    return 'offline';
+  // Fallback to persisted user profile in localStorage so mobile/iOS IndexedDB eviction never logs out the user
+  const fallbackUser = readPersistedUserSync();
+  if (fallbackUser) {
+    requestPersistentBrowserStorage();
+    return fallbackUser;
   }
+
+  return null;
 }
 
 export class AuthConnectionError extends Error {
