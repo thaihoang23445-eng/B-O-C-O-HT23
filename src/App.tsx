@@ -8,10 +8,8 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
-  ClipboardList,
   Coins,
   FileDown,
-  FileText,
   Gift,
   Home,
   Loader2,
@@ -20,12 +18,11 @@ import {
   RefreshCw,
   Sparkles,
   Target,
+  Upload,
   Users,
 } from 'lucide-react';
 import type {
-  ActiveTab,
   AppModule,
-  OrderFormValues,
   OrderLocalOverride,
   OrderRecord,
 } from './types/order';
@@ -33,7 +30,6 @@ import {
   deleteOrderFromSheet,
   fetchOrdersFromSheet,
   getTodayVN,
-  saveOrderToSheet,
   updateOrderInSheet,
   upsertPreReturnedNote,
 } from './services/sheetsApi';
@@ -70,8 +66,8 @@ import { fetchBirthdayCustomersFromSheet } from './services/customerCareApi';
 import type { SummarySubTab } from './data/ht23ReportData';
 import type { BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
-import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
+import { OrderDataImportModal } from './components/OrderDataImportModal';
 import { SummaryReportView } from './components/SummaryReportView';
 import { SheetImportBar } from './components/SheetImportBar';
 import { BonusReportView } from './components/BonusReportView';
@@ -186,12 +182,12 @@ export default function App() {
     };
   }, []);
 
-  // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the existing order module
+  // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the Order Tracking module directly
   const [activeModule, setActiveModule] = useState<AppModule>('home');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
   const [summarySubTab, setSummarySubTab] = useState<SummarySubTab>('overview');
   const [bonusSubTab, setBonusSubTab] = useState<BonusSubTab>('combo');
   const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
+  const [orderImportModalOpen, setOrderImportModalOpen] = useState(false);
 
   // Hydrate immediately from localStorage cache so the UI renders instantly without blocking on loading
   const [rawOrders, setRawOrders] = useState<OrderRecord[]>(() => loadCachedOrders());
@@ -200,7 +196,6 @@ export default function App() {
     () => loadCachedOrders().length === 0
   );
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
-  const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   // Hydrate Summary Report immediately from localStorage cache, falling back to snapshot until live sync finishes
@@ -448,24 +443,6 @@ export default function App() {
     []
   );
 
-  // POST new order to Google Sheets and auto-reload latest sheet data
-  const handleSaveOrder = async (values: OrderFormValues): Promise<boolean> => {
-    setIsSavingOrder(true);
-    try {
-      const maxStt = rawOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
-      await saveOrderToSheet(values, maxStt + 1);
-      await loadOrders({ background: true });
-      showToast('success', `Đã lưu đơn hàng của ${values.khachHang.trim()} lên Google Sheets.`);
-      return true;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi khi lưu đơn hàng.';
-      showToast('error', msg);
-      return false;
-    } finally {
-      setIsSavingOrder(false);
-    }
-  };
-
   const clearOverride = useCallback((orderId: string) => {
     setOverrides((prev) => {
       if (!(orderId in prev)) return prev;
@@ -605,11 +582,6 @@ export default function App() {
     showToast('success', `Đã xóa đơn ${order.maDon || order.khachHang} trên Google Sheets.`);
     void loadOrders({ background: true });
   };
-
-  const unreturnedCount = useMemo(
-    () => orders.filter((o) => !o.traHang).length,
-    [orders]
-  );
 
   const bonusTotalReward = useMemo(() => {
     const comboTotal =
@@ -859,11 +831,8 @@ export default function App() {
     { eyebrow: string; title: string; titleAccent?: string }
   > = {
     orders: {
-      eyebrow: `NHẬP LIỆU ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`,
-      title:
-        activeTab === 'entry'
-          ? 'Nhập đơn đặt hàng mới'
-          : 'Theo dõi trạng thái đơn hàng',
+      eyebrow: `THEO DÕI ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`,
+      title: 'Theo dõi trạng thái đơn hàng',
     },
     summary: {
       eyebrow: `HT23 RETAIL ANALYTICS · ${reportData.todayTargetLabel}`,
@@ -977,6 +946,18 @@ export default function App() {
               </button>
             )}
 
+            {activeModule === 'orders' && (
+              <button
+                type="button"
+                onClick={() => setOrderImportModalOpen(true)}
+                title='Đính kèm file để chép vào sheet "Dữ liệu" và tự nhập đơn vào bảng theo dõi & sheet "ĐẶT HÀNG"'
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3.5 sm:px-4 py-2 text-[12.5px] md:text-[14px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-4 h-4 shrink-0" />
+                <span>Nhập dữ liệu</span>
+              </button>
+            )}
+
             {activeModule !== 'bonus' && activeModule !== 'schedule' && (
               <button
                 type="button"
@@ -991,9 +972,7 @@ export default function App() {
                 disabled={activeModule === 'summary' ? isSyncingReport : isSyncingOrders}
                 aria-label="Tải lại dữ liệu"
                 title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
-                className={`${
-                  activeModule === 'orders' ? 'md:hidden' : ''
-                } min-h-[40px] min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer`}
+                className="min-h-[40px] min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
               >
                 <RefreshCw
                   className={`w-4 h-4 ${
@@ -1002,44 +981,10 @@ export default function App() {
                       : ''
                   }`}
                 />
-                {activeModule !== 'orders' && activeModule !== 'summary' && (
+                {activeModule !== 'summary' && (
                   <span className="hidden sm:inline">Đồng bộ</span>
                 )}
               </button>
-            )}
-
-            {/* Desktop 2-Tab Segmented Switcher for Theo dõi đặt hàng */}
-            {activeModule === 'orders' && (
-              <nav
-                aria-label="Chuyển đổi màn hình"
-                className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('entry')}
-                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[12px] md:text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                    activeTab === 'entry'
-                      ? 'bg-[#243b70] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span>ĐƠN ĐẶT</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('tracking')}
-                  className={`inline-flex items-center gap-2 rounded-[9px] px-4 py-2 text-[12px] md:text-[14px] font-bold tracking-[0.02em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                    activeTab === 'tracking'
-                      ? 'bg-[#243b70] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-                  <span>THEO DÕI</span>
-                </button>
-              </nav>
             )}
 
             {/* Desktop 3-Tab Segmented Switcher for Báo cáo tổng hợp HT23 */}
@@ -1381,39 +1326,24 @@ export default function App() {
 
         {/* Active Module Content */}
         <main>
-          {activeModule === 'orders' &&
-            (activeTab === 'entry' ? (
-              <OrderEntryView
-                orders={orders}
-                staffList={staffList}
-                isLoading={isLoadingOrders}
-                isSaving={isSavingOrder}
-                canEditOrder={permissions.canEditOrder}
-                onSaveOrder={handleSaveOrder}
-                onRefresh={() => loadOrders({ background: false })}
-                onEditOrder={(order) => {
-                  if (permissions.canEditOrder) setEditTarget(order);
-                }}
-                onDeleteOrder={(order) => setDeleteTarget(order)}
-              />
-            ) : (
-              <OrderTrackingView
-                orders={orders}
-                staffList={staffList}
-                isLoading={isLoadingOrders}
-                canEditOrder={permissions.canEditOrder}
-                canUpdateOrderStatus={permissions.canUpdateOrderStatus}
-                onToggleHasGoods={handleToggleHasGoods}
-                onToggleReturned={handleToggleReturned}
-                onPartialReturn={(order) => {
-                  if (permissions.canUpdateOrderStatus) setPartialReturnTarget(order);
-                }}
-                onEditOrder={(order) => {
-                  if (permissions.canEditOrder) setEditTarget(order);
-                }}
-                onDeleteOrder={(order) => setDeleteTarget(order)}
-              />
-            ))}
+          {activeModule === 'orders' && (
+            <OrderTrackingView
+              orders={orders}
+              staffList={staffList}
+              isLoading={isLoadingOrders}
+              canEditOrder={permissions.canEditOrder}
+              canUpdateOrderStatus={permissions.canUpdateOrderStatus}
+              onToggleHasGoods={handleToggleHasGoods}
+              onToggleReturned={handleToggleReturned}
+              onPartialReturn={(order) => {
+                if (permissions.canUpdateOrderStatus) setPartialReturnTarget(order);
+              }}
+              onEditOrder={(order) => {
+                if (permissions.canEditOrder) setEditTarget(order);
+              }}
+              onDeleteOrder={(order) => setDeleteTarget(order)}
+            />
+          )}
 
           {activeModule === 'summary' && (
             <>
@@ -1464,57 +1394,6 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Fixed Thumb-Zone Bottom Navigation Bar (only inside Theo dõi đặt hàng) */}
-      {activeModule === 'orders' && (
-        <nav
-          aria-label="Điều hướng di động"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#e2e8f0] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
-        >
-          <div className="grid grid-cols-2 gap-2 px-3 py-2">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('entry');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[13px] md:text-[15px] font-bold transition-all cursor-pointer ${
-                activeTab === 'entry'
-                  ? 'bg-[#243b70] text-white shadow-sm'
-                  : 'text-[#475569] active:bg-[#f1f5f9]'
-              }`}
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span>ĐƠN ĐẶT</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('tracking');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`min-h-[46px] flex items-center justify-center gap-2 rounded-xl text-[13px] md:text-[15px] font-bold transition-all cursor-pointer ${
-                activeTab === 'tracking'
-                  ? 'bg-[#243b70] text-white shadow-sm'
-                  : 'text-[#475569] active:bg-[#f1f5f9]'
-              }`}
-            >
-              <ClipboardList className="w-4 h-4 shrink-0" />
-              <span>THEO DÕI</span>
-              <span
-                className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] md:text-[13px] font-bold tabular-nums ${
-                  activeTab === 'tracking'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#e2e8f0] text-[#334155]'
-                }`}
-              >
-                {unreturnedCount}
-              </span>
-            </button>
-          </div>
-        </nav>
-      )}
-
       {/* Mobile Fixed Floating Home Button (bottom-right, always visible while scrolling) */}
       <button
         type="button"
@@ -1524,16 +1403,24 @@ export default function App() {
         }}
         aria-label="Về trang bắt đầu"
         title="Về trang bắt đầu"
-        className={`md:hidden fixed right-4 z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
-          activeModule === 'orders'
-            ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]'
-            : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'
-        }`}
+        className="md:hidden fixed right-4 bottom-[calc(20px+env(safe-area-inset-bottom))] z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer"
       >
         <Home className="w-5 h-5" strokeWidth={2.2} />
       </button>
 
       {/* Modals */}
+      <OrderDataImportModal
+        isOpen={orderImportModalOpen}
+        existingOrders={orders}
+        staffList={staffList}
+        onClose={() => setOrderImportModalOpen(false)}
+        onSuccess={(msg) => showToast('success', msg)}
+        onError={(msg) => showToast('error', msg)}
+        onAfterImport={async () => {
+          await loadOrders({ background: false });
+        }}
+      />
+
       <PartialReturnModal
         order={partialReturnTarget}
         onClose={() => setPartialReturnTarget(null)}
@@ -1555,11 +1442,7 @@ export default function App() {
 
       {/* Floating Toast Notification */}
       {toast && (
-        <div
-          className={`fixed ${
-            activeModule === 'orders' ? 'bottom-[76px] md:bottom-5' : 'bottom-5'
-          } left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md`}
-        >
+        <div className="fixed bottom-5 left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md">
           <div
             className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] md:text-[15px] font-medium shadow-lg border ${
               toast.type === 'success'

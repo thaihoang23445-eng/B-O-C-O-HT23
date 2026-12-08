@@ -272,6 +272,20 @@ export async function replaceReportSheetData(
     }
 
     if (typeof json.error === 'string' && json.error) {
+      const errLower = json.error.toLowerCase();
+      if (
+        errLower.includes('appendrow') ||
+        errLower.includes('rowcontents') ||
+        errLower.includes('replace_sheet')
+      ) {
+        return {
+          synced: false,
+          rowsWritten: totalWritten,
+          unsupported: true,
+          error:
+            'Google Apps Script của file BÁO CÁO TỔNG HỢP HT23 chưa có đoạn lệnh xử lý "replace_sheet" (nên đang chạy nhầm vào appendRow). Hãy dán đoạn mã bên dưới vào Apps Script và triển khai phiên bản mới.',
+        };
+      }
       return {
         synced: false,
         rowsWritten: totalWritten,
