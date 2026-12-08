@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Plus, RotateCcw, X } from 'lucide-react';
 import type { OrderLocalOverride, OrderRecord } from '../types/order';
+import { BONUS_STAFF_LIST } from '../data/bonusReportData';
 import {
   extractPreReturnedCode,
   parseVNDInput,
@@ -252,6 +253,15 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     }
   }, [order]);
 
+  const staffOptions = useMemo(() => {
+    const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
+    if (nhanVien.trim()) set.add(nhanVien.trim());
+    return Array.from(set)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [staffList, nhanVien]);
+
   if (!order) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -332,28 +342,29 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 <select
                   value={loaiDon}
                   onChange={(e) => setLoaiDon(e.target.value)}
-                  className={inputClass}
+                  className={`${inputClass} cursor-pointer`}
                 >
                   <option value="Đặt mới">Đặt mới</option>
                   <option value="Lấy quầy">Lấy quầy</option>
+                  <option value="Sửa / Bảo hành">Sửa / Bảo hành</option>
                 </select>
               </div>
               <div className="col-span-1">
                 <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
                   Nhân viên
                 </label>
-                <input
-                  type="text"
-                  list="edit-staff-list"
+                <select
                   value={nhanVien}
                   onChange={(e) => setNhanVien(e.target.value)}
-                  className={inputClass}
-                />
-                <datalist id="edit-staff-list">
-                  {staffList.map((s) => (
-                    <option key={s} value={s} />
+                  className={`${inputClass} cursor-pointer`}
+                >
+                  <option value="">Chọn nhân viên</option>
+                  {staffOptions.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
                   ))}
-                </datalist>
+                </select>
               </div>
               <div className="col-span-2 sm:col-span-1">
                 <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">

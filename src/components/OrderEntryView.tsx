@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { OrderFormValues, OrderRecord } from '../types/order';
+import { BONUS_STAFF_LIST } from '../data/bonusReportData';
 import {
   formatDateVN,
   formatExactDateTimeVN,
@@ -82,6 +83,14 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   }, []);
 
   const enteredAtMap = useMemo(() => loadOrderEnteredAtMap(), [orders]);
+
+  const staffOptions = useMemo(() => {
+    const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
+    return Array.from(set)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [staffList]);
 
   const todayStr = getTodayVN();
 
@@ -289,20 +298,19 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               <label htmlFor="entry-nhan-vien" className={labelClass}>
                 Nhân viên
               </label>
-              <input
+              <select
                 id="entry-nhan-vien"
-                type="text"
-                list="staff-suggestions"
                 value={form.nhanVien}
                 onChange={(e) => setForm((p) => ({ ...p, nhanVien: e.target.value }))}
-                placeholder="Tên nhân viên"
-                className={inputClass}
-              />
-              <datalist id="staff-suggestions">
-                {staffList.map((name) => (
-                  <option key={name} value={name} />
+                className={`${inputClass} cursor-pointer`}
+              >
+                <option value="">Chọn nhân viên</option>
+                {staffOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
 
             <div className="col-span-1">
