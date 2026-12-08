@@ -924,11 +924,11 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
 
-            {activeModule === 'summary' && (
+            {activeModule === 'summary' && permissions.isAdmin && (
               <button
                 type="button"
                 onClick={async () => {
-                  if (isExportingPdf) return;
+                  if (!permissions.isAdmin || isExportingPdf) return;
                   setIsExportingPdf(true);
                   try {
                     let latestBonus = bonusData;

@@ -80,17 +80,6 @@ function formatDateDMY(iso: string): string {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-function shortenLinkDisplay(raw: string): string {
-  const cleaned = raw.trim();
-  if (!cleaned) return '—';
-  const stripped = cleaned.replace(/^https?:\/\/(www\.)?/i, '');
-  return stripped.length > 34 ? `${stripped.slice(0, 31)}...` : stripped;
-}
-
-function isHttpUrl(raw: string): boolean {
-  return /^https?:\/\/\S+/i.test(raw.trim());
-}
-
 const CLEAN_TABLE_LAYOUT = {
   hLineWidth: (i: number, node: { table: { body: unknown[][] } }) =>
     i === 0 || i === 1 || i === node.table.body.length ? 0.8 : 0.4,
@@ -115,9 +104,16 @@ const COMPACT_TABLE_LAYOUT = {
   paddingBottom: () => 3.5,
 };
 
-function makeSectionTitle(num: string, title: string, subtitle?: string, accent = NAVY): Content {
+function makeSectionTitle(
+  num: string,
+  title: string,
+  subtitle?: string,
+  accent = NAVY,
+  pageBreakBefore = false
+): Content {
   return {
-    margin: [0, 10, 0, 5],
+    ...(pageBreakBefore ? { pageBreak: 'before' as const } : {}),
+    margin: [0, pageBreakBefore ? 2 : 10, 0, 5],
     unbreakable: true,
     columns: [
       {
@@ -147,6 +143,30 @@ function makeSectionTitle(num: string, title: string, subtitle?: string, accent 
         ],
       },
     ],
+  };
+}
+
+const MAX_UNBREAKABLE_TABLE_ROWS = 14;
+
+/**
+ * Keeps a section's heading and content together on one page whenever the table fits within a page.
+ * For very long tables (> 14 rows), starts cleanly at the top of a new page so rows never get stranded at the bottom of the prior page.
+ */
+function makeSectionBlock(
+  titleBlock: Content,
+  bodyContent: Content | Content[],
+  rowCount: number
+): Content {
+  const bodyItems = Array.isArray(bodyContent) ? bodyContent : [bodyContent];
+  if (rowCount <= MAX_UNBREAKABLE_TABLE_ROWS) {
+    return {
+      unbreakable: true,
+      stack: [titleBlock, ...bodyItems],
+    };
+  }
+  return {
+    pageBreak: 'before',
+    stack: [titleBlock, ...bodyItems],
   };
 }
 
@@ -461,10 +481,6 @@ function buildDocumentDefinition({
   });
 
   // 2. Weekly Target Progress Table (4 Weeks)
-  content.push(
-    makeSectionTitle('1.', 'Chỉ tiêu Doanh số theo Tuần', 'Tiến độ thực đạt, dự kiến và mức chênh lệch từng tuần trong tháng')
-  );
-
   const weeklyBody: TableCell[][] = [
     [
       headerCell('Tuần'),
@@ -535,24 +551,24 @@ function buildDocumentDefinition({
     },
   ]);
 
-  content.push({
-    table: {
-      headerRows: 1,
-      widths: [75, '*', '*', 75, '*', '*'],
-      body: weeklyBody,
-    },
-    layout: CLEAN_TABLE_LAYOUT,
-  });
-
-  // 3. Consolidated Staff Performance (Sales, Target, Projection, Pending Orders, AOV, IPT)
   content.push(
-    makeSectionTitle(
-      '2.',
-      'Bảng Tổng hợp Doanh số, Dự kiến, Hàng đặt & Chỉ số AOV / IPT theo Nhân viên',
-      'Xếp hạng theo doanh số thực đạt trong tháng (từ cao đến thấp)'
+    makeSectionBlock(
+      makeSectionTitle('1.', 'Chỉ tiêu Doanh số theo Tuần', 'Tiến độ thực đạt, dự kiến và mức chênh lệch từng tuần trong tháng'),
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          keepWithHeaderRows: 1,
+          widths: [75, '*', '*', 75, '*', '*'],
+          body: weeklyBody,
+        },
+        layout: CLEAN_TABLE_LAYOUT,
+      },
+      weeklyBody.length
     )
   );
 
+  // 3. Consolidated Staff Performance (Sales, Target, Projection, Pending Orders, AOV, IPT)
   const sortedStaff = [...reportData.staff].sort((a, b) => b.monthActual - a.monthActual);
 
   const staffPerfBody: TableCell[][] = [
@@ -651,24 +667,29 @@ function buildDocumentDefinition({
     { text: `TB ${formatDecimalVN(avgIptCur)}`, alignment: 'right', bold: true, fontSize: 7.3, color: NAVY_DARK, fillColor: NAVY_SOFT },
   ]);
 
-  content.push({
-    table: {
-      headerRows: 1,
-      widths: [18, 112, 76, 74, 44, 46, 52, 72, 74, 56],
-      body: staffPerfBody,
-    },
-    layout: COMPACT_TABLE_LAYOUT,
-  });
+  content.push(
+    makeSectionBlock(
+      makeSectionTitle(
+        '2.',
+        'Bảng Tổng hợp Doanh số, Dự kiến, Hàng đặt & Chỉ số AOV / IPT theo Nhân viên',
+        'Xếp hạng theo doanh số thực đạt trong tháng (từ cao đến thấp)'
+      ),
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          keepWithHeaderRows: 1,
+          widths: [18, 112, 76, 74, 44, 46, 52, 72, 74, 56],
+          body: staffPerfBody,
+        },
+        layout: COMPACT_TABLE_LAYOUT,
+      },
+      staffPerfBody.length
+    )
+  );
 
   // 4. Weekly Sales Matrix (Active Week)
   const weekMatrix = buildActiveWeekMatrix(reportData);
-  content.push(
-    makeSectionTitle(
-      '3.',
-      `Doanh số Chi tiết theo Ngày — ${weekMatrix.weekTitle}`,
-      `Tổng doanh số tuần: ${formatVND(weekMatrix.grandTotal)}`
-    )
-  );
 
   const weekSalesBody: TableCell[][] = [
     [
@@ -726,25 +747,29 @@ function buildDocumentDefinition({
     ...weekMatrix.headers.map(() => '*'),
     85,
   ];
-  content.push({
-    table: {
-      headerRows: 1,
-      widths: weekWidths,
-      body: weekSalesBody,
-    },
-    layout: COMPACT_TABLE_LAYOUT,
-  });
+  content.push(
+    makeSectionBlock(
+      makeSectionTitle(
+        '3.',
+        `Doanh số Chi tiết theo Ngày — ${weekMatrix.weekTitle}`,
+        `Tổng doanh số tuần: ${formatVND(weekMatrix.grandTotal)}`
+      ),
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          keepWithHeaderRows: 1,
+          widths: weekWidths,
+          body: weekSalesBody,
+        },
+        layout: COMPACT_TABLE_LAYOUT,
+      },
+      weekSalesBody.length
+    )
+  );
 
   // 5. Product Groups Matrix by Week + Top Product Groups / Top 3M
   if (reportData.productGroupColumns.length > 0) {
-    content.push(
-      makeSectionTitle(
-        '4.',
-        'Nhóm hàng bán theo Tuần & Top Sản phẩm 3 Tháng',
-        'Số lượng món bán theo từng nhóm sản phẩm của từng nhân viên'
-      )
-    );
-
     const cols = reportData.productGroupColumns;
     const pgBody: TableCell[][] = [
       [
@@ -794,14 +819,26 @@ function buildDocumentDefinition({
       { text: String(pgGrandTotal), alignment: 'right', bold: true, fontSize: 8, color: NAVY_DARK, fillColor: NAVY_SOFT },
     ]);
 
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [110, ...cols.map(() => '*'), 34],
-        body: pgBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
+    content.push(
+      makeSectionBlock(
+        makeSectionTitle(
+          '4.',
+          'Nhóm hàng bán theo Tuần',
+          'Số lượng món bán theo từng nhóm sản phẩm của từng nhân viên'
+        ),
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [110, ...cols.map(() => '*'), 34],
+            body: pgBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        pgBody.length
+      )
+    );
 
     // Side-by-side summary: Nhóm hàng bán đến hiện tại | Top Nhóm hàng 3T | Top Mã hàng 3T
     const topCurBody: TableCell[][] = [
@@ -829,23 +866,33 @@ function buildDocumentDefinition({
     ];
 
     content.push({
-      margin: [0, 6, 0, 0],
-      columnGap: 10,
-      columns: [
+      unbreakable: true,
+      margin: [0, 8, 0, 0],
+      stack: [
+        makeSectionTitle(
+          '4B.',
+          'Thống kê Nhóm hàng & Top Sản phẩm bán chạy 3 Tháng',
+          'Tổng hợp nhóm hàng bán đến hiện tại, top nhóm hàng và top mã hàng 3 tháng gần nhất'
+        ),
         {
-          width: '*',
-          table: { headerRows: 1, widths: ['*', 44], body: topCurBody },
-          layout: COMPACT_TABLE_LAYOUT,
-        },
-        {
-          width: '*',
-          table: { headerRows: 1, widths: ['*', 44], body: topGroup3mBody },
-          layout: COMPACT_TABLE_LAYOUT,
-        },
-        {
-          width: '*',
-          table: { headerRows: 1, widths: ['*', 44], body: topSku3mBody },
-          layout: COMPACT_TABLE_LAYOUT,
+          columnGap: 10,
+          columns: [
+            {
+              width: '*',
+              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 44], body: topCurBody },
+              layout: COMPACT_TABLE_LAYOUT,
+            },
+            {
+              width: '*',
+              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 44], body: topGroup3mBody },
+              layout: COMPACT_TABLE_LAYOUT,
+            },
+            {
+              width: '*',
+              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 44], body: topSku3mBody },
+              layout: COMPACT_TABLE_LAYOUT,
+            },
+          ],
         },
       ],
     });
@@ -853,14 +900,6 @@ function buildDocumentDefinition({
 
   // 6. KPI Activity & Customer Care Checklist
   if (reportData.kpiChecklist.length > 0) {
-    content.push(
-      makeSectionTitle(
-        '5.',
-        'Bảng Chỉ tiêu KPI Hoạt động & Chăm sóc Khách hàng',
-        'Ô màu xanh lá (✓) thể hiện nhân viên đã đạt chỉ tiêu định mức trên mỗi nhân viên'
-      )
-    );
-
     const kpiNames = reportData.kpiShortNames;
     const kpiBody: TableCell[][] = [
       [
@@ -923,25 +962,35 @@ function buildDocumentDefinition({
       ]);
     });
 
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [160, 175, ...kpiNames.map(() => '*'), 46],
-        body: kpiBody,
-      },
-      layout: CLEAN_TABLE_LAYOUT,
-    });
+    content.push(
+      makeSectionBlock(
+        makeSectionTitle(
+          '5.',
+          'Bảng Chỉ tiêu KPI Hoạt động & Chăm sóc Khách hàng',
+          'Ô màu xanh lá (✓) thể hiện nhân viên đã đạt chỉ tiêu định mức trên mỗi nhân viên'
+        ),
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [160, 175, ...kpiNames.map(() => '*'), 46],
+            body: kpiBody,
+          },
+          layout: CLEAN_TABLE_LAYOUT,
+        },
+        kpiBody.length
+      )
+    );
   }
 
   // ==================== PART II: BÁO CÁO THƯỞNG ====================
-  content.push(
-    makePartBanner(
-      'PHẦN II · BÁO CÁO THƯỞNG & GHI NHẬN HIỆU SUẤT',
-      'BÁO CÁO THƯỞNG CỬA HÀNG HT23',
-      `Combo · Thưởng Bill · VNTT/TTP/LN · Voucher SN · Thu cũ mới · BC KPI`,
-      '#312e81',
-      true
-    )
+  const part2Banner = makePartBanner(
+    'PHẦN II · BÁO CÁO THƯỞNG & GHI NHẬN HIỆU SUẤT',
+    'BÁO CÁO THƯỞNG CỬA HÀNG HT23',
+    'Combo · Thưởng Bill · VNTT/TTP/LN · Voucher SN · Thu cũ mới',
+    '#312e81',
+    false
   );
 
   // Executive Bonus Summary across all staff
@@ -1078,41 +1127,52 @@ function buildDocumentDefinition({
     { text: formatVND(totComboReward + totBillReward), alignment: 'right', bold: true, fontSize: 8.2, color: GREEN_TEXT, fillColor: NAVY_SOFT },
   ]);
 
-  content.push(
-    makeSectionTitle(
-      '1.',
-      'Tổng hợp Thưởng & Kết quả theo Nhân viên',
-      'Tổng hợp tự động từ các bảng Thưởng Combo, Thưởng Bill, VNTT/TTP/LN, Voucher SN, Thu cũ mới và BC KPI',
-      '#312e81'
-    )
-  );
   content.push({
-    table: {
-      headerRows: 1,
-      widths: [108, 38, 66, 42, 66, 48, 64, 42, 42, 44, '*'],
-      body: bonusSummaryBody,
-    },
-    layout: COMPACT_TABLE_LAYOUT,
+    pageBreak: 'before',
+    unbreakable: true,
+    stack: [
+      part2Banner,
+      makeSectionTitle(
+        '1.',
+        'Tổng hợp Thưởng & Kết quả theo Nhân viên',
+        'Tổng hợp tự động từ các bảng Thưởng Combo, Thưởng Bill, VNTT/TTP/LN, Voucher SN và Thu cũ mới',
+        '#312e81'
+      ),
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          keepWithHeaderRows: 1,
+          widths: [108, 38, 66, 42, 66, 48, 64, 42, 42, 44, '*'],
+          body: bonusSummaryBody,
+        },
+        layout: COMPACT_TABLE_LAYOUT,
+      },
+    ],
   });
 
   // 2.1 Detailed Combo Table
-  content.push(
-    makeSectionTitle(
-      '2.',
-      `Chi tiết Thưởng Combo (${bonusData.combo.length} đơn)`,
-      `Tổng SL combo: ${bonusData.combo.reduce((s, r) => s + r.slCombo, 0)} · Tổng thưởng: ${formatVND(totComboReward)}`,
-      '#312e81'
-    )
+  const comboTitle = makeSectionTitle(
+    '2.',
+    `Chi tiết Thưởng Combo (${bonusData.combo.length} đơn)`,
+    `Tổng SL combo: ${bonusData.combo.reduce((s, r) => s + r.slCombo, 0)} · Tổng thưởng: ${formatVND(totComboReward)}`,
+    '#312e81'
   );
 
   if (bonusData.combo.length === 0) {
-    content.push({
-      text: 'Chưa có đơn thưởng Combo trong kỳ báo cáo.',
-      fontSize: 8,
-      italics: true,
-      color: SLATE_500,
-      margin: [0, 2, 0, 6],
-    });
+    content.push(
+      makeSectionBlock(
+        comboTitle,
+        {
+          text: 'Chưa có đơn thưởng Combo trong kỳ báo cáo.',
+          fontSize: 8,
+          italics: true,
+          color: SLATE_500,
+          margin: [0, 2, 0, 6],
+        },
+        1
+      )
+    );
   } else {
     const comboBody: TableCell[][] = [
       [
@@ -1142,35 +1202,47 @@ function buildDocumentDefinition({
         ];
       }),
     ];
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [22, 92, 102, 100, 100, 68, 24, 96, '*'],
-        body: comboBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
+    content.push(
+      makeSectionBlock(
+        comboTitle,
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [22, 92, 102, 100, 100, 68, 24, 96, '*'],
+            body: comboBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        bonusData.combo.length
+      )
+    );
   }
 
   // 2.2 Detailed Bill Bonus Table
   const billTotalValue = bonusData.bill.reduce((s, r) => s + r.giaTriBill, 0);
-  content.push(
-    makeSectionTitle(
-      '3.',
-      `Chi tiết Thưởng Bill (${bonusData.bill.length} hoá đơn)`,
-      `Tổng giá trị Bill: ${formatVND(billTotalValue)} · Tổng thưởng Bill: ${formatVND(totBillReward)}`,
-      '#312e81'
-    )
+  const billTitle = makeSectionTitle(
+    '3.',
+    `Chi tiết Thưởng Bill (${bonusData.bill.length} hoá đơn)`,
+    `Tổng giá trị Bill: ${formatVND(billTotalValue)} · Tổng thưởng Bill: ${formatVND(totBillReward)}`,
+    '#312e81'
   );
 
   if (bonusData.bill.length === 0) {
-    content.push({
-      text: 'Chưa có hoá đơn thưởng Bill trong kỳ báo cáo.',
-      fontSize: 8,
-      italics: true,
-      color: SLATE_500,
-      margin: [0, 2, 0, 6],
-    });
+    content.push(
+      makeSectionBlock(
+        billTitle,
+        {
+          text: 'Chưa có hoá đơn thưởng Bill trong kỳ báo cáo.',
+          fontSize: 8,
+          italics: true,
+          color: SLATE_500,
+          margin: [0, 2, 0, 6],
+        },
+        1
+      )
+    );
   } else {
     const billBody: TableCell[][] = [
       [
@@ -1201,34 +1273,46 @@ function buildDocumentDefinition({
         ];
       }),
     ];
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [24, 108, '*', 95, 82, 115],
-        body: billBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
+    content.push(
+      makeSectionBlock(
+        billTitle,
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [24, 108, '*', 95, 82, 115],
+            body: billBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        bonusData.bill.length
+      )
+    );
   }
 
   // 2.3 Detailed VNTT / TTP / LN Table
-  content.push(
-    makeSectionTitle(
-      '4.',
-      `Báo cáo VNTT / TTP / LN (${bonusData.vntt.length} đơn)`,
-      `Tổng SL: ${bonusData.vntt.reduce((s, r) => s + r.soLuong, 0)} món · Tổng doanh số: ${formatVND(totVnttVal)}`,
-      '#312e81'
-    )
+  const vnttTitle = makeSectionTitle(
+    '4.',
+    `Báo cáo VNTT / TTP / LN (${bonusData.vntt.length} đơn)`,
+    `Tổng SL: ${bonusData.vntt.reduce((s, r) => s + r.soLuong, 0)} món · Tổng doanh số: ${formatVND(totVnttVal)}`,
+    '#312e81'
   );
 
   if (bonusData.vntt.length === 0) {
-    content.push({
-      text: 'Chưa có dữ liệu VNTT / TTP / LN trong kỳ báo cáo.',
-      fontSize: 8,
-      italics: true,
-      color: SLATE_500,
-      margin: [0, 2, 0, 6],
-    });
+    content.push(
+      makeSectionBlock(
+        vnttTitle,
+        {
+          text: 'Chưa có dữ liệu VNTT / TTP / LN trong kỳ báo cáo.',
+          fontSize: 8,
+          italics: true,
+          color: SLATE_500,
+          margin: [0, 2, 0, 6],
+        },
+        1
+      )
+    );
   } else {
     const vnttBody: TableCell[][] = [
       [
@@ -1255,35 +1339,47 @@ function buildDocumentDefinition({
         ];
       }),
     ];
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [24, 98, 120, '*', 56, 28, 86, 108],
-        body: vnttBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
+    content.push(
+      makeSectionBlock(
+        vnttTitle,
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [24, 98, 120, '*', 56, 28, 86, 108],
+            body: vnttBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        bonusData.vntt.length
+      )
+    );
   }
 
   // 2.4 Voucher Sinh Nhật
   const voucherTotal = bonusData.voucherSn.reduce((s, r) => s + r.thanhTien, 0);
-  content.push(
-    makeSectionTitle(
-      '5.',
-      `Voucher Sinh Nhật (${bonusData.voucherSn.length} đơn)`,
-      `Tổng thành tiền: ${formatVND(voucherTotal)}`,
-      '#312e81'
-    )
+  const voucherTitle = makeSectionTitle(
+    '5.',
+    `Voucher Sinh Nhật (${bonusData.voucherSn.length} đơn)`,
+    `Tổng thành tiền: ${formatVND(voucherTotal)}`,
+    '#312e81'
   );
 
   if (bonusData.voucherSn.length === 0) {
-    content.push({
-      text: 'Chưa có đơn sử dụng Voucher Sinh Nhật trong kỳ báo cáo.',
-      fontSize: 8,
-      italics: true,
-      color: SLATE_500,
-      margin: [0, 2, 0, 6],
-    });
+    content.push(
+      makeSectionBlock(
+        voucherTitle,
+        {
+          text: 'Chưa có đơn sử dụng Voucher Sinh Nhật trong kỳ báo cáo.',
+          fontSize: 8,
+          italics: true,
+          color: SLATE_500,
+          margin: [0, 2, 0, 6],
+        },
+        1
+      )
+    );
   } else {
     const vBody: TableCell[][] = [
       [
@@ -1308,35 +1404,47 @@ function buildDocumentDefinition({
         ];
       }),
     ];
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [24, 62, 102, 130, '*', 88, 112],
-        body: vBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
+    content.push(
+      makeSectionBlock(
+        voucherTitle,
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [24, 62, 102, 130, '*', 88, 112],
+            body: vBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        bonusData.voucherSn.length
+      )
+    );
   }
 
   // 2.5 Thu cũ đổi mới
   const thuCuTotal = bonusData.thuCuMoi.reduce((s, r) => s + r.thanhTien, 0);
-  content.push(
-    makeSectionTitle(
-      '6.',
-      `Thu cũ đổi mới (${bonusData.thuCuMoi.length} đơn)`,
-      `Tổng thành tiền sản phẩm mới: ${formatVND(thuCuTotal)}`,
-      '#312e81'
-    )
+  const thuCuTitle = makeSectionTitle(
+    '6.',
+    `Thu cũ đổi mới (${bonusData.thuCuMoi.length} đơn)`,
+    `Tổng thành tiền sản phẩm mới: ${formatVND(thuCuTotal)}`,
+    '#312e81'
   );
 
   if (bonusData.thuCuMoi.length === 0) {
-    content.push({
-      text: 'Chưa có đơn Thu cũ đổi mới trong kỳ báo cáo.',
-      fontSize: 8,
-      italics: true,
-      color: SLATE_500,
-      margin: [0, 2, 0, 6],
-    });
+    content.push(
+      makeSectionBlock(
+        thuCuTitle,
+        {
+          text: 'Chưa có đơn Thu cũ đổi mới trong kỳ báo cáo.',
+          fontSize: 8,
+          italics: true,
+          color: SLATE_500,
+          margin: [0, 2, 0, 6],
+        },
+        1
+      )
+    );
   } else {
     const tcmBody: TableCell[][] = [
       [
@@ -1359,113 +1467,22 @@ function buildDocumentDefinition({
         ];
       }),
     ];
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [24, 114, 150, '*', 95, 118],
-        body: tcmBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
-  }
-
-  // 2.6 BC KPI & TikTok Video Links
-  if (bonusData.kpiRows.length > 0) {
     content.push(
-      makeSectionTitle(
-        '7.',
-        'Báo cáo KPI & Link Video TikTok (BC KPI)',
-        'Các đường dẫn có thể nhấp trực tiếp ngay trên file PDF để mở',
-        '#312e81'
+      makeSectionBlock(
+        thuCuTitle,
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [24, 114, 150, '*', 95, 118],
+            body: tcmBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        bonusData.thuCuMoi.length
       )
     );
-
-    const kpiCols = shortStaffForTikTok;
-    const bcKpiBody: TableCell[][] = [
-      [
-        headerCell('STT', 'center'),
-        headerCell('Hạng mục KPI'),
-        ...kpiCols.map((n) => headerCell(n, 'center')),
-      ],
-    ];
-
-    bonusData.kpiRows.forEach((row, rIdx) => {
-      if (row.type === 'section_header') {
-        bcKpiBody.push([
-          { text: row.stt || '3', alignment: 'center', bold: true, fontSize: 7.5, color: NAVY_DARK, fillColor: NAVY_SOFT },
-          {
-            text: row.label,
-            bold: true,
-            fontSize: 7.8,
-            color: NAVY_DARK,
-            fillColor: NAVY_SOFT,
-            colSpan: 1 + kpiCols.length,
-          },
-          ...kpiCols.map(() => ({ text: '', fillColor: NAVY_SOFT })),
-        ]);
-        return;
-      }
-
-      if (row.type === 'single_link') {
-        const firstVal = row.values.find(Boolean) || 'LIVESTREAM';
-        const firstLink = row.links.find((l) => isHttpUrl(l)) || (isHttpUrl(firstVal) ? firstVal : '');
-        bcKpiBody.push([
-          { text: row.stt || '—', alignment: 'center', fontSize: 7.5, color: SLATE_500, fillColor: rIdx % 2 === 1 ? ROW_ALT : undefined },
-          { text: row.label, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: rIdx % 2 === 1 ? ROW_ALT : undefined },
-          {
-            text: firstLink ? `${shortenLinkDisplay(firstVal)} (Mở link)` : firstVal || '—',
-            ...(firstLink ? { link: firstLink, decoration: 'underline' as const, color: '#1d4ed8' } : { color: SLATE_500 }),
-            alignment: 'center',
-            fontSize: 7.4,
-            colSpan: kpiCols.length,
-            fillColor: rIdx % 2 === 1 ? ROW_ALT : undefined,
-          },
-          ...kpiCols.slice(1).map(() => ({ text: '', fillColor: rIdx % 2 === 1 ? ROW_ALT : undefined })),
-        ]);
-        return;
-      }
-
-      const fill = rIdx % 2 === 1 ? ROW_ALT : undefined;
-      bcKpiBody.push([
-        { text: row.stt || '—', alignment: 'center', fontSize: 7.3, color: SLATE_500, fillColor: fill },
-        { text: row.label, bold: row.type !== 'input', fontSize: 7.4, color: SLATE_900, fillColor: fill },
-        ...kpiCols.map((_, cIdx) => {
-          const val = (row.values[cIdx] || '').trim();
-          const link = (row.links[cIdx] || '').trim();
-          const targetUrl = isHttpUrl(link) ? link : isHttpUrl(val) ? val : '';
-          if (!val && !targetUrl) {
-            return { text: '—', alignment: 'center' as const, fontSize: 7.2, color: '#94a3b8', fillColor: fill };
-          }
-          if (targetUrl) {
-            return {
-              text: shortenLinkDisplay(val || targetUrl),
-              link: targetUrl,
-              decoration: 'underline' as const,
-              alignment: 'center' as const,
-              fontSize: 6.9,
-              color: '#1d4ed8',
-              fillColor: row.type === 'input' ? GREEN_BG : fill,
-            };
-          }
-          return {
-            text: shortenLinkDisplay(val),
-            alignment: 'center' as const,
-            fontSize: 7.2,
-            color: SLATE_900,
-            fillColor: row.type === 'input' ? GREEN_BG : fill,
-          };
-        }),
-      ]);
-    });
-
-    content.push({
-      table: {
-        headerRows: 1,
-        widths: [24, 158, ...kpiCols.map(() => '*')],
-        body: bcKpiBody,
-      },
-      layout: COMPACT_TABLE_LAYOUT,
-    });
   }
 
   return {
