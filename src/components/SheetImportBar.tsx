@@ -1,0 +1,414 @@
+import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  FileSpreadsheet,
+  Loader2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  APPS_SCRIPT_REPLACE_SHEET_SNIPPET,
+  parseSpreadsheetFile,
+  replaceReportSheetData,
+  SHEET_IMPORT_CONFIGS,
+  type ParsedSpreadsheetResult,
+  type SheetImportKind,
+} from '../services/sheetImportApi';
+
+interface SheetImportBarProps {
+  onSuccess: (message: string) => void;
+  onError: (message: string) => void;
+  onAfterImport: () => Promise<void> | void;
+}
+
+interface PendingImportState {
+  kind: SheetImportKind;
+  fileName: string;
+  parsed: ParsedSpreadsheetResult;
+}
+
+export const SheetImportBar: React.FC<SheetImportBarProps> = ({
+  onSuccess,
+  onError,
+  onAfterImport,
+}) => {
+  const totalInputRef = useRef<HTMLInputElement | null>(null);
+  const tradeInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [parsingKind, setParsingKind] = useState<SheetImportKind | null>(null);
+  const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
+  const [progressText, setProgressText] = useState('');
+  const [scriptNeededError, setScriptNeededError] = useState<string | null>(null);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+  const handleFileChosen = async (
+    kind: SheetImportKind,
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    // Reset input value so selecting the same filename again still triggers onChange
+    event.target.value = '';
+    if (!file) return;
+
+    setParsingKind(kind);
+    setScriptNeededError(null);
+    setProgressPct(0);
+    setProgressText('');
+
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      setPendingImport({
+        kind,
+        fileName: file.name,
+        parsed,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể đọc file đính kèm. Vui lòng chọn file Excel (.xlsx, .xls) hoặc CSV hợp lệ.';
+      onError(msg);
+    } finally {
+      setParsingKind(null);
+    }
+  };
+
+  const handleConfirmUpload = async () => {
+    if (!pendingImport || isUploading) return;
+    const config = SHEET_IMPORT_CONFIGS[pendingImport.kind];
+
+    setIsUploading(true);
+    setScriptNeededError(null);
+    setProgressPct(5);
+    setProgressText(`Đang chuẩn bị xóa dữ liệu cũ trên sheet "${config.sheetName}"...`);
+
+    try {
+      const result = await replaceReportSheetData(
+        config.sheetName,
+        pendingImport.parsed.rows,
+        (pct, text) => {
+          setProgressPct(pct);
+          setProgressText(text);
+        }
+      );
+
+      if (result.synced) {
+        setPendingImport(null);
+        onSuccess(
+          `Đã xóa dữ liệu cũ và dán ${result.rowsWritten.toLocaleString('vi-VN')} dòng từ "${pendingImport.fileName}" vào sheet "${config.sheetName}".`
+        );
+        await onAfterImport();
+        return;
+      }
+
+      if (result.unsupported) {
+        setScriptNeededError(
+          result.error ||
+            'Apps Script của Google Sheet BÁO CÁO TỔNG HỢP HT23 cần bổ sung đoạn lệnh xử lý "replace_sheet".'
+        );
+        return;
+      }
+
+      onError(result.error || `Không thể cập nhật sheet "${config.sheetName}".`);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : `Đã xảy ra lỗi khi dán dữ liệu vào sheet "${config.sheetName}".`;
+      onError(msg);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_REPLACE_SHEET_SNIPPET);
+      setCopiedSnippet(true);
+      window.setTimeout(() => setCopiedSnippet(false), 2200);
+    } catch {
+      onError('Không thể tự động sao chép. Vui lòng bôi đen đoạn mã và copy thủ công.');
+    }
+  };
+
+  const previewRows = pendingImport ? pendingImport.parsed.rows.slice(0, 6) : [];
+  const previewMaxCols = pendingImport ? Math.min(pendingImport.parsed.colCount, 6) : 0;
+
+  return (
+    <>
+      <div className="mb-4 rounded-2xl border border-[#e2e8f0] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#eef3fb] text-[#243b70] shrink-0">
+            <FileSpreadsheet className="w-4.5 h-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] md:text-[14.5px] font-bold text-[#0f172a] leading-tight">
+              Cập nhật dữ liệu Google Sheet (BÁO CÁO TỔNG HỢP HT23)
+            </p>
+            <p className="text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
+              Đính kèm file Excel / CSV để tự động xóa dữ liệu cũ và dán mới vào sheet tương ứng
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <input
+            ref={totalInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv,.ods"
+            className="hidden"
+            onChange={(e) => void handleFileChosen('du_lieu', e)}
+          />
+          <input
+            ref={tradeInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv,.ods"
+            className="hidden"
+            onChange={(e) => void handleFileChosen('mua_doi', e)}
+          />
+
+          <button
+            type="button"
+            disabled={parsingKind !== null || isUploading}
+            onClick={() => totalInputRef.current?.click()}
+            title='Đính kèm file để dán vào sheet "Dữ liệu"'
+            className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#bfd0ee] bg-[#eef4ff] hover:bg-[#e0ebff] active:scale-[0.98] disabled:opacity-60 px-3.5 py-2 text-[12.5px] md:text-[13.5px] font-bold text-[#1e3a8a] transition-all cursor-pointer whitespace-nowrap"
+          >
+            {parsingKind === 'du_lieu' ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            ) : (
+              <Upload className="w-4 h-4 shrink-0" />
+            )}
+            <span>Dữ liệu tổng</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={parsingKind !== null || isUploading}
+            onClick={() => tradeInputRef.current?.click()}
+            title='Đính kèm file để dán vào sheet "Mua đổi"'
+            className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#d8ccf5] bg-[#f5f0ff] hover:bg-[#ebe3ff] active:scale-[0.98] disabled:opacity-60 px-3.5 py-2 text-[12.5px] md:text-[13.5px] font-bold text-[#5b21b6] transition-all cursor-pointer whitespace-nowrap"
+          >
+            {parsingKind === 'mua_doi' ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            ) : (
+              <Upload className="w-4 h-4 shrink-0" />
+            )}
+            <span>Dữ liệu mua đổi</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Confirmation & Upload Progress Modal */}
+      {pendingImport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#e2e8f0] shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-[#e2e8f0] flex items-center justify-between gap-3 bg-[#f8fafc]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#243b70] text-white shrink-0">
+                  <FileSpreadsheet className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-[15.5px] md:text-[17px] font-extrabold text-[#0f172a] leading-tight">
+                    Xác nhận dán {SHEET_IMPORT_CONFIGS[pendingImport.kind].buttonLabel}
+                  </h3>
+                  <p className="text-[12px] text-[#64748b] truncate">
+                    Đích: Sheet{' '}
+                    <strong className="text-[#243b70]">
+                      "{SHEET_IMPORT_CONFIGS[pendingImport.kind].sheetName}"
+                    </strong>{' '}
+                    · Google Sheet BÁO CÁO TỔNG HỢP HT23
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => {
+                  setPendingImport(null);
+                  setScriptNeededError(null);
+                }}
+                aria-label="Đóng"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#64748b] hover:bg-[#e2e8f0] hover:text-[#0f172a] disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {/* File Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">
+                    File đính kèm
+                  </p>
+                  <p className="mt-0.5 text-[13px] font-bold text-[#0f172a] truncate" title={pendingImport.fileName}>
+                    {pendingImport.fileName}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">
+                    Sheet đích
+                  </p>
+                  <p className="mt-0.5 text-[13px] font-extrabold text-[#243b70]">
+                    {SHEET_IMPORT_CONFIGS[pendingImport.kind].sheetName}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">
+                    Quy mô dữ liệu
+                  </p>
+                  <p className="mt-0.5 text-[13px] font-extrabold text-[#0f172a] tabular-nums">
+                    {pendingImport.parsed.rowCount.toLocaleString('vi-VN')} dòng ×{' '}
+                    {pendingImport.parsed.colCount} cột
+                  </p>
+                </div>
+              </div>
+
+              {/* Warning Banner */}
+              <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[#92400e]">
+                <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
+                <span>
+                  Toàn bộ dữ liệu cũ trong sheet{' '}
+                  <strong>"{SHEET_IMPORT_CONFIGS[pendingImport.kind].sheetName}"</strong> sẽ được{' '}
+                  <strong>xóa sạch trước khi dán</strong> dữ liệu mới từ file này.
+                </span>
+              </div>
+
+              {/* Quick Data Preview */}
+              <div>
+                <p className="text-[12px] font-bold text-[#475569] mb-1.5">
+                  Xem trước {previewRows.length} dòng đầu tiên (hiển thị {previewMaxCols}/{pendingImport.parsed.colCount} cột):
+                </p>
+                <div className="rounded-xl border border-[#e2e8f0] overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[11.5px]">
+                    <tbody className="divide-y divide-[#eef2f6]">
+                      {previewRows.map((row, rIdx) => (
+                        <tr key={rIdx} className={rIdx % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'}>
+                          <td className="px-2 py-1.5 text-[10.5px] font-bold text-[#94a3b8] border-r border-[#eef2f6] w-8 text-center">
+                            {rIdx + 1}
+                          </td>
+                          {Array.from({ length: previewMaxCols }).map((_, cIdx) => {
+                            const val = row[cIdx];
+                            const str = val === '' || val === undefined ? '—' : String(val);
+                            return (
+                              <td
+                                key={cIdx}
+                                className="px-2 py-1.5 text-[#334155] border-r border-[#eef2f6] last:border-r-0 max-w-[140px] truncate"
+                                title={str}
+                              >
+                                {str}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Upload Progress */}
+              {isUploading && (
+                <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[12.5px] font-bold text-[#1e40af]">
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span className="truncate">{progressText}</span>
+                    </span>
+                    <span className="tabular-nums shrink-0">{progressPct}%</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[#dbeafe] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#243b70] transition-all duration-300"
+                      style={{ width: `${Math.max(8, progressPct)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Apps Script Update Helper (only shown if remote script lacks replace_sheet handler) */}
+              {scriptNeededError && (
+                <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[12.5px] text-[#9f1239]">
+                      <p className="font-extrabold">Cần bổ sung lệnh "replace_sheet" vào Google Apps Script (1 lần duy nhất)</p>
+                      <p className="mt-0.5 text-[12px]">
+                        Mở Google Sheet <strong>BÁO CÁO TỔNG HỢP HT23</strong> → <strong>Tiện ích mở rộng</strong> →{' '}
+                        <strong>Apps Script</strong>, dán đoạn mã bên dưới vào trong hàm <code>doPost(e)</code> (ngay trước dòng{' '}
+                        <code>if (action === 'delete')</code>), rồi bấm <strong>Triển khai → Quản lý triển khai → Chỉnh sửa → Phiên bản mới</strong>.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySnippet()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {copiedSnippet ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Đã copy</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy mã</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <pre className="rounded-lg bg-[#0f172a] text-[#e2e8f0] p-3 text-[11px] leading-relaxed overflow-x-auto max-h-48">
+                    <code>{APPS_SCRIPT_REPLACE_SHEET_SNIPPET}</code>
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 border-t border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => {
+                  setPendingImport(null);
+                  setScriptNeededError(null);
+                }}
+                className="min-h-[40px] rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-50 px-4 py-2 text-[13px] font-bold text-[#475569] cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => void handleConfirmUpload()}
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
+              >
+                {isUploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Đang dán dữ liệu...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    <span>Xóa dữ liệu cũ & Dán vào Sheet</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

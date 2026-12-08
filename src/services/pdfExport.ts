@@ -265,118 +265,6 @@ function buildPendingByStaff(
   return { totalPending, byStaffName };
 }
 
-function buildActiveWeekMatrix(reportData: HT23ReportData): {
-  weekTitle: string;
-  headers: Array<{ dayName: string; date: string }>;
-  rows: Array<{ name: string; values: Array<number | null>; total: number }>;
-  colTotals: number[];
-  grandTotal: number;
-} {
-  const WEEKDAY_NAMES = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-  const getDow = (iso: string) => {
-    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) return 1;
-    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
-  };
-
-  if (reportData.dailySales.length === 0) {
-    const headers = reportData.weekDaysHeader.map((h) => ({
-      dayName: h.dayName,
-      date: h.date,
-    }));
-    const rows = reportData.staff.map((s) => ({
-      name: s.name,
-      values: headers.map((_, i) => s.weekDaily[i] ?? null),
-      total: s.weekTotal,
-    }));
-    const colTotals = headers.map((_, i) =>
-      rows.reduce((sum, r) => sum + (r.values[i] || 0), 0)
-    );
-    const grandTotal = rows.reduce((sum, r) => sum + r.total, 0);
-    return {
-      weekTitle: 'Tuần hiện tại',
-      headers,
-      rows,
-      colTotals,
-      grandTotal,
-    };
-  }
-
-  // Partition dailySales into Monday..Sunday weeks, pick the week containing today (or latest week with data)
-  const groups: Array<{
-    weekNumber: number;
-    slots: Array<{ dayName: string; date: string; isoDate: string; dailyIdx: number }>;
-  }> = [];
-  let cur: Array<{ dayName: string; date: string; isoDate: string; dailyIdx: number }> = [];
-
-  reportData.dailySales.forEach((d, idx) => {
-    const dow = getDow(d.isoDate);
-    if (dow === 1 && cur.length > 0) {
-      groups.push({ weekNumber: groups.length + 1, slots: cur });
-      cur = [];
-    }
-    cur.push({
-      dayName: WEEKDAY_NAMES[dow] || '',
-      date: d.label,
-      isoDate: d.isoDate,
-      dailyIdx: idx,
-    });
-  });
-  if (cur.length > 0) {
-    groups.push({ weekNumber: groups.length + 1, slots: cur });
-  }
-
-  const todayIso = getTodayVN();
-  let targetIdx = groups.findIndex((g) => g.slots.some((s) => s.isoDate === todayIso));
-  if (targetIdx < 0) {
-    // fallback to last week that has sales
-    for (let i = groups.length - 1; i >= 0; i--) {
-      if (groups[i].slots.some((s) => (reportData.dailySales[s.dailyIdx]?.sales || 0) > 0)) {
-        targetIdx = i;
-        break;
-      }
-    }
-  }
-  if (targetIdx < 0) targetIdx = 0;
-
-  const chosen = groups[targetIdx];
-  const sheetIdxByIso = new Map<string, number>();
-  reportData.weekDaysHeader.forEach((h, i) => {
-    if (h.isoDate) sheetIdxByIso.set(h.isoDate, i);
-  });
-
-  const headers = chosen.slots.map((s) => ({ dayName: s.dayName, date: s.date }));
-  const rows = reportData.staff.map((st) => {
-    const values = chosen.slots.map((s) => {
-      const val = st.dailySales[s.dailyIdx];
-      if (typeof val === 'number' && val > 0) return val;
-      const shIdx = sheetIdxByIso.get(s.isoDate);
-      if (shIdx !== undefined) {
-        const wv = st.weekDaily[shIdx];
-        if (typeof wv === 'number' && wv > 0) return wv;
-      }
-      return null;
-    });
-    const total = values.reduce<number>((sum, v) => sum + (v || 0), 0);
-    return { name: st.name, values, total };
-  });
-
-  const colTotals = chosen.slots.map((_, i) =>
-    rows.reduce((sum, r) => sum + (r.values[i] || 0), 0)
-  );
-  const grandTotal = rows.reduce((sum, r) => sum + r.total, 0);
-  const firstD = chosen.slots[0]?.date || '';
-  const lastD = chosen.slots[chosen.slots.length - 1]?.date || '';
-
-  return {
-    weekTitle: `Tuần ${chosen.weekNumber} (${firstD} – ${lastD})`,
-    headers,
-    rows,
-    colTotals,
-    grandTotal,
-  };
-}
-
 function buildDocumentDefinition({
   reportData,
   bonusData,
@@ -688,87 +576,7 @@ function buildDocumentDefinition({
     )
   );
 
-  // 4. Weekly Sales Matrix (Active Week)
-  const weekMatrix = buildActiveWeekMatrix(reportData);
-
-  const weekSalesBody: TableCell[][] = [
-    [
-      headerCell('Nhân viên'),
-      ...weekMatrix.headers.map((h) => headerCell(`${h.dayName}\n${h.date}`, 'right')),
-      headerCell('Tổng tuần', 'right'),
-    ],
-  ];
-
-  weekMatrix.rows.forEach((r, idx) => {
-    const fill = idx % 2 === 1 ? ROW_ALT : undefined;
-    weekSalesBody.push([
-      { text: r.name, bold: true, fontSize: 7.8, color: SLATE_900, fillColor: fill },
-      ...r.values.map((v) => ({
-        text: v && v > 0 ? formatShortVND(v) : '—',
-        alignment: 'right' as const,
-        fontSize: 7.5,
-        bold: Boolean(v && v > 0),
-        color: v && v > 0 ? SLATE_900 : '#94a3b8',
-        fillColor: fill,
-      })),
-      {
-        text: r.total > 0 ? formatVND(r.total) : '0 đ',
-        alignment: 'right',
-        bold: true,
-        fontSize: 7.8,
-        color: NAVY,
-        fillColor: fill,
-      },
-    ]);
-  });
-
-  weekSalesBody.push([
-    { text: 'TỔNG CỬA HÀNG', bold: true, fontSize: 7.8, color: NAVY_DARK, fillColor: NAVY_SOFT },
-    ...weekMatrix.colTotals.map((t) => ({
-      text: t > 0 ? formatShortVND(t) : '—',
-      alignment: 'right' as const,
-      bold: true,
-      fontSize: 7.5,
-      color: NAVY_DARK,
-      fillColor: NAVY_SOFT,
-    })),
-    {
-      text: formatVND(weekMatrix.grandTotal),
-      alignment: 'right',
-      bold: true,
-      fontSize: 8,
-      color: NAVY_DARK,
-      fillColor: NAVY_SOFT,
-    },
-  ]);
-
-  const weekWidths: Array<number | string> = [
-    120,
-    ...weekMatrix.headers.map(() => '*'),
-    85,
-  ];
-  content.push(
-    makeSectionBlock(
-      makeSectionTitle(
-        '3.',
-        `Doanh số Chi tiết theo Ngày — ${weekMatrix.weekTitle}`,
-        `Tổng doanh số tuần: ${formatVND(weekMatrix.grandTotal)}`
-      ),
-      {
-        table: {
-          headerRows: 1,
-          dontBreakRows: true,
-          keepWithHeaderRows: 1,
-          widths: weekWidths,
-          body: weekSalesBody,
-        },
-        layout: COMPACT_TABLE_LAYOUT,
-      },
-      weekSalesBody.length
-    )
-  );
-
-  // 5. Product Groups Matrix by Week + Top Product Groups / Top 3M
+  // 3. Product Groups Matrix by Week + Top Product Groups / Top 3M
   if (reportData.productGroupColumns.length > 0) {
     const cols = reportData.productGroupColumns;
     const pgBody: TableCell[][] = [
@@ -822,7 +630,7 @@ function buildDocumentDefinition({
     content.push(
       makeSectionBlock(
         makeSectionTitle(
-          '4.',
+          '3.',
           'Nhóm hàng bán theo Tuần',
           'Số lượng món bán theo từng nhóm sản phẩm của từng nhân viên'
         ),
@@ -870,7 +678,7 @@ function buildDocumentDefinition({
       margin: [0, 8, 0, 0],
       stack: [
         makeSectionTitle(
-          '4B.',
+          '3B.',
           'Thống kê Nhóm hàng & Top Sản phẩm bán chạy 3 Tháng',
           'Tổng hợp nhóm hàng bán đến hiện tại, top nhóm hàng và top mã hàng 3 tháng gần nhất'
         ),
@@ -965,7 +773,7 @@ function buildDocumentDefinition({
     content.push(
       makeSectionBlock(
         makeSectionTitle(
-          '5.',
+          '4.',
           'Bảng Chỉ tiêu KPI Hoạt động & Chăm sóc Khách hàng',
           'Ô màu xanh lá (✓) thể hiện nhân viên đã đạt chỉ tiêu định mức trên mỗi nhân viên'
         ),

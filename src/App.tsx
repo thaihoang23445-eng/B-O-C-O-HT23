@@ -73,6 +73,7 @@ import { HomeView } from './components/HomeView';
 import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
 import { SummaryReportView } from './components/SummaryReportView';
+import { SheetImportBar } from './components/SheetImportBar';
 import { BonusReportView } from './components/BonusReportView';
 import { WorkScheduleView } from './components/WorkScheduleView';
 import { CustomerCareView } from './components/CustomerCareView';
@@ -1415,12 +1416,26 @@ export default function App() {
             ))}
 
           {activeModule === 'summary' && (
-            <SummaryReportView
-              reportData={reportData}
-              orders={orders}
-              activeSubTab={summarySubTab}
-              bonusData={bonusData}
-            />
+            <>
+              {permissions.isAdmin && (
+                <SheetImportBar
+                  onSuccess={(msg) => showToast('success', msg)}
+                  onError={(msg) => showToast('error', msg)}
+                  onAfterImport={async () => {
+                    await Promise.all([
+                      loadSummaryReport({ background: false }),
+                      loadBonusData({ background: true }),
+                    ]);
+                  }}
+                />
+              )}
+              <SummaryReportView
+                reportData={reportData}
+                orders={orders}
+                activeSubTab={summarySubTab}
+                bonusData={bonusData}
+              />
+            </>
           )}
 
           {activeModule === 'bonus' && (
