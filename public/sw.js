@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v26-staff-kpis-schedule-img';
+const CACHE_NAME = 'ql-don-dat-hang-v27-schedule-img-big-text';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
