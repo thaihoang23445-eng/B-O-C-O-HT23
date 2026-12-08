@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v23-staff-select-clean';
+const CACHE_NAME = 'ql-don-dat-hang-v24-button-ui-polish';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',

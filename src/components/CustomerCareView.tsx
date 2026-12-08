@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Square,
   Trash2,
   Users,
   X,
@@ -910,10 +911,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleCared(customer)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer"
+                              title="Bấm để xác nhận đã chăm sóc khách hàng này"
+                              className="inline-flex items-center gap-1.5 rounded-lg border-[1.5px] border-[#d97706]/60 bg-[#fffbeb] hover:bg-[#fef3c7] hover:border-[#b45309] active:scale-[0.98] px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-bold text-[#92400e] transition-all cursor-pointer"
                             >
-                              <Check className="w-3.5 h-3.5 shrink-0" />
-                              <span>Đã chăm sóc</span>
+                              <Square className="w-3.5 h-3.5 text-[#d97706] shrink-0" strokeWidth={2.2} />
+                              <span>Xác nhận đã CS</span>
                             </button>
                           </div>
                         </article>
@@ -1675,15 +1677,21 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleToggleCared(previewCustomerModal)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-bold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-bold transition-colors cursor-pointer ${
                   previewCustomerModal.daChamSoc
-                    ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd]'
-                    : 'bg-[#15803d] hover:bg-[#166534] text-white'
+                    ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd] hover:bg-[#dcfce7]'
+                    : 'border-[1.5px] border-[#d97706]/65 bg-[#fffbeb] hover:bg-[#fef3c7] text-[#92400e]'
                 }`}
               >
-                <Check className="w-4 h-4" />
+                {previewCustomerModal.daChamSoc ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Square className="w-4 h-4 text-[#d97706] shrink-0" strokeWidth={2.2} />
+                )}
                 <span>
-                  {previewCustomerModal.daChamSoc ? 'Đã chăm sóc (Hoàn tác)' : 'Đã chăm sóc'}
+                  {previewCustomerModal.daChamSoc
+                    ? 'Đã chăm sóc (Hoàn tác)'
+                    : 'Xác nhận đã chăm sóc'}
                 </span>
               </button>
             </div>

@@ -19,7 +19,6 @@ import {
   Receipt,
   RefreshCw,
   Target,
-  Upload,
   Users,
 } from 'lucide-react';
 import type {
@@ -1016,18 +1015,6 @@ export default function App() {
               </button>
             )}
 
-            {activeModule === 'orders' && (
-              <button
-                type="button"
-                onClick={() => setOrderImportModalOpen(true)}
-                title='Đính kèm file Excel/CSV để tự động nhập đơn vào bảng theo dõi & sheet "ĐẶT HÀNG"'
-                className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3.5 sm:px-4 py-2 text-[12.5px] md:text-[14px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-4 h-4 shrink-0" />
-                <span>Nhập dữ liệu</span>
-              </button>
-            )}
-
             {activeModule !== 'bonus' && activeModule !== 'schedule' && (
               <button
                 type="button"
@@ -1060,38 +1047,38 @@ export default function App() {
             {activeModule === 'orders' && (
               <nav
                 aria-label="Chuyển đổi mục đơn đặt hàng"
-                className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
+                className="hidden md:inline-flex items-center gap-1.5 rounded-2xl bg-[#e6edf7] border border-[#cbd5e1] p-1.5 shadow-xs shrink-0"
               >
                 <button
                   type="button"
                   onClick={() => setActiveTab('entry')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[48px] inline-flex items-center gap-2.5 rounded-xl px-6 py-2.5 text-[15px] lg:text-[16px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'entry'
-                      ? 'bg-[#243b70] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
+                      ? 'bg-[#243b70] text-white shadow-md'
+                      : 'bg-white/75 text-[#334155] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
-                  <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                  <FilePlus2 className="w-5 h-5 shrink-0" strokeWidth={2.2} />
                   <span>Đơn đặt</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('tracking')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[48px] inline-flex items-center gap-2.5 rounded-xl px-6 py-2.5 text-[15px] lg:text-[16px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'tracking'
-                      ? 'bg-[#243b70] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
+                      ? 'bg-[#243b70] text-white shadow-md'
+                      : 'bg-white/75 text-[#334155] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
-                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                  <ClipboardList className="w-5 h-5 shrink-0" strokeWidth={2.2} />
                   <span>Theo dõi</span>
                   {unreturnedCount > 0 && (
                     <span
-                      className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                      className={`inline-flex items-center justify-center min-w-[26px] h-[26px] px-2 rounded-full text-[13px] font-extrabold tabular-nums ${
                         activeTab === 'tracking'
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#e2e8f0] text-[#334155]'
+                          ? 'bg-white/25 text-white'
+                          : 'bg-[#dbe4f3] text-[#1e3a8a]'
                       }`}
                     >
                       {unreturnedCount}
@@ -1529,22 +1516,22 @@ export default function App() {
       {activeModule === 'orders' && (
         <nav
           aria-label="Chuyển đổi mục đơn đặt hàng"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#e2e8f0] px-3 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#cbd5e1] px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(15,23,42,0.08)]"
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('entry');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[13.5px] font-bold transition-all cursor-pointer ${
+              className={`min-h-[54px] inline-flex items-center justify-center gap-2.5 rounded-2xl text-[15.5px] font-extrabold transition-all cursor-pointer ${
                 activeTab === 'entry'
-                  ? 'bg-[#243b70] text-white shadow-xs'
-                  : 'bg-[#f1f5f9] text-[#475569] active:bg-[#e2e8f0]'
+                  ? 'bg-[#243b70] text-white shadow-md'
+                  : 'bg-[#eef2f7] text-[#334155] active:bg-[#e2e8f0]'
               }`}
             >
-              <FilePlus2 className="w-4 h-4 shrink-0" />
+              <FilePlus2 className="w-5 h-5 shrink-0" strokeWidth={2.2} />
               <span>Đơn đặt</span>
             </button>
 
@@ -1554,20 +1541,20 @@ export default function App() {
                 setActiveTab('tracking');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[13.5px] font-bold transition-all cursor-pointer ${
+              className={`min-h-[54px] inline-flex items-center justify-center gap-2.5 rounded-2xl text-[15.5px] font-extrabold transition-all cursor-pointer ${
                 activeTab === 'tracking'
-                  ? 'bg-[#243b70] text-white shadow-xs'
-                  : 'bg-[#f1f5f9] text-[#475569] active:bg-[#e2e8f0]'
+                  ? 'bg-[#243b70] text-white shadow-md'
+                  : 'bg-[#eef2f7] text-[#334155] active:bg-[#e2e8f0]'
               }`}
             >
-              <ClipboardList className="w-4 h-4 shrink-0" />
+              <ClipboardList className="w-5 h-5 shrink-0" strokeWidth={2.2} />
               <span>Theo dõi</span>
               {unreturnedCount > 0 && (
                 <span
-                  className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  className={`inline-flex items-center justify-center min-w-[24px] h-[24px] px-2 rounded-full text-[12.5px] font-extrabold tabular-nums ${
                     activeTab === 'tracking'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[#e2e8f0] text-[#334155]'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-[#dbe4f3] text-[#1e3a8a]'
                   }`}
                 >
                   {unreturnedCount}
@@ -1589,7 +1576,7 @@ export default function App() {
         title="Về trang bắt đầu"
         className={`md:hidden fixed right-4 z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
           activeModule === 'orders'
-            ? 'bottom-[calc(78px+env(safe-area-inset-bottom))]'
+            ? 'bottom-[calc(86px+env(safe-area-inset-bottom))]'
             : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'
         }`}
       >
