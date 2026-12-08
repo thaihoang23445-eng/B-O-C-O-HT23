@@ -1,9 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Check,
   CheckCircle2,
-  Copy,
   FileSpreadsheet,
   Loader2,
   Upload,
@@ -18,14 +15,12 @@ import {
   parseVNDInput,
 } from '../services/sheetsApi';
 import {
-  APPS_SCRIPT_REPLACE_SHEET_SNIPPET,
   parseSpreadsheetFile,
   type ParsedSpreadsheetResult,
 } from '../services/sheetImportApi';
 import {
   appendImportedOrdersToSheet,
   extractOrdersFromRawRows,
-  replaceOrderRawDataSheet,
   type ImportedOrderDraft,
 } from '../services/orderImportApi';
 
@@ -57,8 +52,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressText, setProgressText] = useState('');
-  const [scriptNeededError, setScriptNeededError] = useState<string | null>(null);
-  const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   const [liveOrders, setLiveOrders] = useState<OrderRecord[] | null>(null);
 
@@ -81,7 +74,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
     setLiveOrders(null);
     setProgressPct(0);
     setProgressText('');
-    setScriptNeededError(null);
   };
 
   const handleClose = () => {
@@ -96,7 +88,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
     if (!file) return;
 
     setIsParsing(true);
-    setScriptNeededError(null);
     setProgressPct(0);
     setProgressText('');
 
@@ -131,48 +122,22 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   };
 
   const handleConfirmImport = async () => {
-    if (!parsedSheet || isSubmitting) return;
+    if (!parsedSheet || selectedDrafts.length === 0 || isSubmitting) return;
     setIsSubmitting(true);
-    setScriptNeededError(null);
-    setProgressPct(5);
-    setProgressText('Bước 1/2: Đang xóa dữ liệu cũ và chép vào sheet "Dữ liệu"...');
+    setProgressPct(8);
+    setProgressText(`Đang nhập ${selectedDrafts.length} đơn vào sheet "ĐẶT HÀNG"...`);
 
     try {
-      // Step 1: Clear & paste attached file into sheet "Dữ liệu" in THEO DÕI ĐẶT HÀNG
-      const rawRes = await replaceOrderRawDataSheet(parsedSheet.rows, (pct, text) => {
-        setProgressPct(pct);
-        setProgressText(text);
-      });
-
-      if (!rawRes.synced) {
-        if (rawRes.unsupported) {
-          setScriptNeededError(
-            rawRes.error ||
-              'Apps Script của trang tính THEO DÕI ĐẶT HÀNG cần bổ sung đoạn mã xử lý "replace_sheet".'
-          );
-          return;
+      const refOrders = liveOrders ?? existingOrders;
+      const maxStt = refOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
+      const syncRes = await appendImportedOrdersToSheet(
+        selectedDrafts,
+        maxStt + 1,
+        (pct, text) => {
+          setProgressPct(pct);
+          setProgressText(text);
         }
-        onError(rawRes.error || 'Không thể chép dữ liệu vào sheet "Dữ liệu".');
-        return;
-      }
-
-      // Step 2: Sync all selected orders into sheet "ĐẶT HÀNG" (insert new / update existing)
-      let insertedCount = 0;
-      let updatedCount = 0;
-      if (selectedDrafts.length > 0) {
-        const refOrders = liveOrders ?? existingOrders;
-        const maxStt = refOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
-        const syncRes = await appendImportedOrdersToSheet(
-          selectedDrafts,
-          maxStt + 1,
-          (pct, text) => {
-            setProgressPct(pct);
-            setProgressText(text);
-          }
-        );
-        insertedCount = syncRes.insertedCount;
-        updatedCount = syncRes.updatedCount;
-      }
+      );
 
       setProgressPct(100);
       setProgressText('Đang tải lại bảng theo dõi chi tiết...');
@@ -180,14 +145,15 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
 
       resetState();
       onClose();
-      const parts: string[] = [`đã chép ${rawRes.rowsWritten} dòng vào sheet "Dữ liệu"`];
-      if (insertedCount > 0) parts.push(`thêm mới ${insertedCount} đơn vào sheet "ĐẶT HÀNG"`);
-      if (updatedCount > 0) parts.push(`cập nhật ${updatedCount} đơn trong sheet "ĐẶT HÀNG"`);
-      if (insertedCount === 0 && updatedCount === 0) {
-        parts.push('chưa có đơn nào được chọn để nhập sang sheet "ĐẶT HÀNG"');
+      const parts: string[] = [];
+      if (syncRes.insertedCount > 0) {
+        parts.push(`đã thêm mới ${syncRes.insertedCount} đơn vào sheet "ĐẶT HÀNG"`);
       }
-      const msg = parts.join(' & ');
-      onSuccess(msg.charAt(0).toUpperCase() + msg.slice(1) + '.');
+      if (syncRes.updatedCount > 0) {
+        parts.push(`đã cập nhật ${syncRes.updatedCount} đơn trong sheet "ĐẶT HÀNG"`);
+      }
+      const msg = parts.join(' & ') || 'Đã đồng bộ dữ liệu thành công';
+      onSuccess(msg.charAt(0).toUpperCase() + msg.slice(1) + ' và cập nhật bảng theo dõi.');
     } catch (err) {
       const msg =
         err instanceof Error
@@ -196,16 +162,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
       onError(msg);
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleCopySnippet = async () => {
-    try {
-      await navigator.clipboard.writeText(APPS_SCRIPT_REPLACE_SHEET_SNIPPET);
-      setCopiedSnippet(true);
-      window.setTimeout(() => setCopiedSnippet(false), 2200);
-    } catch {
-      onError('Không thể tự động sao chép. Vui lòng bôi đen đoạn mã và copy thủ công.');
     }
   };
 
@@ -228,7 +184,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                 Nhập dữ liệu đặt hàng từ file
               </h2>
               <p className="text-[12px] md:text-[13px] text-[#64748b] truncate">
-                Xóa cũ & chép vào sheet <strong>Dữ liệu</strong> → Tự động nhập đơn mới vào bảng theo dõi & sheet{' '}
+                Đọc file Excel/CSV → Tự động gộp mã hàng & nhập thẳng vào bảng theo dõi và sheet{' '}
                 <strong>ĐẶT HÀNG</strong>
               </p>
             </div>
@@ -289,19 +245,9 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
           {/* Parsed Summary + Mapped Orders Table */}
           {parsedSheet && (
             <>
-              <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[#92400e]">
-                <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
-                <span>
-                  Khi bấm xác nhận: toàn bộ dữ liệu cũ trong sheet <strong>"Dữ liệu"</strong> sẽ được{' '}
-                  <strong>xóa sạch và chép mới</strong> từ file đính kèm, sau đó tự động thêm{' '}
-                  <strong>{selectedDrafts.length} đơn được chọn</strong> vào bảng theo dõi & sheet{' '}
-                  <strong>"ĐẶT HÀNG"</strong> (giữ nguyên các đơn đã có).
-                </span>
-              </div>
-
               {drafts.length === 0 ? (
                 <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 text-center text-[13px] text-[#475569]">
-                  File đã đọc thành công ({parsedSheet.rowCount} dòng) nhưng chưa nhận diện được dòng đơn hàng mới nào để tự nhập vào sheet <strong>ĐẶT HÀNG</strong>. Bạn vẫn có thể bấm nút bên dưới để chép file vào sheet <strong>Dữ liệu</strong>.
+                  File đã đọc thành công ({parsedSheet.rowCount} dòng) nhưng chưa nhận diện được dòng đơn hàng nào để nhập vào sheet <strong>ĐẶT HÀNG</strong>. Vui lòng kiểm tra lại đúng file Bảng kê đặt hàng.
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -496,43 +442,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
             </div>
           )}
 
-          {/* Apps Script Update Guide if THEO DÕI ĐẶT HÀNG script lacks replace_sheet */}
-          {scriptNeededError && (
-            <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] p-3.5 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="text-[12.5px] text-[#9f1239]">
-                  <p className="font-extrabold">
-                    Cần bổ sung lệnh "replace_sheet" vào Apps Script của trang tính THEO DÕI ĐẶT HÀNG (1 lần duy nhất)
-                  </p>
-                  <p className="mt-0.5 text-[12px]">
-                    Mở Google Sheet <strong>THEO DÕI ĐẶT HÀNG</strong> → <strong>Tiện ích mở rộng</strong> →{' '}
-                    <strong>Apps Script</strong>, dán đoạn mã dưới vào trong hàm <code>doPost(e)</code> (ngay trước dòng{' '}
-                    <code>if (action === 'delete')</code>), rồi bấm <strong>Triển khai → Quản lý triển khai → Chỉnh sửa → Phiên bản mới</strong>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySnippet()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {copiedSnippet ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Đã copy</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy mã</span>
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="rounded-lg bg-[#0f172a] text-[#e2e8f0] p-3 text-[11px] leading-relaxed overflow-x-auto max-h-48">
-                <code>{APPS_SCRIPT_REPLACE_SHEET_SNIPPET}</code>
-              </pre>
-            </div>
-          )}
         </div>
 
         {/* Footer */}
@@ -547,7 +456,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={!parsedSheet || isSubmitting}
+            disabled={!parsedSheet || selectedDrafts.length === 0 || isSubmitting}
             onClick={() => void handleConfirmImport()}
             className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-50 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
           >
@@ -561,8 +470,8 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                 <Upload className="w-4 h-4" />
                 <span>
                   {selectedDrafts.length > 0
-                    ? `Chép vào Dữ liệu & Nhập ${selectedDrafts.length} đơn`
-                    : 'Chép vào sheet Dữ liệu'}
+                    ? `Nhập ${selectedDrafts.length} đơn vào ĐẶT HÀNG`
+                    : 'Chưa chọn đơn nào'}
                 </span>
               </>
             )}

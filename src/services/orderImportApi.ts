@@ -1,16 +1,12 @@
 import type { OrderFormValues, OrderRecord } from '../types/order';
 import {
-  APPS_SCRIPT_URL,
   getTodayVN,
   parseSheetDate,
   parseVNDInput,
   saveOrderToSheet,
-  toSheetDateValue,
   updateOrderInSheet,
 } from './sheetsApi';
-import type { CellPrimitive, ReplaceSheetResult } from './sheetImportApi';
-
-export const SHEET_ORDER_RAW_DATA = 'Dữ liệu';
+import type { CellPrimitive } from './sheetImportApi';
 
 export interface ImportedOrderDraft {
   tempId: string;
@@ -438,141 +434,8 @@ function parseFlatOrderTable(
   return result;
 }
 
-const CHUNK_ROW_SIZE = 1000;
-
 /**
- * Converts date strings ("YYYY-MM-DD" or "DD/MM/YYYY") inside raw rows into
- * Vietnamese "DD/MM/YYYY" format so sheet "Dữ liệu" (vi_VN locale) stores native dates
- * matching existing rows without backwards yyyy-mm-dd display.
- */
-function normalizeRawCellForOrderSheet(cell: CellPrimitive): CellPrimitive {
-  if (typeof cell !== 'string') return cell;
-  const trimmed = cell.trim();
-  if (!trimmed) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(trimmed)) {
-    const formatted = toSheetDateValue(trimmed);
-    if (formatted) return formatted;
-  }
-  return cell;
-}
-
-/**
- * Clears all old data in sheet "Dữ liệu" of THEO DÕI ĐẶT HÀNG and pastes the attached file rows.
- */
-export async function replaceOrderRawDataSheet(
-  rows: CellPrimitive[][],
-  onProgress?: (percent: number, text: string) => void
-): Promise<ReplaceSheetResult> {
-  if (!rows.length) {
-    return { synced: false, rowsWritten: 0, error: 'File đính kèm không có dữ liệu.' };
-  }
-
-  const normalizedRows = rows.map((row) => row.map(normalizeRawCellForOrderSheet));
-  const totalRows = normalizedRows.length;
-  const totalChunks = Math.ceil(totalRows / CHUNK_ROW_SIZE);
-  let totalWritten = 0;
-
-  for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
-    const startOffset = chunkIdx * CHUNK_ROW_SIZE;
-    const chunkRows = normalizedRows.slice(startOffset, startOffset + CHUNK_ROW_SIZE);
-    const clearFirst = chunkIdx === 0;
-    const startRow = startOffset + 1;
-
-    onProgress?.(
-      Math.round(10 + (chunkIdx / totalChunks) * 45),
-      clearFirst
-        ? `Bước 1/2: Đang xóa dữ liệu cũ & chép ${chunkRows.length}/${totalRows} dòng vào sheet "Dữ liệu"...`
-        : `Bước 1/2: Đang chép tiếp ${startOffset + chunkRows.length}/${totalRows} dòng vào sheet "Dữ liệu"...`
-    );
-
-    let res: Response;
-    try {
-      res = await fetch(APPS_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        redirect: 'follow',
-        body: JSON.stringify({
-          action: 'replace_sheet',
-          sheet: SHEET_ORDER_RAW_DATA,
-          clearFirst,
-          startRow,
-          rows: chunkRows,
-        }),
-      });
-    } catch {
-      return {
-        synced: false,
-        rowsWritten: totalWritten,
-        error: 'Không thể kết nối Google Sheets THEO DÕI ĐẶT HÀNG. Vui lòng kiểm tra mạng.',
-      };
-    }
-
-    if (!res.ok) {
-      return {
-        synced: false,
-        rowsWritten: totalWritten,
-        error: `Google Sheets trả về lỗi HTTP ${res.status}.`,
-      };
-    }
-
-    const text = await res.text();
-    if (!text || text.trim().startsWith('<!') || text.trim().startsWith('<html')) {
-      return {
-        synced: false,
-        rowsWritten: totalWritten,
-        unsupported: true,
-        error: 'Apps Script của trang tính THEO DÕI ĐẶT HÀNG chưa có lệnh replace_sheet.',
-      };
-    }
-
-    let json: Record<string, unknown> = {};
-    try {
-      json = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      return {
-        synced: false,
-        rowsWritten: totalWritten,
-        unsupported: true,
-        error: 'Phản hồi từ Apps Script không đúng định dạng JSON.',
-      };
-    }
-
-    if (typeof json.error === 'string' && json.error) {
-      const errLower = json.error.toLowerCase();
-      if (
-        errLower.includes('appendrow') ||
-        errLower.includes('rowcontents') ||
-        errLower.includes('replace_sheet')
-      ) {
-        return {
-          synced: false,
-          rowsWritten: totalWritten,
-          unsupported: true,
-          error:
-            'Apps Script của trang tính THEO DÕI ĐẶT HÀNG chưa có đoạn lệnh xử lý "replace_sheet". Hãy dán đoạn mã bên dưới vào hàm doPost(e) và triển khai phiên bản mới.',
-        };
-      }
-      return { synced: false, rowsWritten: totalWritten, error: json.error };
-    }
-
-    if (json.replaced !== true) {
-      return {
-        synced: false,
-        rowsWritten: totalWritten,
-        unsupported: true,
-        error:
-          'Apps Script của trang tính THEO DÕI ĐẶT HÀNG chưa hỗ trợ lệnh "replace_sheet" để xóa dữ liệu cũ trước khi chép.',
-      };
-    }
-
-    totalWritten += chunkRows.length;
-  }
-
-  return { synced: true, rowsWritten: totalWritten };
-}
-
-/**
- * Syncs all selected imported orders to sheet "ĐẶT HÀNG" in THEO DÕI ĐẶT HÀNG:
+ * Syncs all selected imported orders directly to sheet "ĐẶT HÀNG" in THEO DÕI ĐẶT HÀNG:
  * - New orders are appended via saveOrderToSheet.
  * - Selected existing orders are updated in place via updateOrderInSheet (preserving status columns).
  */
@@ -587,11 +450,12 @@ export async function appendImportedOrdersToSheet(
 
   for (let i = 0; i < drafts.length; i++) {
     const d = drafts[i];
+    const pct = Math.round(10 + ((i + 1) / Math.max(1, drafts.length)) * 85);
 
     if (d.existingOrder) {
       onProgress?.(
-        Math.round(60 + ((i + 1) / Math.max(1, drafts.length)) * 38),
-        `Bước 2/2: Đang cập nhật đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) trong sheet "ĐẶT HÀNG"...`
+        pct,
+        `Đang cập nhật đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) trong sheet "ĐẶT HÀNG"...`
       );
       const updatedRecord: OrderRecord = {
         ...d.existingOrder,
@@ -608,7 +472,6 @@ export async function appendImportedOrdersToSheet(
       };
       const res = await updateOrderInSheet(updatedRecord, d.existingOrder);
       if (!res.synced) {
-        // Fallback: if update isn't supported, append as new row so user data is never lost
         const form: OrderFormValues = {
           ngayLap: updatedRecord.ngayLap,
           nhanVien: updatedRecord.nhanVien,
@@ -644,8 +507,8 @@ export async function appendImportedOrdersToSheet(
     };
 
     onProgress?.(
-      Math.round(60 + ((i + 1) / Math.max(1, drafts.length)) * 38),
-      `Bước 2/2: Đang nhập đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) vào sheet "ĐẶT HÀNG"...`
+      pct,
+      `Đang nhập đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) vào sheet "ĐẶT HÀNG"...`
     );
 
     await saveOrderToSheet(form, nextStt);
