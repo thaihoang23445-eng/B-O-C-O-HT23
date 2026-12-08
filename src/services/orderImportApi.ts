@@ -5,6 +5,8 @@ import {
   parseSheetDate,
   parseVNDInput,
   saveOrderToSheet,
+  toSheetDateValue,
+  updateOrderInSheet,
 } from './sheetsApi';
 import type { CellPrimitive, ReplaceSheetResult } from './sheetImportApi';
 
@@ -25,6 +27,7 @@ export interface ImportedOrderDraft {
   ngayHen: string;
   ghiChu: string;
   isDuplicate: boolean;
+  existingOrder?: OrderRecord;
   selected: boolean;
 }
 
@@ -69,6 +72,59 @@ function isTakeFromCounter(hangQuayVal: string, moTaSp: string, ghiChu: string):
 }
 
 /**
+ * Extracts YYYY-MM-DD directly from Huy Thanh order codes like "PDH261207-44504" -> "2026-12-07".
+ */
+function extractDateFromOrderCode(maDon: string): string {
+  const m = maDon.trim().match(/(\d{2})(\d{2})(\d{2})-/);
+  if (!m) return '';
+  const yy = Number(m[1]);
+  const mm = Number(m[2]);
+  const dd = Number(m[3]);
+  if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+    return `20${String(yy).padStart(2, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  }
+  return '';
+}
+
+/**
+ * Prevents DD/MM vs MM/DD inversion by cross-checking parsed date against PDHyyMMdd order code
+ * and ensuring ngayHen is not accidentally swapped before ngayLap.
+ */
+function sanitizeOrderDates(
+  rawNgayLap: string,
+  rawNgayHen: string,
+  maDon: string
+): { ngayLap: string; ngayHen: string } {
+  const codeDate = extractDateFromOrderCode(maDon);
+  let ngayLap = rawNgayLap || codeDate || getTodayVN();
+  let ngayHen = rawNgayHen;
+
+  // If rawNgayLap has month & day swapped relative to PDHyyMMdd (e.g. 2026-07-12 vs 2026-12-07), fix it!
+  if (codeDate && rawNgayLap) {
+    const [cy, cm, cd] = codeDate.split('-');
+    const [ry, rm, rd] = rawNgayLap.split('-');
+    if (cy === ry && cm === rd && cd === rm) {
+      ngayLap = codeDate;
+    }
+  }
+
+  // If ngayHen ended up earlier than ngayLap due to swapped MM/DD, check if swapping fixes it
+  if (ngayHen && ngayLap && ngayHen < ngayLap) {
+    const [hy, hm, hd] = ngayHen.split('-');
+    const hmNum = Number(hm);
+    const hdNum = Number(hd);
+    if (hdNum >= 1 && hdNum <= 12 && hmNum >= 1 && hmNum <= 31) {
+      const swapped = `${hy}-${hd}-${hm}`;
+      if (swapped >= ngayLap) {
+        ngayHen = swapped;
+      }
+    }
+  }
+
+  return { ngayLap, ngayHen };
+}
+
+/**
  * Extracts grouped order drafts from a Huy Thanh "BẢNG KÊ ĐẶT HÀNG" spreadsheet
  * (or a standard tabular order file) and flags orders that already exist in ĐẶT HÀNG.
  */
@@ -76,18 +132,24 @@ export function extractOrdersFromRawRows(
   rows: CellPrimitive[][],
   existingOrders: OrderRecord[]
 ): ImportedOrderDraft[] {
-  const existingMaDonSet = new Set(
-    existingOrders.map((o) => normalizeKey(o.maDon)).filter(Boolean)
-  );
+  const existingByMaDon = new Map<string, OrderRecord>();
+  for (const o of existingOrders) {
+    const k = normalizeKey(o.maDon);
+    if (k && !existingByMaDon.has(k)) {
+      existingByMaDon.set(k, o);
+    }
+  }
 
-  // Detect Huy Thanh "BẢNG KÊ ĐẶT HÀNG" header row (contains "Mã phiếu" or "Mã HH")
+  // Detect Huy Thanh "BẢNG KÊ ĐẶT HÀNG" header row (supports both single-row & 2-row merged Excel headers)
   let bangKeHeaderIdx = -1;
   for (let r = 0; r < Math.min(rows.length, 15); r++) {
     const row = rows[r] || [];
+    const nextRow = rows[r + 1] || [];
     const joined = row.map((c) => normalizeKey(toCleanText(c))).join(' | ');
+    const combined = `${joined} | ${nextRow.map((c) => normalizeKey(toCleanText(c))).join(' | ')}`;
     if (
       joined.includes('mã phiếu') &&
-      (joined.includes('tên khách hàng') || joined.includes('mã hh') || joined.includes('ngày gd'))
+      (combined.includes('tên khách hàng') || combined.includes('mã hh') || combined.includes('ngày gd'))
     ) {
       bangKeHeaderIdx = r;
       break;
@@ -95,7 +157,7 @@ export function extractOrdersFromRawRows(
   }
 
   if (bangKeHeaderIdx >= 0) {
-    return parseBangKeDatHang(rows, bangKeHeaderIdx, existingMaDonSet);
+    return parseBangKeDatHang(rows, bangKeHeaderIdx, existingByMaDon);
   }
 
   // Fallback: standard flat table with columns like "Mã đơn", "Khách hàng", "Mã hàng"...
@@ -110,7 +172,7 @@ export function extractOrdersFromRawRows(
   }
 
   if (flatHeaderIdx >= 0) {
-    return parseFlatOrderTable(rows, flatHeaderIdx, existingMaDonSet);
+    return parseFlatOrderTable(rows, flatHeaderIdx, existingByMaDon);
   }
 
   return [];
@@ -119,13 +181,14 @@ export function extractOrdersFromRawRows(
 function parseBangKeDatHang(
   rows: CellPrimitive[][],
   headerIdx: number,
-  existingMaDonSet: Set<string>
+  existingByMaDon: Map<string, OrderRecord>
 ): ImportedOrderDraft[] {
   const headerRow = rows[headerIdx] || [];
   const prevRow = headerIdx > 0 ? rows[headerIdx - 1] || [] : [];
+  const nextRow = headerIdx + 1 < rows.length ? rows[headerIdx + 1] || [] : [];
 
   const findCol = (keywords: string[], fallback: number): number => {
-    for (const src of [headerRow, prevRow]) {
+    for (const src of [headerRow, prevRow, nextRow]) {
       for (let c = 0; c < src.length; c++) {
         const txt = normalizeKey(toCleanText(src[c]));
         if (!txt) continue;
@@ -138,8 +201,6 @@ function parseBangKeDatHang(
   };
 
   // Verified against live HT23 "BẢNG KÊ ĐẶT HÀNG" sheet (R4/R5 headers + R6..R9 data):
-  // Note: R5 merged cells shift cols >= 14 by 1 relative to data rows, so we anchor on verified data indices
-  // while checking exact positions for cols 0..13 and col 26..28.
   const colStt = findCol(['stt'], 0);
   const colNgayGd = findCol(['ngày gd', 'ngày lập'], 1);
   const colMaPhieu = findCol(['mã phiếu', 'mã đơn'], 2);
@@ -161,7 +222,10 @@ function parseBangKeDatHang(
   // Inspect first valid data row to dynamically verify shifted column positions
   const firstDataRow = rows.slice(headerIdx + 1).find((r) => {
     const code = toCleanText(r?.[colMaPhieu]);
-    return Boolean(code) && !/^(cộng|tổng)/i.test(toCleanText(r?.[colNgayGd]));
+    if (!code) return false;
+    const lower = normalizeKey(code);
+    if (lower.includes('mã phiếu') || lower.includes('mã đơn')) return false;
+    return !/^(cộng|tổng)/i.test(toCleanText(r?.[colNgayGd]));
   });
 
   if (firstDataRow) {
@@ -173,7 +237,6 @@ function parseBangKeDatHang(
       colTongDuTinh = 16;
       colTienCoc = 17;
     }
-    // Find actual "Tên nhân viên" header position from prevRow/headerRow
     const foundStaffCol = findCol(['tên nhân viên'], -1);
     if (foundStaffCol >= 0) colTenNv = foundStaffCol;
     const found1OfficeCol = findCol(['mã nv 1office'], -1);
@@ -207,8 +270,14 @@ function parseBangKeDatHang(
     const khachHang = toCleanText(row[colKhachHang]);
     const maHh = toCleanText(row[colMaHh]);
 
-    // Stop or skip summary / signature rows ("Cộng", "Người lập", empty)
-    if (/^(cộng|tổng\s*cộng|người\s*lập)/i.test(ngayText) || /^(cộng|tổng\s*cộng|người\s*lập)/i.test(sttText)) {
+    // Skip duplicate subheader row (if merged header spanned R4 & R5), summary, or signature rows
+    const maDonLower = normalizeKey(maDon);
+    if (
+      maDonLower === 'mã phiếu' ||
+      maDonLower === 'mã đơn' ||
+      /^(cộng|tổng\s*cộng|người\s*lập)/i.test(ngayText) ||
+      /^(cộng|tổng\s*cộng|người\s*lập)/i.test(sttText)
+    ) {
       continue;
     }
     if (!maDon && !khachHang && !maHh) continue;
@@ -220,7 +289,7 @@ function parseBangKeDatHang(
     if (!acc) {
       acc = {
         maDon,
-        ngayLap: parseSheetDate(row[colNgayGd]) || getTodayVN(),
+        ngayLap: parseSheetDate(row[colNgayGd]),
         nhanVien: '',
         khachHang,
         maHangList: [],
@@ -282,12 +351,14 @@ function parseBangKeDatHang(
       tongTien = acc.tongDuTinh || acc.tienCoc || 0;
     }
 
-    const isDuplicate = Boolean(acc.maDon && existingMaDonSet.has(normalizeKey(acc.maDon)));
+    const existingOrder = acc.maDon ? existingByMaDon.get(normalizeKey(acc.maDon)) : undefined;
+    const isDuplicate = Boolean(existingOrder);
+    const { ngayLap, ngayHen } = sanitizeOrderDates(acc.ngayLap, acc.ngayHen, acc.maDon);
 
     return {
       tempId: `imp-${idx}-${acc.maDon || acc.khachHang}`,
-      ngayLap: acc.ngayLap || getTodayVN(),
-      nhanVien: acc.nhanVien,
+      ngayLap,
+      nhanVien: acc.nhanVien || existingOrder?.nhanVien || '',
       khachHang: acc.khachHang,
       maDon: acc.maDon,
       loaiDon: acc.isLayQuay ? 'Lấy quầy' : 'Đặt mới',
@@ -296,9 +367,10 @@ function parseBangKeDatHang(
       tongTien: Math.round(tongTien),
       tongDuTinhRaw: Math.round(acc.tongDuTinh),
       tienCocRaw: Math.round(acc.tienCoc),
-      ngayHen: acc.ngayHen,
+      ngayHen,
       ghiChu: acc.ghiChuParts.join('; '),
       isDuplicate,
+      existingOrder,
       selected: !isDuplicate,
     };
   });
@@ -307,7 +379,7 @@ function parseBangKeDatHang(
 function parseFlatOrderTable(
   rows: CellPrimitive[][],
   headerIdx: number,
-  existingMaDonSet: Set<string>
+  existingByMaDon: Map<string, OrderRecord>
 ): ImportedOrderDraft[] {
   const header = rows[headerIdx] || [];
   const findCol = (keywords: string[]): number =>
@@ -336,12 +408,18 @@ function parseFlatOrderTable(
     if (!khachHang && !maDon && !maHang) continue;
 
     const tongTien = cTongTien >= 0 ? Math.round(toNumeric(row[cTongTien])) : 0;
-    const isDuplicate = Boolean(maDon && existingMaDonSet.has(normalizeKey(maDon)));
+    const existingOrder = maDon ? existingByMaDon.get(normalizeKey(maDon)) : undefined;
+    const isDuplicate = Boolean(existingOrder);
+    const { ngayLap, ngayHen } = sanitizeOrderDates(
+      cNgay >= 0 ? parseSheetDate(row[cNgay]) : '',
+      cNgayHen >= 0 ? parseSheetDate(row[cNgayHen]) : '',
+      maDon
+    );
 
     result.push({
       tempId: `flat-${r}-${maDon || khachHang}`,
-      ngayLap: cNgay >= 0 ? parseSheetDate(row[cNgay]) || getTodayVN() : getTodayVN(),
-      nhanVien: cNv >= 0 ? toCleanText(row[cNv]) : '',
+      ngayLap,
+      nhanVien: (cNv >= 0 ? toCleanText(row[cNv]) : '') || existingOrder?.nhanVien || '',
       khachHang,
       maDon,
       loaiDon: cLoai >= 0 && toCleanText(row[cLoai]) ? toCleanText(row[cLoai]) : 'Đặt mới',
@@ -350,9 +428,10 @@ function parseFlatOrderTable(
       tongTien,
       tongDuTinhRaw: tongTien,
       tienCocRaw: 0,
-      ngayHen: cNgayHen >= 0 ? parseSheetDate(row[cNgayHen]) : '',
+      ngayHen,
       ghiChu: cGhiChu >= 0 ? toCleanText(row[cGhiChu]) : '',
       isDuplicate,
+      existingOrder,
       selected: !isDuplicate,
     });
   }
@@ -360,6 +439,22 @@ function parseFlatOrderTable(
 }
 
 const CHUNK_ROW_SIZE = 1000;
+
+/**
+ * Converts pure date strings ("YYYY-MM-DD" or "DD/MM/YYYY") inside raw rows into
+ * locale-safe Google Sheets `=DATE(y,m,d)` formulas so sheet "Dữ liệu" displays
+ * dates in Vietnamese dd/MM/yyyy format (never backwards yyyy-mm-dd or swapped MM/DD).
+ */
+function normalizeRawCellForOrderSheet(cell: CellPrimitive): CellPrimitive {
+  if (typeof cell !== 'string') return cell;
+  const trimmed = cell.trim();
+  if (!trimmed) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(trimmed)) {
+    const formula = toSheetDateValue(trimmed);
+    if (formula) return formula;
+  }
+  return cell;
+}
 
 /**
  * Clears all old data in sheet "Dữ liệu" of THEO DÕI ĐẶT HÀNG and pastes the attached file rows.
@@ -372,13 +467,14 @@ export async function replaceOrderRawDataSheet(
     return { synced: false, rowsWritten: 0, error: 'File đính kèm không có dữ liệu.' };
   }
 
-  const totalRows = rows.length;
+  const normalizedRows = rows.map((row) => row.map(normalizeRawCellForOrderSheet));
+  const totalRows = normalizedRows.length;
   const totalChunks = Math.ceil(totalRows / CHUNK_ROW_SIZE);
   let totalWritten = 0;
 
   for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
     const startOffset = chunkIdx * CHUNK_ROW_SIZE;
-    const chunkRows = rows.slice(startOffset, startOffset + CHUNK_ROW_SIZE);
+    const chunkRows = normalizedRows.slice(startOffset, startOffset + CHUNK_ROW_SIZE);
     const clearFirst = chunkIdx === 0;
     const startRow = startOffset + 1;
 
@@ -476,16 +572,64 @@ export async function replaceOrderRawDataSheet(
 }
 
 /**
- * Appends all selected imported orders to sheet "ĐẶT HÀNG" in THEO DÕI ĐẶT HÀNG.
+ * Syncs all selected imported orders to sheet "ĐẶT HÀNG" in THEO DÕI ĐẶT HÀNG:
+ * - New orders are appended via saveOrderToSheet.
+ * - Selected existing orders are updated in place via updateOrderInSheet (preserving status columns).
  */
 export async function appendImportedOrdersToSheet(
   drafts: ImportedOrderDraft[],
   startStt: number,
   onProgress?: (percent: number, text: string) => void
-): Promise<{ insertedCount: number }> {
+): Promise<{ insertedCount: number; updatedCount: number }> {
   let insertedCount = 0;
+  let updatedCount = 0;
+  let nextStt = startStt;
+
   for (let i = 0; i < drafts.length; i++) {
     const d = drafts[i];
+
+    if (d.existingOrder) {
+      onProgress?.(
+        Math.round(60 + ((i + 1) / Math.max(1, drafts.length)) * 38),
+        `Bước 2/2: Đang cập nhật đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) trong sheet "ĐẶT HÀNG"...`
+      );
+      const updatedRecord: OrderRecord = {
+        ...d.existingOrder,
+        ngayLap: d.ngayLap || d.existingOrder.ngayLap || getTodayVN(),
+        nhanVien: d.nhanVien.trim() || d.existingOrder.nhanVien,
+        khachHang: d.khachHang.trim() || d.existingOrder.khachHang,
+        maDon: d.maDon.trim() || d.existingOrder.maDon,
+        loaiDon: d.loaiDon || d.existingOrder.loaiDon || 'Đặt mới',
+        maHang: d.maHang.trim() || d.existingOrder.maHang,
+        soLuong: Math.max(1, Math.round(Number(d.soLuong) || 1)),
+        tongTien: Math.round(Number(d.tongTien) || 0),
+        ngayHen: d.ngayHen || d.existingOrder.ngayHen || '',
+        ghiChu: d.ghiChu.trim() || d.existingOrder.ghiChu,
+      };
+      const res = await updateOrderInSheet(updatedRecord, d.existingOrder);
+      if (!res.synced) {
+        // Fallback: if update isn't supported, append as new row so user data is never lost
+        const form: OrderFormValues = {
+          ngayLap: updatedRecord.ngayLap,
+          nhanVien: updatedRecord.nhanVien,
+          khachHang: updatedRecord.khachHang,
+          maDon: updatedRecord.maDon,
+          loaiDon: updatedRecord.loaiDon,
+          maHang: updatedRecord.maHang,
+          soLuong: updatedRecord.soLuong,
+          tongTien: String(updatedRecord.tongTien),
+          ngayHen: updatedRecord.ngayHen,
+          ghiChu: updatedRecord.ghiChu,
+        };
+        await saveOrderToSheet(form, nextStt);
+        nextStt += 1;
+        insertedCount += 1;
+      } else {
+        updatedCount += 1;
+      }
+      continue;
+    }
+
     const form: OrderFormValues = {
       ngayLap: d.ngayLap || getTodayVN(),
       nhanVien: d.nhanVien.trim(),
@@ -504,8 +648,10 @@ export async function appendImportedOrdersToSheet(
       `Bước 2/2: Đang nhập đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) vào sheet "ĐẶT HÀNG"...`
     );
 
-    await saveOrderToSheet(form, startStt + i);
+    await saveOrderToSheet(form, nextStt);
+    nextStt += 1;
     insertedCount += 1;
   }
-  return { insertedCount };
+
+  return { insertedCount, updatedCount };
 }

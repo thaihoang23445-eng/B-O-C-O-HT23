@@ -118,7 +118,13 @@ export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadshee
       let value: CellPrimitive = '';
       if (cell && cell.v !== undefined && cell.v !== null) {
         if (cell.t === 'n' && typeof cell.v === 'number') {
-          const fmt = typeof cell.z === 'string' ? cell.z : '';
+          let fmt = '';
+          if (typeof cell.z === 'string') {
+            fmt = cell.z;
+          } else if (typeof cell.z === 'number' && ssf && typeof ssf.get_table === 'function') {
+            const tbl = ssf.get_table() as Record<number, string>;
+            fmt = tbl?.[cell.z] || '';
+          }
           if (fmt && ssf && typeof ssf.is_date === 'function' && ssf.is_date(fmt)) {
             value = formatExcelSerialDate(cell.v, ssf.parse_date_code);
           } else {

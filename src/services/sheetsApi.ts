@@ -39,18 +39,35 @@ export function parseSheetDate(value: unknown): string {
     }
   }
 
-  // Already YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    return raw;
+  // Already YYYY-MM-DD or YYYY/MM/DD (with optional trailing time "HH:MM:SS")
+  const ymdMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[\sT].*)?$/);
+  if (ymdMatch && !raw.includes('T') && !raw.endsWith('Z')) {
+    const yyyy = ymdMatch[1];
+    const mm = ymdMatch[2].padStart(2, '0');
+    const dd = ymdMatch[3].padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
   }
 
-  // DD/MM/YYYY
-  const dmyMatch = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (with optional trailing time "HH:MM(:SS)")
+  const dmyMatch = raw.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
   if (dmyMatch) {
-    const dd = dmyMatch[1].padStart(2, '0');
-    const mm = dmyMatch[2].padStart(2, '0');
-    const yyyy = dmyMatch[3];
-    return `${yyyy}-${mm}-${dd}`;
+    let p1 = Number(dmyMatch[1]);
+    let p2 = Number(dmyMatch[2]);
+    let yyyy = dmyMatch[3];
+    if (yyyy.length === 2) {
+      yyyy = Number(yyyy) >= 70 ? `19${yyyy}` : `20${yyyy}`;
+    }
+    // Vietnamese default is DD/MM/YYYY; only flip if second part > 12 (unambiguously US MM/DD/YYYY)
+    if (p2 > 12 && p1 <= 12) {
+      const tmp = p1;
+      p1 = p2;
+      p2 = tmp;
+    }
+    if (p2 >= 1 && p2 <= 12 && p1 >= 1 && p1 <= 31) {
+      const dd = String(p1).padStart(2, '0');
+      const mm = String(p2).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
   }
 
   // ISO timestamp from Apps Script (e.g. "2026-10-07T17:00:00.000Z" in VN UTC+7 -> "2026-10-08")
@@ -61,6 +78,19 @@ export function parseSheetDate(value: unknown): string {
   }
 
   return '';
+}
+
+/**
+ * Converts a YYYY-MM-DD (or DD/MM/YYYY) date into a locale-safe Google Sheets =DATE(y,m,d) formula
+ * so Sheets NEVER swaps day/month across en_US/vi_VN locales AND preserves the column's dd/MM/yyyy
+ * display format instead of overriding it to backwards yyyy-mm-dd.
+ */
+export function toSheetDateValue(dateInput: string): string {
+  const iso = parseSheetDate(dateInput);
+  if (!iso) return '';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso;
+  return `=DATE(${Number(m[1])},${Number(m[2])},${Number(m[3])})`;
 }
 
 /**
@@ -246,7 +276,7 @@ function buildOrderMatchKey(order: OrderRecord): OrderMatchKey {
 function orderToSheetRow(order: OrderRecord): Array<string | number | boolean> {
   return [
     order.stt,
-    order.ngayLap || '',
+    toSheetDateValue(order.ngayLap),
     order.nhanVien.trim(),
     order.khachHang.trim(),
     order.maDon.trim(),
@@ -254,12 +284,12 @@ function orderToSheetRow(order: OrderRecord): Array<string | number | boolean> {
     order.maHang.trim(),
     Number(order.soLuong) || 0,
     Number(order.tongTien) || 0,
-    order.ngayHen || '',
+    toSheetDateValue(order.ngayHen),
     Boolean(order.daCoHang),
-    order.ngayNhanHang || '',
+    toSheetDateValue(order.ngayNhanHang),
     order.ghiChu.trim(),
     Boolean(order.traHang),
-    order.ngayTra || '',
+    toSheetDateValue(order.ngayTra),
   ];
 }
 
@@ -278,7 +308,7 @@ export async function saveOrderToSheet(
     sheet: SHEET_ORDERS,
     data: [
       nextStt,
-      form.ngayLap || getTodayVN(),
+      toSheetDateValue(form.ngayLap || getTodayVN()),
       form.nhanVien.trim(),
       form.khachHang.trim(),
       form.maDon.trim(),
@@ -286,7 +316,7 @@ export async function saveOrderToSheet(
       form.maHang.trim(),
       Number(form.soLuong) || 0,
       parseVNDInput(form.tongTien),
-      form.ngayHen || '',
+      toSheetDateValue(form.ngayHen || ''),
       false,
       '',
       form.ghiChu.trim(),
@@ -306,6 +336,23 @@ export async function saveOrderToSheet(
 
   if (!response.ok) {
     throw new Error(`Lưu đơn hàng thất bại (HTTP ${response.status})`);
+  }
+
+  const txt = await response.text();
+  if (txt && (txt.trim().startsWith('<!') || txt.trim().startsWith('<html'))) {
+    throw new Error('Google Apps Script trả về trang lỗi khi thêm đơn vào sheet "ĐẶT HÀNG".');
+  }
+  if (txt) {
+    try {
+      const json = JSON.parse(txt) as Record<string, unknown>;
+      if (typeof json.error === 'string' && json.error) {
+        throw new Error(`Lỗi khi ghi vào sheet "ĐẶT HÀNG": ${json.error}`);
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Lỗi khi ghi')) {
+        throw e;
+      }
+    }
   }
 }
 

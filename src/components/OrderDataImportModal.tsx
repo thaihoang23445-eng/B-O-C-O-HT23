@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import type { OrderRecord } from '../types/order';
 import { BONUS_STAFF_LIST } from '../data/bonusReportData';
-import { formatDateVN, formatVND, parseVNDInput } from '../services/sheetsApi';
+import {
+  fetchOrdersFromSheet,
+  formatDateVN,
+  formatVND,
+  parseVNDInput,
+} from '../services/sheetsApi';
 import {
   APPS_SCRIPT_REPLACE_SHEET_SNIPPET,
   parseSpreadsheetFile,
@@ -55,6 +60,8 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   const [scriptNeededError, setScriptNeededError] = useState<string | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
 
+  const [liveOrders, setLiveOrders] = useState<OrderRecord[] | null>(null);
+
   const allStaffOptions = useMemo(() => {
     const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
     return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b, 'vi'));
@@ -65,11 +72,13 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   const selectedDrafts = drafts.filter((d) => d.selected);
   const newCount = drafts.filter((d) => !d.isDuplicate).length;
   const dupCount = drafts.filter((d) => d.isDuplicate).length;
+  const allSelected = drafts.length > 0 && selectedDrafts.length === drafts.length;
 
   const resetState = () => {
     setFileName(null);
     setParsedSheet(null);
     setDrafts([]);
+    setLiveOrders(null);
     setProgressPct(0);
     setProgressText('');
     setScriptNeededError(null);
@@ -92,8 +101,13 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
     setProgressText('');
 
     try {
-      const parsed = await parseSpreadsheetFile(file);
-      const extracted = extractOrdersFromRawRows(parsed.rows, existingOrders);
+      const [parsed, freshResult] = await Promise.all([
+        parseSpreadsheetFile(file),
+        fetchOrdersFromSheet().catch(() => null),
+      ]);
+      const latestExisting = freshResult ? freshResult.orders : existingOrders;
+      setLiveOrders(latestExisting);
+      const extracted = extractOrdersFromRawRows(parsed.rows, latestExisting);
       setFileName(file.name);
       setParsedSheet(parsed);
       setDrafts(extracted);
@@ -110,6 +124,10 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
 
   const updateDraft = (tempId: string, patch: Partial<ImportedOrderDraft>) => {
     setDrafts((prev) => prev.map((d) => (d.tempId === tempId ? { ...d, ...patch } : d)));
+  };
+
+  const toggleSelectAll = (checked: boolean) => {
+    setDrafts((prev) => prev.map((d) => ({ ...d, selected: checked })));
   };
 
   const handleConfirmImport = async () => {
@@ -138,11 +156,13 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
         return;
       }
 
-      // Step 2: Auto-append selected new orders into sheet "ĐẶT HÀNG"
+      // Step 2: Sync all selected orders into sheet "ĐẶT HÀNG" (insert new / update existing)
       let insertedCount = 0;
+      let updatedCount = 0;
       if (selectedDrafts.length > 0) {
-        const maxStt = existingOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
-        const appendRes = await appendImportedOrdersToSheet(
+        const refOrders = liveOrders ?? existingOrders;
+        const maxStt = refOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
+        const syncRes = await appendImportedOrdersToSheet(
           selectedDrafts,
           maxStt + 1,
           (pct, text) => {
@@ -150,7 +170,8 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
             setProgressText(text);
           }
         );
-        insertedCount = appendRes.insertedCount;
+        insertedCount = syncRes.insertedCount;
+        updatedCount = syncRes.updatedCount;
       }
 
       setProgressPct(100);
@@ -159,11 +180,14 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
 
       resetState();
       onClose();
-      onSuccess(
-        insertedCount > 0
-          ? `Đã chép ${rawRes.rowsWritten} dòng vào sheet "Dữ liệu" và tự động thêm ${insertedCount} đơn mới vào sheet "ĐẶT HÀNG" & bảng theo dõi.`
-          : `Đã xóa cũ và chép ${rawRes.rowsWritten} dòng vào sheet "Dữ liệu" (không có đơn mới nào cần thêm vào "ĐẶT HÀNG").`
-      );
+      const parts: string[] = [`đã chép ${rawRes.rowsWritten} dòng vào sheet "Dữ liệu"`];
+      if (insertedCount > 0) parts.push(`thêm mới ${insertedCount} đơn vào sheet "ĐẶT HÀNG"`);
+      if (updatedCount > 0) parts.push(`cập nhật ${updatedCount} đơn trong sheet "ĐẶT HÀNG"`);
+      if (insertedCount === 0 && updatedCount === 0) {
+        parts.push('chưa có đơn nào được chọn để nhập sang sheet "ĐẶT HÀNG"');
+      }
+      const msg = parts.join(' & ');
+      onSuccess(msg.charAt(0).toUpperCase() + msg.slice(1) + '.');
     } catch (err) {
       const msg =
         err instanceof Error
@@ -296,23 +320,44 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-[11.5px] text-[#64748b]">
-                      Có thể chỉnh nhanh Nhân viên / Loại đơn / Tổng tiền trước khi lưu
-                    </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {dupCount > 0 && !allSelected && (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => toggleSelectAll(true)}
+                          className="rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] font-bold text-[#243b70] cursor-pointer"
+                        >
+                          Chọn tất cả ({drafts.length} đơn) để đồng bộ sang ĐẶT HÀNG
+                        </button>
+                      )}
+                      <p className="text-[11.5px] text-[#64748b]">
+                        Chỉnh nhanh Nhân viên / Loại đơn / Tổng tiền trước khi lưu
+                      </p>
+                    </div>
                   </div>
 
                   <div className="rounded-xl border border-[#e2e8f0] overflow-x-auto">
                     <table className="w-full min-w-[820px] text-left border-collapse text-[12px]">
                       <thead>
                         <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] font-bold uppercase text-[#475569]">
-                          <th className="py-2.5 px-2.5 text-center w-10">Nhập</th>
+                          <th className="py-2.5 px-2.5 text-center w-10">
+                            <input
+                              type="checkbox"
+                              checked={allSelected}
+                              disabled={isSubmitting || drafts.length === 0}
+                              onChange={(e) => toggleSelectAll(e.target.checked)}
+                              title="Chọn / bỏ chọn tất cả"
+                              className="w-4 h-4 rounded border-[#cbd5e1] text-[#243b70] cursor-pointer"
+                            />
+                          </th>
                           <th className="py-2.5 px-2.5">Mã đơn & Ngày</th>
                           <th className="py-2.5 px-2.5">Khách hàng</th>
                           <th className="py-2.5 px-2.5">Mã hàng (SL)</th>
                           <th className="py-2.5 px-2.5 w-[155px]">Nhân viên</th>
                           <th className="py-2.5 px-2.5 w-[108px]">Loại đơn</th>
                           <th className="py-2.5 px-2.5 text-right w-[130px]">Tổng tiền</th>
-                          <th className="py-2.5 px-2.5 text-center w-[95px]">Trạng thái</th>
+                          <th className="py-2.5 px-2.5 text-center w-[105px]">Trạng thái</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#eef2f6]">
@@ -407,8 +452,14 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                             </td>
                             <td className="py-2 px-2.5 align-middle text-center">
                               {d.isDuplicate ? (
-                                <span className="inline-flex items-center rounded-full bg-[#f1f5f9] px-2 py-0.5 text-[10.5px] font-bold text-[#64748b]">
-                                  Đã có
+                                <span
+                                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                                    d.selected
+                                      ? 'bg-[#dbeafe] text-[#1d4ed8]'
+                                      : 'bg-[#f1f5f9] text-[#64748b]'
+                                  }`}
+                                >
+                                  {d.selected ? 'Cập nhật' : 'Đã có'}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">
