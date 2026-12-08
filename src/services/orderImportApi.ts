@@ -441,17 +441,17 @@ function parseFlatOrderTable(
 const CHUNK_ROW_SIZE = 1000;
 
 /**
- * Converts pure date strings ("YYYY-MM-DD" or "DD/MM/YYYY") inside raw rows into
- * locale-safe Google Sheets `=DATE(y,m,d)` formulas so sheet "Dữ liệu" displays
- * dates in Vietnamese dd/MM/yyyy format (never backwards yyyy-mm-dd or swapped MM/DD).
+ * Converts date strings ("YYYY-MM-DD" or "DD/MM/YYYY") inside raw rows into
+ * Vietnamese "DD/MM/YYYY" format so sheet "Dữ liệu" (vi_VN locale) stores native dates
+ * matching existing rows without backwards yyyy-mm-dd display.
  */
 function normalizeRawCellForOrderSheet(cell: CellPrimitive): CellPrimitive {
   if (typeof cell !== 'string') return cell;
   const trimmed = cell.trim();
   if (!trimmed) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(trimmed)) {
-    const formula = toSheetDateValue(trimmed);
-    if (formula) return formula;
+    const formatted = toSheetDateValue(trimmed);
+    if (formatted) return formatted;
   }
   return cell;
 }

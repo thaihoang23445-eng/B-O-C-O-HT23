@@ -81,16 +81,16 @@ export function parseSheetDate(value: unknown): string {
 }
 
 /**
- * Converts a YYYY-MM-DD (or DD/MM/YYYY) date into a locale-safe Google Sheets =DATE(y,m,d) formula
- * so Sheets NEVER swaps day/month across en_US/vi_VN locales AND preserves the column's dd/MM/yyyy
- * display format instead of overriding it to backwards yyyy-mm-dd.
+ * Converts a YYYY-MM-DD (or DD/MM/YYYY) date into Vietnamese DD/MM/YYYY format
+ * matching the vi_VN Google Sheet THEO DÕI ĐẶT HÀNG (parses directly as a native Date
+ * and displays identically to existing rows like 07/12/2026 without formula errors).
  */
 export function toSheetDateValue(dateInput: string): string {
   const iso = parseSheetDate(dateInput);
   if (!iso) return '';
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return iso;
-  return `=DATE(${Number(m[1])},${Number(m[2])},${Number(m[3])})`;
+  return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
 /**

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v18-order-dates-sync';
+const CACHE_NAME = 'ql-don-dat-hang-v19-order-dmy-dates';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
