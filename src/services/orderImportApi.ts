@@ -3,7 +3,9 @@ import {
   getTodayVN,
   parseSheetDate,
   parseVNDInput,
+  recordOrderEnteredAt,
   saveOrderToSheet,
+  splitProductCodes,
   updateOrderInSheet,
 } from './sheetsApi';
 import type { CellPrimitive } from './sheetImportApi';
@@ -23,6 +25,8 @@ export interface ImportedOrderDraft {
   ngayHen: string;
   ghiChu: string;
   isDuplicate: boolean;
+  duplicateReason?: 'ma_don' | 'san_pham';
+  matchedProductCodes?: string[];
   existingOrder?: OrderRecord;
   selected: boolean;
 }
@@ -120,21 +124,79 @@ function sanitizeOrderDates(
   return { ngayLap, ngayHen };
 }
 
+interface ExistingOrderLookup {
+  byMaDon: Map<string, OrderRecord>;
+  all: OrderRecord[];
+}
+
+function findDuplicateMatch(
+  maDon: string,
+  khachHang: string,
+  maHangList: string[],
+  lookup: ExistingOrderLookup
+): {
+  isDuplicate: boolean;
+  duplicateReason?: 'ma_don' | 'san_pham';
+  matchedProductCodes?: string[];
+  existingOrder?: OrderRecord;
+} {
+  const maDonKey = normalizeKey(maDon);
+  if (maDonKey) {
+    const byCode = lookup.byMaDon.get(maDonKey);
+    if (byCode) {
+      const existingCodes = new Set(
+        splitProductCodes(byCode.maHang).map((c) => normalizeKey(c))
+      );
+      const matched = maHangList.filter((c) => existingCodes.has(normalizeKey(c)));
+      return {
+        isDuplicate: true,
+        duplicateReason: 'ma_don',
+        matchedProductCodes: matched.length > 0 ? matched : maHangList,
+        existingOrder: byCode,
+      };
+    }
+  }
+
+  // Also check if same customer already has any of the same product codes entered in Theo dõi
+  const khKey = normalizeKey(khachHang);
+  const cleanCodes = maHangList.map((c) => c.trim()).filter(Boolean);
+  if (khKey && cleanCodes.length > 0) {
+    for (const existing of lookup.all) {
+      if (normalizeKey(existing.khachHang) !== khKey) continue;
+      const existingCodeSet = new Set(
+        splitProductCodes(existing.maHang).map((c) => normalizeKey(c))
+      );
+      const matched = cleanCodes.filter((c) => existingCodeSet.has(normalizeKey(c)));
+      if (matched.length > 0) {
+        return {
+          isDuplicate: true,
+          duplicateReason: 'san_pham',
+          matchedProductCodes: matched,
+          existingOrder: existing,
+        };
+      }
+    }
+  }
+
+  return { isDuplicate: false };
+}
+
 /**
  * Extracts grouped order drafts from a Huy Thanh "BẢNG KÊ ĐẶT HÀNG" spreadsheet
- * (or a standard tabular order file) and flags orders that already exist in ĐẶT HÀNG.
+ * (or a standard tabular order file) and flags orders/products that already exist in ĐẶT HÀNG.
  */
 export function extractOrdersFromRawRows(
   rows: CellPrimitive[][],
   existingOrders: OrderRecord[]
 ): ImportedOrderDraft[] {
-  const existingByMaDon = new Map<string, OrderRecord>();
+  const byMaDon = new Map<string, OrderRecord>();
   for (const o of existingOrders) {
     const k = normalizeKey(o.maDon);
-    if (k && !existingByMaDon.has(k)) {
-      existingByMaDon.set(k, o);
+    if (k && !byMaDon.has(k)) {
+      byMaDon.set(k, o);
     }
   }
+  const lookup: ExistingOrderLookup = { byMaDon, all: existingOrders };
 
   // Detect Huy Thanh "BẢNG KÊ ĐẶT HÀNG" header row (supports both single-row & 2-row merged Excel headers)
   let bangKeHeaderIdx = -1;
@@ -153,7 +215,7 @@ export function extractOrdersFromRawRows(
   }
 
   if (bangKeHeaderIdx >= 0) {
-    return parseBangKeDatHang(rows, bangKeHeaderIdx, existingByMaDon);
+    return parseBangKeDatHang(rows, bangKeHeaderIdx, lookup);
   }
 
   // Fallback: standard flat table with columns like "Mã đơn", "Khách hàng", "Mã hàng"...
@@ -168,7 +230,7 @@ export function extractOrdersFromRawRows(
   }
 
   if (flatHeaderIdx >= 0) {
-    return parseFlatOrderTable(rows, flatHeaderIdx, existingByMaDon);
+    return parseFlatOrderTable(rows, flatHeaderIdx, lookup);
   }
 
   return [];
@@ -177,7 +239,7 @@ export function extractOrdersFromRawRows(
 function parseBangKeDatHang(
   rows: CellPrimitive[][],
   headerIdx: number,
-  existingByMaDon: Map<string, OrderRecord>
+  lookup: ExistingOrderLookup
 ): ImportedOrderDraft[] {
   const headerRow = rows[headerIdx] || [];
   const prevRow = headerIdx > 0 ? rows[headerIdx - 1] || [] : [];
@@ -347,14 +409,13 @@ function parseBangKeDatHang(
       tongTien = acc.tongDuTinh || acc.tienCoc || 0;
     }
 
-    const existingOrder = acc.maDon ? existingByMaDon.get(normalizeKey(acc.maDon)) : undefined;
-    const isDuplicate = Boolean(existingOrder);
+    const dupMatch = findDuplicateMatch(acc.maDon, acc.khachHang, acc.maHangList, lookup);
     const { ngayLap, ngayHen } = sanitizeOrderDates(acc.ngayLap, acc.ngayHen, acc.maDon);
 
     return {
       tempId: `imp-${idx}-${acc.maDon || acc.khachHang}`,
       ngayLap,
-      nhanVien: acc.nhanVien || existingOrder?.nhanVien || '',
+      nhanVien: acc.nhanVien || dupMatch.existingOrder?.nhanVien || '',
       khachHang: acc.khachHang,
       maDon: acc.maDon,
       loaiDon: acc.isLayQuay ? 'Lấy quầy' : 'Đặt mới',
@@ -365,9 +426,11 @@ function parseBangKeDatHang(
       tienCocRaw: Math.round(acc.tienCoc),
       ngayHen,
       ghiChu: acc.ghiChuParts.join('; '),
-      isDuplicate,
-      existingOrder,
-      selected: !isDuplicate,
+      isDuplicate: dupMatch.isDuplicate,
+      duplicateReason: dupMatch.duplicateReason,
+      matchedProductCodes: dupMatch.matchedProductCodes,
+      existingOrder: dupMatch.existingOrder,
+      selected: !dupMatch.isDuplicate,
     };
   });
 }
@@ -375,7 +438,7 @@ function parseBangKeDatHang(
 function parseFlatOrderTable(
   rows: CellPrimitive[][],
   headerIdx: number,
-  existingByMaDon: Map<string, OrderRecord>
+  lookup: ExistingOrderLookup
 ): ImportedOrderDraft[] {
   const header = rows[headerIdx] || [];
   const findCol = (keywords: string[]): number =>
@@ -404,8 +467,7 @@ function parseFlatOrderTable(
     if (!khachHang && !maDon && !maHang) continue;
 
     const tongTien = cTongTien >= 0 ? Math.round(toNumeric(row[cTongTien])) : 0;
-    const existingOrder = maDon ? existingByMaDon.get(normalizeKey(maDon)) : undefined;
-    const isDuplicate = Boolean(existingOrder);
+    const dupMatch = findDuplicateMatch(maDon, khachHang, splitProductCodes(maHang), lookup);
     const { ngayLap, ngayHen } = sanitizeOrderDates(
       cNgay >= 0 ? parseSheetDate(row[cNgay]) : '',
       cNgayHen >= 0 ? parseSheetDate(row[cNgayHen]) : '',
@@ -415,7 +477,7 @@ function parseFlatOrderTable(
     result.push({
       tempId: `flat-${r}-${maDon || khachHang}`,
       ngayLap,
-      nhanVien: (cNv >= 0 ? toCleanText(row[cNv]) : '') || existingOrder?.nhanVien || '',
+      nhanVien: (cNv >= 0 ? toCleanText(row[cNv]) : '') || dupMatch.existingOrder?.nhanVien || '',
       khachHang,
       maDon,
       loaiDon: cLoai >= 0 && toCleanText(row[cLoai]) ? toCleanText(row[cLoai]) : 'Đặt mới',
@@ -426,9 +488,11 @@ function parseFlatOrderTable(
       tienCocRaw: 0,
       ngayHen,
       ghiChu: cGhiChu >= 0 ? toCleanText(row[cGhiChu]) : '',
-      isDuplicate,
-      existingOrder,
-      selected: !isDuplicate,
+      isDuplicate: dupMatch.isDuplicate,
+      duplicateReason: dupMatch.duplicateReason,
+      matchedProductCodes: dupMatch.matchedProductCodes,
+      existingOrder: dupMatch.existingOrder,
+      selected: !dupMatch.isDuplicate,
     });
   }
   return result;
@@ -488,6 +552,13 @@ export async function appendImportedOrdersToSheet(
         nextStt += 1;
         insertedCount += 1;
       } else {
+        recordOrderEnteredAt(
+          updatedRecord.maDon,
+          updatedRecord.khachHang,
+          updatedRecord.maHang,
+          updatedRecord.ngayLap,
+          Date.now()
+        );
         updatedCount += 1;
       }
       continue;

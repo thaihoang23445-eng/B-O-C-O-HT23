@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   FileSpreadsheet,
   Loader2,
@@ -64,7 +65,8 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
 
   const selectedDrafts = drafts.filter((d) => d.selected);
   const newCount = drafts.filter((d) => !d.isDuplicate).length;
-  const dupCount = drafts.filter((d) => d.isDuplicate).length;
+  const duplicateDrafts = drafts.filter((d) => d.isDuplicate);
+  const dupCount = duplicateDrafts.length;
   const allSelected = drafts.length > 0 && selectedDrafts.length === drafts.length;
 
   const resetState = () => {
@@ -261,8 +263,9 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                         {newCount} đơn mới
                       </span>
                       {dupCount > 0 && (
-                        <span className="inline-flex items-center rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#64748b]">
-                          {dupCount} đơn đã có (tự bỏ qua)
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#fef3c7] border border-[#fde68a] px-2.5 py-0.5 text-[11.5px] font-bold text-[#b45309]">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          {dupCount} đơn / SP đã nhập trước đó
                         </span>
                       )}
                     </div>
@@ -274,7 +277,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                           onClick={() => toggleSelectAll(true)}
                           className="rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] font-bold text-[#243b70] cursor-pointer"
                         >
-                          Chọn tất cả ({drafts.length} đơn) để đồng bộ sang ĐẶT HÀNG
+                          Chọn tất cả ({drafts.length} đơn) để cập nhật sang ĐẶT HÀNG
                         </button>
                       )}
                       <p className="text-[11.5px] text-[#64748b]">
@@ -282,6 +285,64 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                       </p>
                     </div>
                   </div>
+
+                  {dupCount > 0 && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#f59e0b]/60 bg-[#fffbeb] px-4 py-3 text-[#92400e] space-y-2"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle className="w-5 h-5 text-[#d97706] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] md:text-[14px] font-extrabold text-[#92400e]">
+                            Cảnh báo: Phát hiện {dupCount} đơn / sản phẩm trong file đã được nhập bên mục Theo dõi
+                          </p>
+                          <p className="text-[12px] text-[#b45309] mt-0.5">
+                            Các dòng bị trùng đã được tự động bỏ chọn để tránh nhập lặp. Tích chọn lại nếu bạn muốn cập nhật đè lên dòng cũ.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="max-h-32 overflow-y-auto rounded-lg border border-[#fde68a] bg-white/85 divide-y divide-[#fef3c7] text-[11.5px] md:text-[12px]">
+                        {duplicateDrafts.map((dup) => (
+                          <div
+                            key={`warn-${dup.tempId}`}
+                            className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap min-w-0">
+                              <span className="inline-flex items-center rounded-md bg-[#fef3c7] px-1.5 py-0.5 text-[10.5px] font-bold text-[#b45309] shrink-0">
+                                {dup.duplicateReason === 'san_pham'
+                                  ? 'Trùng sản phẩm'
+                                  : 'Trùng mã phiếu'}
+                              </span>
+                              <span className="font-mono-code font-bold text-[#243b70]">
+                                {dup.maDon || dup.existingOrder?.maDon || 'Không mã'}
+                              </span>
+                              <span className="font-semibold text-[#0f172a]">
+                                {dup.khachHang || '—'}
+                              </span>
+                              <span className="text-[#475569] truncate">
+                                SP:{' '}
+                                <strong className="text-[#b45309]">
+                                  {dup.matchedProductCodes && dup.matchedProductCodes.length > 0
+                                    ? dup.matchedProductCodes.join(', ')
+                                    : dup.maHang || '—'}
+                                </strong>
+                              </span>
+                            </div>
+                            {dup.existingOrder && (
+                              <span className="text-[11px] text-[#64748b] tabular-nums shrink-0">
+                                Đã có ngày {formatDateVN(dup.existingOrder.ngayLap)}
+                                {dup.existingOrder.maDon && dup.duplicateReason === 'san_pham'
+                                  ? ` · ${dup.existingOrder.maDon}`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="rounded-xl border border-[#e2e8f0] overflow-x-auto">
                     <table className="w-full min-w-[820px] text-left border-collapse text-[12px]">
@@ -311,7 +372,13 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                           <tr
                             key={d.tempId}
                             className={
-                              d.selected ? 'bg-white' : 'bg-[#f8fafc]/80 opacity-65'
+                              d.isDuplicate
+                                ? d.selected
+                                  ? 'bg-[#fffbeb]'
+                                  : 'bg-[#fffbeb]/60 opacity-80'
+                                : d.selected
+                                ? 'bg-white'
+                                : 'bg-[#f8fafc]/80 opacity-65'
                             }
                           >
                             <td className="py-2 px-2.5 text-center align-middle">
@@ -326,7 +393,15 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                               />
                             </td>
                             <td className="py-2 px-2.5 align-middle">
-                              <div className="font-bold text-[#243b70]">{d.maDon || '—'}</div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-[#243b70]">{d.maDon || '—'}</span>
+                                {d.isDuplicate && (
+                                  <AlertTriangle
+                                    className="w-3.5 h-3.5 text-[#d97706] shrink-0"
+                                    aria-label="Đã có trong mục Theo dõi"
+                                  />
+                                )}
+                              </div>
                               <div className="text-[11px] text-[#64748b] tabular-nums">
                                 Lập: {formatDateVN(d.ngayLap)}
                                 {d.ngayHen ? ` · Hẹn: ${formatDateVN(d.ngayHen)}` : ''}
@@ -338,6 +413,17 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                             <td className="py-2 px-2.5 align-middle">
                               <div className="font-semibold text-[#334155]">{d.maHang || '—'}</div>
                               <div className="text-[11px] text-[#64748b]">SL: {d.soLuong}</div>
+                              {d.isDuplicate && (
+                                <div className="mt-0.5 text-[10.5px] font-semibold text-[#b45309]">
+                                  {d.matchedProductCodes && d.matchedProductCodes.length > 0
+                                    ? `Đã nhập SP: ${d.matchedProductCodes.join(', ')}`
+                                    : `Trùng mã phiếu${
+                                        d.existingOrder?.ngayLap
+                                          ? ` (${formatDateVN(d.existingOrder.ngayLap)})`
+                                          : ''
+                                      }`}
+                                </div>
+                              )}
                             </td>
                             <td className="py-2 px-2.5 align-middle">
                               <select
@@ -399,13 +485,17 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                             <td className="py-2 px-2.5 align-middle text-center">
                               {d.isDuplicate ? (
                                 <span
-                                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
                                     d.selected
                                       ? 'bg-[#dbeafe] text-[#1d4ed8]'
-                                      : 'bg-[#f1f5f9] text-[#64748b]'
+                                      : 'bg-[#fef3c7] text-[#b45309]'
                                   }`}
                                 >
-                                  {d.selected ? 'Cập nhật' : 'Đã có'}
+                                  {d.selected
+                                    ? 'Cập nhật'
+                                    : d.duplicateReason === 'san_pham'
+                                    ? 'Trùng SP'
+                                    : 'Trùng mã'}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">

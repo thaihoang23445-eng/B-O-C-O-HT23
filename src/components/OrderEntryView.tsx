@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Clock,
   FilePlus2,
   Loader2,
   Pencil,
@@ -7,14 +9,20 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { OrderFormValues, OrderRecord } from '../types/order';
 import {
   formatDateVN,
+  formatExactDateTimeVN,
   formatProductCodes,
+  formatRelativeTimeVN,
   formatVND,
+  getOrderEnteredAtInfo,
   getTodayVN,
+  loadOrderEnteredAtMap,
   parseVNDInput,
+  splitProductCodes,
 } from '../services/sheetsApi';
 
 interface OrderEntryViewProps {
@@ -27,7 +35,11 @@ interface OrderEntryViewProps {
   onRefresh: () => void;
   onEditOrder: (order: OrderRecord) => void;
   onDeleteOrder: (order: OrderRecord) => void;
+  onOpenImportModal?: () => void;
 }
+
+const normalizeMatchKey = (value: string): string =>
+  value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const createInitialForm = (): OrderFormValues => ({
   khachHang: '',
@@ -52,14 +64,63 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   onRefresh,
   onEditOrder,
   onDeleteOrder,
+  onOpenImportModal,
 }) => {
   const [form, setForm] = useState<OrderFormValues>(createInitialForm);
   const [formError, setFormError] = useState<string>('');
+  const [confirmDuplicateOpen, setConfirmDuplicateOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [staffFilter, setStaffFilter] = useState('all');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const enteredAtMap = useMemo(() => loadOrderEnteredAtMap(), [orders]);
 
   const todayStr = getTodayVN();
+
+  // Check real-time duplicate Mã phiếu đặt (maDon) against ALL rows in Theo dõi
+  const duplicateByMaDon = useMemo(() => {
+    const targetCode = normalizeMatchKey(form.maDon);
+    if (!targetCode) return [];
+    return orders.filter(
+      (order) => order.maDon && normalizeMatchKey(order.maDon) === targetCode
+    );
+  }, [orders, form.maDon]);
+
+  // Also warn if same customer + overlapping product code(s) already exist in Theo dõi
+  const duplicateByProduct = useMemo(() => {
+    const targetCustomer = normalizeMatchKey(form.khachHang);
+    const inputCodes = splitProductCodes(form.maHang);
+    if (!targetCustomer || inputCodes.length === 0) return [];
+    const inputCodeSet = new Set(inputCodes.map((c) => normalizeMatchKey(c)));
+    const matchedMaDonIds = new Set(duplicateByMaDon.map((o) => o.id));
+
+    const matches: Array<{ order: OrderRecord; matchedCodes: string[] }> = [];
+    for (const order of orders) {
+      if (matchedMaDonIds.has(order.id)) continue;
+      if (normalizeMatchKey(order.khachHang) !== targetCustomer) continue;
+      const existingCodes = splitProductCodes(order.maHang);
+      const overlap = existingCodes.filter((c) => inputCodeSet.has(normalizeMatchKey(c)));
+      if (overlap.length > 0) {
+        matches.push({ order, matchedCodes: overlap });
+      }
+    }
+    return matches;
+  }, [orders, form.khachHang, form.maHang, duplicateByMaDon]);
+
+  const hasDuplicateWarning =
+    duplicateByMaDon.length > 0 || duplicateByProduct.length > 0;
+
+  useEffect(() => {
+    setConfirmDuplicateOpen(false);
+  }, [form.maDon, form.khachHang, form.maHang]);
 
   const handleMoneyChange = (raw: string) => {
     const digits = raw.replace(/[^\d]/g, '');
@@ -74,15 +135,12 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   const handleResetForm = () => {
     setForm(createInitialForm());
     setFormError('');
+    setConfirmDuplicateOpen(false);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.khachHang.trim()) {
-      setFormError('Vui lòng nhập tên khách hàng.');
-      return;
-    }
+  const executeSave = async () => {
     setFormError('');
+    setConfirmDuplicateOpen(false);
     const success = await onSaveOrder(form);
     if (success) {
       setForm((prev) => ({
@@ -91,6 +149,19 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
         ngayLap: prev.ngayLap,
       }));
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.khachHang.trim()) {
+      setFormError('Vui lòng nhập tên khách hàng.');
+      return;
+    }
+    if (hasDuplicateWarning && !confirmDuplicateOpen) {
+      setConfirmDuplicateOpen(true);
+      return;
+    }
+    await executeSave();
   };
 
   const targetDate = form.ngayLap || todayStr;
@@ -126,17 +197,29 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               Phiếu nhập nhanh
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              handleResetForm();
-              onRefresh();
-            }}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[12.5px] md:text-[14.5px] font-medium text-[#64748b] hover:text-[#243b70] px-2.5 py-1.5 rounded-lg hover:bg-[#f1f5f9] active:bg-[#e2e8f0]/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Làm mới</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenImportModal && (
+              <button
+                type="button"
+                onClick={onOpenImportModal}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[12.5px] md:text-[14px] font-bold text-[#243b70] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Nhập từ file</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                handleResetForm();
+                onRefresh();
+              }}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[12.5px] md:text-[14.5px] font-medium text-[#64748b] hover:text-[#243b70] px-2.5 py-1.5 rounded-lg hover:bg-[#f1f5f9] active:bg-[#e2e8f0]/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Làm mới</span>
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
@@ -161,16 +244,28 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             </div>
 
             <div className="col-span-1">
-              <label htmlFor="entry-ma-don" className={labelClass}>
-                Mã đơn
-              </label>
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <label htmlFor="entry-ma-don" className="block text-[12px] md:text-[14px] font-semibold text-[#334155]">
+                  Mã đơn
+                </label>
+                {duplicateByMaDon.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[10.5px] font-bold text-[#d97706]">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    Trùng
+                  </span>
+                )}
+              </div>
               <input
                 id="entry-ma-don"
                 type="text"
                 value={form.maDon}
                 onChange={(e) => setForm((p) => ({ ...p, maDon: e.target.value }))}
                 placeholder="VD: PDH..."
-                className={`${inputClass} font-mono-code`}
+                className={`${inputClass} font-mono-code ${
+                  duplicateByMaDon.length > 0
+                    ? '!border-[#f59e0b] !bg-[#fffbeb] focus:!border-[#d97706] focus:!ring-[#f59e0b]/20'
+                    : ''
+                }`}
               />
             </div>
 
@@ -186,6 +281,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               >
                 <option value="Đặt mới">Đặt mới</option>
                 <option value="Lấy quầy">Lấy quầy</option>
+                <option value="Sửa / Bảo hành">Sửa / Bảo hành</option>
               </select>
             </div>
 
@@ -226,16 +322,28 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
           {/* Row 2 */}
           <div className="grid grid-cols-2 lg:grid-cols-[2.05fr_1fr_1fr_1fr_1fr] gap-3 sm:gap-4">
             <div className="col-span-2 lg:col-span-1">
-              <label htmlFor="entry-ma-hang" className={labelClass}>
-                Mã hàng
-              </label>
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <label htmlFor="entry-ma-hang" className="block text-[12px] md:text-[14px] font-semibold text-[#334155]">
+                  Mã hàng
+                </label>
+                {duplicateByProduct.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[10.5px] font-bold text-[#d97706]">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    SP đã nhập
+                  </span>
+                )}
+              </div>
               <input
                 id="entry-ma-hang"
                 type="text"
                 value={form.maHang}
                 onChange={(e) => setForm((p) => ({ ...p, maHang: e.target.value }))}
                 placeholder="Nhập mã sản phẩm"
-                className={inputClass}
+                className={`${inputClass} ${
+                  duplicateByProduct.length > 0
+                    ? '!border-[#f59e0b] !bg-[#fffbeb] focus:!border-[#d97706] focus:!ring-[#f59e0b]/20'
+                    : ''
+                }`}
               />
             </div>
 
@@ -298,6 +406,128 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               />
             </div>
           </div>
+
+          {/* Duplicate Order / Product Warning Banner */}
+          {hasDuplicateWarning && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#f59e0b]/70 bg-[#fffbeb] px-4 py-3 text-[#92400e] space-y-2.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-[#d97706] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] md:text-[14.5px] font-extrabold text-[#92400e]">
+                    {duplicateByMaDon.length > 0
+                      ? `Cảnh báo trùng mã phiếu đặt "${form.maDon.trim()}" — đã có ${duplicateByMaDon.length} dòng bên mục Theo dõi`
+                      : `Cảnh báo: Sản phẩm của khách "${form.khachHang.trim()}" đã từng được nhập bên mục Theo dõi`}
+                  </p>
+                  <p className="text-[12px] md:text-[13px] text-[#b45309] mt-0.5">
+                    Vui lòng kiểm tra lại thông tin bên dưới để tránh nhập trùng đơn hàng.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[#fde68a] bg-white/90 divide-y divide-[#fef3c7] text-[12px] md:text-[13px]">
+                {duplicateByMaDon.map((matched) => (
+                  <div
+                    key={`dup-code-${matched.id}`}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="inline-flex items-center rounded-md bg-[#fee2e2] px-1.5 py-0.5 text-[10.5px] font-bold text-[#b91c1c] shrink-0">
+                        Trùng mã phiếu
+                      </span>
+                      <span className="font-mono-code font-bold text-[#243b70]">
+                        {matched.maDon}
+                      </span>
+                      <span className="font-bold text-[#0f172a]">{matched.khachHang}</span>
+                      <span className="text-[#475569]">
+                        SP: <strong className="text-[#1e293b]">{formatProductCodes(matched.maHang)}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11.5px] text-[#64748b] tabular-nums shrink-0">
+                      <span>Lập: {formatDateVN(matched.ngayLap)}</span>
+                      <span>·</span>
+                      <span className="font-bold text-[#243b70]">{formatVND(matched.tongTien)}</span>
+                      {matched.nhanVien && (
+                        <>
+                          <span>·</span>
+                          <span>{matched.nhanVien}</span>
+                        </>
+                      )}
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                          matched.traHang
+                            ? 'bg-[#dcfce7] text-[#15803d]'
+                            : matched.daCoHang
+                            ? 'bg-[#dbeafe] text-[#1d4ed8]'
+                            : 'bg-[#fef3c7] text-[#b45309]'
+                        }`}
+                      >
+                        {matched.traHang ? 'Đã trả' : matched.daCoHang ? 'Đã có hàng' : 'Chờ'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+
+                {duplicateByProduct.map(({ order: matched, matchedCodes }) => (
+                  <div
+                    key={`dup-sp-${matched.id}`}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="inline-flex items-center rounded-md bg-[#fef3c7] px-1.5 py-0.5 text-[10.5px] font-bold text-[#b45309] shrink-0">
+                        Trùng sản phẩm
+                      </span>
+                      <span className="font-mono-code font-bold text-[#243b70]">
+                        {matched.maDon || 'Không mã'}
+                      </span>
+                      <span className="font-bold text-[#0f172a]">{matched.khachHang}</span>
+                      <span className="text-[#475569]">
+                        SP trùng: <strong className="text-[#b45309]">{matchedCodes.join(', ')}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11.5px] text-[#64748b] tabular-nums shrink-0">
+                      <span>Lập: {formatDateVN(matched.ngayLap)}</span>
+                      <span>·</span>
+                      <span className="font-bold text-[#243b70]">{formatVND(matched.tongTien)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {confirmDuplicateOpen && (
+                <div className="pt-1 border-t border-[#fde68a] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <p className="text-[12.5px] md:text-[13.5px] font-bold text-[#b91c1c]">
+                    Đơn này đang bị trùng với mục Theo dõi. Bạn có chắc chắn vẫn muốn lưu mới?
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setConfirmDuplicateOpen(false)}
+                      className="min-h-[36px] rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-3 py-1.5 text-[12.5px] font-bold text-[#334155] cursor-pointer"
+                    >
+                      Kiểm tra lại
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void executeSave()}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[#d97706] hover:bg-[#b45309] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      )}
+                      <span>Vẫn lưu đơn trùng</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Submit Row: Full-width 48px button on mobile, right-aligned compact CTA on desktop */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -401,7 +631,15 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-[#eef2f6]">
-              {dailyOrders.map((order) => (
+              {dailyOrders.map((order) => {
+                const enteredInfo = getOrderEnteredAtInfo(order, enteredAtMap);
+                const relativeEnteredText = enteredInfo
+                  ? formatRelativeTimeVN(enteredInfo.timestampMs, nowMs)
+                  : '';
+                const exactEnteredTooltip = enteredInfo
+                  ? `${enteredInfo.isExact ? 'Nhập lúc' : 'Ngày lập'}: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
+                  : '';
+                return (
                 <div key={order.id} className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -422,6 +660,15 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                       <p className="mt-0.5 font-mono-code text-[11.5px] md:text-[13.5px] text-[#64748b]">
                         {order.maDon || 'Chưa có mã đơn'} · {formatDateVN(order.ngayLap)}
                       </p>
+                      {relativeEnteredText && (
+                        <p
+                          className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] font-medium text-[#64748b] tabular-nums"
+                          title={exactEnteredTooltip}
+                        >
+                          <Clock className="w-2.5 h-2.5 text-[#94a3b8] shrink-0" />
+                          <span>Nhập {relativeEnteredText}</span>
+                        </p>
+                      )}
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-[14px] md:text-[16.5px] font-extrabold text-[#243b70] tabular-nums">
@@ -474,7 +721,8 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -516,13 +764,30 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                dailyOrders.map((order) => (
+                dailyOrders.map((order) => {
+                  const enteredInfo = getOrderEnteredAtInfo(order, enteredAtMap);
+                  const relativeEnteredText = enteredInfo
+                    ? formatRelativeTimeVN(enteredInfo.timestampMs, nowMs)
+                    : '';
+                  const exactEnteredTooltip = enteredInfo
+                    ? `${enteredInfo.isExact ? 'Nhập lúc' : 'Ngày lập'}: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
+                    : '';
+                  return (
                   <tr
                     key={order.id}
                     className="hover:bg-[#f8fafc] transition-colors"
                   >
                     <td className="py-3.5 pl-6 pr-3 text-[#475569] tabular-nums whitespace-nowrap">
-                      {formatDateVN(order.ngayLap)}
+                      <div>{formatDateVN(order.ngayLap)}</div>
+                      {relativeEnteredText && (
+                        <div
+                          className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] font-medium text-[#64748b] tabular-nums"
+                          title={exactEnteredTooltip}
+                        >
+                          <Clock className="w-2.5 h-2.5 text-[#94a3b8] shrink-0" />
+                          <span>{relativeEnteredText}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-3 font-mono-code text-[12px] md:text-[14px] text-[#475569] whitespace-nowrap">
                       {order.maDon || '—'}
@@ -588,7 +853,8 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -13,9 +13,13 @@ import type { OrderRecord, TrackingStatusFilter } from '../types/order';
 import {
   extractPreReturnedCode,
   formatDateVN,
+  formatExactDateTimeVN,
   formatProductCodes,
+  formatRelativeTimeVN,
   formatVND,
+  getOrderEnteredAtInfo,
   getTodayVN,
+  loadOrderEnteredAtMap,
 } from '../services/sheetsApi';
 
 interface OrderTrackingViewProps {
@@ -46,6 +50,17 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [staffFilter, setStaffFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Refresh recorded entry timestamps whenever orders list updates (e.g. right after import)
+  const enteredAtMap = useMemo(() => loadOrderEnteredAtMap(), [orders]);
 
   const today = getTodayVN();
 
@@ -403,6 +418,18 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 );
                 const preReturnedCode = extractPreReturnedCode(order.ghiChu);
                 const productCodes = formatProductCodes(order.maHang);
+                const enteredInfo = getOrderEnteredAtInfo(order, enteredAtMap);
+                const elapsedLabel = enteredInfo
+                  ? formatRelativeTimeVN(enteredInfo.timestampMs, nowMs)
+                  : '';
+                const isJustEntered = Boolean(
+                  enteredInfo?.isExact && nowMs - enteredInfo.timestampMs < 3600 * 1000
+                );
+                const elapsedTooltip = enteredInfo
+                  ? enteredInfo.isExact
+                    ? `Nhập dữ liệu lúc: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
+                    : `Ngày lập đơn: ${formatDateVN(order.ngayLap)}`
+                  : '';
 
                 const cardStyle = isDueUnreturned
                   ? 'bg-[#fef2f2] border-[#fecdd3]'
@@ -436,6 +463,20 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           <span className="font-mono-code">{order.maDon || '—'}</span>
                           <span>·</span>
                           <span className="tabular-nums">{formatDateVN(order.ngayLap)}</span>
+                          {elapsedLabel && (
+                            <>
+                              <span>·</span>
+                              <span
+                                title={elapsedTooltip}
+                                className={`inline-flex items-center gap-1 text-[10.5px] md:text-[11.5px] font-medium tabular-nums ${
+                                  isJustEntered ? 'text-[#2563eb]' : 'text-[#94a3b8]'
+                                }`}
+                              >
+                                <Clock className="w-2.5 h-2.5 shrink-0" />
+                                <span>{elapsedLabel}</span>
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -649,6 +690,18 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   );
                   const preReturnedCode = extractPreReturnedCode(order.ghiChu);
                   const productCodes = formatProductCodes(order.maHang);
+                  const enteredInfo = getOrderEnteredAtInfo(order, enteredAtMap);
+                  const elapsedLabel = enteredInfo
+                    ? formatRelativeTimeVN(enteredInfo.timestampMs, nowMs)
+                    : '';
+                  const isJustEntered = Boolean(
+                    enteredInfo?.isExact && nowMs - enteredInfo.timestampMs < 3600 * 1000
+                  );
+                  const elapsedTooltip = enteredInfo
+                    ? enteredInfo.isExact
+                      ? `Nhập dữ liệu lúc: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
+                      : `Ngày lập đơn: ${formatDateVN(order.ngayLap)}`
+                    : '';
 
                   const rowBgClass = isDueUnreturned
                     ? 'bg-[#fef2f2] hover:bg-[#fee2e2]/70'
@@ -659,7 +712,18 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   return (
                     <tr key={order.id} className={`${rowBgClass} transition-colors`}>
                       <td className="py-3 pl-5 pr-2.5 text-[#475569] tabular-nums whitespace-nowrap">
-                        {formatDateVN(order.ngayLap)}
+                        <div>{formatDateVN(order.ngayLap)}</div>
+                        {elapsedLabel && (
+                          <div
+                            title={elapsedTooltip}
+                            className={`mt-0.5 inline-flex items-center gap-1 text-[10.5px] font-medium leading-none tabular-nums ${
+                              isJustEntered ? 'text-[#2563eb]' : 'text-[#94a3b8]'
+                            }`}
+                          >
+                            <Clock className="w-2.5 h-2.5 shrink-0" />
+                            <span>{elapsedLabel}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-2.5 font-mono-code text-[11.5px] md:text-[13.5px] text-[#475569] whitespace-nowrap">
                         {order.maDon || '—'}

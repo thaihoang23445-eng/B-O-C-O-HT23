@@ -103,6 +103,131 @@ export function formatDateVN(isoDate: string): string {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+const ORDER_ENTERED_AT_STORAGE_KEY = 'ht23_order_entered_at_v1';
+
+function buildOrderTimestampKeys(
+  maDon: string,
+  khachHang: string,
+  maHang: string,
+  ngayLap: string
+): string[] {
+  const keys: string[] = [];
+  const normMaDon = maDon.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (normMaDon) keys.push(`md:${normMaDon}`);
+  const normKh = khachHang.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  const normMh = maHang.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (normKh) keys.push(`fb:${normKh}|${normMh}|${ngayLap}`);
+  return keys;
+}
+
+function readEnteredAtMap(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(ORDER_ENTERED_AT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Records the exact epoch ms timestamp when an order is entered/imported into ĐẶT HÀNG.
+ */
+export function recordOrderEnteredAt(
+  maDon: string,
+  khachHang: string,
+  maHang: string,
+  ngayLap: string,
+  timestampMs: number = Date.now()
+): void {
+  try {
+    const map = readEnteredAtMap();
+    const keys = buildOrderTimestampKeys(maDon, khachHang, maHang, ngayLap);
+    for (const k of keys) {
+      map[k] = timestampMs;
+    }
+    window.localStorage.setItem(ORDER_ENTERED_AT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Resolves the entry timestamp for an order:
+ * 1. Exact recorded import/entry timestamp from localStorage (down to the second).
+ * 2. Fallback to order.ngayLap at 00:00:00 Vietnam time (UTC+7) for historical orders.
+ */
+export function getOrderEnteredAtInfo(
+  order: Pick<OrderRecord, 'maDon' | 'khachHang' | 'maHang' | 'ngayLap'>,
+  enteredAtMap?: Record<string, number>
+): { timestampMs: number; isExact: boolean } | null {
+  const map = enteredAtMap ?? readEnteredAtMap();
+  const keys = buildOrderTimestampKeys(order.maDon, order.khachHang, order.maHang, order.ngayLap);
+  for (const k of keys) {
+    const ts = map[k];
+    if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+      return { timestampMs: ts, isExact: true };
+    }
+  }
+
+  const m = order.ngayLap?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const utcMidnightVN =
+      Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0) - 7 * 60 * 60 * 1000;
+    return { timestampMs: utcMidnightVN, isExact: false };
+  }
+
+  return null;
+}
+
+export function loadOrderEnteredAtMap(): Record<string, number> {
+  return readEnteredAtMap();
+}
+
+/**
+ * Formats an exact timestamp in Vietnamese (DD/MM/YYYY HH:mm:ss, UTC+7).
+ */
+export function formatExactDateTimeVN(timestampMs: number): string {
+  const vn = new Date(timestampMs + 7 * 60 * 60 * 1000);
+  const dd = String(vn.getUTCDate()).padStart(2, '0');
+  const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = vn.getUTCFullYear();
+  const hh = String(vn.getUTCHours()).padStart(2, '0');
+  const min = String(vn.getUTCMinutes()).padStart(2, '0');
+  const ss = String(vn.getUTCSeconds()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
+}
+
+/**
+ * Formats elapsed time since timestampMs in real time (giây, phút, giờ, ngày, tháng, năm).
+ */
+export function formatRelativeTimeVN(timestampMs: number, nowMs: number): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSec < 60) {
+    return diffSec <= 1 ? 'Vừa nhập' : `${diffSec} giây trước`;
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return `${diffMin} phút trước`;
+  }
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) {
+    return `${diffHour} giờ trước`;
+  }
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 30) {
+    return `${diffDay} ngày trước`;
+  }
+  const diffMonth = Math.floor(diffDay / 30);
+  if (diffMonth < 12) {
+    return `${diffMonth} tháng trước`;
+  }
+  const diffYear = Math.floor(diffDay / 365);
+  return `${diffYear} năm trước`;
+}
+
 /**
  * Formats number as Vietnamese currency (e.g. 295.373.750 ₫).
  */
@@ -354,6 +479,14 @@ export async function saveOrderToSheet(
       }
     }
   }
+
+  recordOrderEnteredAt(
+    form.maDon,
+    form.khachHang,
+    form.maHang,
+    form.ngayLap || getTodayVN(),
+    Date.now()
+  );
 }
 
 /**

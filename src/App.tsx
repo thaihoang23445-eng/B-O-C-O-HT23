@@ -8,21 +8,24 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Coins,
   FileDown,
+  FilePlus2,
   Gift,
   Home,
   Loader2,
   Plus,
   Receipt,
   RefreshCw,
-  Sparkles,
   Target,
   Upload,
   Users,
 } from 'lucide-react';
 import type {
+  ActiveTab,
   AppModule,
+  OrderFormValues,
   OrderLocalOverride,
   OrderRecord,
 } from './types/order';
@@ -30,6 +33,8 @@ import {
   deleteOrderFromSheet,
   fetchOrdersFromSheet,
   getTodayVN,
+  parseVNDInput,
+  saveOrderToSheet,
   updateOrderInSheet,
   upsertPreReturnedNote,
 } from './services/sheetsApi';
@@ -66,6 +71,7 @@ import { fetchBirthdayCustomersFromSheet } from './services/customerCareApi';
 import type { SummarySubTab } from './data/ht23ReportData';
 import type { BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
+import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
 import { OrderDataImportModal } from './components/OrderDataImportModal';
 import { SummaryReportView } from './components/SummaryReportView';
@@ -182,8 +188,9 @@ export default function App() {
     };
   }, []);
 
-  // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the Order Tracking module directly
+  // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the Orders module
   const [activeModule, setActiveModule] = useState<AppModule>('home');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
   const [summarySubTab, setSummarySubTab] = useState<SummarySubTab>('overview');
   const [bonusSubTab, setBonusSubTab] = useState<BonusSubTab>('combo');
   const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
@@ -196,6 +203,7 @@ export default function App() {
     () => loadCachedOrders().length === 0
   );
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   // Hydrate Summary Report immediately from localStorage cache, falling back to snapshot until live sync finishes
@@ -426,6 +434,11 @@ export default function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'));
   }, [orders]);
 
+  const unreturnedCount = useMemo(
+    () => orders.filter((o) => !o.traHang).length,
+    [orders]
+  );
+
   const applyOverride = useCallback(
     (orderId: string, patch: Partial<OrderLocalOverride>) => {
       setOverrides((prev) => {
@@ -452,6 +465,57 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const handleSaveOrder = async (values: OrderFormValues): Promise<boolean> => {
+    setIsSavingOrder(true);
+    try {
+      const nextStt = orders.reduce((max, o) => (o.stt > max ? o.stt : max), 0) + 1;
+      await saveOrderToSheet(values, nextStt);
+
+      const nextRowNumber =
+        rawOrders.reduce((max, o) => (o.rowNumber > max ? o.rowNumber : max), 2) + 1;
+      const optimisticOrder: OrderRecord = {
+        id: `row-${nextRowNumber}-${Date.now()}`,
+        rowNumber: nextRowNumber,
+        stt: nextStt,
+        ngayLap: values.ngayLap || getTodayVN(),
+        nhanVien: values.nhanVien.trim(),
+        khachHang: values.khachHang.trim(),
+        maDon: values.maDon.trim(),
+        loaiDon: values.loaiDon || 'Đặt mới',
+        maHang: values.maHang.trim(),
+        soLuong: Number(values.soLuong) || 0,
+        tongTien: parseVNDInput(values.tongTien),
+        ngayHen: values.ngayHen || '',
+        daCoHang: false,
+        ngayNhanHang: '',
+        traHang: false,
+        ngayTra: '',
+        ghiChu: values.ghiChu.trim(),
+      };
+
+      setRawOrders((prev) => {
+        const next = [optimisticOrder, ...prev];
+        saveCachedOrders(next);
+        return next;
+      });
+      showToast(
+        'success',
+        `Đã lưu đơn ${values.maDon.trim() || values.khachHang.trim()} vào Google Sheets.`
+      );
+      void loadOrders({ background: true });
+      return true;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể lưu đơn hàng lên Google Sheets. Vui lòng thử lại.';
+      showToast('error', msg);
+      return false;
+    } finally {
+      setIsSavingOrder(false);
+    }
+  };
 
   const syncOrderUpdate = async (
     originalOrder: OrderRecord,
@@ -831,8 +895,14 @@ export default function App() {
     { eyebrow: string; title: string; titleAccent?: string }
   > = {
     orders: {
-      eyebrow: `THEO DÕI ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`,
-      title: 'Theo dõi trạng thái đơn hàng',
+      eyebrow:
+        activeTab === 'entry'
+          ? `QUẢN LÝ ĐƠN ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`
+          : `THEO DÕI ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`,
+      title:
+        activeTab === 'entry'
+          ? 'Nhập đơn đặt hàng'
+          : 'Theo dõi trạng thái đơn hàng',
     },
     summary: {
       eyebrow: `HT23 RETAIL ANALYTICS · ${reportData.todayTargetLabel}`,
@@ -950,7 +1020,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setOrderImportModalOpen(true)}
-                title='Đính kèm file để chép vào sheet "Dữ liệu" và tự nhập đơn vào bảng theo dõi & sheet "ĐẶT HÀNG"'
+                title='Đính kèm file Excel/CSV để tự động nhập đơn vào bảng theo dõi & sheet "ĐẶT HÀNG"'
                 className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3.5 sm:px-4 py-2 text-[12.5px] md:text-[14px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Upload className="w-4 h-4 shrink-0" />
@@ -985,6 +1055,50 @@ export default function App() {
                   <span className="hidden sm:inline">Đồng bộ</span>
                 )}
               </button>
+            )}
+
+            {activeModule === 'orders' && (
+              <nav
+                aria-label="Chuyển đổi mục đơn đặt hàng"
+                className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('entry')}
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'entry'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Đơn đặt</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tracking')}
+                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'tracking'
+                      ? 'bg-[#243b70] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                  <span>Theo dõi</span>
+                  {unreturnedCount > 0 && (
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                        activeTab === 'tracking'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#e2e8f0] text-[#334155]'
+                      }`}
+                    >
+                      {unreturnedCount}
+                    </span>
+                  )}
+                </button>
+              </nav>
             )}
 
             {/* Desktop 3-Tab Segmented Switcher for Báo cáo tổng hợp HT23 */}
@@ -1326,7 +1440,24 @@ export default function App() {
 
         {/* Active Module Content */}
         <main>
-          {activeModule === 'orders' && (
+          {activeModule === 'orders' && activeTab === 'entry' && (
+            <OrderEntryView
+              orders={orders}
+              staffList={staffList}
+              isLoading={isLoadingOrders}
+              isSaving={isSavingOrder}
+              canEditOrder={permissions.canEditOrder}
+              onSaveOrder={handleSaveOrder}
+              onRefresh={() => loadOrders({ background: false })}
+              onEditOrder={(order) => {
+                if (permissions.canEditOrder) setEditTarget(order);
+              }}
+              onDeleteOrder={(order) => setDeleteTarget(order)}
+              onOpenImportModal={() => setOrderImportModalOpen(true)}
+            />
+          )}
+
+          {activeModule === 'orders' && activeTab === 'tracking' && (
             <OrderTrackingView
               orders={orders}
               staffList={staffList}
@@ -1394,6 +1525,59 @@ export default function App() {
         </main>
       </div>
 
+      {/* Mobile Bottom Navigation Bar for Quản lý đơn đặt hàng */}
+      {activeModule === 'orders' && (
+        <nav
+          aria-label="Chuyển đổi mục đơn đặt hàng"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#e2e8f0] px-3 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('entry');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[13.5px] font-bold transition-all cursor-pointer ${
+                activeTab === 'entry'
+                  ? 'bg-[#243b70] text-white shadow-xs'
+                  : 'bg-[#f1f5f9] text-[#475569] active:bg-[#e2e8f0]'
+              }`}
+            >
+              <FilePlus2 className="w-4 h-4 shrink-0" />
+              <span>Đơn đặt</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tracking');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[13.5px] font-bold transition-all cursor-pointer ${
+                activeTab === 'tracking'
+                  ? 'bg-[#243b70] text-white shadow-xs'
+                  : 'bg-[#f1f5f9] text-[#475569] active:bg-[#e2e8f0]'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>Theo dõi</span>
+              {unreturnedCount > 0 && (
+                <span
+                  className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                    activeTab === 'tracking'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[#e2e8f0] text-[#334155]'
+                  }`}
+                >
+                  {unreturnedCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </nav>
+      )}
+
       {/* Mobile Fixed Floating Home Button (bottom-right, always visible while scrolling) */}
       <button
         type="button"
@@ -1403,7 +1587,11 @@ export default function App() {
         }}
         aria-label="Về trang bắt đầu"
         title="Về trang bắt đầu"
-        className="md:hidden fixed right-4 bottom-[calc(20px+env(safe-area-inset-bottom))] z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer"
+        className={`md:hidden fixed right-4 z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
+          activeModule === 'orders'
+            ? 'bottom-[calc(78px+env(safe-area-inset-bottom))]'
+            : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'
+        }`}
       >
         <Home className="w-5 h-5" strokeWidth={2.2} />
       </button>

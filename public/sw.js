@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v20-direct-order-import';
+const CACHE_NAME = 'ql-don-dat-hang-v22-order-entry-dup-warn';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
