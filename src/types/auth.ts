@@ -21,6 +21,9 @@ export interface RolePermissions {
   canDeleteOrder: boolean;
   canEditOrder: boolean;
   canUpdateOrderStatus: boolean;
+  // Báo cáo tổng hợp
+  canImportSummaryReport: boolean;
+  canExportSummaryPdf: boolean;
   // Báo cáo thưởng
   canAddBonusTab: (tab: BonusSubTab) => boolean;
   canEditBonusTab: (tab: BonusSubTab) => boolean;
@@ -48,6 +51,9 @@ export function getPermissionsForRole(role: UserRole): RolePermissions {
     canDeleteOrder: true,
     canEditOrder: true,
     canUpdateOrderStatus: true,
+    // Nhân viên & Quản lý: đều được đính kèm file dữ liệu và xuất PDF Báo cáo tổng hợp
+    canImportSummaryReport: true,
+    canExportSummaryPdf: true,
     // Nhân viên: được nhập và xóa ở mục Voucher SN & Thu cũ mới, và nhập các ô Video TikTok trong BC KPI
     canAddBonusTab: (tab) => isAdmin || staffAllowedBonusTabs.has(tab),
     canEditBonusTab: () => isAdmin,

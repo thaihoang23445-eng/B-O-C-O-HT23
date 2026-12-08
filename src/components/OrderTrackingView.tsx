@@ -83,6 +83,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     return { totalCount, totalValue, staffBreakdown };
   }, [orders]);
 
+  const staffScopedOrders = useMemo(() => {
+    if (staffFilter === 'all') return orders;
+    return orders.filter((o) => (o.nhanVien || 'Chưa phân công') === staffFilter);
+  }, [orders, staffFilter]);
+
   const kpis = useMemo(() => {
     let dueUnreturned = 0;
     let totalUnreturned = 0;
@@ -90,7 +95,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     let hasGoodsUnreturned = 0;
     let dueNoGoods = 0;
 
-    for (const o of orders) {
+    for (const o of staffScopedOrders) {
       const isDue = Boolean(o.ngayHen && o.ngayHen <= today);
       if (!o.traHang) {
         totalUnreturned += 1;
@@ -110,13 +115,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       hasGoodsUnreturned,
       dueNoGoods,
     };
-  }, [orders, today]);
+  }, [staffScopedOrders, today]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     return orders.filter((o) => {
-      if (staffFilter !== 'all' && o.nhanVien !== staffFilter) return false;
+      if (staffFilter !== 'all' && (o.nhanVien || 'Chưa phân công') !== staffFilter) {
+        return false;
+      }
 
       const isDue = Boolean(o.ngayHen && o.ngayHen <= today);
       switch (statusFilter) {

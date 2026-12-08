@@ -963,11 +963,11 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
 
-            {activeModule === 'summary' && permissions.isAdmin && (
+            {activeModule === 'summary' && permissions.canExportSummaryPdf && (
               <button
                 type="button"
                 onClick={async () => {
-                  if (!permissions.isAdmin || isExportingPdf) return;
+                  if (!permissions.canExportSummaryPdf || isExportingPdf) return;
                   setIsExportingPdf(true);
                   try {
                     let latestBonus = bonusData;
@@ -1465,7 +1465,7 @@ export default function App() {
 
           {activeModule === 'summary' && (
             <>
-              {permissions.isAdmin && (
+              {permissions.canImportSummaryReport && (
                 <SheetImportBar
                   onSuccess={(msg) => showToast('success', msg)}
                   onError={(msg) => showToast('error', msg)}

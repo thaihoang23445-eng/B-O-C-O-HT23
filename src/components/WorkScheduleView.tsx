@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Download,
+  ImageDown,
+  Loader2,
   Moon,
   Pencil,
   Search,
+  Share2,
   Sun,
   Trash2,
   Users,
@@ -19,6 +23,10 @@ import {
   type WorkScheduleStore,
 } from '../data/workScheduleData';
 import { saveWorkScheduleToSheet } from '../services/scheduleApi';
+import {
+  generateWeeklyScheduleImage,
+  type WeeklyScheduleImageResult,
+} from '../services/scheduleImageExport';
 
 interface WorkScheduleViewProps {
   store: WorkScheduleStore;
@@ -73,6 +81,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   const [editingStaff, setEditingStaff] = useState<ScheduleStaffMember | null>(null);
   const [staffNameInput, setStaffNameInput] = useState('');
   const [staffCodeInput, setStaffCodeInput] = useState('');
+
+  // Modal: Xuất ảnh lịch làm việc tuần
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportWeekId, setExportWeekId] = useState<Exclude<WeekTabId, 'all'>>('w2');
+  const [exportResult, setExportResult] = useState<WeeklyScheduleImageResult | null>(null);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
 
   // Open Register modal from top header button
   const prevRegTrigger = useRef(openRegisterTrigger);
@@ -309,6 +323,72 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     );
   };
 
+  const renderScheduleImageForWeek = async (weekId: Exclude<WeekTabId, 'all'>) => {
+    setIsGeneratingImage(true);
+    try {
+      const result = await generateWeeklyScheduleImage(store, weekId);
+      setExportResult(result);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Không thể tạo hình ảnh lịch làm việc.';
+      onNotify?.('error', msg);
+    } finally {
+      setIsGeneratingImage(false);
+    }
+  };
+
+  const handleOpenExportImageModal = () => {
+    const targetWeek: Exclude<WeekTabId, 'all'> =
+      activeWeek === 'all' ? 'w2' : activeWeek;
+    setExportWeekId(targetWeek);
+    setExportResult(null);
+    setExportModalOpen(true);
+    void renderScheduleImageForWeek(targetWeek);
+  };
+
+  const handleChangeExportWeek = (nextWeekId: Exclude<WeekTabId, 'all'>) => {
+    setExportWeekId(nextWeekId);
+    void renderScheduleImageForWeek(nextWeekId);
+  };
+
+  const handleDownloadScheduleImage = () => {
+    if (!exportResult) return;
+    const link = document.createElement('a');
+    link.href = exportResult.dataUrl;
+    link.download = exportResult.fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    onNotify?.('success', `Đã tải ảnh lịch làm việc ${exportResult.weekLabel}.`);
+  };
+
+  const canShareImageFile = useMemo(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      return false;
+    }
+    return typeof navigator.canShare === 'function';
+  }, []);
+
+  const handleShareScheduleImage = async () => {
+    if (!exportResult) return;
+    try {
+      const file = new File([exportResult.blob], exportResult.fileName, {
+        type: 'image/png',
+      });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `Lịch làm việc ${exportResult.weekLabel} - HT23`,
+        });
+        return;
+      }
+      handleDownloadScheduleImage();
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      handleDownloadScheduleImage();
+    }
+  };
+
   const isFullMonth = activeWeek === 'all';
 
   return (
@@ -325,35 +405,47 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         />
       </div>
 
-      {/* Week Selector Segmented Bar */}
-      <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {SCHEDULE_WEEKS.map((w) => {
-          const active = activeWeek === w.id;
-          return (
-            <button
-              key={w.id}
-              type="button"
-              onClick={() => setActiveWeek(w.id)}
-              className={`min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                active
-                  ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                  : 'text-[#475569] hover:text-[#0f172a] font-medium'
-              }`}
-            >
-              {w.label}
-            </button>
-          );
-        })}
+      {/* Week Selector Segmented Bar + Export Weekly Image Button */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
+          {SCHEDULE_WEEKS.map((w) => {
+            const active = activeWeek === w.id;
+            return (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setActiveWeek(w.id)}
+                className={`min-h-[36px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  active
+                    ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                    : 'text-[#475569] hover:text-[#0f172a] font-medium'
+                }`}
+              >
+                {w.label}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setActiveWeek('all')}
+            className={`min-h-[36px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              activeWeek === 'all'
+                ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                : 'text-[#475569] hover:text-[#0f172a] font-medium'
+            }`}
+          >
+            Cả tháng 12
+          </button>
+        </div>
+
         <button
           type="button"
-          onClick={() => setActiveWeek('all')}
-          className={`min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-            activeWeek === 'all'
-              ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-              : 'text-[#475569] hover:text-[#0f172a] font-medium'
-          }`}
+          onClick={handleOpenExportImageModal}
+          title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
+          className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-4 py-2 text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
         >
-          Cả tháng 12
+          <ImageDown className="w-4 h-4 shrink-0" />
+          <span>Xuất ảnh lịch tuần</span>
         </button>
       </div>
 
@@ -1046,6 +1138,108 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Xem trước & Tải ảnh lịch làm việc tuần */}
+      {exportModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-3 sm:p-5"
+          onClick={() => setExportModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-5xl max-h-[92vh] bg-white rounded-2xl border border-[#e2e8f0] shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#e2e8f0] bg-[#f8fafc] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#243b70] text-white shrink-0">
+                  <ImageDown className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-[15.5px] md:text-[17.5px] font-extrabold text-[#0f172a] leading-tight">
+                    Xuất ảnh lịch làm việc theo tuần
+                  </h3>
+                  <p className="text-[12px] text-[#64748b] truncate">
+                    Ảnh PNG độ nét cao — tiện gửi nhóm Zalo hoặc lưu vào điện thoại
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <select
+                  aria-label="Chọn tuần cần xuất ảnh"
+                  value={exportWeekId}
+                  onChange={(e) =>
+                    handleChangeExportWeek(e.target.value as Exclude<WeekTabId, 'all'>)
+                  }
+                  className="h-[38px] rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13px] font-bold text-[#243b70] focus:border-[#243b70] focus:outline-none cursor-pointer"
+                >
+                  {SCHEDULE_WEEKS.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(false)}
+                  aria-label="Đóng"
+                  className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-[#64748b] hover:bg-[#e2e8f0] hover:text-[#0f172a] cursor-pointer"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Preview Canvas */}
+            <div className="flex-1 overflow-auto bg-[#e9eff6] p-3 sm:p-5 flex items-center justify-center min-h-[280px]">
+              {isGeneratingImage || !exportResult ? (
+                <div className="flex flex-col items-center gap-2.5 py-12 text-[#475569]">
+                  <Loader2 className="w-7 h-7 animate-spin text-[#243b70]" />
+                  <span className="text-[13.5px] font-semibold">
+                    Đang tạo hình ảnh lịch làm việc...
+                  </span>
+                </div>
+              ) : (
+                <img
+                  src={exportResult.dataUrl}
+                  alt={`Lịch làm việc ${exportResult.weekLabel}`}
+                  className="max-w-full h-auto rounded-xl shadow-lg border border-white/80 select-auto"
+                />
+              )}
+            </div>
+
+            {/* Footer Actions */}
+            <div className="px-4 sm:px-5 py-3.5 border-t border-[#e2e8f0] bg-[#f8fafc] flex flex-wrap items-center justify-between gap-2.5">
+              <p className="text-[12px] text-[#64748b]">
+                Mẹo trên điện thoại: có thể bấm giữ trực tiếp vào ảnh phía trên để lưu nhanh vào Thư viện.
+              </p>
+              <div className="flex items-center gap-2 ml-auto">
+                {canShareImageFile && (
+                  <button
+                    type="button"
+                    disabled={isGeneratingImage || !exportResult}
+                    onClick={() => void handleShareScheduleImage()}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#bfd0ee] bg-[#eff6ff] hover:bg-[#dbeafe] disabled:opacity-50 px-4 py-2 text-[13.5px] font-bold text-[#243b70] transition-colors cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span>Chia sẻ ảnh</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isGeneratingImage || !exportResult}
+                  onClick={handleDownloadScheduleImage}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-50 px-5 py-2 text-[13.5px] font-bold text-white shadow-xs transition-all cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Tải ảnh PNG</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
