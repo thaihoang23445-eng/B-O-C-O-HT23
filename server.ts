@@ -65,10 +65,34 @@ const DRIVE_FOLDER_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
 const DRIVE_CACHE_TTL_MS = 60 * 1000;
 const DRIVE_MAX_BATCH = 40;
 const DRIVE_MAX_SUBFOLDERS = 60;
-const DRIVE_CONCURRENCY = 8;
+const DRIVE_GLOBAL_CONCURRENCY = 6;
+const DRIVE_FETCH_MAX_RETRIES = 3;
 const IMAGE_EXT_REGEX = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|avif|jfif)$/i;
 const IMAGE_ALT_REGEX = /\b(jpeg|jpg|png|gif|webp|heic|heif|bmp|tiff|avif|image|photo)\b|hình\s*ảnh|ảnh/i;
 const NON_IMAGE_ALT_REGEX = /\b(video|mp4|mov|avi|pdf|document|spreadsheet|presentation|audio|folder|archive|zip)\b/i;
+
+// Global semaphore across all Google Drive requests to avoid burst rate-limiting (HTTP 429/503)
+let driveInFlightCount = 0;
+const driveWaitQueue: Array<() => void> = [];
+const driveCountInFlight = new Map<string, Promise<DriveCountResult>>();
+
+async function withDriveSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (driveInFlightCount >= DRIVE_GLOBAL_CONCURRENCY) {
+    await new Promise<void>((resolve) => driveWaitQueue.push(resolve));
+  }
+  driveInFlightCount += 1;
+  try {
+    return await fn();
+  } finally {
+    driveInFlightCount -= 1;
+    const next = driveWaitQueue.shift();
+    if (next) next();
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function normalizeCode(raw: unknown): string {
   return String(raw ?? '')
@@ -234,52 +258,81 @@ interface ParsedDriveEntry {
   isImage: boolean;
 }
 
-async function fetchPublicDriveFolderHtml(folderId: string): Promise<string | null> {
-  if (!DRIVE_FOLDER_ID_REGEX.test(folderId)) return null;
+async function fetchPublicDriveFolderHtmlOnce(
+  folderId: string
+): Promise<{ html: string | null; retryable: boolean }> {
+  if (!DRIVE_FOLDER_ID_REGEX.test(folderId)) {
+    return { html: null, retryable: false };
+  }
 
   let currentUrl = new URL('https://drive.google.com/embeddedfolderview');
   currentUrl.searchParams.set('id', folderId);
 
-  for (let hop = 0; hop < 4; hop++) {
-    if (currentUrl.protocol !== 'https:' || currentUrl.hostname !== 'drive.google.com') {
-      return null;
-    }
-
-    const res = await fetch(currentUrl.toString(), {
-      method: 'GET',
-      redirect: 'manual',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
-        'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
-      },
-      signal: AbortSignal.timeout(12000),
-    });
-
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get('location');
-      if (!loc) return null;
-      try {
-        const nextUrl = new URL(loc, currentUrl);
-        if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== 'drive.google.com') {
-          return null;
-        }
-        currentUrl = nextUrl;
-        continue;
-      } catch {
-        return null;
+  try {
+    for (let hop = 0; hop < 4; hop++) {
+      if (currentUrl.protocol !== 'https:' || currentUrl.hostname !== 'drive.google.com') {
+        return { html: null, retryable: false };
       }
+
+      const res = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        if (!loc) return { html: null, retryable: true };
+        try {
+          const nextUrl = new URL(loc, currentUrl);
+          if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== 'drive.google.com') {
+            return { html: null, retryable: false };
+          }
+          currentUrl = nextUrl;
+          continue;
+        } catch {
+          return { html: null, retryable: false };
+        }
+      }
+
+      if (res.status === 429 || res.status >= 500) {
+        return { html: null, retryable: true };
+      }
+      if (!res.ok) {
+        return { html: null, retryable: false };
+      }
+
+      const html = await res.text();
+      if (!html.includes('flip-entries') && !html.includes('flip-empty')) {
+        return { html: null, retryable: true };
+      }
+      return { html, retryable: false };
     }
 
-    if (!res.ok) return null;
-    const html = await res.text();
-    if (!html.includes('flip-entries') && !html.includes('flip-empty')) {
+    return { html: null, retryable: true };
+  } catch {
+    return { html: null, retryable: true };
+  }
+}
+
+async function fetchPublicDriveFolderHtml(folderId: string): Promise<string | null> {
+  for (let attempt = 0; attempt < DRIVE_FETCH_MAX_RETRIES; attempt++) {
+    const res = await withDriveSlot(() => fetchPublicDriveFolderHtmlOnce(folderId));
+    if (res.html !== null) {
+      return res.html;
+    }
+    if (!res.retryable || attempt === DRIVE_FETCH_MAX_RETRIES - 1) {
       return null;
     }
-    return html;
+    const backoffMs = 350 * Math.pow(2, attempt) + Math.floor(Math.random() * 180);
+    await sleep(backoffMs);
   }
-
   return null;
 }
 
@@ -354,12 +407,17 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-async function subfolderHasAnyImage(folderId: string, depth = 0): Promise<boolean> {
+type SubfolderImageCheck = 'has_image' | 'empty' | 'error';
+
+async function subfolderHasAnyImage(
+  folderId: string,
+  depth = 0
+): Promise<SubfolderImageCheck> {
   try {
     const html = await fetchPublicDriveFolderHtml(folderId);
-    if (!html) return false;
+    if (!html) return 'error';
     const entries = parseDriveEmbeddedHtml(html);
-    if (entries.some((e) => e.isImage)) return true;
+    if (entries.some((e) => e.isImage)) return 'has_image';
 
     // Allow 1 nested subfolder level in case images are placed inside an inner folder
     if (depth === 0) {
@@ -367,30 +425,24 @@ async function subfolderHasAnyImage(folderId: string, depth = 0): Promise<boolea
         .filter((e) => e.isFolder && e.folderId && DRIVE_FOLDER_ID_REGEX.test(e.folderId))
         .map((e) => e.folderId as string)
         .slice(0, 10);
+      let hadNestedError = false;
       for (const nestedId of nestedIds) {
-        if (await subfolderHasAnyImage(nestedId, 1)) return true;
+        const nestedRes = await subfolderHasAnyImage(nestedId, 1);
+        if (nestedRes === 'has_image') return 'has_image';
+        if (nestedRes === 'error') hadNestedError = true;
       }
+      if (hadNestedError) return 'error';
     }
-    return false;
+    return 'empty';
   } catch {
-    return false;
+    return 'error';
   }
 }
 
-async function countDriveFolderKpi(
+async function countDriveFolderKpiUncached(
   folderId: string,
-  mode: DriveCountMode,
-  forceRefresh: boolean
+  mode: DriveCountMode
 ): Promise<DriveCountResult> {
-  const cacheKey = `${folderId}:${mode}`;
-  const now = Date.now();
-  if (!forceRefresh) {
-    const cached = driveCountCache.get(cacheKey);
-    if (cached && cached.expiresAt > now) {
-      return cached.result;
-    }
-  }
-
   try {
     const html = await fetchPublicDriveFolderHtml(folderId);
     if (!html) {
@@ -412,23 +464,62 @@ async function countDriveFolderKpi(
       ).slice(0, DRIVE_MAX_SUBFOLDERS);
 
       if (uniqueSubfolderIds.length > 0) {
-        const checks = await runWithConcurrency(
-          uniqueSubfolderIds,
-          DRIVE_CONCURRENCY,
-          (subId) => subfolderHasAnyImage(subId, 0)
+        const checks = await Promise.all(
+          uniqueSubfolderIds.map((subId) => subfolderHasAnyImage(subId, 0))
         );
-        count = checks.filter(Boolean).length;
+        // Never return a partial/corrupted count if any subfolder failed to load
+        if (checks.some((c) => c === 'error')) {
+          return { ok: false, count: null };
+        }
+        count = checks.filter((c) => c === 'has_image').length;
       }
     }
 
-    const result: DriveCountResult = { ok: true, count };
-    if (driveCountCache.size > 500) {
-      driveCountCache.clear();
-    }
-    driveCountCache.set(cacheKey, { result, expiresAt: now + DRIVE_CACHE_TTL_MS });
-    return result;
+    return { ok: true, count };
   } catch {
     return { ok: false, count: null };
+  }
+}
+
+async function countDriveFolderKpi(
+  folderId: string,
+  mode: DriveCountMode,
+  forceRefresh: boolean
+): Promise<DriveCountResult> {
+  const cacheKey = `${folderId}:${mode}`;
+  const now = Date.now();
+  if (!forceRefresh) {
+    const cached = driveCountCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.result;
+    }
+  }
+
+  // Coalesce concurrent requests for the exact same folderId+mode
+  const inFlight = driveCountInFlight.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const promise = (async () => {
+    const result = await countDriveFolderKpiUncached(folderId, mode);
+    if (result.ok) {
+      if (driveCountCache.size > 500) {
+        driveCountCache.clear();
+      }
+      driveCountCache.set(cacheKey, {
+        result,
+        expiresAt: Date.now() + DRIVE_CACHE_TTL_MS,
+      });
+    }
+    return result;
+  })();
+
+  driveCountInFlight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    driveCountInFlight.delete(cacheKey);
   }
 }
 
@@ -963,7 +1054,7 @@ async function startServer(): Promise<void> {
     const tasks = Array.from(uniqueTasks.entries());
     const results: Record<string, DriveCountResult> = {};
 
-    await runWithConcurrency(tasks, 10, async ([key, task]) => {
+    await runWithConcurrency(tasks, 6, async ([key, task]) => {
       results[key] = await countDriveFolderKpi(task.folderId, task.mode, forceRefresh);
     });
 
