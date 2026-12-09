@@ -249,10 +249,12 @@ async function fetchPublicDriveFolderHtml(folderId: string): Promise<string | nu
       method: 'GET',
       redirect: 'manual',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; HT23KpiCounter/1.0)',
-        Accept: 'text/html',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
       },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(12000),
     });
 
     if (res.status >= 300 && res.status < 400) {
@@ -272,7 +274,7 @@ async function fetchPublicDriveFolderHtml(folderId: string): Promise<string | nu
 
     if (!res.ok) return null;
     const html = await res.text();
-    if (!html.includes('flip-entries')) {
+    if (!html.includes('flip-entries') && !html.includes('flip-empty')) {
       return null;
     }
     return html;
@@ -905,7 +907,7 @@ async function startServer(): Promise<void> {
   });
 
   // Public Google Drive KPI folder counter (hardened against SSRF: strict folderId allowlist & drive.google.com only)
-  app.post('/api/drive/kpi-counts', async (req, res) => {
+  const handleDriveKpiCounts = async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     pruneSecurityMaps();
 
@@ -921,8 +923,20 @@ async function startServer(): Promise<void> {
       resetAt: rateRec && rateRec.resetAt > now ? rateRec.resetAt : now + 60 * 1000,
     });
 
-    const rawRequests = req.body?.requests;
-    const forceRefresh = req.body?.forceRefresh === true;
+    let rawRequests: unknown = req.body?.requests;
+    let forceRefresh = req.body?.forceRefresh === true;
+
+    if (req.method === 'GET') {
+      const qReq = req.query.requests;
+      if (typeof qReq === 'string' && qReq.length > 0 && qReq.length <= 8192) {
+        try {
+          rawRequests = JSON.parse(qReq);
+        } catch {
+          rawRequests = null;
+        }
+      }
+      forceRefresh = req.query.forceRefresh === '1' || req.query.forceRefresh === 'true';
+    }
 
     if (!Array.isArray(rawRequests) || rawRequests.length === 0) {
       res.status(400).json({ error: 'Danh sách thư mục Drive không hợp lệ.' });
@@ -949,7 +963,7 @@ async function startServer(): Promise<void> {
     const tasks = Array.from(uniqueTasks.entries());
     const results: Record<string, DriveCountResult> = {};
 
-    await runWithConcurrency(tasks, 4, async ([key, task]) => {
+    await runWithConcurrency(tasks, 10, async ([key, task]) => {
       results[key] = await countDriveFolderKpi(task.folderId, task.mode, forceRefresh);
     });
 
@@ -957,7 +971,10 @@ async function startServer(): Promise<void> {
       results,
       checkedAt: new Date().toISOString(),
     });
-  });
+  };
+
+  app.post('/api/drive/kpi-counts', handleDriveKpiCounts);
+  app.get('/api/drive/kpi-counts', handleDriveKpiCounts);
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
   app.use('/api', (_req, res) => {

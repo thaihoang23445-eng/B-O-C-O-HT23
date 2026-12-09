@@ -943,10 +943,15 @@ export function applyDriveKpiCountsToReport(
   };
 }
 
+export interface DriveKpiFetchOutcome {
+  counts: DriveKpiCountsMap | null;
+  errorMessage?: string;
+}
+
 export async function fetchDriveKpiCounts(
   kpiChecklist: LiveKpiChecklistRow[],
   options?: { forceRefresh?: boolean }
-): Promise<DriveKpiCountsMap | null> {
+): Promise<DriveKpiFetchOutcome> {
   const requests: Array<{ folderId: string; mode: DriveKpiCountMode }> = [];
   const seen = new Set<string>();
 
@@ -964,32 +969,110 @@ export async function fetchDriveKpiCounts(
     }
   }
 
-  if (requests.length === 0) return null;
+  if (requests.length === 0) {
+    return {
+      counts: null,
+      errorMessage: 'Không tìm thấy link thư mục Google Drive trong bảng KPI.',
+    };
+  }
 
-  try {
-    const res = await fetch('/api/drive/kpi-counts', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+  const tryFetchJson = async (useGet: boolean): Promise<{
+    ok: boolean;
+    status: number;
+    url: string;
+    contentType: string;
+    data: { results?: Record<string, { ok?: boolean; count?: number | null }>; error?: string } | null;
+  }> => {
+    const url = useGet
+      ? `/api/drive/kpi-counts?requests=${encodeURIComponent(
+          JSON.stringify(requests)
+        )}&forceRefresh=${options?.forceRefresh === true ? '1' : '0'}`
+      : '/api/drive/kpi-counts';
+
+    const res = await fetch(url, {
+      method: useGet ? 'GET' : 'POST',
+      credentials: 'include',
+      headers: useGet ? undefined : { 'Content-Type': 'application/json' },
       cache: 'no-store',
-      body: JSON.stringify({
-        requests,
-        forceRefresh: options?.forceRefresh === true,
-      }),
+      body: useGet
+        ? undefined
+        : JSON.stringify({
+            requests,
+            forceRefresh: options?.forceRefresh === true,
+          }),
     });
 
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    let data: {
       results?: Record<string, { ok?: boolean; count?: number | null }>;
-    };
-    if (!data || !data.results || typeof data.results !== 'object') {
-      return null;
+      error?: string;
+    } | null = null;
+    if (contentType.includes('application/json')) {
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+    }
+    return { ok: res.ok, status: res.status, url: res.url || '', contentType, data };
+  };
+
+  try {
+    let attempt = await tryFetchJson(false);
+
+    // Retry via GET if POST returned 405 or non-JSON (some mobile proxies handle GET differently)
+    if (!attempt.ok || !attempt.data) {
+      if (attempt.status === 405 || !attempt.contentType.includes('application/json')) {
+        const getAttempt = await tryFetchJson(true);
+        if (getAttempt.ok && getAttempt.data) {
+          attempt = getAttempt;
+        }
+      }
+    }
+
+    if (
+      attempt.url.includes('__cookie_check') ||
+      attempt.url.includes('accounts.google.com') ||
+      attempt.status === 401 ||
+      attempt.status === 403
+    ) {
+      return {
+        counts: null,
+        errorMessage:
+          'Phiên trình duyệt cần làm mới để quét Google Drive. Vui lòng mở lại link ứng dụng trên Safari hoặc tải lại trang.',
+      };
+    }
+
+    if (attempt.status === 429) {
+      return {
+        counts: null,
+        errorMessage: 'Bạn bấm quét Drive quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',
+      };
+    }
+
+    if (!attempt.ok || !attempt.data || !attempt.data.results) {
+      if (
+        attempt.status === 404 ||
+        attempt.status === 405 ||
+        attempt.contentType.includes('text/html')
+      ) {
+        return {
+          counts: null,
+          errorMessage:
+            'Bản web đang mở chưa có máy chủ quét Drive (hoặc phiên PWA cần tải lại trên Safari).',
+        };
+      }
+      return {
+        counts: null,
+        errorMessage:
+          attempt.data?.error ||
+          `Không thể đọc thư mục Google Drive (mã lỗi ${attempt.status || 'mạng'}).`,
+      };
     }
 
     const merged: DriveKpiCountsMap = { ...loadCachedDriveKpiCounts() };
     let updatedAny = false;
-    for (const [key, entry] of Object.entries(data.results)) {
+    for (const [key, entry] of Object.entries(attempt.data.results)) {
       if (
         entry &&
         entry.ok === true &&
@@ -1001,11 +1084,20 @@ export async function fetchDriveKpiCounts(
       }
     }
 
-    if (!updatedAny) return null;
+    if (!updatedAny) {
+      return {
+        counts: null,
+        errorMessage:
+          'Không đọc được thư mục Google Drive. Hãy kiểm tra quyền chia sẻ công khai của thư mục.',
+      };
+    }
     saveCachedDriveKpiCounts(merged);
-    return merged;
+    return { counts: merged };
   } catch {
-    return null;
+    return {
+      counts: null,
+      errorMessage: 'Không thể kết nối máy chủ để quét Google Drive. Vui lòng kiểm tra mạng và thử lại.',
+    };
   }
 }
 

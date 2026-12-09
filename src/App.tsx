@@ -338,12 +338,12 @@ export default function App() {
       if (!Array.isArray(kpiChecklist) || kpiChecklist.length === 0) return;
       setIsSyncingDriveKpi(true);
       try {
-        const countsMap = await fetchDriveKpiCounts(kpiChecklist, {
+        const outcome = await fetchDriveKpiCounts(kpiChecklist, {
           forceRefresh: options?.forceRefresh,
         });
-        if (countsMap) {
+        if (outcome.counts) {
           setReportData((prev) => {
-            const enriched = applyDriveKpiCountsToReport(prev, countsMap);
+            const enriched = applyDriveKpiCountsToReport(prev, outcome.counts!);
             saveCachedHT23Report(enriched);
             return enriched;
           });
@@ -351,7 +351,11 @@ export default function App() {
             showToast('success', 'Đã cập nhật số hình ảnh & thư mục con từ Google Drive.');
           }
         } else if (options?.notify) {
-          showToast('error', 'Không thể đọc thư mục Google Drive lúc này. Vui lòng thử lại.');
+          showToast(
+            'error',
+            outcome.errorMessage ||
+              'Không thể đọc thư mục Google Drive lúc này. Vui lòng thử lại.'
+          );
         }
       } finally {
         setIsSyncingDriveKpi(false);
