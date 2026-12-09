@@ -8,6 +8,7 @@ import {
   Gift,
   KeyRound,
   LogOut,
+  QrCode,
   RefreshCw,
   Shield,
   Users,
@@ -59,12 +60,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'summary',
       index: '01',
       title: 'Báo cáo tổng hợp',
-      subtitle:
-        'Theo dõi bức tranh doanh thu toàn cửa hàng theo ngày, tuần và tháng.',
+      subtitle: 'Doanh thu toàn cửa hàng theo ngày, tuần, tháng và KPI.',
       highlights: [
         'Doanh số & tiến độ đạt target',
         'Xếp hạng nhân viên & nhóm hàng',
-        'Tổng hợp chỉ tiêu KPI cửa hàng',
       ],
       actionLabel: 'Xem báo cáo',
       icon: BarChart3,
@@ -78,12 +77,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'bonus',
       index: '02',
       title: 'Báo cáo thưởng',
-      subtitle:
-        'Tổng hợp các khoản thưởng bán hàng và nhập liệu phiếu phát sinh.',
+      subtitle: 'Tổng hợp thưởng bán hàng và nhập liệu phiếu phát sinh.',
       highlights: [
-        'Thưởng Combo & thưởng Bill',
-        'Báo cáo VNTT, TTP & chỉ tiêu KPI',
-        'Nhập liệu Voucher SN & Thu cũ mới',
+        'Thưởng Combo, Bill, VNTT & KPI',
+        'Nhập Voucher SN & Thu cũ mới',
       ],
       actionLabel: 'Xem thưởng',
       icon: Award,
@@ -97,12 +94,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'orders',
       index: '03',
       title: 'Theo dõi đặt hàng',
-      subtitle:
-        'Quản lý trọn quy trình từ lúc nhận đơn đến khi giao hàng cho khách.',
+      subtitle: 'Quản lý trọn quy trình từ nhận đơn đến bàn giao khách.',
       highlights: [
-        'Nhập nhanh đơn đặt hàng mới',
-        'Cập nhật trạng thái có hàng & trả trước',
-        'Theo dõi ngày hẹn & bàn giao khách',
+        'Nhập nhanh đơn đặt & đính kèm file',
+        'Cập nhật có hàng, trả trước & trả hàng',
       ],
       actionLabel: 'Mở đơn đặt hàng',
       icon: ClipboardList,
@@ -117,12 +112,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'schedule',
       index: '04',
       title: 'Lịch làm việc',
-      subtitle:
-        'Sắp xếp ca trực trực quan theo tuần và toàn tháng cho đội ngũ cửa hàng.',
+      subtitle: 'Phân ca trực trực quan theo tuần và cả tháng cho cửa hàng.',
       highlights: [
-        'Phân ca sáng, ca chiều, nghỉ & full ca',
-        'Đăng kí ca làm việc theo tuần',
-        'Danh sách nhân sự trực từng ca',
+        'Phân ca S, C, OFF, FULL, P & khóa ca',
+        'Đăng kí ca tuần & xuất ảnh lịch',
       ],
       actionLabel: 'Mở lịch phân ca',
       icon: CalendarDays,
@@ -136,12 +129,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       id: 'customer_care',
       index: '05',
       title: 'Chăm sóc khách hàng',
-      subtitle:
-        'Chăm sóc sinh nhật khách hàng HT23 theo ngày, lịch tháng và hạng thẻ.',
+      subtitle: 'Chăm sóc sinh nhật khách hàng HT23 theo ngày & hạng thẻ.',
       highlights: [
-        'Khách sinh nhật hôm nay & mẫu tin nhắn',
-        'Lịch sinh nhật trực quan theo tháng 12',
-        'Danh sách khách hàng, doanh số & hạng thẻ',
+        'Sinh nhật hôm nay & mẫu tin nhắn',
+        'Lịch tháng 12 & danh sách khách hàng',
       ],
       actionLabel: 'Mở chăm sóc KH',
       icon: Gift,
@@ -151,18 +142,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
       hoverArrow: 'group-hover:bg-[#70441e] group-hover:text-white',
       dashColor: 'text-[#8b5425]',
     },
+    {
+      id: 'inventory',
+      index: '06',
+      title: 'Kiểm kê hàng',
+      subtitle: 'Nhập file Excel tồn kho, quét QR & đối chiếu hàng lệch, chưa scan.',
+      highlights: [
+        'Nhập file Excel & quét mã QR/Barcode',
+        'Đối chiếu hàng lệch SL, thừa & chưa scan',
+      ],
+      actionLabel: 'Mở kiểm kê hàng',
+      icon: QrCode,
+      iconBg: 'bg-[#ecfeff]',
+      iconText: 'text-[#0e7490]',
+      hoverBorder: 'hover:border-[#67e8f9]',
+      hoverArrow: 'group-hover:bg-[#0e7490] group-hover:text-white',
+      dashColor: 'text-[#0891b2]',
+    },
   ];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-[#0f172a]">
-      <div className="w-full flex-1 flex flex-col px-3 sm:px-6 lg:px-8 py-3 sm:py-7">
+      <div className="w-full flex-1 flex flex-col px-3 sm:px-6 lg:px-8 xl:px-10 py-3 sm:py-5 lg:py-6">
         {/* Top Bar */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 sm:mb-7 shrink-0">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5 sm:mb-5 lg:mb-6 shrink-0">
           <div className="min-w-0">
             <p className="text-[10px] md:text-[13px] font-semibold uppercase tracking-[0.11em] sm:tracking-[0.14em] text-[#64748b] truncate">
               HT23 · 102 QUANG TRUNG · QUẢN LÝ CỬA HÀNG
             </p>
-            <h1 className="mt-0.5 sm:mt-1 text-[18px] sm:text-[26px] md:text-[38px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
+            <h1 className="mt-0.5 sm:mt-1 text-[18px] sm:text-[26px] md:text-[34px] xl:text-[38px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
               Chọn phân hệ làm việc
             </h1>
           </div>
@@ -236,12 +244,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </header>
 
-        {/* Full-Height 5 Equal-Sized Module Cards (Compact horizontal rows on mobile) */}
-        <section
-          aria-label="Danh mục chức năng"
-          className="flex-1 flex flex-col"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 sm:auto-rows-fr gap-2 sm:gap-4 xl:gap-5 flex-1">
+        {/* Full-Page 3x2 Module Grid on Desktop (3 top, 3 bottom), Compact Rows on Mobile */}
+        <section aria-label="Danh mục chức năng" className="w-full flex-1 flex">
+          <div className="w-full flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 lg:grid-rows-2 gap-2.5 sm:gap-4 lg:gap-5 xl:gap-6">
             {modules.map((mod) => {
               const Icon = mod.icon;
               return (
@@ -249,7 +254,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={mod.id}
                   type="button"
                   onClick={() => onSelectModule(mod.id)}
-                  className={`group w-full sm:h-full text-left flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 rounded-xl sm:rounded-2xl border bg-white px-3.5 py-3 sm:p-5 xl:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_12px_32px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer sm:min-h-[340px] ${
+                  className={`group w-full h-full lg:min-h-[250px] text-left flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 rounded-xl sm:rounded-2xl lg:rounded-3xl border bg-white px-3.5 py-3 sm:p-5 lg:p-6 xl:p-8 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_14px_36px_rgba(15,23,42,0.08)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer ${
                     mod.featured
                       ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/10 hover:border-[#243b70]'
                       : `border-[#e2e8f0] ${mod.hoverBorder}`
@@ -259,11 +264,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {/* Top Row: Icon + Quiet Index */}
                     <div className="sm:w-full flex items-center sm:items-start justify-between gap-3 shrink-0 sm:shrink">
                       <div
-                        className={`w-11 h-11 sm:w-13 sm:h-13 xl:w-14 xl:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
+                        className={`w-11 h-11 sm:w-13 sm:h-13 lg:w-15 lg:h-15 xl:w-16 xl:h-16 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
                       >
-                        <Icon className="w-5 h-5 sm:w-6 sm:h-6 xl:w-7 xl:h-7" />
+                        <Icon className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 xl:w-8 xl:h-8" />
                       </div>
-                      <span className="hidden sm:inline text-[14px] xl:text-[15px] font-bold text-[#cbd5e1] group-hover:text-[#64748b] tabular-nums transition-colors shrink-0">
+                      <span className="hidden sm:inline text-[14px] lg:text-[16px] xl:text-[18px] font-bold text-[#cbd5e1] group-hover:text-[#64748b] tabular-nums transition-colors shrink-0">
                         {mod.index}
                       </span>
                     </div>
@@ -278,20 +283,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </p>
                     </div>
 
-                    {/* Desktop Title & Shared Subtitle (aligned rails across all 5 cards) */}
-                    <h2 className="hidden sm:flex sm:items-start mt-5 xl:mt-6 sm:min-h-[54px] xl:min-h-[64px] text-[19px] lg:text-[18.5px] xl:text-[22px] 2xl:text-[24px] font-extrabold text-[#0f172a] tracking-[-0.02em] group-hover:text-[#243b70] transition-colors leading-snug">
+                    {/* Desktop Large Tile Content */}
+                    <h2 className="hidden sm:block mt-4 lg:mt-5 xl:mt-6 text-[20px] lg:text-[23px] xl:text-[27px] font-extrabold text-[#0f172a] tracking-[-0.025em] group-hover:text-[#243b70] transition-colors leading-snug">
                       {mod.title}
                     </h2>
-                    <p className="hidden sm:block mt-2 sm:min-h-[66px] xl:min-h-[74px] text-[12.5px] lg:text-[13px] xl:text-[14.5px] text-[#64748b] leading-relaxed">
+                    <p className="hidden sm:block mt-1.5 lg:mt-2 text-[13.5px] lg:text-[15px] xl:text-[16px] text-[#64748b] leading-relaxed line-clamp-2">
                       {mod.subtitle}
                     </p>
 
-                    {/* Key Capabilities List (Desktop/Tablet) */}
-                    <ul className="hidden sm:block w-full mt-5 pt-4 border-t border-[#f1f5f9] space-y-2.5 flex-1">
+                    <ul className="hidden sm:block w-full mt-3.5 lg:mt-4 xl:mt-5 pt-3.5 lg:pt-4 border-t border-[#f1f5f9] space-y-1.5 lg:space-y-2 flex-1">
                       {mod.highlights.map((item) => (
                         <li
                           key={item}
-                          className="flex items-start gap-2 text-[12px] lg:text-[13px] xl:text-[14.5px] font-medium text-[#334155]"
+                          className="flex items-start gap-2.5 text-[13px] lg:text-[14.5px] xl:text-[15.5px] font-medium text-[#334155]"
                         >
                           <span
                             aria-hidden="true"
@@ -305,15 +309,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     </ul>
                   </div>
 
-                  {/* Bottom Direct Action Bar (Compact Arrow on Mobile) */}
-                  <div className="sm:w-full sm:mt-6 sm:pt-4 sm:border-t sm:border-[#f1f5f9] flex items-center justify-between gap-2.5 shrink-0">
-                    <span className="hidden sm:inline text-[12.5px] lg:text-[13px] xl:text-[14.5px] font-bold text-[#243b70] truncate">
+                  {/* Bottom Direct Action Bar */}
+                  <div className="sm:w-full sm:mt-4 lg:mt-5 sm:pt-3.5 lg:pt-4 sm:border-t sm:border-[#f1f5f9] flex items-center justify-between gap-2 shrink-0">
+                    <span className="hidden sm:inline text-[13.5px] lg:text-[15px] xl:text-[16px] font-bold text-[#243b70] truncate">
                       {mod.actionLabel}
                     </span>
                     <span
-                      className={`inline-flex items-center justify-center w-8 h-8 xl:w-9 xl:h-9 rounded-full bg-[#f1f5f9] text-[#475569] transition-colors shrink-0 ${mod.hoverArrow}`}
+                      className={`inline-flex items-center justify-center w-8 h-8 lg:w-10 lg:h-10 xl:w-11 xl:h-11 rounded-full bg-[#f1f5f9] text-[#475569] transition-colors shrink-0 ${mod.hoverArrow}`}
                     >
-                      <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                      <ArrowRight className="w-4 h-4 lg:w-5 lg:h-5 transition-transform group-hover:translate-x-0.5" />
                     </span>
                   </div>
                 </button>
@@ -325,3 +329,4 @@ export const HomeView: React.FC<HomeViewProps> = ({
     </div>
   );
 };
+

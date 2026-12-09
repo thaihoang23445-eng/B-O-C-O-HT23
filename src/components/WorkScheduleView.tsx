@@ -31,6 +31,7 @@ import {
 interface WorkScheduleViewProps {
   store: WorkScheduleStore;
   isAdmin: boolean;
+  isScheduleLocked?: boolean;
   currentUserCode?: string;
   onUpdateStore: (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => void;
   openRegisterTrigger: number;
@@ -70,12 +71,14 @@ function getShiftCellStyle(code: ShiftCode): string {
 export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   store,
   isAdmin,
+  isScheduleLocked = false,
   currentUserCode,
   onUpdateStore,
   openRegisterTrigger,
   openAddStaffTrigger,
   onNotify,
 }) => {
+  const canEditShifts = isAdmin && !isScheduleLocked;
   const [activeWeek, setActiveWeek] = useState<WeekTabId>('w2');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -117,18 +120,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     }
   }, [openRegisterTrigger, activeWeek, store.staff, currentUserCode]);
 
-  // Open Add Staff modal from top header button (Admin only)
+  // Open Add Staff modal from top header button (Admin & unlocked only)
   const prevAddTrigger = useRef(openAddStaffTrigger);
   useEffect(() => {
     if (openAddStaffTrigger !== prevAddTrigger.current) {
       prevAddTrigger.current = openAddStaffTrigger;
-      if (!isAdmin) return;
+      if (!canEditShifts) return;
       setEditingStaff(null);
       setStaffNameInput('');
       setStaffCodeInput('');
       setStaffModalOpen(true);
     }
-  }, [openAddStaffTrigger, isAdmin]);
+  }, [openAddStaffTrigger, canEditShifts]);
 
   // Visible days for current tab
   const visibleDays: ScheduleDayInfo[] = useMemo(() => {
@@ -193,7 +196,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   }, [store.staff, store.shifts]);
 
   const handleCycleShift = (staffId: string, dayKey: string) => {
-    if (!isAdmin) return;
+    if (!canEditShifts) return;
     const key = `${staffId}__${dayKey}`;
     onUpdateStore((prev) => {
       const current = prev.shifts[key] || '';
@@ -258,6 +261,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   };
 
   const openEditStaffModal = (member: ScheduleStaffMember) => {
+    if (!canEditShifts) return;
     setEditingStaff(member);
     setStaffNameInput(member.name);
     setStaffCodeInput(member.code);
@@ -463,8 +467,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       {/* Inline Shift Legend (compact single strip on mobile) */}
       <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-[10.5px] sm:text-[12px] md:text-[14px]">
         <span className="hidden sm:inline text-[#64748b] font-medium whitespace-nowrap">
-          {isAdmin
+          {canEditShifts
             ? 'Nhấn vào ô để đổi ca:'
+            : isAdmin && isScheduleLocked
+            ? 'Lịch ca đã lưu và khóa chỉnh sửa — bấm "Sửa ca" để mở khóa:'
             : 'Ký hiệu ca làm việc (nhấn "Đăng kí ca tuần" để đăng kí ca):'}
         </span>
         <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8] whitespace-nowrap shrink-0">
@@ -532,7 +538,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     </th>
                   );
                 })}
-                {!isFullMonth && isAdmin && (
+                {!isFullMonth && canEditShifts && (
                   <th className="hidden md:table-cell py-3.5 pl-2 pr-5 text-center text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] w-[58px] align-middle">
                     SỬA
                   </th>
@@ -543,7 +549,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               {filteredStaff.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={visibleDays.length + (!isFullMonth && isAdmin ? 2 : 1)}
+                    colSpan={visibleDays.length + (!isFullMonth && canEditShifts ? 2 : 1)}
                     className="py-10 text-center text-[13px] md:text-[15px] text-[#64748b]"
                   >
                     Không tìm thấy nhân viên phù hợp.
@@ -560,7 +566,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                         isFullMonth ? '' : 'md:shadow-none'
                       }`}
                     >
-                      {isAdmin ? (
+                      {canEditShifts ? (
                         <button
                           type="button"
                           onClick={() => openEditStaffModal(member)}
@@ -602,17 +608,19 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           <div className="flex flex-col items-center justify-center">
                             <button
                               type="button"
-                              disabled={!isAdmin}
+                              disabled={!canEditShifts}
                               onClick={() => handleCycleShift(member.id, day.key)}
                               title={`${member.name} · ${day.key} (${day.weekdayLabel})${
                                 regCode ? ` · ĐK: ${regCode}` : ''
-                              }`}
+                              }${isScheduleLocked && isAdmin ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''}`}
                               className={`w-full ${
                                 isFullMonth
                                   ? 'h-[28px] md:h-[38px] px-0.5 md:px-1.5'
                                   : 'h-[30px] sm:h-[34px] md:h-[40px] px-0.5 sm:px-1.5 md:px-2.5'
                               } rounded-[6px] md:rounded-[9px] border text-[10px] sm:text-[11.5px] md:text-[14px] font-extrabold transition-all flex items-center justify-center leading-none ${
-                                isAdmin ? 'active:scale-[0.95] cursor-pointer' : 'cursor-default'
+                                canEditShifts
+                                  ? 'active:scale-[0.95] cursor-pointer'
+                                  : 'cursor-default opacity-95'
                               } ${getShiftCellStyle(
                                 code
                               )}`}
@@ -630,7 +638,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       );
                     })}
 
-                    {!isFullMonth && isAdmin && (
+                    {!isFullMonth && canEditShifts && (
                       <td className="hidden md:table-cell py-2.5 pl-2 pr-5 text-center align-middle">
                         <button
                           type="button"

@@ -36,6 +36,9 @@ export interface RolePermissions {
   canSaveOfficialSchedule: boolean;
   // Chăm sóc khách hàng
   canManageCustomerCare: boolean;
+  // Kiểm kê hàng hóa
+  canCheckInventory: boolean;
+  canManageInventoryConfig: boolean;
   // Quản trị tài khoản
   canManageAccounts: boolean;
 }
@@ -66,6 +69,9 @@ export function getPermissionsForRole(role: UserRole): RolePermissions {
     canSaveOfficialSchedule: isAdmin,
     // Chăm sóc khách hàng: Admin toàn quyền, Nhân viên chỉ xem & chép mẫu tin nhắn
     canManageCustomerCare: isAdmin,
+    // Kiểm kê hàng hóa: cả Quản lý & Nhân viên đều quét QR và nhập kiểm kê
+    canCheckInventory: true,
+    canManageInventoryConfig: true,
     // Quản lý tài khoản: chỉ Admin
     canManageAccounts: isAdmin,
   };

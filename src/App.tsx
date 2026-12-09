@@ -15,6 +15,7 @@ import {
   Gift,
   Home,
   Loader2,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
@@ -78,6 +79,7 @@ import { SheetImportBar } from './components/SheetImportBar';
 import { BonusReportView } from './components/BonusReportView';
 import { WorkScheduleView } from './components/WorkScheduleView';
 import { CustomerCareView } from './components/CustomerCareView';
+import { InventoryCheckView } from './components/InventoryCheckView';
 import { LoginView } from './components/LoginView';
 import {
   AccountManagementModal,
@@ -106,6 +108,7 @@ import { exportCombinedReportPdf } from './services/pdfExport';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
+const SCHEDULE_LOCKED_KEY = 'ht23_work_schedule_locked_v1';
 
 interface ToastState {
   type: 'success' | 'error';
@@ -226,6 +229,22 @@ export default function App() {
   const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
   const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+  const [isScheduleLocked, setIsScheduleLocked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SCHEDULE_LOCKED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const updateScheduleLocked = useCallback((locked: boolean) => {
+    setIsScheduleLocked(locked);
+    try {
+      localStorage.setItem(SCHEDULE_LOCKED_KEY, locked ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // Hydrate Birthday Customer Care immediately from localStorage cache, then live-sync 623 rows from Google Sheets
   const [birthdayCustomers, setBirthdayCustomers] = useState<BirthdayCustomer[]>(() =>
@@ -917,6 +936,10 @@ export default function App() {
       title: 'Lịch phân ca nhân viên',
       titleAccent: `(${scheduleStore.staff.length} nhân sự)`,
     },
+    inventory: {
+      eyebrow: 'HT23 · KHO 23 · NHẬP EXCEL · QUÉT QR · ĐỐI CHIẾU KIỂM KÊ',
+      title: 'Kiểm kê hàng hóa',
+    },
   };
 
   const {
@@ -1015,7 +1038,9 @@ export default function App() {
               </button>
             )}
 
-            {activeModule !== 'bonus' && activeModule !== 'schedule' && (
+            {activeModule !== 'bonus' &&
+              activeModule !== 'schedule' &&
+              activeModule !== 'inventory' && (
               <button
                 type="button"
                 onClick={() => {
@@ -1205,7 +1230,7 @@ export default function App() {
                   </span>
                 </button>
 
-                {permissions.canManageScheduleStaff && (
+                {permissions.canManageScheduleStaff && !isScheduleLocked && (
                   <button
                     type="button"
                     onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
@@ -1217,31 +1242,62 @@ export default function App() {
                 )}
 
                 {permissions.canSaveOfficialSchedule && (
-                  <button
-                    type="button"
-                    disabled={isSavingSchedule}
-                    onClick={async () => {
-                      if (isSavingSchedule) return;
-                      saveWorkScheduleStore(scheduleStore);
-                      if (SCHEDULE_API_URL) {
-                        setIsSavingSchedule(true);
-                        const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                        setIsSavingSchedule(false);
-                        showToast(
-                          synced ? 'success' : 'error',
-                          synced
-                            ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
-                            : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
-                        );
-                      } else {
-                        showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
-                      }
-                    }}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={isSavingSchedule || isScheduleLocked}
+                      onClick={async () => {
+                        if (isSavingSchedule || isScheduleLocked) return;
+                        saveWorkScheduleStore(scheduleStore);
+                        if (SCHEDULE_API_URL) {
+                          setIsSavingSchedule(true);
+                          const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                          setIsSavingSchedule(false);
+                          updateScheduleLocked(true);
+                          showToast(
+                            synced ? 'success' : 'error',
+                            synced
+                              ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets và khóa chỉnh sửa.'
+                              : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy và khóa chỉnh sửa.'
+                          );
+                        } else {
+                          updateScheduleLocked(true);
+                          showToast('success', 'Đã lưu lịch phân ca nhân viên và khóa chỉnh sửa.');
+                        }
+                      }}
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                        isScheduleLocked
+                          ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
+                          : 'bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 cursor-pointer'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isSavingSchedule
+                          ? 'Đang lưu...'
+                          : isScheduleLocked
+                          ? 'Đã lưu'
+                          : 'Lưu ca'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!isScheduleLocked || isSavingSchedule}
+                      onClick={() => {
+                        updateScheduleLocked(false);
+                        showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
+                      }}
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                        isScheduleLocked
+                          ? 'bg-[#d97706] hover:bg-[#b45309] text-white cursor-pointer'
+                          : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sửa ca</span>
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -1254,13 +1310,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setScheduleRegTrigger((c) => c + 1)}
-              className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.98] px-3 py-1.5 text-[12.5px] font-extrabold text-white shadow-[0_3px_10px_rgba(79,70,229,0.28)] transition-transform cursor-pointer whitespace-nowrap"
+              className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.98] px-2.5 py-1.5 text-[12px] font-extrabold text-white shadow-[0_3px_10px_rgba(79,70,229,0.28)] transition-transform cursor-pointer whitespace-nowrap"
             >
               <CalendarPlus className="w-4 h-4 text-white shrink-0" />
-              <span>Đăng kí ca tuần</span>
+              <span>Đăng kí ca</span>
             </button>
 
-            {permissions.canManageScheduleStaff && (
+            {permissions.canManageScheduleStaff && !isScheduleLocked && (
               <button
                 type="button"
                 onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
@@ -1272,31 +1328,62 @@ export default function App() {
             )}
 
             {permissions.canSaveOfficialSchedule && (
-              <button
-                type="button"
-                disabled={isSavingSchedule}
-                onClick={async () => {
-                  if (isSavingSchedule) return;
-                  saveWorkScheduleStore(scheduleStore);
-                  if (SCHEDULE_API_URL) {
-                    setIsSavingSchedule(true);
-                    const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                    setIsSavingSchedule(false);
-                    showToast(
-                      synced ? 'success' : 'error',
-                      synced
-                        ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
-                        : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
-                    );
-                  } else {
-                    showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
-                  }
-                }}
-                className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-2.5 py-1.5 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Check className="w-3.5 h-3.5 shrink-0" />
-                <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={isSavingSchedule || isScheduleLocked}
+                  onClick={async () => {
+                    if (isSavingSchedule || isScheduleLocked) return;
+                    saveWorkScheduleStore(scheduleStore);
+                    if (SCHEDULE_API_URL) {
+                      setIsSavingSchedule(true);
+                      const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                      setIsSavingSchedule(false);
+                      updateScheduleLocked(true);
+                      showToast(
+                        synced ? 'success' : 'error',
+                        synced
+                          ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets và khóa chỉnh sửa.'
+                          : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy và khóa chỉnh sửa.'
+                      );
+                    } else {
+                      updateScheduleLocked(true);
+                      showToast('success', 'Đã lưu lịch phân ca nhân viên và khóa chỉnh sửa.');
+                    }
+                  }}
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[12px] font-bold text-white shadow-xs whitespace-nowrap shrink-0 ${
+                    isScheduleLocked
+                      ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
+                      : 'bg-[#15803d] active:bg-[#166534] disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isSavingSchedule
+                      ? 'Đang lưu...'
+                      : isScheduleLocked
+                      ? 'Đã lưu'
+                      : 'Lưu ca'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isScheduleLocked || isSavingSchedule}
+                  onClick={() => {
+                    updateScheduleLocked(false);
+                    showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
+                  }}
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[12px] font-bold shadow-xs whitespace-nowrap shrink-0 ${
+                    isScheduleLocked
+                      ? 'bg-[#d97706] active:bg-[#b45309] text-white cursor-pointer'
+                      : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sửa ca</span>
+                </button>
+              </>
             )}
           </div>
         )}
@@ -1378,7 +1465,9 @@ export default function App() {
           ? reportError
           : activeModule === 'bonus'
           ? bonusError
-          : ordersError) && (
+          : activeModule === 'orders'
+          ? ordersError
+          : null) && (
           <div className="mb-4 rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-[13px] md:text-[15px] text-[#be123c] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1484,10 +1573,18 @@ export default function App() {
             <WorkScheduleView
               store={scheduleStore}
               isAdmin={permissions.isAdmin}
+              isScheduleLocked={isScheduleLocked}
               currentUserCode={currentUser.code}
               onUpdateStore={handleUpdateScheduleStore}
               openRegisterTrigger={scheduleRegTrigger}
               openAddStaffTrigger={scheduleAddStaffTrigger}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeModule === 'inventory' && (
+            <InventoryCheckView
+              currentUser={currentUser}
               onNotify={showToast}
             />
           )}

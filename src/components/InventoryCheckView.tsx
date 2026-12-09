@@ -1,0 +1,1604 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Minus,
+  Package,
+  Plus,
+  QrCode,
+  RotateCcw,
+  ScanBarcode,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { AuthUser } from '../types/auth';
+import type {
+  InventoryCheckOverride,
+  InventoryDatasetMeta,
+  InventoryItem,
+  ScanLogEntry,
+} from '../types/inventory';
+import {
+  exportInventoryToExcel,
+  fetchDefaultInventoryCsv,
+  formatNowVN,
+  getDiscrepancyDiff,
+  getDiscrepancyType,
+  loadInventoryCheckOverrides,
+  loadInventoryExtraItems,
+  normalizeBarcode,
+  parseInventoryUploadedFile,
+  saveInventoryCheckOverrides,
+  saveInventoryExtraItems,
+} from '../services/inventoryApi';
+import { formatVND } from '../services/sheetsApi';
+import { QrScannerModal } from './QrScannerModal';
+
+interface InventoryCheckViewProps {
+  currentUser: AuthUser;
+  onNotify?: (type: 'success' | 'error', message: string) => void;
+}
+
+type InventoryTab = 'scan' | 'reconcile';
+type ScanListFilter = 'all' | 'unscanned' | 'matched' | 'discrepancy';
+type ReconcileFilter = 'all_issues' | 'unscanned' | 'qty_diff' | 'extra' | 'matched';
+
+const PAGE_SIZE = 50;
+
+export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
+  currentUser,
+  onNotify,
+}) => {
+  const [activeTab, setActiveTab] = useState<InventoryTab>('scan');
+  const [baseItems, setBaseItems] = useState<InventoryItem[]>([]);
+  const [meta, setMeta] = useState<InventoryDatasetMeta>({
+    title: 'TỒN KHO HÀNG HOÁ',
+    fileName: 'KIỂM HÀNG HT23 (Mặc định)',
+    reportDate: 'Ngày 08/11/2026',
+    warehouseCode: '23',
+    warehouseName: 'HT 23',
+    importedAt: formatNowVN(),
+  });
+  const [isLoading, setIsLoading] = useState(true);
+
+  const [checkOverrides, setCheckOverrides] = useState<
+    Record<string, InventoryCheckOverride>
+  >(() => loadInventoryCheckOverrides());
+  const [extraItems, setExtraItems] = useState<InventoryItem[]>(() =>
+    loadInventoryExtraItems()
+  );
+
+  // Filters & Pagination
+  const [scanFilter, setScanFilter] = useState<ScanListFilter>('all');
+  const [reconcileFilter, setReconcileFilter] = useState<ReconcileFilter>('all_issues');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLoai, setSelectedLoai] = useState<string>('all');
+  const [selectedNhomGia, setSelectedNhomGia] = useState<string>('all');
+  const [page, setPage] = useState(1);
+
+  // Quick scan bar
+  const [quickBarcode, setQuickBarcode] = useState('');
+  const [recentLogs, setRecentLogs] = useState<ScanLogEntry[]>([]);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  // Modals
+  const [editItemTarget, setEditItemTarget] = useState<InventoryItem | null>(null);
+  const [editSlKiem, setEditSlKiem] = useState('1');
+  const [editNote, setEditNote] = useState('');
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    saveInventoryCheckOverrides(checkOverrides);
+  }, [checkOverrides]);
+
+  useEffect(() => {
+    saveInventoryExtraItems(extraItems);
+  }, [extraItems]);
+
+  // Load default HT23 stock list on first open
+  useEffect(() => {
+    let cancelled = false;
+    const loadDefault = async () => {
+      setIsLoading(true);
+      try {
+        const res = await fetchDefaultInventoryCsv();
+        if (!cancelled) {
+          setBaseItems(res.items);
+          setMeta(res.meta);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          onNotify?.(
+            'error',
+            err instanceof Error ? err.message : 'Không thể tải danh mục tồn kho mặc định.'
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+    void loadDefault();
+    return () => {
+      cancelled = true;
+    };
+  }, [onNotify]);
+
+  // Merged list with local scan counts & overrides
+  const mergedItems = useMemo<InventoryItem[]>(() => {
+    return baseItems.map((item) => {
+      const ov = item.barcode ? checkOverrides[item.barcode] : undefined;
+      if (!ov) return item;
+      return {
+        ...item,
+        checked: ov.slKiem > 0,
+        slKiem: ov.slKiem,
+        nguoiKiem: ov.nguoiKiem,
+        thoiGianKiem: ov.thoiGianKiem,
+        ghiChuKiem: ov.ghiChuKiem,
+      };
+    });
+  }, [baseItems, checkOverrides]);
+
+  // Fast O(1) lookup by barcode for instant QR/Barcode scanning
+  const barcodeIndex = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    for (const item of mergedItems) {
+      if (item.barcode && !map.has(item.barcode)) {
+        map.set(item.barcode, item);
+      }
+    }
+    return map;
+  }, [mergedItems]);
+
+  // Dropdown options
+  const loaiOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of mergedItems) {
+      if (item.loai) set.add(item.loai);
+    }
+    return Array.from(set).sort();
+  }, [mergedItems]);
+
+  const nhomGiaOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of mergedItems) {
+      if (item.nhomGia) set.add(item.nhomGia);
+    }
+    return Array.from(set).sort();
+  }, [mergedItems]);
+
+  // Overall reconciliation metrics & per-category breakdown
+  const { stats, categorySummary } = useMemo(() => {
+    let matchedCount = 0;
+    let unscannedCount = 0;
+    let qtyDiffCount = 0;
+    let scannedItemCount = 0;
+    let totalExcelQty = 0;
+    let totalScannedQty = 0;
+    let totalTlv = 0;
+    let matchedTlv = 0;
+    let unscannedTlv = 0;
+
+    const byLoai = new Map<
+      string,
+      {
+        loai: string;
+        total: number;
+        matched: number;
+        unscanned: number;
+        qtyDiff: number;
+        totalTlv: number;
+        unscannedTlv: number;
+      }
+    >();
+
+    for (const item of mergedItems) {
+      const t = getDiscrepancyType(item);
+      totalExcelQty += item.soLuong;
+      totalScannedQty += item.slKiem;
+      totalTlv += item.tlv;
+
+      const loaiKey = item.loai || 'KHÁC';
+      let cat = byLoai.get(loaiKey);
+      if (!cat) {
+        cat = {
+          loai: loaiKey,
+          total: 0,
+          matched: 0,
+          unscanned: 0,
+          qtyDiff: 0,
+          totalTlv: 0,
+          unscannedTlv: 0,
+        };
+        byLoai.set(loaiKey, cat);
+      }
+      cat.total += 1;
+      cat.totalTlv += item.tlv;
+
+      if (t === 'matched') {
+        matchedCount += 1;
+        scannedItemCount += 1;
+        matchedTlv += item.tlv;
+        cat.matched += 1;
+      } else if (t === 'unscanned') {
+        unscannedCount += 1;
+        unscannedTlv += item.tlv;
+        cat.unscanned += 1;
+        cat.unscannedTlv += item.tlv;
+      } else {
+        qtyDiffCount += 1;
+        scannedItemCount += 1;
+        cat.qtyDiff += 1;
+      }
+    }
+
+    const extraCount = extraItems.length;
+    const extraQty = extraItems.reduce((s, i) => s + (i.slKiem || 1), 0);
+    const totalCount = mergedItems.length;
+    const totalIssues = unscannedCount + qtyDiffCount + extraCount;
+    const pct =
+      totalCount > 0 ? Math.round((scannedItemCount / totalCount) * 1000) / 10 : 0;
+
+    const categoryList = Array.from(byLoai.values()).sort(
+      (a, b) => b.unscanned + b.qtyDiff - (a.unscanned + a.qtyDiff) || b.total - a.total
+    );
+
+    return {
+      stats: {
+        totalCount,
+        totalExcelQty,
+        totalScannedQty: totalScannedQty + extraQty,
+        scannedItemCount,
+        matchedCount,
+        unscannedCount,
+        qtyDiffCount,
+        extraCount,
+        totalDiscrepancyCount: qtyDiffCount + extraCount,
+        totalIssues,
+        totalTlv,
+        matchedTlv,
+        unscannedTlv,
+        pct,
+      },
+      categorySummary: categoryList,
+    };
+  }, [mergedItems, extraItems]);
+
+  // Filtered rows depending on active tab
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    let sourceList: InventoryItem[];
+    if (activeTab === 'reconcile') {
+      if (reconcileFilter === 'extra') {
+        sourceList = extraItems;
+      } else if (reconcileFilter === 'all_issues') {
+        const issuesFromExcel = mergedItems.filter(
+          (i) => getDiscrepancyType(i) !== 'matched'
+        );
+        // Put extra & qty_diff right at the top so discrepancies stand out immediately
+        const qtyDiffs = issuesFromExcel.filter((i) => {
+          const t = getDiscrepancyType(i);
+          return t === 'shortage' || t === 'overage';
+        });
+        const unscanned = issuesFromExcel.filter(
+          (i) => getDiscrepancyType(i) === 'unscanned'
+        );
+        sourceList = [...extraItems, ...qtyDiffs, ...unscanned];
+      } else if (reconcileFilter === 'qty_diff') {
+        sourceList = mergedItems.filter((i) => {
+          const t = getDiscrepancyType(i);
+          return t === 'shortage' || t === 'overage';
+        });
+      } else if (reconcileFilter === 'unscanned') {
+        sourceList = mergedItems.filter(
+          (i) => getDiscrepancyType(i) === 'unscanned'
+        );
+      } else {
+        sourceList = mergedItems.filter(
+          (i) => getDiscrepancyType(i) === 'matched'
+        );
+      }
+    } else {
+      if (scanFilter === 'discrepancy') {
+        const qtyDiffs = mergedItems.filter((i) => {
+          const t = getDiscrepancyType(i);
+          return t === 'shortage' || t === 'overage';
+        });
+        sourceList = [...extraItems, ...qtyDiffs];
+      } else if (scanFilter === 'unscanned') {
+        sourceList = mergedItems.filter(
+          (i) => getDiscrepancyType(i) === 'unscanned'
+        );
+      } else if (scanFilter === 'matched') {
+        sourceList = mergedItems.filter(
+          (i) => getDiscrepancyType(i) === 'matched'
+        );
+      } else {
+        sourceList = [...extraItems, ...mergedItems];
+      }
+    }
+
+    return sourceList.filter((item) => {
+      if (selectedLoai !== 'all') {
+        if (item.isExtra) return false;
+        if ((item.loai || 'KHÁC') !== selectedLoai) return false;
+      }
+      if (selectedNhomGia !== 'all') {
+        if (item.isExtra || item.nhomGia !== selectedNhomGia) return false;
+      }
+      if (q) {
+        return (
+          item.barcode.toLowerCase().includes(q) ||
+          item.maHang.toLowerCase().includes(q) ||
+          item.tenHang.toLowerCase().includes(q) ||
+          item.thongTinSp.toLowerCase().includes(q) ||
+          item.ghiChuKiem.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [
+    activeTab,
+    reconcileFilter,
+    scanFilter,
+    extraItems,
+    mergedItems,
+    selectedLoai,
+    selectedNhomGia,
+    searchQuery,
+  ]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, scanFilter, reconcileFilter, selectedLoai, selectedNhomGia, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredItems.slice(start, start + PAGE_SIZE);
+  }, [filteredItems, safePage]);
+
+  // Core QR / Barcode scan handler
+  const handleProcessScan = useCallback(
+    (rawCode: string): ScanLogEntry | null => {
+      const code = normalizeBarcode(rawCode);
+      if (!code) return null;
+
+      const nowStr = formatNowVN();
+      const matched = barcodeIndex.get(code);
+
+      if (matched) {
+        const nextSl = (matched.slKiem || 0) + 1;
+        const override: InventoryCheckOverride = {
+          checked: true,
+          slKiem: nextSl,
+          nguoiKiem: currentUser.name,
+          thoiGianKiem: nowStr,
+          ghiChuKiem: matched.ghiChuKiem || '',
+          updatedAt: Date.now(),
+        };
+        setCheckOverrides((prev) => ({
+          ...prev,
+          [matched.barcode]: override,
+        }));
+
+        const result: ScanLogEntry['result'] =
+          nextSl === matched.soLuong
+            ? 'checked'
+            : nextSl < matched.soLuong
+            ? 'incremented'
+            : 'overage';
+
+        const entry: ScanLogEntry = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code,
+          result,
+          itemName: matched.tenHang,
+          maHang: matched.maHang,
+          loai: matched.loai,
+          slKiem: nextSl,
+          soLuong: matched.soLuong,
+          scannedBy: currentUser.name,
+          scannedAt: nowStr,
+        };
+        setRecentLogs((prev) => [entry, ...prev].slice(0, 30));
+        return entry;
+      }
+
+      // Not found in Excel file -> add/increment under "Ngoài file Excel"
+      let newExtraCount = 1;
+      setExtraItems((prev) => {
+        const existingIdx = prev.findIndex((i) => i.barcode === code);
+        if (existingIdx >= 0) {
+          const updated = [...prev];
+          const cur = updated[existingIdx];
+          newExtraCount = (cur.slKiem || 1) + 1;
+          updated[existingIdx] = {
+            ...cur,
+            slKiem: newExtraCount,
+            thoiGianKiem: nowStr,
+            nguoiKiem: currentUser.name,
+          };
+          return updated;
+        }
+        const extra: InventoryItem = {
+          id: `extra-${code}-${Date.now()}`,
+          stt: prev.length + 1,
+          barcode: code,
+          maHang: '',
+          tenHang: 'Mã thừa ngoài file Excel',
+          thongTinSp: '',
+          ho: '',
+          nhomGia: '',
+          loai: 'NGOÀI EXCEL',
+          size: '',
+          mau: '',
+          soLuong: 0,
+          ttl: 0,
+          tlDa: 0,
+          tlv: 0,
+          giaBan: 0,
+          giaCong: 0,
+          ghiChu2Nl: '',
+          checked: true,
+          slKiem: 1,
+          nguoiKiem: currentUser.name,
+          thoiGianKiem: nowStr,
+          ghiChuKiem: 'Không có trong file Excel tồn kho',
+          isExtra: true,
+        };
+        return [extra, ...prev];
+      });
+
+      const entry: ScanLogEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        code,
+        result: 'surplus',
+        itemName: 'Không có trong file Excel tồn kho',
+        slKiem: newExtraCount,
+        soLuong: 0,
+        scannedBy: currentUser.name,
+        scannedAt: nowStr,
+      };
+      setRecentLogs((prev) => [entry, ...prev].slice(0, 30));
+      return entry;
+    },
+    [barcodeIndex, currentUser.name]
+  );
+
+  const handleQuickBarcodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickBarcode.trim()) return;
+    const entry = handleProcessScan(quickBarcode);
+    setQuickBarcode('');
+    if (!entry) return;
+    if (entry.result === 'checked') {
+      onNotify?.(
+        'success',
+        `Đã scan khớp ${entry.code} (${entry.slKiem}/${entry.soLuong}).`
+      );
+    } else if (entry.result === 'incremented') {
+      onNotify?.(
+        'success',
+        `Đã scan ${entry.code} (${entry.slKiem}/${entry.soLuong}).`
+      );
+    } else if (entry.result === 'overage') {
+      onNotify?.(
+        'error',
+        `Cảnh báo lệch thừa: ${entry.code} đã scan ${entry.slKiem} / tồn Excel ${entry.soLuong}.`
+      );
+    } else {
+      onNotify?.(
+        'error',
+        `Mã ${entry.code} không có trong file Excel — đã đưa vào mục Hàng lệch.`
+      );
+    }
+  };
+
+  const handleSetItemQty = (item: InventoryItem, nextSl: number) => {
+    const safeSl = Math.max(0, nextSl);
+    const nowStr = safeSl > 0 ? formatNowVN() : '';
+    if (item.isExtra) {
+      if (safeSl === 0) {
+        setExtraItems((prev) => prev.filter((i) => i.id !== item.id));
+        return;
+      }
+      setExtraItems((prev) =>
+        prev.map((i) =>
+          i.id === item.id
+            ? {
+                ...i,
+                slKiem: safeSl,
+                nguoiKiem: currentUser.name,
+                thoiGianKiem: nowStr,
+              }
+            : i
+        )
+      );
+      return;
+    }
+
+    setCheckOverrides((prev) => {
+      if (safeSl === 0 && !item.ghiChuKiem) {
+        const copy = { ...prev };
+        delete copy[item.barcode];
+        return copy;
+      }
+      return {
+        ...prev,
+        [item.barcode]: {
+          checked: safeSl > 0,
+          slKiem: safeSl,
+          nguoiKiem: safeSl > 0 ? currentUser.name : '',
+          thoiGianKiem: nowStr,
+          ghiChuKiem: item.ghiChuKiem || '',
+          updatedAt: Date.now(),
+        },
+      };
+    });
+  };
+
+  const handleToggleItemChecked = (item: InventoryItem) => {
+    if (item.isExtra) return;
+    handleSetItemQty(item, item.slKiem > 0 ? 0 : item.soLuong || 1);
+  };
+
+  const handleOpenEditModal = (item: InventoryItem) => {
+    setEditItemTarget(item);
+    setEditSlKiem(String(item.slKiem > 0 ? item.slKiem : item.soLuong || 1));
+    setEditNote(item.ghiChuKiem || '');
+  };
+
+  const handleSaveEditItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editItemTarget) return;
+    const sl = Math.max(0, Number(editSlKiem) || 0);
+    const note = editNote.trim();
+    const nowStr = sl > 0 ? formatNowVN() : '';
+
+    if (editItemTarget.isExtra) {
+      if (sl === 0) {
+        setExtraItems((prev) => prev.filter((i) => i.id !== editItemTarget.id));
+      } else {
+        setExtraItems((prev) =>
+          prev.map((i) =>
+            i.id === editItemTarget.id
+              ? {
+                  ...i,
+                  slKiem: sl,
+                  ghiChuKiem: note,
+                  nguoiKiem: currentUser.name,
+                  thoiGianKiem: nowStr,
+                }
+              : i
+          )
+        );
+      }
+    } else {
+      setCheckOverrides((prev) => ({
+        ...prev,
+        [editItemTarget.barcode]: {
+          checked: sl > 0,
+          slKiem: sl,
+          nguoiKiem: sl > 0 ? currentUser.name : '',
+          thoiGianKiem: nowStr,
+          ghiChuKiem: note,
+          updatedAt: Date.now(),
+        },
+      }));
+    }
+
+    setEditItemTarget(null);
+    onNotify?.('success', `Đã cập nhật SL kiểm cho mã ${editItemTarget.barcode}.`);
+  };
+
+  const handleUploadExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsLoading(true);
+    try {
+      const parsed = await parseInventoryUploadedFile(file);
+      if (parsed.items.length === 0) {
+        onNotify?.(
+          'error',
+          'Không tìm thấy dòng sản phẩm hợp lệ nào trong file Excel. Hãy kiểm tra cột BARCODE / MÃ HÀNG.'
+        );
+        return;
+      }
+      setBaseItems(parsed.items);
+      setMeta(parsed.meta);
+      setCheckOverrides({});
+      setExtraItems([]);
+      setRecentLogs([]);
+      setSelectedLoai('all');
+      setSelectedNhomGia('all');
+      setSearchQuery('');
+      setActiveTab('scan');
+      onNotify?.(
+        'success',
+        `Đã nhập file "${file.name}" với ${parsed.items.length.toLocaleString('vi-VN')} sản phẩm. Bắt đầu quét mã kiểm kê!`
+      );
+    } catch (err) {
+      onNotify?.(
+        'error',
+        err instanceof Error ? err.message : 'Không thể đọc file Excel.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResetAllChecks = () => {
+    setCheckOverrides({});
+    setExtraItems([]);
+    setRecentLogs([]);
+    setResetConfirmOpen(false);
+    onNotify?.('success', 'Đã đặt lại toàn bộ phiên kiểm kê về 0.');
+  };
+
+  const renderStatusBadge = (item: InventoryItem) => {
+    const type = getDiscrepancyType(item);
+    const diff = getDiscrepancyDiff(item);
+    switch (type) {
+      case 'matched':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#ecfdf5] border border-[#a7f3d0] px-2 py-0.5 text-[11px] font-bold text-[#047857] whitespace-nowrap">
+            <CheckCircle2 className="w-3 h-3 shrink-0" />
+            Khớp đủ
+          </span>
+        );
+      case 'unscanned':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#fffbeb] border border-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-[#b45309] whitespace-nowrap">
+            Chưa scan ({diff})
+          </span>
+        );
+      case 'shortage':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#fff7ed] border border-[#fdba74] px-2 py-0.5 text-[11px] font-bold text-[#c2410c] whitespace-nowrap">
+            Lệch thiếu ({diff})
+          </span>
+        );
+      case 'overage':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#fff1f2] border border-[#fda4af] px-2 py-0.5 text-[11px] font-bold text-[#be123c] whitespace-nowrap">
+            Lệch thừa (+{diff})
+          </span>
+        );
+      case 'extra':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#fdf2f8] border border-[#f9a8d4] px-2 py-0.5 text-[11px] font-bold text-[#9d174d] whitespace-nowrap">
+            Ngoài Excel (+{diff})
+          </span>
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* Main 2-Tab Mode Switcher: Quét hàng vs Đối chiếu kiểm kê (Lệch & Chưa scan) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 rounded-xl bg-[#e6edf7] border border-[#cbd5e1] p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('scan')}
+            className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 sm:px-5 py-1.5 text-[13px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'scan'
+                ? 'bg-[#243b70] text-white shadow-xs'
+                : 'text-[#334155] hover:text-[#0f172a]'
+            }`}
+          >
+            <ScanBarcode className="w-4 h-4 shrink-0" />
+            <span>Quét mã & Danh sách</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('reconcile')}
+            className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 sm:px-5 py-1.5 text-[13px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'reconcile'
+                ? 'bg-[#0e7490] text-white shadow-xs'
+                : 'text-[#334155] hover:text-[#0f172a]'
+            }`}
+          >
+            <ClipboardCheck className="w-4 h-4 shrink-0" />
+            <span>Đối chiếu kiểm kê</span>
+            {stats.totalIssues > 0 && (
+              <span
+                className={`inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11px] font-extrabold tabular-nums ${
+                  activeTab === 'reconcile'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-[#fef3c7] text-[#b45309]'
+                }`}
+              >
+                {stats.totalIssues.toLocaleString('vi-VN')}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Active Excel File Badge + Import / Export Actions */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={(e) => void handleUploadExcel(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+          >
+            <Upload className="w-4 h-4 shrink-0" />
+            <span>Nhập file Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              exportInventoryToExcel(mergedItems, extraItems, meta);
+              onNotify?.('success', 'Đã xuất file Excel báo cáo đối chiếu kiểm kê.');
+            }}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3 py-1.5 text-[12.5px] font-bold text-[#047857] cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span>Xuất Excel</span>
+          </button>
+
+          {(stats.scannedItemCount > 0 || stats.extraCount > 0) && (
+            <button
+              type="button"
+              onClick={() => setResetConfirmOpen(true)}
+              title="Đặt lại phiên kiểm kê"
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] px-3 py-1.5 text-[12.5px] font-semibold text-[#be123c] cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Kiểm lại</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Scanner & Quick Barcode Input Card */}
+      <section className="rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            className="h-[44px] sm:h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-4 sm:px-5 text-[14px] font-extrabold text-white shadow-[0_4px_14px_rgba(14,116,144,0.28)] transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <QrCode className="w-5 h-5 shrink-0" />
+            <span>Quét mã QR / Barcode</span>
+          </button>
+
+          <form
+            onSubmit={handleQuickBarcodeSubmit}
+            className="flex-1 flex items-center gap-1.5 min-w-0"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={quickBarcode}
+                onChange={(e) => setQuickBarcode(e.target.value)}
+                placeholder="Bắn / nhập mã Barcode kiểm nhanh (vd: KL2602940)..."
+                className="w-full h-[44px] sm:h-[46px] rounded-xl border border-[#cbd5e1] bg-[#f8fafc] focus:bg-white pl-9 pr-3 text-[13.5px] font-mono-code uppercase text-[#0f172a] placeholder:font-sans placeholder:normal-case placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none transition-colors"
+              />
+            </div>
+            <button
+              type="submit"
+              className="h-[44px] sm:h-[46px] px-4 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Scan
+            </button>
+          </form>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#64748b] pt-1.5 border-t border-[#f1f5f9]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <FileSpreadsheet className="w-4 h-4 text-[#059669] shrink-0" />
+            <span className="font-semibold text-[#334155] truncate">
+              File đang kiểm: <strong>{meta.fileName}</strong>
+            </span>
+            {meta.reportDate && (
+              <span className="hidden sm:inline text-[#64748b]">· {meta.reportDate}</span>
+            )}
+          </div>
+          <span className="tabular-nums font-semibold text-[#475569] shrink-0">
+            Tiến độ quét: <strong className="text-[#0e7490]">{stats.pct}%</strong> ({stats.scannedItemCount.toLocaleString('vi-VN')}/{stats.totalCount.toLocaleString('vi-VN')})
+          </span>
+        </div>
+      </section>
+
+      {/* 4 Compact KPI Summary Cards (clickable to jump straight to that view) */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('scan');
+            setScanFilter('all');
+          }}
+          className="text-left rounded-xl border border-[#e2e8f0] hover:border-[#243b70] bg-white p-3 sm:p-3.5 transition-all cursor-pointer"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+            Tổng file Excel
+          </p>
+          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+            {stats.totalCount.toLocaleString('vi-VN')}
+            <span className="text-[12px] font-semibold text-[#64748b] ml-1">mã</span>
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-[#64748b] tabular-nums">
+            SL: <strong>{stats.totalExcelQty.toLocaleString('vi-VN')}</strong> · TLV:{' '}
+            <strong>{stats.totalTlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong>
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('reconcile');
+            setReconcileFilter('matched');
+          }}
+          className="text-left rounded-xl border border-[#e2e8f0] hover:border-[#059669] bg-white p-3 sm:p-3.5 transition-all cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#047857]">
+              Đã scan khớp
+            </p>
+            <span className="text-[11px] font-extrabold text-[#059669] tabular-nums">
+              {stats.pct}%
+            </span>
+          </div>
+          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#059669] tabular-nums leading-tight">
+            {stats.matchedCount.toLocaleString('vi-VN')}
+            <span className="text-[12px] font-semibold text-[#047857]/75 ml-1">mã</span>
+          </p>
+          <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#e2e8f0] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#10b981] transition-all duration-300"
+              style={{ width: `${Math.min(100, stats.pct)}%` }}
+            />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('reconcile');
+            setReconcileFilter('unscanned');
+          }}
+          className="text-left rounded-xl border border-[#fde68a] hover:border-[#d97706] bg-[#fffbeb]/45 p-3 sm:p-3.5 transition-all cursor-pointer"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#b45309]">
+            Hàng chưa scan
+          </p>
+          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#d97706] tabular-nums leading-tight">
+            {stats.unscannedCount.toLocaleString('vi-VN')}
+            <span className="text-[12px] font-semibold text-[#b45309]/75 ml-1">mã</span>
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-[#92400e] tabular-nums">
+            TLV thiếu:{' '}
+            <strong>{stats.unscannedTlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong> chỉ
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('reconcile');
+            setReconcileFilter(stats.qtyDiffCount > 0 ? 'qty_diff' : 'extra');
+          }}
+          className="text-left rounded-xl border border-[#fecdd3] hover:border-[#e11d48] bg-[#fff1f2]/45 p-3 sm:p-3.5 transition-all cursor-pointer"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#be123c]">
+            Hàng lệch & Thừa
+          </p>
+          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#be123c] tabular-nums leading-tight">
+            {stats.totalDiscrepancyCount.toLocaleString('vi-VN')}
+            <span className="text-[12px] font-semibold text-[#be123c]/75 ml-1">mã</span>
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-[#9f1239] tabular-nums">
+            Lệch SL: <strong>{stats.qtyDiffCount}</strong> · Ngoài file:{' '}
+            <strong>{stats.extraCount}</strong>
+          </p>
+        </button>
+      </section>
+
+      {/* Recent Scan Log Strip */}
+      {recentLogs.length > 0 && (
+        <section className="rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b] whitespace-nowrap shrink-0">
+            Vừa scan:
+          </span>
+          {recentLogs.slice(0, 6).map((log) => (
+            <span
+              key={log.id}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap shrink-0 tabular-nums ${
+                log.result === 'checked' || log.result === 'incremented'
+                  ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46]'
+                  : log.result === 'overage'
+                  ? 'border-[#fde68a] bg-[#fffbeb] text-[#92400e]'
+                  : 'border-[#fecdd3] bg-[#fff1f2] text-[#9f1239]'
+              }`}
+            >
+              <span className="font-mono-code font-extrabold">{log.code}</span>
+              <span>
+                {log.result === 'surplus'
+                  ? `Ngoài Excel (+${log.slKiem})`
+                  : `${log.slKiem}/${log.soLuong}`}
+              </span>
+            </span>
+          ))}
+        </section>
+      )}
+
+      {/* ==================== TAB 2 EXTRA: CATEGORY RECONCILIATION BREAKDOWN ==================== */}
+      {activeTab === 'reconcile' && categorySummary.length > 0 && (
+        <section className="rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-2.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[13.5px] sm:text-[14.5px] font-extrabold text-[#0f172a]">
+                Tổng hợp đối chiếu theo Loại hàng
+              </h2>
+              <p className="text-[11.5px] text-[#64748b]">
+                Bấm vào từng loại hàng để lọc danh sách lệch / chưa scan bên dưới
+              </p>
+            </div>
+            {selectedLoai !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSelectedLoai('all')}
+                className="text-[12px] font-bold text-[#243b70] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Xem tất cả loại
+              </button>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[12px] sm:text-[12.5px]">
+              <thead>
+                <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[10.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <th className="py-2 pl-3.5 pr-2">Loại</th>
+                  <th className="py-2 px-2 text-right">Tồn Excel</th>
+                  <th className="py-2 px-2 text-right text-[#047857]">Đã khớp</th>
+                  <th className="py-2 px-2 text-right text-[#b45309]">Chưa scan</th>
+                  <th className="py-2 px-2 text-right text-[#be123c]">Lệch SL</th>
+                  <th className="py-2 pl-2 pr-3.5 text-right">TLV chưa scan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f1f5f9] tabular-nums">
+                {categorySummary.map((cat) => {
+                  const active = selectedLoai === cat.loai;
+                  return (
+                    <tr
+                      key={cat.loai}
+                      onClick={() =>
+                        setSelectedLoai(active ? 'all' : cat.loai)
+                      }
+                      className={`cursor-pointer transition-colors ${
+                        active ? 'bg-[#eff6ff]' : 'hover:bg-[#f8fafc]'
+                      }`}
+                    >
+                      <td className="py-2 pl-3.5 pr-2 font-extrabold text-[#0f172a]">
+                        <span
+                          className={`inline-block rounded px-2 py-0.5 text-[11px] font-bold ${
+                            active
+                              ? 'bg-[#243b70] text-white'
+                              : 'bg-[#eff6ff] text-[#1d4ed8]'
+                          }`}
+                        >
+                          {cat.loai}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-right font-semibold text-[#334155]">
+                        {cat.total.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-2 px-2 text-right font-bold text-[#059669]">
+                        {cat.matched.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-2 px-2 text-right font-extrabold text-[#d97706]">
+                        {cat.unscanned.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-2 px-2 text-right font-extrabold text-[#be123c]">
+                        {cat.qtyDiff.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-2 pl-2 pr-3.5 text-right font-semibold text-[#475569]">
+                        {cat.unscannedTlv > 0
+                          ? `${cat.unscannedTlv.toLocaleString('vi-VN', {
+                              maximumFractionDigits: 3,
+                            })} chỉ`
+                          : '0'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ==================== MAIN LIST / RECONCILIATION TABLE ==================== */}
+      <section className="rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        {/* Sub-Filter Pills */}
+        <div className="px-3 sm:px-4 pt-3 pb-2 border-b border-[#f1f5f9] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {activeTab === 'reconcile' ? (
+            <>
+              {(
+                [
+                  {
+                    id: 'all_issues',
+                    label: `Tất cả lệch & chưa scan (${stats.totalIssues.toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'unscanned',
+                    label: `Chưa scan (${stats.unscannedCount.toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'qty_diff',
+                    label: `Lệch SL (${stats.qtyDiffCount.toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'extra',
+                    label: `Thừa ngoài Excel (${stats.extraCount.toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'matched',
+                    label: `Khớp đủ (${stats.matchedCount.toLocaleString('vi-VN')})`,
+                  },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setReconcileFilter(pill.id)}
+                  className={`min-h-[32px] rounded-lg px-3 py-1 text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    reconcileFilter === pill.id
+                      ? 'bg-[#0e7490] text-white'
+                      : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              {(
+                [
+                  {
+                    id: 'all',
+                    label: `Tất cả (${(stats.totalCount + stats.extraCount).toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'unscanned',
+                    label: `Chưa scan (${stats.unscannedCount.toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'matched',
+                    label: `Đã khớp (${stats.matchedCount.toLocaleString('vi-VN')})`,
+                  },
+                  {
+                    id: 'discrepancy',
+                    label: `Lệch & Ngoài Excel (${stats.totalDiscrepancyCount.toLocaleString('vi-VN')})`,
+                  },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setScanFilter(pill.id)}
+                  className={`min-h-[32px] rounded-lg px-3 py-1 text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    scanFilter === pill.id
+                      ? 'bg-[#243b70] text-white'
+                      : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+
+        {/* Search + Category Dropdowns */}
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo Barcode, Mã hàng, Tên hàng, Ghi chú..."
+              className="w-full h-[38px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] focus:bg-white pl-9 pr-3 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              aria-label="Lọc theo loại"
+              value={selectedLoai}
+              onChange={(e) => setSelectedLoai(e.target.value)}
+              className="h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Tất cả Loại ({loaiOptions.length})</option>
+              {loaiOptions.map((loai) => (
+                <option key={loai} value={loai}>
+                  Loại: {loai}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Lọc theo nhóm giá"
+              value={selectedNhomGia}
+              onChange={(e) => setSelectedNhomGia(e.target.value)}
+              className="h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Tất cả Nhóm giá</option>
+              {nhomGiaOptions.map((ng) => (
+                <option key={ng} value={ng}>
+                  {ng}
+                </option>
+              ))}
+            </select>
+
+            <span className="text-[12px] font-semibold text-[#64748b] px-1.5 tabular-nums">
+              {filteredItems.length.toLocaleString('vi-VN')} dòng
+            </span>
+          </div>
+        </div>
+
+        {/* Loading / Empty / Data */}
+        {isLoading ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
+            <Loader2 className="w-7 h-7 animate-spin text-[#243b70]" />
+            <span className="text-[13.5px] font-semibold">
+              Đang nạp danh mục tồn kho...
+            </span>
+          </div>
+        ) : pagedItems.length === 0 ? (
+          <div className="py-14 flex flex-col items-center justify-center gap-2 text-[#64748b] px-4 text-center">
+            <Package className="w-9 h-9 text-[#cbd5e1]" />
+            <p className="text-[14px] font-bold text-[#334155]">
+              Không có sản phẩm nào trong mục này
+            </p>
+            <p className="text-[12.5px]">
+              Hãy thử chọn bộ lọc khác hoặc quét thêm mã sản phẩm.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-2.5 pl-4 pr-2 w-[64px]">Chọn</th>
+                    <th className="py-2.5 px-2">Barcode</th>
+                    <th className="py-2.5 px-2">Mã hàng / Tên hàng</th>
+                    <th className="py-2.5 px-2">Loại / Nhóm</th>
+                    <th className="py-2.5 px-2 text-center">SL Excel</th>
+                    <th className="py-2.5 px-2 text-center">SL Scan</th>
+                    <th className="py-2.5 px-2">Trạng thái / Lệch</th>
+                    <th className="py-2.5 px-2 text-right">TLV / Giá</th>
+                    <th className="py-2.5 pl-2 pr-4">Ghi chú</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[13px]">
+                  {pagedItems.map((item) => {
+                    const type = getDiscrepancyType(item);
+                    const rowBg =
+                      type === 'matched'
+                        ? 'bg-[#ecfdf5]/50 hover:bg-[#d1fae5]/45'
+                        : type === 'extra' || type === 'overage'
+                        ? 'bg-[#fff1f2]/55 hover:bg-[#ffe4e6]/45'
+                        : type === 'shortage'
+                        ? 'bg-[#fff7ed]/60 hover:bg-[#ffedd5]/50'
+                        : 'hover:bg-[#f8fafc]';
+
+                    return (
+                      <tr key={item.id} className={`transition-colors ${rowBg}`}>
+                        <td className="py-2 pl-4 pr-2 align-middle">
+                          {item.isExtra ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSetItemQty(item, 0)}
+                              title="Xóa mã ngoài file Excel"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#fecdd3] bg-white text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleItemChecked(item)}
+                              aria-label={item.slKiem > 0 ? 'Bỏ scan' : 'Đánh dấu đủ SL'}
+                              className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-all cursor-pointer ${
+                                type === 'matched'
+                                  ? 'bg-[#059669] border-[#047857] text-white'
+                                  : item.slKiem > 0
+                                  ? 'bg-[#d97706] border-[#b45309] text-white'
+                                  : 'bg-white border-[#cbd5e1] text-transparent hover:border-[#059669]'
+                              }`}
+                            >
+                              <Check className="w-4 h-4" strokeWidth={2.8} />
+                            </button>
+                          )}
+                        </td>
+
+                        <td className="py-2 px-2">
+                          <span className="font-mono-code font-extrabold text-[#0f172a]">
+                            {item.barcode}
+                          </span>
+                        </td>
+
+                        <td className="py-2 px-2 max-w-[260px]">
+                          <div className="font-bold text-[#0f172a] leading-snug truncate" title={item.maHang}>
+                            {item.maHang || '—'}
+                          </div>
+                          <div className="text-[11.5px] text-[#64748b] truncate" title={item.tenHang}>
+                            {item.tenHang}
+                            {item.mau ? ` · ${item.mau}` : ''}
+                            {item.size && item.size !== '0' ? ` · Size ${item.size}` : ''}
+                          </div>
+                        </td>
+
+                        <td className="py-2 px-2 whitespace-nowrap">
+                          <span className="inline-block rounded bg-[#eff6ff] px-1.5 py-0.5 text-[11px] font-bold text-[#1d4ed8]">
+                            {item.loai || '—'}
+                          </span>
+                          {item.nhomGia && (
+                            <span className="ml-1 inline-block rounded bg-[#f1f5f9] px-1.5 py-0.5 text-[11px] font-semibold text-[#475569]">
+                              {item.nhomGia}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-2 px-2 text-center font-bold text-[#334155] tabular-nums">
+                          {item.soLuong}
+                        </td>
+
+                        <td className="py-2 px-2 text-center">
+                          <div className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-white p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSetItemQty(item, item.slKiem - 1)}
+                              aria-label="Giảm SL"
+                              className="w-6 h-6 rounded inline-flex items-center justify-center text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="min-w-[24px] text-center font-extrabold text-[#0f172a] tabular-nums text-[12.5px]">
+                              {item.slKiem}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleSetItemQty(item, item.slKiem + 1)}
+                              aria-label="Tăng SL"
+                              className="w-6 h-6 rounded inline-flex items-center justify-center text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+
+                        <td className="py-2 px-2">{renderStatusBadge(item)}</td>
+
+                        <td className="py-2 px-2 text-right tabular-nums whitespace-nowrap">
+                          <div className="text-[12.5px] font-bold text-[#0f172a]">
+                            {item.tlv > 0
+                              ? `${item.tlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })} chỉ`
+                              : '—'}
+                          </div>
+                          {item.giaBan > 0 && (
+                            <div className="text-[11px] text-[#64748b]">
+                              {formatVND(item.giaBan)}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-2 pl-2 pr-4">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(item)}
+                            className="text-left w-full rounded-lg px-2 py-1 -mx-2 hover:bg-white/80 transition-colors cursor-pointer"
+                          >
+                            <div className="text-[12px] text-[#334155] truncate max-w-[160px]">
+                              {item.ghiChuKiem || (
+                                <span className="text-[#94a3b8]">+ Ghi chú</span>
+                              )}
+                            </div>
+                            {item.thoiGianKiem && (
+                              <div className="text-[10.5px] text-[#64748b] truncate">
+                                {item.nguoiKiem} · {item.thoiGianKiem.split(' ')[1] || item.thoiGianKiem}
+                              </div>
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Compact Mobile Cards */}
+            <div className="md:hidden divide-y divide-[#f1f5f9]">
+              {pagedItems.map((item) => {
+                const type = getDiscrepancyType(item);
+                const cardBg =
+                  type === 'matched'
+                    ? 'bg-[#ecfdf5]/55'
+                    : type === 'extra' || type === 'overage'
+                    ? 'bg-[#fff1f2]/55'
+                    : type === 'shortage'
+                    ? 'bg-[#fff7ed]/60'
+                    : 'bg-white';
+
+                return (
+                  <div key={item.id} className={`px-3 py-2.5 flex items-start gap-2.5 ${cardBg}`}>
+                    {item.isExtra ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSetItemQty(item, 0)}
+                        aria-label="Xóa"
+                        className="mt-0.5 w-8 h-8 rounded-lg border border-[#fecdd3] bg-white text-[#be123c] inline-flex items-center justify-center shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleItemChecked(item)}
+                        aria-label="Đánh dấu kiểm"
+                        className={`mt-0.5 w-8 h-8 rounded-lg border inline-flex items-center justify-center shrink-0 ${
+                          type === 'matched'
+                            ? 'bg-[#059669] border-[#047857] text-white'
+                            : item.slKiem > 0
+                            ? 'bg-[#d97706] border-[#b45309] text-white'
+                            : 'bg-white border-[#cbd5e1] text-transparent'
+                        }`}
+                      >
+                        <Check className="w-4 h-4" strokeWidth={2.8} />
+                      </button>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          onClick={() => handleOpenEditModal(item)}
+                          className="font-mono-code text-[13.5px] font-extrabold text-[#0f172a] truncate"
+                        >
+                          {item.barcode}
+                        </span>
+                        {renderStatusBadge(item)}
+                      </div>
+
+                      <p
+                        onClick={() => handleOpenEditModal(item)}
+                        className="text-[12px] font-bold text-[#1e293b] truncate mt-0.5"
+                      >
+                        {item.maHang ? `${item.maHang} · ` : ''}
+                        {item.tenHang}
+                      </p>
+
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <div className="text-[11px] text-[#64748b] tabular-nums truncate">
+                          {item.loai && <span className="font-bold text-[#1d4ed8] mr-1.5">{item.loai}</span>}
+                          <span>Excel: <strong>{item.soLuong}</strong></span>
+                          {item.tlv > 0 && (
+                            <span className="ml-2">
+                              TLV: <strong>{item.tlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-white p-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSetItemQty(item, item.slKiem - 1)}
+                            aria-label="Giảm SL"
+                            className="w-6 h-6 rounded inline-flex items-center justify-center text-[#64748b] active:bg-[#f1f5f9]"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="min-w-[22px] text-center text-[12px] font-extrabold text-[#0f172a] tabular-nums">
+                            {item.slKiem}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleSetItemQty(item, item.slKiem + 1)}
+                            aria-label="Tăng SL"
+                            className="w-6 h-6 rounded inline-flex items-center justify-center text-[#64748b] active:bg-[#f1f5f9]"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Pagination Footer */}
+            {totalPages > 1 && (
+              <div className="px-3 sm:px-4 py-2.5 border-t border-[#eef2f6] bg-[#f8fafc] flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748b] tabular-nums">
+                  Trang <strong>{safePage}</strong> / {totalPages}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="h-[34px] px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-45 text-[12px] font-bold text-[#334155] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Trước</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="h-[34px] px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-45 text-[12px] font-bold text-[#334155] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Sau</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* ==================== QR / BARCODE CAMERA SCANNER MODAL ==================== */}
+      <QrScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onScanCode={handleProcessScan}
+        recentLogs={recentLogs}
+        checkedCount={stats.scannedItemCount}
+        totalCount={stats.totalCount}
+      />
+
+      {/* ==================== MODAL: CẬP NHẬT SL & GHI CHÚ KIỂM KÊ ==================== */}
+      {editItemTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[1.5px] sm:p-4"
+          onClick={() => setEditItemTarget(null)}
+        >
+          <div
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#e2e8f0] overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#e2e8f0] flex items-center justify-between">
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-extrabold text-[#0f172a] font-mono-code truncate">
+                  {editItemTarget.barcode}
+                </h3>
+                <p className="text-[12px] text-[#64748b] truncate">
+                  {editItemTarget.maHang} · {editItemTarget.tenHang}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditItemTarget(null)}
+                className="p-1.5 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditItem} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-[12px] font-bold text-[#334155] mb-1">
+                  Số lượng thực tế kiểm được (SL tồn Excel: {editItemTarget.soLuong})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editSlKiem}
+                  onChange={(e) => setEditSlKiem(e.target.value)}
+                  className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[14px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-bold text-[#334155] mb-1">
+                  Ghi chú kiểm kê
+                </label>
+                <textarea
+                  rows={2}
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  placeholder="VD: Đủ hàng tại tủ A2, thiếu 1 chiếc đang gửi xưởng..."
+                  className="w-full rounded-xl border border-[#cbd5e1] p-3 text-[13px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditItemTarget(null)}
+                  className="min-h-[40px] px-4 rounded-xl border border-[#cbd5e1] bg-white text-[13px] font-semibold text-[#475569] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] px-5 rounded-xl bg-[#059669] hover:bg-[#047857] text-[13px] font-bold text-white cursor-pointer"
+                >
+                  Lưu kiểm kê
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: XÁC NHẬN KIỂM LẠI TỪ ĐẦU ==================== */}
+      {resetConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1.5px] p-4"
+          onClick={() => setResetConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-[#e2e8f0] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-[#fff1f2] text-[#be123c] inline-flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="text-[15px] font-extrabold text-[#0f172a]">
+                  Đặt lại toàn bộ phiên kiểm kê?
+                </h3>
+                <p className="mt-1 text-[12.5px] text-[#64748b] leading-relaxed">
+                  Toàn bộ {stats.scannedItemCount.toLocaleString('vi-VN')} mã đã scan và{' '}
+                  {stats.extraCount.toLocaleString('vi-VN')} mã ngoài file Excel sẽ được đặt lại về 0.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(false)}
+                className="min-h-[38px] px-4 rounded-xl border border-[#cbd5e1] bg-white text-[13px] font-semibold text-[#475569] cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleResetAllChecks}
+                className="min-h-[38px] px-4 rounded-xl bg-[#be123c] hover:bg-[#9f1239] text-[13px] font-bold text-white cursor-pointer"
+              >
+                Xác nhận kiểm lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
