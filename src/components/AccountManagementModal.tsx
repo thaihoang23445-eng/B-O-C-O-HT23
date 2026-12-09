@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Cloud,
   KeyRound,
   Pencil,
   Plus,
+  RefreshCw,
   Shield,
   Trash2,
   User,
@@ -11,12 +13,15 @@ import {
   X,
 } from 'lucide-react';
 import type { AuthUser, ManagedAccount, UserRole } from '../types/auth';
+import { isSpecialAllStaffAccount } from '../types/auth';
 import type { ScheduleStaffMember } from '../data/workScheduleData';
 import {
   changeOwnPassword,
   createManagedAccount,
   deleteManagedAccount,
   fetchManagedAccounts,
+  subscribeManagedAccountsFromCloud,
+  syncLocalAccountsToCloudIfNeeded,
   updateManagedAccount,
 } from '../services/authApi';
 
@@ -24,6 +29,9 @@ interface AccountManagementModalProps {
   open: boolean;
   currentUser: AuthUser;
   storeStaff: ScheduleStaffMember[];
+  cloudUserEmail?: string | null;
+  isCloudAuthBusy?: boolean;
+  onConnectCloud?: () => void;
   onClose: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
@@ -32,6 +40,9 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
   open,
   currentUser,
   storeStaff,
+  cloudUserEmail = null,
+  isCloudAuthBusy = false,
+  onConnectCloud,
   onClose,
   onNotify,
 }) => {
@@ -51,6 +62,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     setIsLoading(true);
     setErrorMsg(null);
     try {
+      await syncLocalAccountsToCloudIfNeeded(currentUser);
       const list = await fetchManagedAccounts();
       setAccounts(list);
     } catch (err) {
@@ -60,12 +72,20 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
-    if (open) {
-      void loadAccounts();
-    }
+    if (!open) return;
+    void loadAccounts();
+    const unsubscribe = subscribeManagedAccountsFromCloud(
+      (list) => {
+        setAccounts(list);
+      },
+      (err) => {
+        setErrorMsg((prev) => prev || err.message);
+      }
+    );
+    return () => unsubscribe();
   }, [open, loadAccounts]);
 
   if (!open) return null;
@@ -79,12 +99,13 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     setErrorMsg(null);
   };
 
-  const handleQuickFillStaff = (member: ScheduleStaffMember) => {
+  const handleQuickFillStaff = (member: { code: string; name: string; role?: UserRole }) => {
     setEditingCode(null);
     setCodeInput(member.code.toUpperCase());
     setNameInput(member.name);
-    setRoleInput('staff');
+    setRoleInput(member.role || 'staff');
     setPasswordInput('');
+    setErrorMsg(null);
   };
 
   const handleStartEdit = (acc: ManagedAccount) => {
@@ -129,7 +150,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
           role: roleInput,
           password: passwordInput || undefined,
         });
-        onNotify('success', `Đã cập nhật tài khoản ${editingCode}.`);
+        onNotify('success', `Đã cập nhật và đồng bộ tài khoản ${editingCode} lên đám mây.`);
       } else {
         await createManagedAccount({
           code,
@@ -137,7 +158,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
           role: roleInput,
           password: passwordInput,
         });
-        onNotify('success', `Đã tạo tài khoản ${code} (${name}).`);
+        onNotify('success', `Đã tạo và đồng bộ tài khoản ${code} (${name}) lên đám mây.`);
       }
       resetForm();
       await loadAccounts();
@@ -154,7 +175,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     setErrorMsg(null);
     try {
       await deleteManagedAccount(acc.code);
-      onNotify('success', `Đã xóa tài khoản ${acc.code}.`);
+      onNotify('success', `Đã xóa tài khoản ${acc.code} trên đám mây.`);
       if (editingCode === acc.code) resetForm();
       await loadAccounts();
     } catch (err) {
@@ -163,6 +184,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
   };
 
   const existingCodes = new Set(accounts.map((a) => a.code.toUpperCase()));
+  const selfNeedsCloudSync = !existingCodes.has(currentUser.code.toUpperCase());
   const unprovisionedStaff = storeStaff.filter(
     (s) => !existingCodes.has(s.code.toUpperCase())
   );
@@ -187,23 +209,61 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                 Quản lý tài khoản &amp; phân quyền
               </h2>
               <p className="text-[11.5px] md:text-[13px] text-[#64748b] truncate">
-                Cấp Mã NV, đặt mật khẩu và gán vai trò Quản lý / Nhân viên
+                Tự động lưu &amp; đồng bộ trực tiếp trên đám mây Firebase (đã ngắt trang tính tài khoản)
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng"
-            className="p-2 rounded-lg text-[#64748b] hover:bg-[#e2e8f0]/60 cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadAccounts()}
+              disabled={isLoading}
+              title="Đồng bộ danh sách tài khoản từ đám mây"
+              className="p-2 rounded-lg text-[#475569] hover:bg-[#e2e8f0]/60 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng"
+              className="p-2 rounded-lg text-[#64748b] hover:bg-[#e2e8f0]/60 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Content */}
         <div className="p-4 sm:p-5 space-y-5 overflow-y-auto">
+          {/* Cloud Status Bar */}
+          <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cloud
+                className={`w-4 h-4 shrink-0 ${
+                  cloudUserEmail ? 'text-[#15803d]' : 'text-[#243b70]'
+                }`}
+              />
+              <span className="font-semibold text-[#334155] truncate">
+                {cloudUserEmail
+                  ? `Đang đồng bộ đám mây (${cloudUserEmail})`
+                  : 'Đồng bộ đám mây trực tiếp · Kết nối Google để xóa hoặc cấp quyền Admin'}
+              </span>
+            </div>
+            {!cloudUserEmail && onConnectCloud && (
+              <button
+                type="button"
+                disabled={isCloudAuthBusy}
+                onClick={onConnectCloud}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>{isCloudAuthBusy ? 'Đang kết nối...' : 'Kết nối Google'}</span>
+              </button>
+            )}
+          </div>
+
           {errorMsg && (
             <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-[12.5px] font-medium text-[#be123c] flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -211,11 +271,34 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
             </div>
           )}
 
+          {/* Prompt to sync current Admin account if migrating from old Google Sheet */}
+          {!editingCode && selfNeedsCloudSync && (
+            <div className="rounded-xl border border-[#bfdbfe] bg-[#eff6ff] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#1e3a8a]">
+              <span>
+                Tài khoản Quản lý <strong>{currentUser.code}</strong> chưa có mật khẩu trên đám mây mới. Bấm để tạo mật khẩu &amp; đồng bộ lên đám mây.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  handleQuickFillStaff({
+                    code: currentUser.code,
+                    name: currentUser.name,
+                    role: 'admin',
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-lg bg-[#243b70] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Đồng bộ {currentUser.code}</span>
+              </button>
+            </div>
+          )}
+
           {/* Quick-fill chips from Store Staff */}
           {!editingCode && unprovisionedStaff.length > 0 && (
             <div>
               <p className="text-[11.5px] md:text-[12.5px] font-bold text-[#64748b] mb-2">
-                Chọn nhanh nhân viên cửa hàng chưa có tài khoản:
+                Chọn nhanh nhân viên cửa hàng chưa có tài khoản trên đám mây:
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {unprovisionedStaff.map((st) => (
@@ -312,6 +395,10 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
               </div>
             </div>
 
+            <p className="text-[11.5px] text-[#64748b]">
+              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> được nhập cho tất cả nhân viên; <strong>Admin</strong> toàn quyền.
+            </p>
+
             <div className="flex justify-end">
               <button
                 type="submit"
@@ -321,10 +408,10 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                 <Plus className="w-4 h-4" />
                 <span>
                   {isSaving
-                    ? 'Đang lưu...'
+                    ? 'Đang đồng bộ...'
                     : editingCode
                     ? 'Lưu thay đổi'
-                    : 'Tạo tài khoản'}
+                    : 'Tạo & đồng bộ đám mây'}
                 </span>
               </button>
             </div>
@@ -333,17 +420,23 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
           {/* Accounts List */}
           <div>
             <h3 className="text-[13px] md:text-[14.5px] font-bold text-[#0f172a] mb-2.5">
-              Danh sách tài khoản ({accounts.length})
+              Danh sách tài khoản trên đám mây ({accounts.length})
             </h3>
 
-            {isLoading ? (
+            {isLoading && accounts.length === 0 ? (
               <div className="py-6 text-center text-[13px] text-[#64748b]">
-                Đang tải...
+                Đang tải từ đám mây...
+              </div>
+            ) : accounts.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] py-6 px-4 text-center text-[12.5px] text-[#64748b]">
+                Chưa có tài khoản nào trên đám mây. Hãy chọn nhân viên phía trên hoặc điền biểu mẫu để tạo và tự động đồng bộ.
               </div>
             ) : (
               <div className="space-y-2">
                 {accounts.map((acc) => {
                   const isSelf = acc.code === currentUser.code;
+                  const isAllStaffSpecial =
+                    acc.role !== 'admin' && isSpecialAllStaffAccount(acc.code);
                   return (
                     <div
                       key={acc.code}
@@ -376,6 +469,11 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                                 Bạn
                               </span>
                             )}
+                            {isAllStaffSpecial && (
+                              <span className="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-bold text-[#b45309]">
+                                Nhập cho tất cả NV
+                              </span>
+                            )}
                           </div>
                           <span
                             className={`inline-block mt-0.5 text-[11px] font-bold ${
@@ -384,7 +482,11 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                                 : 'text-[#64748b]'
                             }`}
                           >
-                            {acc.role === 'admin' ? 'Quản lý (Toàn quyền)' : 'Nhân viên'}
+                            {acc.role === 'admin'
+                              ? 'Quản lý (Toàn quyền)'
+                              : isAllStaffSpecial
+                              ? 'Nhân viên đặc biệt (Nhập tất cả NV)'
+                              : 'Nhân viên (Chỉ nhập tên mình)'}
                           </span>
                         </div>
                       </div>

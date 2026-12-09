@@ -80,6 +80,9 @@ export interface LiveStaffReport {
   dailySales: number[]; // net daily sales aligned with dates (grossDailySales - tradeInDeductions; may be negative on heavy trade-in days)
   grossDailySales?: number[]; // daily sales after excluding gold/bullion SKUs, BEFORE Mua đổi K=100 deductions
   tradeInDeductions?: number[]; // daily Mua đổi (K=100, Col O) deductions per staff
+  extraDailyByIso?: Record<string, number>; // carryover net daily sales for previous-month days in Week 1 (Mon..monthStart-1)
+  grossExtraDailyByIso?: Record<string, number>; // carryover gross sales before Mua đổi deductions
+  tradeInExtraByIso?: Record<string, number>; // carryover Mua đổi (K=100) deductions
   dailyTargets: number[]; // aligned with dailySales dates (length = daysInMonth)
   aovCurrent: number;
   aovWeek: number;
@@ -102,8 +105,10 @@ export interface LiveDailySalesEntry {
 export interface LiveWeeklyTarget {
   id: number;
   label: string;
-  startDay: number; // 1..daysInMonth
+  startDay: number; // 1..daysInMonth (1 when week begins in previous month)
   endDay: number; // startDay..daysInMonth
+  startIso?: string; // exact YYYY-MM-DD Monday (may belong to end of previous month)
+  endIso?: string; // exact YYYY-MM-DD Sunday or month end
   target: number;
   projected: number;
   actual: number;
@@ -178,6 +183,7 @@ export interface HT23ReportData {
   topGroups3M: LiveTopItem[];
   kpiShortNames: string[];
   kpiChecklist: LiveKpiChecklistRow[];
+  extraDailySalesByIso?: Record<string, number>; // carryover net store daily sales for previous-month days in Week 1
   formulaBreakdown?: SummaryFormulaBreakdown;
   lastSyncedAt: string | null;
 }
@@ -345,22 +351,167 @@ function getUtcWeekdayFromIso(iso: string): number {
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
 }
 
+export function formatIsoDateUTC(year: number, month: number, dayOffsetFrom1: number): string {
+  const dt = new Date(Date.UTC(year, month - 1, dayOffsetFrom1));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysToIso(iso: string, deltaDays: number): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${d}`;
+}
+
+export function enumerateIsoDates(startIso: string, endIso: string): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startIso) || !/^\d{4}-\d{2}-\d{2}$/.test(endIso)) {
+    return [];
+  }
+  if (startIso > endIso) return [];
+  const out: string[] = [];
+  let cur = startIso;
+  for (let i = 0; i < 45 && cur <= endIso; i++) {
+    out.push(cur);
+    if (cur === endIso) break;
+    cur = addDaysToIso(cur, 1);
+  }
+  return out;
+}
+
 /**
- * Splits a calendar month into Monday–Sunday (T2–CN) week ranges.
- * Week 1 runs from day 1 through the first Sunday; subsequent weeks run Monday–Sunday through month end.
+ * Returns the Monday ISO date (YYYY-MM-DD) starting Week 1 for a given month.
+ * If day 1 is not Monday, Week 1 begins on the Monday at the end of the previous month (e.g. 2026-11-30 for Dec 2026).
  */
-export function getMondayToSundayWeekRanges(year: number, month: number): Array<[number, number]> {
+export function getWeek1MondayIso(year: number, month: number): string {
+  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
+  const backDays = firstDow === 1 ? 0 : firstDow === 0 ? 6 : firstDow - 1;
+  return formatIsoDateUTC(year, month, 1 - backDays);
+}
+
+export function formatWeekRangeLabel(startIso: string, endIso: string): string {
+  const sm = startIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const em = endIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!sm || !em) return '';
+  if (`${sm[1]}-${sm[2]}` === `${em[1]}-${em[2]}`) {
+    return `${sm[3]}–${em[3]}/${em[2]}`;
+  }
+  return `${sm[3]}/${sm[2]}–${em[3]}/${em[2]}`;
+}
+
+export interface MondayToSundayWeekIsoRange {
+  startIso: string;
+  endIso: string;
+  startDay: number;
+  endDay: number;
+}
+
+/**
+ * Splits a month into Monday–Sunday (T2–CN) weeks.
+ * Week 1 ALWAYS starts on Monday (may fall in the last days of the previous month, e.g. 30/11–06/12);
+ * subsequent weeks run Monday–Sunday through month end.
+ */
+export function getMondayToSundayWeekIsoRanges(
+  year: number,
+  month: number
+): MondayToSundayWeekIsoRange[] {
   const daysInMonth = getDaysInMonth(year, month);
-  const ranges: Array<[number, number]> = [];
-  let start = 1;
-  for (let day = 1; day <= daysInMonth; day++) {
-    const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
-    if (dow === 0 || day === daysInMonth) {
-      ranges.push([start, day]);
-      start = day + 1;
+  const monthStartIso = formatIsoDateUTC(year, month, 1);
+  const monthEndIso = formatIsoDateUTC(year, month, daysInMonth);
+  let curStart = getWeek1MondayIso(year, month);
+  const ranges: MondayToSundayWeekIsoRange[] = [];
+
+  for (let i = 0; i < 6 && curStart <= monthEndIso; i++) {
+    const dow = getUtcWeekdayFromIso(curStart);
+    const daysToSun = dow === 0 ? 0 : 7 - dow;
+    const candidateEnd = addDaysToIso(curStart, daysToSun);
+    const curEnd = candidateEnd > monthEndIso ? monthEndIso : candidateEnd;
+    const startDay = curStart < monthStartIso ? 1 : Number(curStart.slice(8, 10)) || 1;
+    const endDay = Number(curEnd.slice(8, 10)) || daysInMonth;
+    ranges.push({
+      startIso: curStart,
+      endIso: curEnd,
+      startDay: Math.min(daysInMonth, Math.max(1, startDay)),
+      endDay: Math.min(daysInMonth, Math.max(1, endDay)),
+    });
+    curStart = addDaysToIso(curEnd, 1);
+  }
+  return ranges;
+}
+
+export function getMondayToSundayWeekRanges(year: number, month: number): Array<[number, number]> {
+  return getMondayToSundayWeekIsoRanges(year, month).map((r) => [r.startDay, r.endDay]);
+}
+
+function sanitizeExtraIsoMap(raw: unknown, allowNegative = true): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [iso, val] of Object.entries(raw as Record<string, unknown>).slice(0, 14)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+    const num = Math.round(toSafeNumber(val));
+    const clean = allowNegative ? num : Math.max(0, num);
+    if (clean !== 0) {
+      out[iso] = clean;
     }
   }
-  return ranges.slice(0, 6);
+  return out;
+}
+
+function resolveWeeklyTargetIsoBounds(
+  wk: Pick<LiveWeeklyTarget, 'startDay' | 'endDay' | 'startIso' | 'endIso'>,
+  idx: number,
+  year: number,
+  month: number
+): MondayToSundayWeekIsoRange {
+  const daysInMonth = getDaysInMonth(year, month);
+  const week1MondayIso = getWeek1MondayIso(year, month);
+  const monthStartIso = formatIsoDateUTC(year, month, 1);
+  const monthEndIso = formatIsoDateUTC(year, month, daysInMonth);
+
+  const fallbackStartDay = Math.min(daysInMonth, Math.max(1, Math.round(wk.startDay || 1)));
+  const fallbackEndDay = Math.min(
+    daysInMonth,
+    Math.max(fallbackStartDay, Math.round(wk.endDay || fallbackStartDay))
+  );
+
+  let startIso =
+    wk.startIso &&
+    /^\d{4}-\d{2}-\d{2}$/.test(wk.startIso) &&
+    wk.startIso >= week1MondayIso &&
+    wk.startIso <= monthEndIso
+      ? wk.startIso
+      : formatIsoDateUTC(year, month, fallbackStartDay);
+
+  if (!wk.startIso && idx === 0 && fallbackStartDay === 1 && week1MondayIso < monthStartIso) {
+    startIso = week1MondayIso;
+  }
+
+  let endIso =
+    wk.endIso &&
+    /^\d{4}-\d{2}-\d{2}$/.test(wk.endIso) &&
+    wk.endIso >= startIso &&
+    wk.endIso <= monthEndIso
+      ? wk.endIso
+      : formatIsoDateUTC(year, month, fallbackEndDay);
+
+  if (endIso < startIso) {
+    endIso = startIso;
+  }
+
+  const startDay = startIso < monthStartIso ? 1 : Number(startIso.slice(8, 10)) || 1;
+  const endDay = endIso < monthStartIso ? 1 : Number(endIso.slice(8, 10)) || daysInMonth;
+
+  return {
+    startIso,
+    endIso,
+    startDay: Math.min(daysInMonth, Math.max(1, startDay)),
+    endDay: Math.min(daysInMonth, Math.max(startDay, endDay)),
+  };
 }
 
 /**
@@ -377,6 +528,7 @@ function isLegacyFixed4WeekLayout(
   if (firstDow === 1) return false; // 1-7 already happens to be Mon-Sun
   if (weeks.length !== 4) return false;
   return (
+    !weeks[0]?.startIso &&
     weeks[0]?.startDay === 1 &&
     weeks[0]?.endDay === Math.min(7, daysInMonth) &&
     weeks[1]?.startDay === Math.min(8, daysInMonth) &&
@@ -394,8 +546,7 @@ export function buildDefaultWeeklyTargets(
   storeMonthTarget: number,
   templateWeeks?: LiveWeeklyTarget[]
 ): LiveWeeklyTarget[] {
-  const daysInMonth = getDaysInMonth(year, month);
-  const monSunRanges = getMondayToSundayWeekRanges(year, month);
+  const monSunRanges = getMondayToSundayWeekIsoRanges(year, month);
 
   if (
     Array.isArray(templateWeeks) &&
@@ -404,17 +555,7 @@ export function buildDefaultWeeklyTargets(
   ) {
     const templateSum = templateWeeks.reduce((s, w) => s + Math.max(0, w.target || 0), 0);
     return templateWeeks.slice(0, 6).map((w, idx) => {
-      const fallbackRange = monSunRanges[Math.min(idx, monSunRanges.length - 1)] || [1, daysInMonth];
-      const rawStart = Number.isInteger(w.startDay) && w.startDay >= 1 ? w.startDay : fallbackRange[0];
-      const startDay = Math.min(daysInMonth, Math.max(1, rawStart));
-      const rawEnd =
-        Number.isInteger(w.endDay) && w.endDay >= startDay
-          ? w.endDay
-          : idx === templateWeeks.length - 1
-          ? daysInMonth
-          : fallbackRange[1];
-      const endDay = Math.min(daysInMonth, Math.max(startDay, rawEnd));
-
+      const bounds = resolveWeeklyTargetIsoBounds(w, idx, year, month);
       let target = Math.max(0, Math.round(w.target || 0));
       if (templateSum > 0 && storeMonthTarget > 0 && Math.abs(templateSum - storeMonthTarget) > 1000) {
         target = Math.round((target / templateSum) * storeMonthTarget);
@@ -423,8 +564,10 @@ export function buildDefaultWeeklyTargets(
       return {
         id: idx + 1,
         label: (w.label || `TUẦN ${idx + 1}`).trim(),
-        startDay,
-        endDay,
+        startDay: bounds.startDay,
+        endDay: bounds.endDay,
+        startIso: bounds.startIso,
+        endIso: bounds.endIso,
         target,
         projected: 0,
         actual: 0,
@@ -434,20 +577,23 @@ export function buildDefaultWeeklyTargets(
   }
 
   // Distribute storeMonthTarget proportionally by number of days in each Monday–Sunday week
-  const totalDays = Math.max(1, daysInMonth);
+  const weekDayCounts = monSunRanges.map((r) => Math.max(1, enumerateIsoDates(r.startIso, r.endIso).length));
+  const totalWeekDaysSum = Math.max(1, weekDayCounts.reduce((s, n) => s + n, 0));
   let allocated = 0;
-  return monSunRanges.map(([startDay, endDay], idx) => {
+  return monSunRanges.map((range, idx) => {
     const isLast = idx === monSunRanges.length - 1;
-    const weekDays = Math.max(1, endDay - startDay + 1);
+    const weekDays = weekDayCounts[idx] || 1;
     const target = isLast
       ? Math.max(0, Math.round(storeMonthTarget - allocated))
-      : Math.max(0, Math.round((storeMonthTarget * weekDays) / totalDays));
+      : Math.max(0, Math.round((storeMonthTarget * weekDays) / totalWeekDaysSum));
     allocated += target;
     return {
       id: idx + 1,
       label: `TUẦN ${idx + 1}`,
-      startDay,
-      endDay,
+      startDay: range.startDay,
+      endDay: range.endDay,
+      startIso: range.startIso,
+      endIso: range.endIso,
       target,
       projected: 0,
       actual: 0,
@@ -717,6 +863,9 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
     const alignedDailyTargets = Array.from({ length: daysInMonth }, (_, dIdx) =>
       Math.max(0, Math.round(toSafeNumber(s.dailyTargets?.[dIdx])))
     );
+    const extraDailyByIso = sanitizeExtraIsoMap(s.extraDailyByIso, true);
+    const grossExtraDailyByIso = sanitizeExtraIsoMap(s.grossExtraDailyByIso, true);
+    const tradeInExtraByIso = sanitizeExtraIsoMap(s.tradeInExtraByIso, false);
     return {
       name: (s.name || `Nhân viên ${idx + 1}`).trim(),
       shortName: (s.shortName || getShortName(s.name || `NV${idx + 1}`)).trim(),
@@ -736,6 +885,9 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
       dailySales: alignedDailySales,
       ...(alignedGrossDailySales ? { grossDailySales: alignedGrossDailySales } : {}),
       ...(alignedTradeInDeductions ? { tradeInDeductions: alignedTradeInDeductions } : {}),
+      ...(Object.keys(extraDailyByIso).length > 0 ? { extraDailyByIso } : {}),
+      ...(Object.keys(grossExtraDailyByIso).length > 0 ? { grossExtraDailyByIso } : {}),
+      ...(Object.keys(tradeInExtraByIso).length > 0 ? { tradeInExtraByIso } : {}),
       dailyTargets: alignedDailyTargets,
       aovCurrent: Math.max(0, Math.round(toSafeNumber(s.aovCurrent))),
       aovWeek: Math.max(0, Math.round(toSafeNumber(s.aovWeek))),
@@ -832,6 +984,8 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
         }
       : undefined;
 
+  const extraDailySalesByIso = sanitizeExtraIsoMap(raw.extraDailySalesByIso, true);
+
   return {
     monthId,
     year,
@@ -861,6 +1015,7 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
     topGroups3M: Array.isArray(raw.topGroups3M) ? raw.topGroups3M : [],
     kpiShortNames,
     kpiChecklist,
+    ...(Object.keys(extraDailySalesByIso).length > 0 ? { extraDailySalesByIso } : {}),
     ...(formulaBreakdown ? { formulaBreakdown } : {}),
     lastSyncedAt: raw.lastSyncedAt ?? null,
   };
@@ -1092,28 +1247,63 @@ export function recalculateSummaryReport(
 
   const storeTodayTarget = nextStaff.reduce((sum, st) => sum + st.todayTarget, 0);
 
-  // 6. Recompute Weekly Targets strictly from each week's configured [startDay .. endDay]
+  // 6. Sync carryover daily sales map (previous-month Monday..monthStart-1 days) & recompute Weekly Targets
+  const monthStartIso = formatIsoDateUTC(year, month, 1);
+  const week1MondayIso = getWeek1MondayIso(year, month);
+  const extraIsos = new Set<string>();
+  if (report.extraDailySalesByIso) {
+    Object.keys(report.extraDailySalesByIso).forEach((iso) => extraIsos.add(iso));
+  }
+  nextStaff.forEach((st) => {
+    if (st.extraDailyByIso) {
+      Object.keys(st.extraDailyByIso).forEach((iso) => extraIsos.add(iso));
+    }
+  });
+  const hasStaffExtra = nextStaff.some(
+    (st) => st.extraDailyByIso && Object.keys(st.extraDailyByIso).length > 0
+  );
+  const nextExtraDailySalesByIso: Record<string, number> = {};
+  for (const iso of extraIsos) {
+    if (iso < week1MondayIso || iso >= monthStartIso) continue;
+    const daySum = hasStaffExtra
+      ? nextStaff.reduce((sum, st) => sum + (st.extraDailyByIso?.[iso] || 0), 0)
+      : report.extraDailySalesByIso?.[iso] || 0;
+    if (daySum !== 0) {
+      nextExtraDailySalesByIso[iso] = Math.round(daySum);
+    }
+  }
+
+  const latestIsoWithSales =
+    latestDayWithSales > 0
+      ? `${monthId}-${String(latestDayWithSales).padStart(2, '0')}`
+      : monthStartIso;
+  const effectiveEndIso = todayIso > latestIsoWithSales ? todayIso : latestIsoWithSales;
+
   const nextWeeklyTargets: LiveWeeklyTarget[] = report.weeklyTargets.map((wk, idx) => {
-    const startDay = Math.min(daysInMonth, Math.max(1, Math.round(wk.startDay || 1)));
-    const endDay = Math.min(daysInMonth, Math.max(startDay, Math.round(wk.endDay || startDay)));
+    const bounds = resolveWeeklyTargetIsoBounds(wk, idx, year, month);
+    const isos = enumerateIsoDates(bounds.startIso, bounds.endIso);
     const target = Math.max(0, Math.round(wk.target || 0));
 
     let actual = 0;
-    for (let d = startDay; d <= endDay; d++) {
-      actual += finalDailySales[d - 1]?.sales || 0;
+    for (const iso of isos) {
+      if (iso.startsWith(`${monthId}-`)) {
+        const d = Number(iso.slice(8, 10)) || 0;
+        if (d >= 1 && d <= daysInMonth) {
+          actual += finalDailySales[d - 1]?.sales || 0;
+        }
+      } else {
+        actual += nextExtraDailySalesByIso[iso] || 0;
+      }
     }
 
-    const totalWeekDays = Math.max(1, endDay - startDay + 1);
+    const totalWeekDays = Math.max(1, isos.length);
     let elapsedInWeek = 0;
     if (isPastMonth) {
       elapsedInWeek = totalWeekDays;
     } else if (isFutureMonth) {
       elapsedInWeek = 0;
     } else {
-      const effectiveEnd = Math.min(endDay, Math.max(refDay, latestDayWithSales));
-      if (effectiveEnd >= startDay) {
-        elapsedInWeek = effectiveEnd - startDay + 1;
-      }
+      elapsedInWeek = isos.filter((iso) => iso <= effectiveEndIso).length;
     }
 
     let projected = 0;
@@ -1128,8 +1318,10 @@ export function recalculateSummaryReport(
     return {
       id: idx + 1,
       label: (wk.label || `TUẦN ${idx + 1}`).trim(),
-      startDay,
-      endDay,
+      startDay: bounds.startDay,
+      endDay: bounds.endDay,
+      startIso: bounds.startIso,
+      endIso: bounds.endIso,
       target,
       actual: Math.round(actual),
       projected: Math.round(projected),
@@ -1143,27 +1335,35 @@ export function recalculateSummaryReport(
     : latestDayWithSales > 0
     ? latestDayWithSales
     : Math.min(7, daysInMonth);
+  const activeIsoForWeek = `${monthId}-${String(activeDayForWeek).padStart(2, '0')}`;
   const activeWeekObj =
-    nextWeeklyTargets.find((w) => activeDayForWeek >= w.startDay && activeDayForWeek <= w.endDay) ||
-    nextWeeklyTargets[0];
+    nextWeeklyTargets.find((w, idx) => {
+      const bounds = resolveWeeklyTargetIsoBounds(w, idx, year, month);
+      return activeIsoForWeek >= bounds.startIso && activeIsoForWeek <= bounds.endIso;
+    }) || nextWeeklyTargets[0];
 
   const weekDaysHeader: LiveWeekDayHeader[] = [];
   if (activeWeekObj) {
-    for (let d = activeWeekObj.startDay; d <= activeWeekObj.endDay; d++) {
-      const entry = finalDailySales[d - 1];
-      if (!entry) continue;
+    const activeBounds = resolveWeeklyTargetIsoBounds(activeWeekObj, 0, year, month);
+    const activeIsos = enumerateIsoDates(activeBounds.startIso, activeBounds.endIso);
+    for (const iso of activeIsos) {
       weekDaysHeader.push({
-        dayName: WEEKDAY_NAMES_UPPER[getUtcWeekdayFromIso(entry.isoDate)],
-        date: entry.label,
-        isoDate: entry.isoDate,
+        dayName: WEEKDAY_NAMES_UPPER[getUtcWeekdayFromIso(iso)],
+        date: isoToDDMM(iso),
+        isoDate: iso,
       });
     }
   }
 
   const finalStaff = nextStaff.map((st) => {
     const wDaily: Array<number | null> = weekDaysHeader.map((h) => {
-      const dayNum = Number(h.isoDate.slice(8, 10)) || 0;
-      const val = dayNum >= 1 ? st.dailySales[dayNum - 1] || 0 : 0;
+      let val = 0;
+      if (h.isoDate.startsWith(`${monthId}-`)) {
+        const dayNum = Number(h.isoDate.slice(8, 10)) || 0;
+        val = dayNum >= 1 ? st.dailySales[dayNum - 1] || 0 : 0;
+      } else {
+        val = st.extraDailyByIso?.[h.isoDate] || 0;
+      }
       return val !== 0 ? val : null;
     });
     const wTotal = wDaily.reduce<number>((sum, v) => sum + (v || 0), 0);
@@ -1203,6 +1403,9 @@ export function recalculateSummaryReport(
     dailySales: finalDailySales,
     weeklyTargets: nextWeeklyTargets,
     kpiShortNames: finalStaff.map((s) => s.shortName),
+    ...(Object.keys(nextExtraDailySalesByIso).length > 0
+      ? { extraDailySalesByIso: nextExtraDailySalesByIso }
+      : {}),
     ...(nextFormulaBreakdown ? { formulaBreakdown: nextFormulaBreakdown } : {}),
   };
 }
@@ -1750,6 +1953,8 @@ export function computeSummaryReportFromSalesRows(
 
   const { year, month } = parseMonthId(detectedMonthId);
   const daysInMonth = getDaysInMonth(year, month);
+  const week1StartIso = getWeek1MondayIso(year, month);
+  const monthStartIso = formatIsoDateUTC(year, month, 1);
 
   // Start from existing report for that month (preserving targets, weeks, KPIs) or fresh month template
   const baseReport =
@@ -1758,6 +1963,9 @@ export function computeSummaryReportFromSalesRows(
       : buildFreshMonthlyReport(detectedMonthId, currentReport, orders);
 
   const monthRows = parsedRows.filter((pr) => pr.monthId === detectedMonthId);
+  const carryoverRows = parsedRows.filter(
+    (pr) => pr.isoDate >= week1StartIso && pr.isoDate < monthStartIso
+  );
 
   // Build mutable staff roster starting with existing staff (preserving any existing Mua đổi deductions for this month)
   const staffList: LiveStaffReport[] = baseReport.staff.map((s) => ({
@@ -1768,6 +1976,9 @@ export function computeSummaryReportFromSalesRows(
     tradeInDeductions: Array.from({ length: daysInMonth }, (_, dIdx) =>
       Math.max(0, Math.round(toSafeNumber(s.tradeInDeductions?.[dIdx])))
     ),
+    extraDailyByIso: carryoverRows.length > 0 ? {} : { ...(s.extraDailyByIso || {}) },
+    grossExtraDailyByIso: carryoverRows.length > 0 ? {} : { ...(s.grossExtraDailyByIso || {}) },
+    tradeInExtraByIso: { ...(s.tradeInExtraByIso || {}) },
     aovCurrent: 0,
     aovWeek: 0,
     iptCurrent: 0,
@@ -1775,6 +1986,31 @@ export function computeSummaryReportFromSalesRows(
     groupCountsToDate: {},
     groupCountsWeek: {},
   }));
+
+  // If uploaded file contains no carryover rows yet, try pulling carryover days from previous cached month if available
+  if (carryoverRows.length === 0 && week1StartIso < monthStartIso) {
+    const prevMonthId = week1StartIso.slice(0, 7);
+    const prevCached = loadCachedSummaryReportForMonth(prevMonthId);
+    if (prevCached) {
+      const prevCarryIsos = enumerateIsoDates(week1StartIso, addDaysToIso(monthStartIso, -1));
+      prevCached.staff.forEach((prevSt) => {
+        const idx = findMatchingStaffIndex(staffList, prevSt.name);
+        if (idx < 0) return;
+        const dst = staffList[idx];
+        for (const iso of prevCarryIsos) {
+          if (dst.extraDailyByIso?.[iso] !== undefined) continue;
+          const dNum = Number(iso.slice(8, 10)) || 0;
+          if (dNum >= 1 && dNum <= prevSt.dailySales.length) {
+            const net = Math.round(prevSt.dailySales[dNum - 1] || 0);
+            if (net !== 0) {
+              if (!dst.extraDailyByIso) dst.extraDailyByIso = {};
+              dst.extraDailyByIso[iso] = net;
+            }
+          }
+        }
+      });
+    }
+  }
 
   // Helper to resolve or append staff
   const resolveOrAddStaff = (rawName: string): number => {
@@ -1803,6 +2039,9 @@ export function computeSummaryReportFromSalesRows(
       dailySales: Array.from({ length: daysInMonth }, () => 0),
       grossDailySales: Array.from({ length: daysInMonth }, () => 0),
       tradeInDeductions: Array.from({ length: daysInMonth }, () => 0),
+      extraDailyByIso: {},
+      grossExtraDailyByIso: {},
+      tradeInExtraByIso: {},
       dailyTargets: Array.from({ length: daysInMonth }, () => 0),
       aovCurrent: 0,
       aovWeek: 0,
@@ -1816,11 +2055,23 @@ export function computeSummaryReportFromSalesRows(
     return staffList.length - 1;
   };
 
-  // Determine active week range (the configured week containing the latest sales day in monthRows)
+  // Determine active week ISO range (the configured week containing the latest sales day in monthRows)
   const latestDay = monthRows.reduce((m, r) => Math.max(m, r.day), 1);
-  const activeWeekRange =
-    baseReport.weeklyTargets.find((w) => latestDay >= w.startDay && latestDay <= w.endDay) ||
-    baseReport.weeklyTargets[0] || { startDay: 1, endDay: Math.min(7, daysInMonth) };
+  const latestIso = `${detectedMonthId}-${String(latestDay).padStart(2, '0')}`;
+  let activeWeekBounds = {
+    startIso: week1StartIso,
+    endIso: formatIsoDateUTC(year, month, Math.min(7, daysInMonth)),
+  };
+  for (let idx = 0; idx < baseReport.weeklyTargets.length; idx++) {
+    const b = resolveWeeklyTargetIsoBounds(baseReport.weeklyTargets[idx], idx, year, month);
+    if (latestIso >= b.startIso && latestIso <= b.endIso) {
+      activeWeekBounds = { startIso: b.startIso, endIso: b.endIso };
+      break;
+    }
+    if (idx === 0) {
+      activeWeekBounds = { startIso: b.startIso, endIso: b.endIso };
+    }
+  }
 
   const storeDailyRaw = Array.from({ length: daysInMonth }, () => 0);
 
@@ -1839,6 +2090,28 @@ export function computeSummaryReportFromSalesRows(
   let excludedRows = 0;
   let excludedRevenue = 0;
   let netAfterSkuExclusionRaw = 0;
+
+  // Carryover previous-month rows inside Week 1 (does NOT affect monthly storeActual or formulaBreakdown)
+  for (const r of carryoverRows) {
+    if (isExcludedSalesSku(r.sku)) continue;
+    const sIdx = resolveOrAddStaff(r.staffRaw);
+    if (sIdx < 0) continue;
+
+    const st = staffList[sIdx];
+    if (!st.grossExtraDailyByIso) st.grossExtraDailyByIso = {};
+    st.grossExtraDailyByIso[r.isoDate] = (st.grossExtraDailyByIso[r.isoDate] || 0) + r.revenue;
+
+    if (r.isoDate >= activeWeekBounds.startIso && r.isoDate <= activeWeekBounds.endIso) {
+      if (!staffWeekBills.has(sIdx)) staffWeekBills.set(sIdx, new Set());
+      staffWeekBills.get(sIdx)!.add(r.billId);
+      staffWeekQty.set(sIdx, (staffWeekQty.get(sIdx) || 0) + r.qty);
+      staffWeekRev.set(sIdx, (staffWeekRev.get(sIdx) || 0) + r.revenue);
+
+      if (r.groupCode) {
+        st.groupCountsWeek[r.groupCode] = (st.groupCountsWeek[r.groupCode] || 0) + r.qty;
+      }
+    }
+  }
 
   for (const r of monthRows) {
     const sIdx = resolveOrAddStaff(r.staffRaw);
@@ -1880,7 +2153,7 @@ export function computeSummaryReportFromSalesRows(
       st.groupCountsToDate[r.groupCode] = (st.groupCountsToDate[r.groupCode] || 0) + r.qty;
     }
 
-    if (r.day >= activeWeekRange.startDay && r.day <= activeWeekRange.endDay) {
+    if (r.isoDate >= activeWeekBounds.startIso && r.isoDate <= activeWeekBounds.endIso) {
       if (!staffWeekBills.has(sIdx)) staffWeekBills.set(sIdx, new Set());
       staffWeekBills.get(sIdx)!.add(r.billId);
       staffWeekQty.set(sIdx, (staffWeekQty.get(sIdx) || 0) + r.qty);
@@ -1892,7 +2165,7 @@ export function computeSummaryReportFromSalesRows(
     }
   }
 
-  // Finalize per-staff net dailySales = grossDailySales - tradeInDeductions, plus AOV & IPT
+  // Finalize per-staff net dailySales = grossDailySales - tradeInDeductions, carryover net, plus AOV & IPT
   let totalExistingTradeIn = 0;
   staffList.forEach((st, sIdx) => {
     const grossArr = (st.grossDailySales || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
@@ -1906,6 +2179,25 @@ export function computeSummaryReportFromSalesRows(
     st.tradeInDeductions = tradeInArr;
     st.dailySales = grossArr.map((g, dIdx) => Math.round(g - (tradeInArr[dIdx] || 0)));
     st.monthActual = st.dailySales.reduce((s, v) => s + v, 0);
+
+    if (carryoverRows.length > 0) {
+      const carryIsos = new Set([
+        ...Object.keys(st.grossExtraDailyByIso || {}),
+        ...Object.keys(st.tradeInExtraByIso || {}),
+      ]);
+      const nextExtraNet: Record<string, number> = {};
+      const nextExtraGross: Record<string, number> = {};
+      for (const iso of carryIsos) {
+        if (iso < week1StartIso || iso >= monthStartIso) continue;
+        const gVal = Math.round(st.grossExtraDailyByIso?.[iso] || 0);
+        const tVal = Math.max(0, Math.round(st.tradeInExtraByIso?.[iso] || 0));
+        if (gVal !== 0) nextExtraGross[iso] = gVal;
+        const net = Math.round(gVal - tVal);
+        if (net !== 0) nextExtraNet[iso] = net;
+      }
+      st.grossExtraDailyByIso = nextExtraGross;
+      st.extraDailyByIso = nextExtraNet;
+    }
 
     const mBills = staffMonthBills.get(sIdx)?.size || 0;
     const mRev = Math.max(0, staffMonthRev.get(sIdx) || 0);
@@ -2221,6 +2513,8 @@ export function computeTradeInDeductionsFromRows(
 
   const { year, month } = parseMonthId(detectedMonthId);
   const daysInMonth = getDaysInMonth(year, month);
+  const week1StartIso = getWeek1MondayIso(year, month);
+  const monthStartIso = formatIsoDateUTC(year, month, 1);
 
   const baseReport =
     currentReport.monthId === detectedMonthId
@@ -2228,8 +2522,11 @@ export function computeTradeInDeductionsFromRows(
       : buildFreshMonthlyReport(detectedMonthId, currentReport, orders);
 
   const monthRows = parsedRows.filter((pr) => pr.monthId === detectedMonthId);
+  const carryoverRows = parsedRows.filter(
+    (pr) => pr.isoDate >= week1StartIso && pr.isoDate < monthStartIso
+  );
 
-  // Preserve grossDailySales so re-uploading Mua đổi NEVER double-subtracts!
+  // Preserve grossDailySales & grossExtraDailyByIso so re-uploading Mua đổi NEVER double-subtracts!
   const staffList: LiveStaffReport[] = baseReport.staff.map((st) => {
     const prevTradeIn = Array.from({ length: daysInMonth }, (_, dIdx) =>
       Math.max(0, Math.round(toSafeNumber(st.tradeInDeductions?.[dIdx])))
@@ -2241,10 +2538,30 @@ export function computeTradeInDeductionsFromRows(
       : Array.from({ length: daysInMonth }, (_, dIdx) =>
           Math.round(toSafeNumber(st.dailySales?.[dIdx]) + prevTradeIn[dIdx])
         );
+
+    const extraIsos = new Set([
+      ...Object.keys(st.grossExtraDailyByIso || {}),
+      ...Object.keys(st.extraDailyByIso || {}),
+      ...Object.keys(st.tradeInExtraByIso || {}),
+    ]);
+    const grossExtra: Record<string, number> = {};
+    for (const iso of extraIsos) {
+      if (iso < week1StartIso || iso >= monthStartIso) continue;
+      if (st.grossExtraDailyByIso && st.grossExtraDailyByIso[iso] !== undefined) {
+        grossExtra[iso] = Math.round(st.grossExtraDailyByIso[iso] || 0);
+      } else {
+        grossExtra[iso] = Math.round(
+          (st.extraDailyByIso?.[iso] || 0) + (st.tradeInExtraByIso?.[iso] || 0)
+        );
+      }
+    }
+
     return {
       ...st,
       grossDailySales: grossArr,
       tradeInDeductions: Array.from({ length: daysInMonth }, () => 0),
+      grossExtraDailyByIso: grossExtra,
+      tradeInExtraByIso: {},
     };
   });
 
@@ -2252,6 +2569,14 @@ export function computeTradeInDeductionsFromRows(
   let totalDeduction = 0;
   let unmatchedStaffRows = 0;
   const unmatchedNamesSet = new Set<string>();
+
+  for (const r of carryoverRows) {
+    const sIdx = findMatchingStaffIndex(staffList, r.staffRaw);
+    if (sIdx < 0) continue;
+    const st = staffList[sIdx];
+    if (!st.tradeInExtraByIso) st.tradeInExtraByIso = {};
+    st.tradeInExtraByIso[r.isoDate] = (st.tradeInExtraByIso[r.isoDate] || 0) + r.amount;
+  }
 
   for (const r of monthRows) {
     const dIdx = Math.min(daysInMonth - 1, Math.max(0, r.day - 1));
@@ -2285,6 +2610,20 @@ export function computeTradeInDeductionsFromRows(
     st.tradeInDeductions = tradeInArr;
     st.dailySales = grossArr.map((g, dIdx) => Math.round(g - (tradeInArr[dIdx] || 0)));
     st.monthActual = st.dailySales.reduce((s, v) => s + v, 0);
+
+    const carryIsos = new Set([
+      ...Object.keys(st.grossExtraDailyByIso || {}),
+      ...Object.keys(st.tradeInExtraByIso || {}),
+    ]);
+    const nextExtraNet: Record<string, number> = {};
+    for (const iso of carryIsos) {
+      if (iso < week1StartIso || iso >= monthStartIso) continue;
+      const gVal = Math.round(st.grossExtraDailyByIso?.[iso] || 0);
+      const tVal = Math.max(0, Math.round(st.tradeInExtraByIso?.[iso] || 0));
+      const net = Math.round(gVal - tVal);
+      if (net !== 0) nextExtraNet[iso] = net;
+    }
+    st.extraDailyByIso = nextExtraNet;
   });
 
   const dailySales = buildEmptyDailySalesForMonth(year, month).map((entry, idx) => ({
@@ -2492,6 +2831,7 @@ export function buildInitialFallbackReport(orders: OrderRecord[] = []): HT23Repo
       dailySales: HT23_DAILY_SALES.map((d) =>
         d.day >= 1 && d.day <= 5 ? s.weekDaily[d.day] || 0 : 0
       ),
+      ...(s.weekDaily[0] ? { extraDailyByIso: { '2026-11-30': s.weekDaily[0] } } : {}),
       dailyTargets: HT23_DAILY_SALES.map((d) => (d.day >= 6 ? s.todayTarget : 0)),
       aovCurrent: s.aovCurrent,
       aovWeek: s.aovWeek,
@@ -2748,6 +3088,15 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
               .map((v) => Math.max(0, Math.round(toSafeNumber(v)))),
           }
         : {}),
+      ...(s.extraDailyByIso && Object.keys(s.extraDailyByIso).length > 0
+        ? { extraDailyByIso: sanitizeExtraIsoMap(s.extraDailyByIso, true) }
+        : {}),
+      ...(s.grossExtraDailyByIso && Object.keys(s.grossExtraDailyByIso).length > 0
+        ? { grossExtraDailyByIso: sanitizeExtraIsoMap(s.grossExtraDailyByIso, true) }
+        : {}),
+      ...(s.tradeInExtraByIso && Object.keys(s.tradeInExtraByIso).length > 0
+        ? { tradeInExtraByIso: sanitizeExtraIsoMap(s.tradeInExtraByIso, false) }
+        : {}),
       dailyTargets: s.dailyTargets.slice(0, 31).map((v) => Math.max(0, Math.round(toSafeNumber(v)))),
       aovCurrent: Math.max(0, Math.round(s.aovCurrent)),
       aovWeek: Math.max(0, Math.round(s.aovWeek)),
@@ -2771,13 +3120,14 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       dailyTarget: d.dailyTarget === null ? null : Math.max(0, Math.round(d.dailyTarget)),
     })),
     weeklyTargets: normalized.weeklyTargets.slice(0, 6).map((w, idx) => {
-      const startDay = Math.min(31, Math.max(1, Math.round(w.startDay || 1)));
-      const endDay = Math.min(31, Math.max(startDay, Math.round(w.endDay || startDay)));
+      const bounds = resolveWeeklyTargetIsoBounds(w, idx, year, month);
       return {
         id: idx + 1,
         label: (w.label || `TUẦN ${idx + 1}`).slice(0, 40),
-        startDay,
-        endDay,
+        startDay: bounds.startDay,
+        endDay: bounds.endDay,
+        startIso: bounds.startIso,
+        endIso: bounds.endIso,
         target: Math.max(0, Math.min(1000000000000, Math.round(w.target))),
         projected: Math.round(w.projected),
         actual: Math.round(w.actual),
@@ -2808,6 +3158,10 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       driveFolders: row.driveFolders.slice(0, 40).map((f) => (f ? String(f).slice(0, 128) : null)),
       driveCountMode: row.driveCountMode ? String(row.driveCountMode).slice(0, 40) : null,
     })),
+    ...(normalized.extraDailySalesByIso &&
+    Object.keys(normalized.extraDailySalesByIso).length > 0
+      ? { extraDailySalesByIso: sanitizeExtraIsoMap(normalized.extraDailySalesByIso, true) }
+      : {}),
     ...(normalized.formulaBreakdown
       ? {
           formulaBreakdown: {

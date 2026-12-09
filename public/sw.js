@@ -1,5 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v51-staff-cloud-sync';
-const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
+const CACHE_NAME = 'ql-don-dat-hang-v53-monday-weeks-kpi-align';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -72,11 +71,6 @@ self.addEventListener('fetch', (event) => {
     url.hostname === 'accounts.google.com' ||
     url.hostname === 'apis.google.com'
   ) {
-    return;
-  }
-
-  // Never cache the Auth Apps Script endpoint so authentication status is always live
-  if (url.href.includes(AUTH_SCRIPT_ID)) {
     return;
   }
 

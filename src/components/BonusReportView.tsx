@@ -40,6 +40,7 @@ import {
   type LiveBonusData,
 } from '../services/bonusApi';
 import { formatMonthLabelVN } from '../services/reportApi';
+import { matchesStaffDisplayName } from '../types/auth';
 
 interface BonusReportViewProps {
   activeSubTab: BonusSubTab;
@@ -47,6 +48,9 @@ interface BonusReportViewProps {
   bonusMonthOverride?: string | null;
   onChangeBonusMonthOverride?: (monthId: string | null) => void;
   isAdmin: boolean;
+  canSelectAllStaff?: boolean;
+  currentUserName?: string;
+  currentUserCode?: string;
   onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
   onRefreshBonus: () => void;
   addModalTrigger: number;
@@ -69,11 +73,47 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   bonusMonthOverride,
   onChangeBonusMonthOverride,
   isAdmin,
+  canSelectAllStaff,
+  currentUserName,
+  currentUserCode,
   onUpdateBonusData,
   onRefreshBonus,
   addModalTrigger,
   onNotify,
 }) => {
+  const allowAllStaff = canSelectAllStaff ?? isAdmin;
+  const lockedStaffName = !allowAllStaff ? (currentUserName || '').trim() : '';
+
+  const entryStaffOptions = useMemo(() => {
+    if (lockedStaffName) return [lockedStaffName];
+    const list: string[] = [...BONUS_STAFF_LIST];
+    const trimmedCurrent = (currentUserName || '').trim();
+    if (
+      trimmedCurrent &&
+      !list.some((st) => matchesStaffDisplayName(trimmedCurrent, st))
+    ) {
+      list.push(trimmedCurrent);
+    }
+    return list;
+  }, [lockedStaffName, currentUserName]);
+
+  // Voucher SN & Thu cũ mới allow choosing from ALL employees for every account
+  const allStaffEntryOptions = useMemo(() => {
+    const list: string[] = [...BONUS_STAFF_LIST];
+    const candidates = [
+      ...(bonusData.voucherStaffOptions || []),
+      ...(bonusData.thuCuStaffOptions || []),
+      (currentUserName || '').trim(),
+    ];
+    for (const candidate of candidates) {
+      const trimmed = (candidate || '').trim();
+      if (trimmed && !list.some((st) => matchesStaffDisplayName(trimmed, st))) {
+        list.push(trimmed);
+      }
+    }
+    return list;
+  }, [bonusData.voucherStaffOptions, bonusData.thuCuStaffOptions, currentUserName]);
+
   const bonusMonthInfo = useMemo(
     () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
     [bonusData, bonusMonthOverride]
@@ -107,23 +147,59 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const safeKpiRowIdx =
     kpiSelectedRowIdx < kpiSelectableRows.length ? kpiSelectedRowIdx : 0;
   const selectedKpiRow = kpiSelectableRows[safeKpiRowIdx] || kpiSelectableRows[0];
-  const kpiStaffNames =
-    bonusData.kpiStaffNames.length > 0 ? bonusData.kpiStaffNames : [...BONUS_KPI_SHORT_STAFF];
+  const kpiStaffNames = useMemo(
+    () =>
+      bonusData.kpiStaffNames.length > 0
+        ? bonusData.kpiStaffNames
+        : [...BONUS_KPI_SHORT_STAFF],
+    [bonusData.kpiStaffNames]
+  );
+
+  const allowedKpiStaffIndices = useMemo(() => {
+    if (allowAllStaff) return kpiStaffNames.map((_, idx) => idx);
+    return kpiStaffNames
+      .map((st, idx) => (matchesStaffDisplayName(currentUserName, st) ? idx : -1))
+      .filter((idx) => idx >= 0);
+  }, [allowAllStaff, kpiStaffNames, currentUserName]);
+
+  const effectiveKpiStaffIdx = allowedKpiStaffIndices.includes(kpiSelectedStaffIdx)
+    ? kpiSelectedStaffIdx
+    : (allowedKpiStaffIndices[0] ?? -1);
 
   useEffect(() => {
-    if (!selectedKpiRow) return;
-    setKpiDraftValue(selectedKpiRow.values[kpiSelectedStaffIdx] || '');
-  }, [selectedKpiRow, kpiSelectedStaffIdx]);
+    if (
+      !allowAllStaff &&
+      allowedKpiStaffIndices.length > 0 &&
+      !allowedKpiStaffIndices.includes(kpiSelectedStaffIdx)
+    ) {
+      setKpiSelectedStaffIdx(allowedKpiStaffIndices[0]);
+    }
+  }, [allowAllStaff, allowedKpiStaffIndices, kpiSelectedStaffIdx]);
+
+  useEffect(() => {
+    if (!selectedKpiRow || effectiveKpiStaffIdx < 0) {
+      setKpiDraftValue('');
+      return;
+    }
+    setKpiDraftValue(selectedKpiRow.values[effectiveKpiStaffIdx] || '');
+  }, [selectedKpiRow, effectiveKpiStaffIdx]);
 
   const handleSaveKpiTopForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedKpiRow || isSavingKpi) return;
+    if (effectiveKpiStaffIdx < 0) {
+      onNotify?.(
+        'error',
+        'Không tìm thấy cột KPI khớp với tên nhân viên hiện tại. Vui lòng liên hệ Quản trị viên.'
+      );
+      return;
+    }
     const trimmed = kpiDraftValue.trim();
 
     // Build updated 5-staff values array for this exact Google Sheet row (rows 5..9 -> C5:G9)
     const nextVals = [...selectedKpiRow.values];
     while (nextVals.length < 5) nextVals.push('');
-    nextVals[kpiSelectedStaffIdx] = trimmed;
+    nextVals[effectiveKpiStaffIdx] = trimmed;
 
     // Optimistic update in UI table
     onUpdateBonusData((prev) => ({
@@ -150,7 +226,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
     setIsSavingKpi(true);
     try {
-      const staffName = kpiStaffNames[kpiSelectedStaffIdx] || '';
+      const staffName = kpiStaffNames[effectiveKpiStaffIdx] || '';
       const { synced } = await updateBonusRowInSheet(
         BONUS_SHEET_NAMES.kpi,
         selectedKpiRow.rowIndex,
@@ -185,7 +261,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   const handleSaveVoucherForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vSoHd.trim() || !vTenKh.trim() || !vNhanVien) {
+    const effectiveStaff = vNhanVien.trim();
+    if (!vSoHd.trim() || !vTenKh.trim() || !effectiveStaff) {
       onNotify?.('error', 'Vui lòng nhập Số HĐ, Tên KH và chọn Nhân viên.');
       return;
     }
@@ -203,7 +280,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       tenKh: vTenKh.trim(),
       sanPham: vSanPham.trim(),
       thanhTien: amount,
-      nhanVien: vNhanVien,
+      nhanVien: effectiveStaff,
     };
 
     const rowValues: Array<string | number> = [
@@ -316,7 +393,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   const handleSaveThuCuForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tHoaDonDoi.trim() || !tKhachHang.trim() || !tNhanVien) {
+    const effectiveStaff = tNhanVien.trim();
+    if (!tHoaDonDoi.trim() || !tKhachHang.trim() || !effectiveStaff) {
       onNotify?.('error', 'Vui lòng nhập Hoá đơn đổi, Khách hàng và chọn Nhân viên.');
       return;
     }
@@ -333,7 +411,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       khachHang: tKhachHang.trim(),
       sanPhamMoi: tSanPhamMoi.trim(),
       thanhTien: amount,
-      nhanVien: tNhanVien,
+      nhanVien: effectiveStaff,
     };
 
     const rowValues: Array<string | number> = [
@@ -447,13 +525,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [cCharm24K, setCCharm24K] = useState('');
   const [cSlCombo, setCSlCombo] = useState('1');
   const [cThuong, setCThuong] = useState('40.000');
-  const [cNhanVien, setCNhanVien] = useState<string>(BONUS_STAFF_LIST[0]);
+  const [cNhanVien, setCNhanVien] = useState<string>(
+    () => lockedStaffName || BONUS_STAFF_LIST[0]
+  );
 
   // Bill draft
   const [bHoaDon, setBHoaDon] = useState('');
   const [bMaHang, setBMaHang] = useState('');
   const [bGiaTri, setBGiaTri] = useState('');
-  const [bNhanVien, setBNhanVien] = useState<string>(BONUS_STAFF_LIST[0]);
+  const [bNhanVien, setBNhanVien] = useState<string>(
+    () => lockedStaffName || BONUS_STAFF_LIST[0]
+  );
 
   // VNTT draft
   const [vnHoaDon, setVnHoaDon] = useState('');
@@ -462,7 +544,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [vnCategories, setVnCategories] = useState<VnttCategory[]>(['VNTT']);
   const [vnSoLuong, setVnSoLuong] = useState('1');
   const [vnThanhTien, setVnThanhTien] = useState('');
-  const [vnNhanVien, setVnNhanVien] = useState<string>(BONUS_STAFF_LIST[3]);
+  const [vnNhanVien, setVnNhanVien] = useState<string>(
+    () => lockedStaffName || BONUS_STAFF_LIST[3]
+  );
+
+  useEffect(() => {
+    if (!lockedStaffName) return;
+    setCNhanVien(lockedStaffName);
+    setBNhanVien(lockedStaffName);
+    setVnNhanVien(lockedStaffName);
+  }, [lockedStaffName]);
 
   const openAddForActiveTab = () => {
     if (!isAdmin && activeSubTab !== 'voucher_sn' && activeSubTab !== 'thu_cu_moi') {
@@ -478,13 +569,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       setCCharm24K('');
       setCSlCombo('1');
       setCThuong('40.000');
-      setCNhanVien(BONUS_STAFF_LIST[0]);
+      setCNhanVien(lockedStaffName || BONUS_STAFF_LIST[0]);
       setModalMode('combo');
     } else if (activeSubTab === 'bill') {
       setBHoaDon('');
       setBMaHang('');
       setBGiaTri('');
-      setBNhanVien(BONUS_STAFF_LIST[0]);
+      setBNhanVien(lockedStaffName || BONUS_STAFF_LIST[0]);
       setModalMode('bill');
     } else if (activeSubTab === 'vntt') {
       setVnHoaDon('');
@@ -493,7 +584,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       setVnCategories(['VNTT']);
       setVnSoLuong('1');
       setVnThanhTien('');
-      setVnNhanVien(BONUS_STAFF_LIST[3]);
+      setVnNhanVien(lockedStaffName || BONUS_STAFF_LIST[3]);
       setModalMode('vntt');
     } else if (activeSubTab === 'voucher_sn') {
       setEditingVoucherId(null);
@@ -1605,15 +1696,26 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   Nhân viên
                 </label>
                 <select
-                  value={kpiSelectedStaffIdx}
+                  value={effectiveKpiStaffIdx}
+                  disabled={!allowAllStaff && allowedKpiStaffIndices.length <= 1}
                   onChange={(e) => setKpiSelectedStaffIdx(Number(e.target.value))}
-                  className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className={`w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-medium focus:border-[#243b70] focus:outline-none ${
+                    !allowAllStaff && allowedKpiStaffIndices.length <= 1
+                      ? 'bg-[#edf1f7] text-[#334155] cursor-not-allowed'
+                      : 'bg-white text-[#0f172a]'
+                  }`}
                 >
-                  {kpiStaffNames.map((st, idx) => (
-                    <option key={st} value={idx}>
-                      {st}
+                  {allowedKpiStaffIndices.length === 0 ? (
+                    <option value={-1}>
+                      Chưa khớp tên cột KPI ({currentUserName || currentUserCode || 'NV'})
                     </option>
-                  ))}
+                  ) : (
+                    allowedKpiStaffIndices.map((idx) => (
+                      <option key={kpiStaffNames[idx]} value={idx}>
+                        {kpiStaffNames[idx]}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -1633,7 +1735,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
               <button
                 type="submit"
-                disabled={isSavingKpi}
+                disabled={isSavingKpi || effectiveKpiStaffIdx < 0}
                 className="col-span-2 lg:col-span-1 h-[38px] sm:h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[12.5px] sm:text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Check className="w-4 h-4" />
@@ -2022,7 +2124,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     <option value="">Chọn nhân viên...</option>
-                    {BONUS_STAFF_LIST.map((st) => (
+                    {allStaffEntryOptions.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
@@ -2307,7 +2409,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     <option value="">Chọn nhân viên...</option>
-                    {BONUS_STAFF_LIST.map((st) => (
+                    {allStaffEntryOptions.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
@@ -2620,11 +2722,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         Nhân viên
                       </label>
                       <select
-                        value={cNhanVien}
+                        value={lockedStaffName || cNhanVien}
+                        disabled={Boolean(lockedStaffName)}
                         onChange={(e) => setCNhanVien(e.target.value)}
                         className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[12.5px] md:text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
-                        {BONUS_STAFF_LIST.map((st) => (
+                        {entryStaffOptions.map((st) => (
                           <option key={st} value={st}>
                             {st}
                           </option>
@@ -2656,11 +2759,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         Nhân viên
                       </label>
                       <select
-                        value={bNhanVien}
+                        value={lockedStaffName || bNhanVien}
+                        disabled={Boolean(lockedStaffName)}
                         onChange={(e) => setBNhanVien(e.target.value)}
                         className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
-                        {BONUS_STAFF_LIST.map((st) => (
+                        {entryStaffOptions.map((st) => (
                           <option key={st} value={st}>
                             {st}
                           </option>
@@ -2802,11 +2906,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         Nhân viên
                       </label>
                       <select
-                        value={vnNhanVien}
+                        value={lockedStaffName || vnNhanVien}
+                        disabled={Boolean(lockedStaffName)}
                         onChange={(e) => setVnNhanVien(e.target.value)}
                         className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[12.5px] md:text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
-                        {BONUS_STAFF_LIST.map((st) => (
+                        {entryStaffOptions.map((st) => (
                           <option key={st} value={st}>
                             {st}
                           </option>

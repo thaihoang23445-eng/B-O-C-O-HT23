@@ -150,6 +150,7 @@ import {
   logoutSession,
   readPersistedUserSync,
   restorePersistedSession,
+  syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
 import { exportCombinedReportPdf } from './services/pdfExport';
 
@@ -212,8 +213,8 @@ export default function App() {
   const [pdfExportModalOpen, setPdfExportModalOpen] = useState(false);
 
   const permissions = useMemo(
-    () => getPermissionsForRole(currentUser?.role || 'staff'),
-    [currentUser?.role]
+    () => getPermissionsForRole(currentUser?.role || 'staff', currentUser?.code),
+    [currentUser?.role, currentUser?.code]
   );
 
   useEffect(() => {
@@ -339,6 +340,17 @@ export default function App() {
       }
     });
   }, []);
+
+  // Automatically flush any queued/created accounts up to Cloud Firestore when online or Admin connects Google
+  useEffect(() => {
+    if (!currentUser) return;
+    void syncLocalAccountsToCloudIfNeeded(currentUser);
+    const onOnline = () => {
+      void syncLocalAccountsToCloudIfNeeded(currentUser);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [currentUser, firebaseUser]);
 
   // Hydrate Birthday Customer Care immediately from localStorage cache; syncs with Firebase Firestore when connected
   const [birthdayCustomers, setBirthdayCustomers] = useState<BirthdayCustomer[]>(() =>
@@ -2079,6 +2091,11 @@ export default function App() {
             open={accountManagerOpen}
             currentUser={currentUser}
             storeStaff={scheduleStore.staff}
+            cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
+            isCloudAuthBusy={isCloudAuthBusy}
+            onConnectCloud={
+              permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined
+            }
             onClose={() => setAccountManagerOpen(false)}
             onNotify={showToast}
           />
@@ -2810,6 +2827,8 @@ export default function App() {
               isLoading={isLoadingOrders}
               isSaving={isSavingOrder}
               canEditOrder={permissions.canEditOrder}
+              canSelectAllStaff={permissions.canSelectAllStaff}
+              currentUserName={currentUser.name}
               onSaveOrder={handleSaveOrder}
               onRefresh={() => void loadOrders({ notifyIfOffline: true })}
               onEditOrder={(order) => {
@@ -2899,6 +2918,9 @@ export default function App() {
               bonusMonthOverride={bonusMonthOverride}
               onChangeBonusMonthOverride={handleChangeBonusMonthOverride}
               isAdmin={permissions.isAdmin}
+              canSelectAllStaff={permissions.canSelectAllStaff}
+              currentUserName={currentUser.name}
+              currentUserCode={currentUser.code}
               onUpdateBonusData={handleUpdateBonusData}
               onRefreshBonus={() => loadBonusData({ background: true })}
               addModalTrigger={bonusAddTrigger}
@@ -2913,6 +2935,7 @@ export default function App() {
               selectedMonth={scheduleMonth}
               onChangeMonthYear={handleChangeScheduleMonthYear}
               isAdmin={permissions.isAdmin}
+              canSelectAllStaff={permissions.canSelectAllStaff}
               isScheduleLocked={isScheduleLocked}
               currentUserCode={currentUser.code}
               currentUserName={currentUser.name}
@@ -3016,6 +3039,8 @@ export default function App() {
         isOpen={orderImportModalOpen}
         existingOrders={orders}
         staffList={staffList}
+        canSelectAllStaff={permissions.canSelectAllStaff}
+        currentUserName={currentUser.name}
         onClose={() => setOrderImportModalOpen(false)}
         onError={(msg) => showToast('error', msg)}
         onCommitOrders={handleCommitImportedOrders}
@@ -3030,6 +3055,8 @@ export default function App() {
       <EditOrderModal
         order={editTarget}
         staffList={staffList}
+        canSelectAllStaff={permissions.canSelectAllStaff}
+        currentUserName={currentUser.name}
         onClose={() => setEditTarget(null)}
         onSave={handleSaveEditOrder}
       />

@@ -2,9 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Check, Plus, RotateCcw, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { formatVND } from '../services/sheetsApi';
 import {
+  addDaysToIso,
   buildDefaultWeeklyTargets,
+  enumerateIsoDates,
+  formatIsoDateUTC,
   formatMonthLabelVN,
+  formatWeekRangeLabel,
   getDaysInMonth,
+  getWeek1MondayIso,
   type HT23ReportData,
   type LiveWeeklyTarget,
 } from '../services/reportApi';
@@ -21,6 +26,8 @@ interface SummaryTargetConfigModalProps {
       label: string;
       startDay: number;
       endDay: number;
+      startIso: string;
+      endIso: string;
       target: number;
     }>;
   }) => Promise<void> | void;
@@ -29,9 +36,18 @@ interface SummaryTargetConfigModalProps {
 interface DraftWeekItem {
   id: number;
   label: string;
-  startDay: number;
-  endDay: number;
+  startIso: string;
+  endIso: string;
   targetText: string;
+}
+
+const WEEKDAY_SHORT_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+function formatIsoDayOption(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso;
+  const dow = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  return `${WEEKDAY_SHORT_VI[dow]} ${m[3]}/${m[2]}`;
 }
 
 function parseMoneyInput(val: string): number {
@@ -58,6 +74,21 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
     [reportData.year, reportData.month]
   );
 
+  const week1MondayIso = useMemo(
+    () => getWeek1MondayIso(reportData.year, reportData.month),
+    [reportData.year, reportData.month]
+  );
+
+  const monthStartIso = useMemo(
+    () => formatIsoDateUTC(reportData.year, reportData.month, 1),
+    [reportData.year, reportData.month]
+  );
+
+  const monthEndIso = useMemo(
+    () => formatIsoDateUTC(reportData.year, reportData.month, daysInMonth),
+    [reportData.year, reportData.month, daysInMonth]
+  );
+
   const [storeTargetText, setStoreTargetText] = useState('0');
   const [staffDrafts, setStaffDrafts] = useState<
     Array<{ name: string; dotColor: string; targetText: string }>
@@ -76,16 +107,36 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
       }))
     );
     setWeekDrafts(
-      reportData.weeklyTargets.map((w: LiveWeeklyTarget, idx: number) => ({
-        id: idx + 1,
-        label: w.label || `TUẦN ${idx + 1}`,
-        startDay: Math.min(daysInMonth, Math.max(1, w.startDay || 1)),
-        endDay: Math.min(daysInMonth, Math.max(w.startDay || 1, w.endDay || daysInMonth)),
-        targetText: formatNumberInput(w.target),
-      }))
+      reportData.weeklyTargets.map((w: LiveWeeklyTarget, idx: number) => {
+        const sDay = Math.min(daysInMonth, Math.max(1, w.startDay || 1));
+        const eDay = Math.min(daysInMonth, Math.max(sDay, w.endDay || daysInMonth));
+        const fallbackStartIso =
+          idx === 0 && sDay === 1 && week1MondayIso < monthStartIso
+            ? week1MondayIso
+            : formatIsoDateUTC(reportData.year, reportData.month, sDay);
+        const startIso =
+          w.startIso && w.startIso >= week1MondayIso && w.startIso <= monthEndIso
+            ? w.startIso
+            : fallbackStartIso;
+        const fallbackEndIso = formatIsoDateUTC(reportData.year, reportData.month, eDay);
+        const endIso =
+          w.endIso && w.endIso >= startIso && w.endIso <= monthEndIso
+            ? w.endIso
+            : fallbackEndIso >= startIso
+            ? fallbackEndIso
+            : startIso;
+
+        return {
+          id: idx + 1,
+          label: w.label || `TUẦN ${idx + 1}`,
+          startIso,
+          endIso,
+          targetText: formatNumberInput(w.target),
+        };
+      })
     );
     setValidationError(null);
-  }, [open, reportData, daysInMonth]);
+  }, [open, reportData, daysInMonth, week1MondayIso, monthStartIso, monthEndIso]);
 
   const storeTargetNum = useMemo(() => parseMoneyInput(storeTargetText), [storeTargetText]);
   const staffTargetSum = useMemo(
@@ -125,8 +176,8 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
       standardWeeks.map((wk, idx) => ({
         id: idx + 1,
         label: wk.label,
-        startDay: wk.startDay,
-        endDay: wk.endDay,
+        startIso: wk.startIso || formatIsoDateUTC(reportData.year, reportData.month, wk.startDay),
+        endIso: wk.endIso || formatIsoDateUTC(reportData.year, reportData.month, wk.endDay),
         targetText: formatNumberInput(wk.target),
       }))
     );
@@ -135,14 +186,15 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
   const handleAddWeek = () => {
     if (weekDrafts.length >= 6) return;
     const last = weekDrafts[weekDrafts.length - 1];
-    const nextStart = last ? Math.min(daysInMonth, last.endDay + 1) : 1;
+    const nextCandidate = last ? addDaysToIso(last.endIso, 1) : week1MondayIso;
+    const nextStartIso = nextCandidate > monthEndIso ? monthEndIso : nextCandidate;
     setWeekDrafts((prev) => [
       ...prev,
       {
         id: prev.length + 1,
         label: `TUẦN ${prev.length + 1}`,
-        startDay: nextStart,
-        endDay: daysInMonth,
+        startIso: nextStartIso,
+        endIso: monthEndIso,
         targetText: '0',
       },
     ]);
@@ -153,10 +205,17 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
     setWeekDrafts((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const getSalesInRange = (startDay: number, endDay: number): number => {
+  const getSalesInRange = (startIso: string, endIso: string): number => {
     let total = 0;
-    for (let d = startDay; d <= endDay; d++) {
-      total += reportData.dailySales[d - 1]?.sales || 0;
+    for (const iso of enumerateIsoDates(startIso, endIso)) {
+      if (iso.startsWith(`${reportData.monthId}-`)) {
+        const d = Number(iso.slice(8, 10)) || 0;
+        if (d >= 1 && d <= daysInMonth) {
+          total += reportData.dailySales[d - 1]?.sales || 0;
+        }
+      } else {
+        total += reportData.extraDailySalesByIso?.[iso] || 0;
+      }
     }
     return total;
   };
@@ -176,9 +235,9 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
         setValidationError(`Tên tuần thứ ${i + 1} không được để trống.`);
         return;
       }
-      if (w.startDay < 1 || w.startDay > daysInMonth || w.endDay < w.startDay || w.endDay > daysInMonth) {
+      if (w.startIso < week1MondayIso || w.startIso > monthEndIso || w.endIso < w.startIso || w.endIso > monthEndIso) {
         setValidationError(
-          `${w.label}: khoảng ngày không hợp lệ (Từ ngày phải nhỏ hơn hoặc bằng Đến ngày, trong phạm vi 1–${daysInMonth}).`
+          `${w.label}: khoảng ngày không hợp lệ (Từ ngày phải nhỏ hơn hoặc bằng Đến ngày).`
         );
         return;
       }
@@ -190,17 +249,22 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
         name: s.name,
         monthTarget: parseMoneyInput(s.targetText),
       })),
-      weeklyTargets: weekDrafts.map((w) => ({
-        label: w.label.trim(),
-        startDay: w.startDay,
-        endDay: w.endDay,
-        target: parseMoneyInput(w.targetText),
-      })),
+      weeklyTargets: weekDrafts.map((w) => {
+        const startDay = w.startIso < monthStartIso ? 1 : Number(w.startIso.slice(8, 10)) || 1;
+        const endDay = w.endIso < monthStartIso ? 1 : Number(w.endIso.slice(8, 10)) || daysInMonth;
+        return {
+          label: w.label.trim(),
+          startDay: Math.min(daysInMonth, Math.max(1, startDay)),
+          endDay: Math.min(daysInMonth, Math.max(startDay, endDay)),
+          startIso: w.startIso,
+          endIso: w.endIso,
+          target: parseMoneyInput(w.targetText),
+        };
+      }),
     });
   };
 
-  const dayOptions = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-  const mmPad = String(reportData.month).padStart(2, '0');
+  const isoDateOptions = enumerateIsoDates(week1MondayIso, monthEndIso);
 
   return (
     <div
@@ -398,7 +462,8 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
 
             <div className="space-y-2">
               {weekDrafts.map((wk, idx) => {
-                const previewActual = getSalesInRange(wk.startDay, wk.endDay);
+                const previewActual = getSalesInRange(wk.startIso, wk.endIso);
+                const dayCount = enumerateIsoDates(wk.startIso, wk.endIso).length;
                 return (
                   <div
                     key={idx}
@@ -428,16 +493,16 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                           Từ ngày
                         </label>
                         <select
-                          value={wk.startDay}
+                          value={wk.startIso}
                           onChange={(e) => {
-                            const nextStart = Number(e.target.value);
+                            const nextStart = e.target.value;
                             setWeekDrafts((prev) =>
                               prev.map((item, i) =>
                                 i === idx
                                   ? {
                                       ...item,
-                                      startDay: nextStart,
-                                      endDay: Math.max(nextStart, item.endDay),
+                                      startIso: nextStart,
+                                      endIso: item.endIso < nextStart ? nextStart : item.endIso,
                                     }
                                   : item
                               )
@@ -445,9 +510,9 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                           }}
                           className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none cursor-pointer"
                         >
-                          {dayOptions.map((d) => (
-                            <option key={d} value={d}>
-                              Ngày {String(d).padStart(2, '0')}/{mmPad}
+                          {isoDateOptions.map((iso) => (
+                            <option key={iso} value={iso}>
+                              {formatIsoDayOption(iso)}
                             </option>
                           ))}
                         </select>
@@ -458,22 +523,22 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                           Đến ngày
                         </label>
                         <select
-                          value={wk.endDay}
+                          value={wk.endIso}
                           onChange={(e) => {
-                            const nextEnd = Number(e.target.value);
+                            const nextEnd = e.target.value;
                             setWeekDrafts((prev) =>
                               prev.map((item, i) =>
-                                i === idx ? { ...item, endDay: nextEnd } : item
+                                i === idx ? { ...item, endIso: nextEnd } : item
                               )
                             );
                           }}
                           className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none cursor-pointer"
                         >
-                          {dayOptions
-                            .filter((d) => d >= wk.startDay)
-                            .map((d) => (
-                              <option key={d} value={d}>
-                                Ngày {String(d).padStart(2, '0')}/{mmPad}
+                          {isoDateOptions
+                            .filter((iso) => iso >= wk.startIso)
+                            .map((iso) => (
+                              <option key={iso} value={iso}>
+                                {formatIsoDayOption(iso)}
                               </option>
                             ))}
                         </select>
@@ -520,8 +585,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
 
                     <div className="flex items-center justify-between text-[11px] text-[#64748b] tabular-nums pt-1 border-t border-[#e2e8f0]/70">
                       <span>
-                        Phạm vi: <strong>{String(wk.startDay).padStart(2, '0')}/{mmPad}</strong> –{' '}
-                        <strong>{String(wk.endDay).padStart(2, '0')}/{mmPad}</strong> ({wk.endDay - wk.startDay + 1} ngày)
+                        Phạm vi: <strong>{formatWeekRangeLabel(wk.startIso, wk.endIso)}</strong> ({dayCount} ngày)
                       </span>
                       <span>
                         Doanh số thực đạt trong khoảng:{' '}

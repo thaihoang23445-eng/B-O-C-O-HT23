@@ -33,6 +33,7 @@ import {
   generateWeeklyScheduleImage,
   type WeeklyScheduleImageResult,
 } from '../services/scheduleImageExport';
+import { matchesStaffDisplayName, normalizeStaffCode } from '../types/auth';
 
 interface WorkScheduleViewProps {
   store: WorkScheduleStore;
@@ -40,6 +41,7 @@ interface WorkScheduleViewProps {
   selectedMonth: number;
   onChangeMonthYear: (year: number, month: number) => void;
   isAdmin: boolean;
+  canSelectAllStaff?: boolean;
   isScheduleLocked?: boolean;
   currentUserCode?: string;
   currentUserName?: string;
@@ -88,6 +90,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   selectedMonth,
   onChangeMonthYear,
   isAdmin,
+  canSelectAllStaff = isAdmin,
   isScheduleLocked = false,
   currentUserCode,
   currentUserName,
@@ -101,6 +104,25 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   onNotify,
 }) => {
   const canEditShifts = isAdmin && !isScheduleLocked;
+  const allowAllStaffSelection = canSelectAllStaff;
+
+  const registerableStaff = useMemo<ScheduleStaffMember[]>(() => {
+    if (allowAllStaffSelection) return store.staff;
+    const normalizedCode = normalizeStaffCode(currentUserCode);
+    const matched = store.staff.filter(
+      (s) =>
+        (normalizedCode && s.code.toUpperCase() === normalizedCode) ||
+        matchesStaffDisplayName(currentUserName, s.name)
+    );
+    if (matched.length > 0) return matched;
+    return [
+      {
+        id: normalizedCode || currentUserName?.trim() || 'SELF',
+        name: currentUserName?.trim() || normalizedCode || 'Nhân viên',
+        code: normalizedCode || 'NV',
+      },
+    ];
+  }, [allowAllStaffSelection, store.staff, currentUserCode, currentUserName]);
 
   const monthDays = useMemo(
     () => getMonthDays(selectedYear, selectedMonth),
@@ -118,7 +140,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   // Modal: Đăng kí ca làm việc theo tuần
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
-  const [regStaffId, setRegStaffId] = useState<string>(store.staff[0]?.id || '');
+  const [regStaffId, setRegStaffId] = useState<string>(registerableStaff[0]?.id || '');
   const [regWeekId, setRegWeekId] = useState<Exclude<WeekTabId, 'all'>>(() =>
     getDefaultWeekForMonth(selectedYear, selectedMonth)
   );
@@ -161,6 +183,20 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     onChangeMonthYear(nextYear, nextMonth);
   };
 
+  // Keep regStaffId valid for current user's allowed list
+  useEffect(() => {
+    if (registerableStaff.length === 0) return;
+    if (!allowAllStaffSelection) {
+      if (!registerableStaff.some((s) => s.id === regStaffId)) {
+        setRegStaffId(registerableStaff[0].id);
+      }
+      return;
+    }
+    if (!regStaffId) {
+      setRegStaffId(registerableStaff[0].id);
+    }
+  }, [allowAllStaffSelection, registerableStaff, regStaffId]);
+
   // Open Register modal from top header button
   const prevRegTrigger = useRef(openRegisterTrigger);
   useEffect(() => {
@@ -171,16 +207,26 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           ? getDefaultWeekForMonth(selectedYear, selectedMonth)
           : activeWeek;
       const matchedSelf = currentUserCode
-        ? store.staff.find(
+        ? registerableStaff.find(
             (s) => s.code.toUpperCase() === currentUserCode.toUpperCase()
           )
         : undefined;
-      const defaultStaffId = matchedSelf?.id || store.staff[0]?.id || '';
+      const defaultStaffId = allowAllStaffSelection
+        ? matchedSelf?.id || registerableStaff[0]?.id || ''
+        : registerableStaff[0]?.id || '';
       setRegStaffId(defaultStaffId);
       setRegWeekId(defaultWeek);
       setIsRegisterOpen(true);
     }
-  }, [openRegisterTrigger, activeWeek, store.staff, currentUserCode, selectedYear, selectedMonth]);
+  }, [
+    openRegisterTrigger,
+    activeWeek,
+    allowAllStaffSelection,
+    registerableStaff,
+    currentUserCode,
+    selectedYear,
+    selectedMonth,
+  ]);
 
   // Open Add Staff modal from top header button (Admin & unlocked only)
   const prevAddTrigger = useRef(openAddStaffTrigger);
@@ -284,13 +330,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   const handleSaveRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regStaffId || isSavingReg) return;
-    const staffMember = store.staff.find((s) => s.id === regStaffId);
+    const targetStaffId = allowAllStaffSelection
+      ? regStaffId
+      : registerableStaff[0]?.id || regStaffId;
+    if (!targetStaffId || isSavingReg) return;
+    const staffMember =
+      registerableStaff.find((s) => s.id === targetStaffId) ||
+      store.staff.find((s) => s.id === targetStaffId);
     const weekDef = monthWeeks.find((w) => w.id === regWeekId);
 
     const nextRegs = { ...store.registrations };
     for (const d of regWeekDays) {
-      const key = `${regStaffId}__${d.key}`;
+      const key = `${targetStaffId}__${d.key}`;
       const val = regDraft[d.key] || '';
       if (val) {
         nextRegs[key] = val;
@@ -1074,10 +1125,15 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     </label>
                     <select
                       value={regStaffId}
+                      disabled={!allowAllStaffSelection && registerableStaff.length <= 1}
                       onChange={(e) => setRegStaffId(e.target.value)}
-                      className="w-full h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[14px] md:text-[15px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                      className={`w-full h-[44px] rounded-xl border border-[#cbd5e1] px-3.5 text-[14px] md:text-[15px] font-semibold focus:border-[#243b70] focus:outline-none ${
+                        !allowAllStaffSelection && registerableStaff.length <= 1
+                          ? 'bg-[#edf1f7] text-[#334155] cursor-not-allowed'
+                          : 'bg-white text-[#0f172a]'
+                      }`}
                     >
-                      {store.staff.map((st) => (
+                      {registerableStaff.map((st) => (
                         <option key={st.id} value={st.id}>
                           {st.name} ({st.code})
                         </option>

@@ -736,6 +736,99 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidAuthDirectoryItem(item) {
+      return item is map &&
+        item.keys().hasAll(['code', 'name', 'role', 'createdAt', 'updatedAt']) &&
+        item.keys().hasOnly(['code', 'name', 'role', 'createdAt', 'updatedAt']) &&
+        item.code is string && item.code.size() >= 1 && item.code.size() <= 32 && item.code.matches('^[A-Z0-9_\\-]+$') &&
+        item.name is string && item.name.size() >= 2 && item.name.size() <= 100 &&
+        item.role in ['admin', 'staff'] &&
+        item.createdAt is string && item.createdAt.size() >= 10 && item.createdAt.size() <= 64 &&
+        item.updatedAt is string && item.updatedAt.size() >= 10 && item.updatedAt.size() <= 64;
+    }
+
+    function isValidStoreAuthDirectory(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'initialized',
+          'revision',
+          'accounts',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'initialized',
+          'revision',
+          'accounts',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.initialized is bool &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.accounts is list &&
+        data.accounts.size() <= 60 &&
+        (data.accounts.size() == 0 || isValidAuthDirectoryItem(data.accounts[0])) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStoreAuthAccount(data, accountId) {
+      return data.keys().hasAll([
+          'code',
+          'storeId',
+          'name',
+          'role',
+          'passwordHash',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code',
+          'storeId',
+          'name',
+          'role',
+          'passwordHash',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        accountId is string &&
+        accountId.size() >= 1 &&
+        accountId.size() <= 32 &&
+        accountId.matches('^[A-Z0-9_\\-]+$') &&
+        data.code is string &&
+        data.code == accountId &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == 'ht23' &&
+        data.name is string &&
+        data.name.size() >= 2 &&
+        data.name.size() <= 100 &&
+        data.role in ['admin', 'staff'] &&
+        data.passwordHash is string &&
+        data.passwordHash.size() >= 107 &&
+        data.passwordHash.size() <= 160 &&
+        data.passwordHash.matches('^pbkdf2_v1\\$[0-9a-f]{32}\\$[0-9a-f]{64}$') &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -946,6 +1039,49 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+    }
+
+    match /store_auth_directory/{storeId} {
+      // Non-sensitive directory of configured HT23 accounts (no password hashes stored here)
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreAuthDirectory(incoming(), storeId) &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          !isSignedIn()
+        );
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreAuthDirectory(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'revision', 'accounts', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
+          isAdmin() ||
+          !isSignedIn()
+        );
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_auth_accounts/{accountId} {
+      // Exact employee-code get only (no list queries); PBKDF2-SHA256 hashes enforced by schema validator
+      allow get: if isValidStaffCode(accountId) && accountId.matches('^[A-Z0-9_\\-]+$');
+      allow create: if isValidStaffCode(accountId) &&
+        isValidStoreAuthAccount(incoming(), accountId) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_auth_directory/ht23) && (
+          isAdmin() ||
+          (!isSignedIn() && !exists(/databases/$(database)/documents/store_auth_directory/ht23)) ||
+          (!isSignedIn() && incoming().role == 'staff')
+        );
+      allow update: if isValidStaffCode(accountId) &&
+        isValidStoreAuthAccount(incoming(), accountId) &&
+        incoming().code == existing().code &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          (!isSignedIn() && incoming().role == existing().role && existing().role == 'staff' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          (!isSignedIn() && incoming().role == existing().role && incoming().name == existing().name && incoming().updatedByCode == accountId && incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidStaffCode(accountId) && isAdmin();
     }
   }
 }

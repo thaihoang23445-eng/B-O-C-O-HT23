@@ -428,10 +428,15 @@ function buildDocumentDefinition({
     wkSumProjected += wk.projected;
     const fill = idx % 2 === 1 ? ROW_ALT : undefined;
     const mStr = String(reportData.month || 1).padStart(2, '0');
-    const rangeSuffix =
-      Number.isFinite(wk.startDay) && Number.isFinite(wk.endDay) && wk.startDay > 0
-        ? ` (${String(wk.startDay).padStart(2, '0')}–${String(wk.endDay).padStart(2, '0')}/${mStr})`
-        : '';
+    let rangeSuffix = '';
+    if (wk.startIso && wk.endIso) {
+      const [, sm, sd] = wk.startIso.split('-');
+      const [, em, ed] = wk.endIso.split('-');
+      rangeSuffix =
+        sm === em ? ` (${sd}–${ed}/${em})` : ` (${sd}/${sm}–${ed}/${em})`;
+    } else if (Number.isFinite(wk.startDay) && Number.isFinite(wk.endDay) && wk.startDay > 0) {
+      rangeSuffix = ` (${String(wk.startDay).padStart(2, '0')}–${String(wk.endDay).padStart(2, '0')}/${mStr})`;
+    }
     weeklyBody.push([
       { text: `${wk.label || `TUẦN ${idx + 1}`}${rangeSuffix}`, bold: true, fontSize: 7.8, color: SLATE_900, fillColor: fill },
       { text: formatVND(wk.target), alignment: 'right', fontSize: 8, color: SLATE_700, fillColor: fill },

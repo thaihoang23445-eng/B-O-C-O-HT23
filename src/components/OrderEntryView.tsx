@@ -32,6 +32,8 @@ interface OrderEntryViewProps {
   isLoading: boolean;
   isSaving: boolean;
   canEditOrder?: boolean;
+  canSelectAllStaff?: boolean;
+  currentUserName?: string;
   onSaveOrder: (values: OrderFormValues) => Promise<boolean>;
   onRefresh: () => void;
   onEditOrder: (order: OrderRecord) => void;
@@ -42,11 +44,11 @@ interface OrderEntryViewProps {
 const normalizeMatchKey = (value: string): string =>
   value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
-const createInitialForm = (): OrderFormValues => ({
+const createInitialForm = (defaultStaffName = ''): OrderFormValues => ({
   khachHang: '',
   maDon: '',
   loaiDon: 'Đặt mới',
-  nhanVien: '',
+  nhanVien: defaultStaffName,
   ngayLap: getTodayVN(),
   maHang: '',
   soLuong: 1,
@@ -61,19 +63,34 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   isLoading,
   isSaving,
   canEditOrder = true,
+  canSelectAllStaff = true,
+  currentUserName = '',
   onSaveOrder,
   onRefresh,
   onEditOrder,
   onDeleteOrder,
   onOpenImportModal,
 }) => {
-  const [form, setForm] = useState<OrderFormValues>(createInitialForm);
+  const lockedStaffName = !canSelectAllStaff ? currentUserName.trim() : '';
+  const [form, setForm] = useState<OrderFormValues>(() =>
+    createInitialForm(lockedStaffName)
+  );
   const [formError, setFormError] = useState<string>('');
   const [confirmDuplicateOpen, setConfirmDuplicateOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [staffFilter, setStaffFilter] = useState('all');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (lockedStaffName) {
+      setForm((prev) =>
+        prev.nhanVien === lockedStaffName
+          ? prev
+          : { ...prev, nhanVien: lockedStaffName }
+      );
+    }
+  }, [lockedStaffName]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -85,12 +102,15 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   const enteredAtMap = useMemo(() => loadOrderEnteredAtMap(), [orders]);
 
   const staffOptions = useMemo(() => {
+    if (lockedStaffName) {
+      return [lockedStaffName];
+    }
     const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
     return Array.from(set)
       .map((s) => s.trim())
       .filter(Boolean)
       .sort((a, b) => a.localeCompare(b, 'vi'));
-  }, [staffList]);
+  }, [staffList, lockedStaffName]);
 
   const todayStr = getTodayVN();
 
@@ -142,7 +162,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   };
 
   const handleResetForm = () => {
-    setForm(createInitialForm());
+    setForm(createInitialForm(lockedStaffName));
     setFormError('');
     setConfirmDuplicateOpen(false);
   };
@@ -150,11 +170,14 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
   const executeSave = async () => {
     setFormError('');
     setConfirmDuplicateOpen(false);
-    const success = await onSaveOrder(form);
+    const payload = lockedStaffName
+      ? { ...form, nhanVien: lockedStaffName }
+      : form;
+    const success = await onSaveOrder(payload);
     if (success) {
       setForm((prev) => ({
-        ...createInitialForm(),
-        nhanVien: prev.nhanVien,
+        ...createInitialForm(lockedStaffName),
+        nhanVien: lockedStaffName || prev.nhanVien,
         ngayLap: prev.ngayLap,
       }));
     }
@@ -300,11 +323,19 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
               </label>
               <select
                 id="entry-nhan-vien"
-                value={form.nhanVien}
-                onChange={(e) => setForm((p) => ({ ...p, nhanVien: e.target.value }))}
-                className={`${inputClass} cursor-pointer`}
+                value={lockedStaffName || form.nhanVien}
+                disabled={Boolean(lockedStaffName)}
+                onChange={(e) => {
+                  if (lockedStaffName) return;
+                  setForm((p) => ({ ...p, nhanVien: e.target.value }));
+                }}
+                className={`${inputClass} ${
+                  lockedStaffName
+                    ? 'bg-[#edf1f7] text-[#334155] font-semibold cursor-not-allowed'
+                    : 'cursor-pointer'
+                }`}
               >
-                <option value="">Chọn nhân viên</option>
+                {!lockedStaffName && <option value="">Chọn nhân viên</option>}
                 {staffOptions.map((name) => (
                   <option key={name} value={name}>
                     {name}

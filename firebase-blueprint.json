@@ -786,6 +786,138 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreAuthDirectory": {
+      "title": "StoreAuthDirectory",
+      "description": "Cloud-synced store account directory (non-sensitive account roster and initialization flag) for HT23.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "initialized": {
+          "type": "boolean",
+          "description": "True once at least one Admin account has been configured."
+        },
+        "revision": {
+          "type": "number",
+          "description": "Monotonic revision counter incremented on each account directory write."
+        },
+        "accounts": {
+          "type": "array",
+          "description": "Bounded list (max 60) of non-sensitive ManagedAccount entries { code, name, role, createdAt, updatedAt }."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last actor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the store directory was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last directory update."
+        }
+      },
+      "required": [
+        "storeId",
+        "initialized",
+        "revision",
+        "accounts",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreAuthAccount": {
+      "title": "StoreAuthAccount",
+      "description": "Individual HT23 staff or admin login record storing salted PBKDF2-SHA256 credential verifier and role.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Uppercase employee code matching the document ID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier matching store_auth_directory.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display full name of the account holder.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "description": "Access role ('admin' or 'staff').",
+          "enum": ["admin", "staff"]
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Salted PBKDF2-SHA256 verifier formatted as pbkdf2_v1$<32-hex-salt>$<64-hex-hash>.",
+          "minLength": 107,
+          "maxLength": 160,
+          "pattern": "^pbkdf2_v1\\$[0-9a-f]{32}\\$[0-9a-f]{64}$"
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor who updated this account.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last actor who updated this account.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last account update."
+        }
+      },
+      "required": [
+        "code",
+        "storeId",
+        "name",
+        "role",
+        "passwordHash",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -866,6 +998,18 @@
         "$ref": "#/entities/StoreInventoryDatasetChunk"
       },
       "description": "Bounded chunks of up to 250 custom Excel inventory catalog items keyed by `${storeId}_${chunkIndex}`."
+    },
+    "/store_auth_directory/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreAuthDirectory"
+      },
+      "description": "Non-sensitive directory of configured HT23 staff & admin accounts."
+    },
+    "/store_auth_accounts/{accountId}": {
+      "schema": {
+        "$ref": "#/entities/StoreAuthAccount"
+      },
+      "description": "Salted PBKDF2-SHA256 login credentials keyed by uppercase employee code."
     }
   }
 }

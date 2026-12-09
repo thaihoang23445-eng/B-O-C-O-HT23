@@ -26,9 +26,14 @@ import {
   type SummarySubTab,
 } from '../data/ht23ReportData';
 import {
+  enumerateIsoDates,
+  formatIsoDateUTC,
   formatMonthLabelVN,
+  formatWeekRangeLabel,
   getCurrentMonthIdVN,
   getKpiDriveCountMode,
+  getMondayToSundayWeekIsoRanges,
+  getWeek1MondayIso,
   isValidMonthId,
   normalizeKpiChecklistRow,
   recalculateSummaryReport,
@@ -212,29 +217,40 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       if (h.isoDate) sheetHeaderIdxByIso.set(h.isoDate, idx);
     });
 
-    if (reportData.dailySales.length > 0 && reportData.weeklyTargets.length > 0) {
-      const mmPad = String(reportData.month).padStart(2, '0');
+    const monthPrefix = `${reportData.monthId}-`;
+    const daysInMonth = reportData.dailySales.length || 31;
+    const monthStartIso = formatIsoDateUTC(reportData.year, reportData.month, 1);
+    const week1MondayIso = getWeek1MondayIso(reportData.year, reportData.month);
+
+    if (reportData.weeklyTargets.length > 0) {
       return reportData.weeklyTargets.map((wk, idx) => {
-        const startDay = Math.max(1, wk.startDay || 1);
-        const endDay = Math.min(reportData.dailySales.length, Math.max(startDay, wk.endDay || startDay));
-        const days: SalesWeekDaySlot[] = [];
-        for (let d = startDay; d <= endDay; d++) {
-          const entry = reportData.dailySales[d - 1];
-          if (!entry) continue;
-          const dow = getUtcWeekdayFromIso(entry.isoDate);
-          days.push({
+        const sDay = Math.max(1, wk.startDay || 1);
+        const eDay = Math.min(daysInMonth, Math.max(sDay, wk.endDay || sDay));
+        const fallbackStart =
+          idx === 0 && sDay === 1 && week1MondayIso < monthStartIso
+            ? week1MondayIso
+            : formatIsoDateUTC(reportData.year, reportData.month, sDay);
+        const startIso = wk.startIso && wk.startIso <= `${monthPrefix}31` ? wk.startIso : fallbackStart;
+        const fallbackEnd = formatIsoDateUTC(reportData.year, reportData.month, eDay);
+        const endIso = wk.endIso && wk.endIso >= startIso ? wk.endIso : fallbackEnd >= startIso ? fallbackEnd : startIso;
+
+        const days: SalesWeekDaySlot[] = enumerateIsoDates(startIso, endIso).map((iso) => {
+          const dow = getUtcWeekdayFromIso(iso);
+          const dNum = iso.startsWith(monthPrefix) ? Number(iso.slice(8, 10)) || 0 : 0;
+          const dailyIdx = dNum >= 1 && dNum <= daysInMonth ? dNum - 1 : -1;
+          return {
             dayName: WEEKDAY_NAMES_UPPER[dow],
-            date: entry.label,
-            isoDate: entry.isoDate,
-            dailyIdx: d - 1,
-            sheetWeekIdx: sheetHeaderIdxByIso.get(entry.isoDate) ?? -1,
-          });
-        }
-        const rangeLabel = `${String(startDay).padStart(2, '0')}–${String(endDay).padStart(2, '0')}/${mmPad}`;
+            date: `${iso.slice(8, 10)}-${iso.slice(5, 7)}`,
+            isoDate: iso,
+            dailyIdx,
+            sheetWeekIdx: sheetHeaderIdxByIso.get(iso) ?? -1,
+          };
+        });
+
         return {
           weekNumber: idx + 1,
           label: wk.label || `Tuần ${idx + 1}`,
-          rangeLabel,
+          rangeLabel: formatWeekRangeLabel(startIso, endIso),
           days,
         };
       });
@@ -262,44 +278,35 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       ];
     }
 
-    const rawWeeks: SalesWeekDaySlot[][] = [];
-    let current: SalesWeekDaySlot[] = [];
-
-    reportData.dailySales.forEach((entry, idx) => {
-      const dow = getUtcWeekdayFromIso(entry.isoDate);
-      if (current.length > 0 && dow === 1) {
-        rawWeeks.push(current);
-        current = [];
-      }
-      current.push({
-        dayName: WEEKDAY_NAMES_UPPER[dow],
-        date: entry.label,
-        isoDate: entry.isoDate,
-        dailyIdx: idx,
-        sheetWeekIdx: sheetHeaderIdxByIso.get(entry.isoDate) ?? -1,
+    const fallbackIsoWeeks = getMondayToSundayWeekIsoRanges(reportData.year, reportData.month);
+    return fallbackIsoWeeks.map((range, idx) => {
+      const days: SalesWeekDaySlot[] = enumerateIsoDates(range.startIso, range.endIso).map((iso) => {
+        const dow = getUtcWeekdayFromIso(iso);
+        const dNum = iso.startsWith(monthPrefix) ? Number(iso.slice(8, 10)) || 0 : 0;
+        const dailyIdx = dNum >= 1 && dNum <= daysInMonth ? dNum - 1 : -1;
+        return {
+          dayName: WEEKDAY_NAMES_UPPER[dow],
+          date: `${iso.slice(8, 10)}-${iso.slice(5, 7)}`,
+          isoDate: iso,
+          dailyIdx,
+          sheetWeekIdx: sheetHeaderIdxByIso.get(iso) ?? -1,
+        };
       });
-    });
-    if (current.length > 0) {
-      rawWeeks.push(current);
-    }
-
-    return rawWeeks.map((days, idx) => {
-      const first = days[0];
-      const last = days[days.length - 1];
-      const monthPart = first.date.includes('-') ? first.date.split('-')[1] : '';
-      const startDd = first.date.split('-')[0] || first.date;
-      const endDd = last.date.split('-')[0] || last.date;
-      const rangeLabel = monthPart
-        ? `${startDd}–${endDd}/${monthPart}`
-        : `${first.date}–${last.date}`;
       return {
         weekNumber: idx + 1,
         label: `Tuần ${idx + 1}`,
-        rangeLabel,
+        rangeLabel: formatWeekRangeLabel(range.startIso, range.endIso),
         days,
       };
     });
-  }, [reportData.dailySales, reportData.weekDaysHeader, reportData.weeklyTargets, reportData.month]);
+  }, [
+    reportData.dailySales.length,
+    reportData.weekDaysHeader,
+    reportData.weeklyTargets,
+    reportData.monthId,
+    reportData.year,
+    reportData.month,
+  ]);
 
   // Default to the week containing today (or reportData.todayIso), falling back to Week 1
   const defaultSalesWeekIdx = useMemo(() => {
@@ -391,12 +398,15 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               if (slot.dailyIdx >= 0 && slot.dailyIdx < s.dailySales.length) {
                 sumSales += s.dailySales[slot.dailyIdx] || 0;
                 sumTargets += s.dailyTargets[slot.dailyIdx] || 0;
+              } else if (s.extraDailyByIso && s.extraDailyByIso[slot.isoDate] !== undefined) {
+                sumSales += s.extraDailyByIso[slot.isoDate] || 0;
               } else if (slot.sheetWeekIdx >= 0 && slot.sheetWeekIdx < s.weekDaily.length) {
                 sumSales += s.weekDaily[slot.sheetWeekIdx] || 0;
               }
             }
             val = sumSales;
-            target = sumTargets > 0 ? Math.round(sumTargets) : fallbackWeekTargetPerStaff;
+            target =
+              fallbackWeekTargetPerStaff > 0 ? fallbackWeekTargetPerStaff : Math.round(sumTargets);
           } else {
             val = s.weekTotal;
             target = fallbackWeekTargetPerStaff;
@@ -460,15 +470,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     return Math.max(maxSale, maxTarget, 10000000);
   }, [chartDailyRows]);
 
-  // Weekly target cards computed from each week's configured [startDay .. endDay]
+  // Weekly target cards computed from each week's Monday-start ISO range
   const weeklyCards = useMemo(() => {
-    const mmPad = String(reportData.month).padStart(2, '0');
+    const week1MondayIso = getWeek1MondayIso(reportData.year, reportData.month);
+    const monthStartIso = formatIsoDateUTC(reportData.year, reportData.month, 1);
     return reportData.weeklyTargets.map((wk, idx) => {
       const target = wk.target || 0;
       const actual = wk.actual || 0;
       const projected = wk.projected || 0;
       const missing = wk.missing ?? target - actual;
-      const rangeLabel = `${String(wk.startDay || 1).padStart(2, '0')}–${String(wk.endDay || 1).padStart(2, '0')}/${mmPad}`;
+      const sDay = Math.max(1, wk.startDay || 1);
+      const eDay = Math.max(sDay, wk.endDay || sDay);
+      const startIso =
+        wk.startIso ||
+        (idx === 0 && sDay === 1 && week1MondayIso < monthStartIso
+          ? week1MondayIso
+          : formatIsoDateUTC(reportData.year, reportData.month, sDay));
+      const endIso = wk.endIso || formatIsoDateUTC(reportData.year, reportData.month, eDay);
+      const rangeLabel = formatWeekRangeLabel(startIso, endIso);
       return {
         id: wk.id || idx + 1,
         label: wk.label || `TUẦN ${idx + 1}`,
@@ -479,7 +498,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         missing,
       };
     });
-  }, [reportData.weeklyTargets, reportData.month]);
+  }, [reportData.weeklyTargets, reportData.year, reportData.month]);
 
   const toggleStaffFilter = (name: string) => {
     setSelectedStaff((prev) => (prev === name ? null : name));
@@ -522,6 +541,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         let val = 0;
         if (slot.dailyIdx >= 0 && slot.dailyIdx < staff.dailySales.length) {
           val = staff.dailySales[slot.dailyIdx] || 0;
+        } else if (staff.extraDailyByIso && staff.extraDailyByIso[slot.isoDate] !== undefined) {
+          val = staff.extraDailyByIso[slot.isoDate] || 0;
         } else if (slot.sheetWeekIdx >= 0 && slot.sheetWeekIdx < staff.weekDaily.length) {
           val = staff.weekDaily[slot.sheetWeekIdx] || 0;
         }
@@ -543,6 +564,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       label: string;
       startDay: number;
       endDay: number;
+      startIso?: string;
+      endIso?: string;
       target: number;
     }>;
   }) => {
@@ -559,6 +582,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       label: w.label,
       startDay: w.startDay,
       endDay: w.endDay,
+      ...(w.startIso ? { startIso: w.startIso } : {}),
+      ...(w.endIso ? { endIso: w.endIso } : {}),
       target: w.target,
       projected: 0,
       actual: 0,
@@ -1742,10 +1767,14 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           <div className="text-[9px] font-semibold text-[#64748b] leading-none">{dayNum}</div>
                           <div
                             className={`mt-0.5 text-[9.5px] font-extrabold leading-none truncate ${
-                              val > 0 ? 'text-[#0f172a]' : 'text-[#94a3b8]'
+                              val > 0 ? 'text-[#0f172a]' : val < 0 ? 'text-[#be123c]' : 'text-[#94a3b8]'
                             }`}
                           >
-                            {val > 0 ? formatShortVND(val).replace('tr', 't') : '—'}
+                            {val > 0
+                              ? formatShortVND(val).replace('tr', 't')
+                              : val < 0
+                              ? `-${formatShortVND(Math.abs(val)).replace('tr', 't')}`
+                              : '—'}
                           </div>
                         </div>
                       );
@@ -1758,7 +1787,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-extrabold uppercase text-[#0f172a]">Tổng cửa hàng</span>
                   <span className="rounded-md bg-[#243b70] px-2 py-0.5 text-[11.5px] font-extrabold text-white">
-                    {activeWeekRows.grandTotal > 0 ? formatShortVND(activeWeekRows.grandTotal) : '0'}
+                    {activeWeekRows.grandTotal !== 0
+                      ? activeWeekRows.grandTotal > 0
+                        ? formatShortVND(activeWeekRows.grandTotal)
+                        : `-${formatShortVND(Math.abs(activeWeekRows.grandTotal))}`
+                      : '0'}
                   </span>
                 </div>
                 <div className="grid grid-cols-7 gap-1">
@@ -1769,7 +1802,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       <div key={idx} className="rounded-md bg-[#eff6ff] px-0.5 py-1 text-center">
                         <div className="text-[9px] font-semibold text-[#64748b] leading-none">{dayNum}</div>
                         <div className="mt-0.5 text-[9.5px] font-extrabold text-[#243b70] leading-none truncate">
-                          {daySum > 0 ? formatShortVND(daySum).replace('tr', 't') : '—'}
+                          {daySum > 0
+                            ? formatShortVND(daySum).replace('tr', 't')
+                            : daySum < 0
+                            ? `-${formatShortVND(Math.abs(daySum)).replace('tr', 't')}`
+                            : '—'}
                         </div>
                       </div>
                     );
@@ -1825,6 +1862,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               <div className="rounded-lg bg-[#fde8e8] px-3 py-1.5 font-bold text-[#0f172a]">
                                 {formatShortVND(val)}
                               </div>
+                            ) : val < 0 ? (
+                              <div className="rounded-lg bg-[#fff1f2] border border-[#fecdd3] px-3 py-1.5 font-bold text-[#be123c]">
+                                -{formatShortVND(Math.abs(val))}
+                              </div>
                             ) : (
                               <span className="text-[#94a3b8] px-3">—</span>
                             )}
@@ -1836,10 +1877,16 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           className={`rounded-lg px-3 py-1.5 font-extrabold ${
                             total > 0
                               ? 'bg-[#fde8e8] text-[#243b70]'
+                              : total < 0
+                              ? 'bg-[#fff1f2] text-[#be123c]'
                               : 'bg-[#f1f5f9] text-[#64748b]'
                           }`}
                         >
-                          {total > 0 ? formatShortVND(total) : '0'}
+                          {total > 0
+                            ? formatShortVND(total)
+                            : total < 0
+                            ? `-${formatShortVND(Math.abs(total))}`
+                            : '0'}
                         </div>
                       </td>
                     </tr>
@@ -1856,6 +1903,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           <div className="rounded-lg bg-[#eff6ff] px-3 py-1.5 font-extrabold text-[#243b70]">
                             {formatShortVND(daySum)}
                           </div>
+                        ) : daySum < 0 ? (
+                          <div className="rounded-lg bg-[#fff1f2] px-3 py-1.5 font-extrabold text-[#be123c]">
+                            -{formatShortVND(Math.abs(daySum))}
+                          </div>
                         ) : (
                           <span className="text-[#94a3b8] px-3">—</span>
                         )}
@@ -1865,6 +1916,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       <div className="rounded-lg bg-[#243b70] px-3 py-1.5 font-extrabold text-white">
                         {activeWeekRows.grandTotal > 0
                           ? formatShortVND(activeWeekRows.grandTotal)
+                          : activeWeekRows.grandTotal < 0
+                          ? `-${formatShortVND(Math.abs(activeWeekRows.grandTotal))}`
                           : '0'}
                       </div>
                     </td>
@@ -2358,7 +2411,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 const folderId = row.driveFolders[idx];
                                 const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
                                 const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
-                                const cellClass = `h-[24px] rounded-md px-0.5 flex items-center justify-center gap-0.5 border text-[11.5px] font-extrabold leading-none ${
+                                const cellClass = `relative h-[26px] rounded-md px-0.5 flex items-center justify-center border text-[11.5px] font-extrabold leading-none tabular-nums ${
                                   isMet
                                     ? 'bg-[#dcfce7] border-[#22c55e] text-[#15803d]'
                                     : cnt > 0
@@ -2367,9 +2420,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 }`;
                                 const content = (
                                   <>
-                                    {isMet && <CheckCircle2 className="w-2.5 h-2.5 text-[#16a34a] shrink-0" />}
-                                    <span>{cnt}</span>
-                                    {folderId && <FolderOpen className="w-2.5 h-2.5 text-[#243b70] shrink-0" />}
+                                    {isMet && (
+                                      <CheckCircle2 className="w-2.5 h-2.5 text-[#16a34a] absolute left-1 top-1/2 -translate-y-1/2" />
+                                    )}
+                                    <span className="w-full text-center tabular-nums">{cnt}</span>
+                                    {folderId && (
+                                      <FolderOpen className="w-2.5 h-2.5 text-[#243b70] absolute right-1 top-1/2 -translate-y-1/2" />
+                                    )}
                                   </>
                                 );
 
@@ -2406,7 +2463,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 );
                               })}
                               <div
-                                className={`h-[24px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none ${
+                                className={`h-[26px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none tabular-nums ${
                                   row.total > 0
                                     ? 'bg-[#eff6ff] text-[#243b70]'
                                     : 'bg-[#f1f5f9] text-[#64748b]'
@@ -2433,12 +2490,15 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       {reportData.kpiShortNames.map((shortName, i) => (
                         <th
                           key={`${shortName}-${i}`}
-                          className="py-4 px-3 text-center text-[17px] lg:text-[18px] font-black normal-case tracking-normal text-[#0f172a]"
+                          className="py-4 px-1.5 w-[116px] text-center text-[17px] lg:text-[18px] font-black normal-case tracking-normal text-[#0f172a]"
                         >
-                          {shortName}
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            <span className="w-[72px] text-center truncate">{shortName}</span>
+                            <span className="w-7 shrink-0" aria-hidden="true" />
+                          </div>
                         </th>
                       ))}
-                      <th className="py-4 pl-2.5 pr-6 text-right w-[110px] text-[15.5px] font-black text-[#1d4ed8]">
+                      <th className="py-4 pl-2 pr-6 text-center w-[108px] text-[15.5px] font-black text-[#1d4ed8]">
                         Tổng
                       </th>
                       {isAdmin && isEditingKpi && (
@@ -2481,33 +2541,36 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 />
                               </td>
                               {reportData.kpiShortNames.map((_, cIdx) => (
-                                <td key={cIdx} className="py-2.5 px-1.5 text-center align-middle">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    inputMode="numeric"
-                                    value={row.counts[cIdx] ?? 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.round(Number(e.target.value) || 0));
-                                      setKpiDraftRows((prev) =>
-                                        prev.map((item, i) => {
-                                          if (i !== rIdx) return item;
-                                          const nextCounts = [...item.counts];
-                                          nextCounts[cIdx] = val;
-                                          return {
-                                            ...item,
-                                            counts: nextCounts,
-                                            total: nextCounts.reduce((s, n) => s + n, 0),
-                                          };
-                                        })
-                                      );
-                                    }}
-                                    className="w-16 h-9 rounded-lg border border-[#cbd5e1] bg-white text-center text-[15px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none"
-                                  />
+                                <td key={cIdx} className="py-2.5 px-1.5 w-[116px] text-center align-middle">
+                                  <div className="inline-flex items-center justify-center gap-1.5">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      inputMode="numeric"
+                                      value={row.counts[cIdx] ?? 0}
+                                      onChange={(e) => {
+                                        const val = Math.max(0, Math.round(Number(e.target.value) || 0));
+                                        setKpiDraftRows((prev) =>
+                                          prev.map((item, i) => {
+                                            if (i !== rIdx) return item;
+                                            const nextCounts = [...item.counts];
+                                            nextCounts[cIdx] = val;
+                                            return {
+                                              ...item,
+                                              counts: nextCounts,
+                                              total: nextCounts.reduce((s, n) => s + n, 0),
+                                            };
+                                          })
+                                        );
+                                      }}
+                                      className="w-[72px] h-[38px] rounded-xl border border-[#cbd5e1] bg-white text-center text-[17px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none"
+                                    />
+                                    <span className="w-7 h-7 shrink-0" aria-hidden="true" />
+                                  </div>
                                 </td>
                               ))}
-                              <td className="py-2.5 pl-2.5 pr-6 text-right align-middle">
-                                <span className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#eff6ff] px-3 py-1.5 text-[17px] font-extrabold text-[#243b70]">
+                              <td className="py-2.5 pl-2 pr-6 text-center align-middle">
+                                <span className="w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl bg-[#eff6ff] text-[18px] font-extrabold text-[#243b70] leading-none tabular-nums">
                                   {rowTotal}
                                 </span>
                               </td>
@@ -2569,12 +2632,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 const folderId = row.driveFolders[idx];
                                 const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
                                 return (
-                                  <td key={idx} className="py-3.5 px-2 text-center align-middle">
-                                    <div className="inline-flex items-center justify-center gap-2">
+                                  <td key={idx} className="py-3.5 px-1.5 w-[116px] text-center align-middle">
+                                    <div className="inline-flex items-center justify-center gap-1.5">
                                       {isMet ? (
                                         <span
                                           title={`Đạt chỉ tiêu (${cnt}/${targetPerStaff})`}
-                                          className="inline-flex items-center justify-center gap-1 min-w-[60px] rounded-xl bg-[#dcfce7] border-2 border-[#22c55e] px-2.5 py-1.5 text-[21px] font-extrabold text-[#15803d] shadow-[0_2px_8px_rgba(22,163,74,0.2)] leading-none"
+                                          className="w-[72px] h-[38px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#dcfce7] border-2 border-[#22c55e] text-[19px] font-extrabold text-[#15803d] shadow-[0_2px_8px_rgba(22,163,74,0.2)] leading-none tabular-nums"
                                         >
                                           <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0" />
                                           <span>{cnt}</span>
@@ -2586,33 +2649,35 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                               ? `Chưa đạt chỉ tiêu (${cnt}/${targetPerStaff})`
                                               : undefined
                                           }
-                                          className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#fde8e8] px-3 py-1.5 text-[22px] font-extrabold text-[#0f172a] leading-none"
+                                          className="w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl bg-[#fde8e8] border border-[#fecdd3] text-[19px] font-extrabold text-[#0f172a] leading-none tabular-nums"
                                         >
                                           {cnt}
                                         </span>
                                       ) : (
-                                        <span className="text-[19px] text-[#94a3b8] font-bold leading-none">
+                                        <span className="w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl bg-[#f8fafc] border border-[#e2e8f0] text-[18px] font-bold text-[#94a3b8] leading-none tabular-nums">
                                           0
                                         </span>
                                       )}
-                                      {folderId && (
+                                      {folderId ? (
                                         <a
                                           href={`https://drive.google.com/drive/folders/${folderId}`}
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           title={`Mở thư mục Drive của ${reportData.kpiShortNames[idx] || 'nhân viên'}`}
-                                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#eff6ff] text-[#243b70] hover:bg-[#dbeafe] transition-colors shrink-0"
+                                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#eff6ff] text-[#243b70] hover:bg-[#dbeafe] transition-colors shrink-0"
                                         >
-                                          <FolderOpen className="w-4 h-4" />
+                                          <FolderOpen className="w-3.5 h-3.5" />
                                         </a>
+                                      ) : (
+                                        <span className="w-7 h-7 shrink-0" aria-hidden="true" />
                                       )}
                                     </div>
                                   </td>
                                 );
                               })}
-                              <td className="py-3.5 pl-2.5 pr-6 text-right align-middle">
+                              <td className="py-3.5 pl-2 pr-6 text-center align-middle">
                                 <span
-                                  className={`inline-flex items-center justify-center min-w-[54px] rounded-xl px-3.5 py-1.5 text-[22px] font-extrabold leading-none ${
+                                  className={`w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl text-[20px] font-extrabold leading-none tabular-nums ${
                                     row.total > 0
                                       ? 'bg-[#eff6ff] text-[#243b70]'
                                       : 'bg-[#f1f5f9] text-[#64748b]'

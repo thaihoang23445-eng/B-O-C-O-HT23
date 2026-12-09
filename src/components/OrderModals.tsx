@@ -217,6 +217,8 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
 interface EditOrderModalProps {
   order: OrderRecord | null;
   staffList: string[];
+  canSelectAllStaff?: boolean;
+  currentUserName?: string;
   onClose: () => void;
   onSave: (order: OrderRecord, updates: OrderLocalOverride) => void;
 }
@@ -224,9 +226,12 @@ interface EditOrderModalProps {
 export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   order,
   staffList,
+  canSelectAllStaff = true,
+  currentUserName = '',
   onClose,
   onSave,
 }) => {
+  const lockedStaffName = !canSelectAllStaff ? currentUserName.trim() : '';
   const [khachHang, setKhachHang] = useState('');
   const [maDon, setMaDon] = useState('');
   const [loaiDon, setLoaiDon] = useState('Đặt mới');
@@ -243,7 +248,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       setKhachHang(order.khachHang);
       setMaDon(order.maDon);
       setLoaiDon(order.loaiDon || 'Đặt mới');
-      setNhanVien(order.nhanVien);
+      setNhanVien(lockedStaffName || order.nhanVien);
       setNgayLap(order.ngayLap);
       setMaHang(order.maHang);
       setSoLuong(order.soLuong);
@@ -251,16 +256,19 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       setNgayHen(order.ngayHen);
       setGhiChu(order.ghiChu);
     }
-  }, [order]);
+  }, [order, lockedStaffName]);
 
   const staffOptions = useMemo(() => {
+    if (lockedStaffName) {
+      return [lockedStaffName];
+    }
     const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
     if (nhanVien.trim()) set.add(nhanVien.trim());
     return Array.from(set)
       .map((s) => s.trim())
       .filter(Boolean)
       .sort((a, b) => a.localeCompare(b, 'vi'));
-  }, [staffList, nhanVien]);
+  }, [staffList, nhanVien, lockedStaffName]);
 
   if (!order) return null;
 
@@ -271,7 +279,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       khachHang: khachHang.trim(),
       maDon: maDon.trim(),
       loaiDon,
-      nhanVien: nhanVien.trim(),
+      nhanVien: (lockedStaffName || nhanVien).trim(),
       ngayLap,
       maHang: maHang.trim(),
       soLuong: Number(soLuong) || 0,
@@ -354,11 +362,19 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   Nhân viên
                 </label>
                 <select
-                  value={nhanVien}
-                  onChange={(e) => setNhanVien(e.target.value)}
-                  className={`${inputClass} cursor-pointer`}
+                  value={lockedStaffName || nhanVien}
+                  disabled={Boolean(lockedStaffName)}
+                  onChange={(e) => {
+                    if (lockedStaffName) return;
+                    setNhanVien(e.target.value);
+                  }}
+                  className={`${inputClass} ${
+                    lockedStaffName
+                      ? 'bg-[#edf1f7] font-semibold text-[#334155] cursor-not-allowed'
+                      : 'cursor-pointer'
+                  }`}
                 >
-                  <option value="">Chọn nhân viên</option>
+                  {!lockedStaffName && <option value="">Chọn nhân viên</option>}
                   {staffOptions.map((s) => (
                     <option key={s} value={s}>
                       {s}

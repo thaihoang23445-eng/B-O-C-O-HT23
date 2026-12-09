@@ -319,10 +319,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
         {/* Role Scope Reminder */}
         <div className="mt-4 rounded-xl bg-white/80 border border-[#e2e8f0] px-4 py-3 text-[11.5px] md:text-[13px] text-[#64748b] space-y-1">
           <p>
-            <strong className="text-[#1e293b]">Quản lý (Admin):</strong> Toàn quyền trên tất cả phân hệ và quản lý tài khoản nhân viên.
+            <strong className="text-[#1e293b]">Quản lý (Admin):</strong> Toàn quyền trên tất cả phân hệ và quản lý tài khoản đồng bộ đám mây.
           </p>
           <p>
-            <strong className="text-[#1e293b]">Nhân viên:</strong> Toàn quyền nhập/sửa/xóa và cập nhật trạng thái mục Theo dõi đặt hàng, nhập Video TikTok trong BC KPI, nhập/xóa Voucher SN &amp; Thu cũ mới, và Đăng kí ca tuần.
+            <strong className="text-[#1e293b]">Nhân viên:</strong> Khi nhập liệu ở các mục chọn nhân viên chỉ chọn được tên của chính mình (riêng <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> được nhập cho tất cả nhân viên).
           </p>
         </div>
       </div>

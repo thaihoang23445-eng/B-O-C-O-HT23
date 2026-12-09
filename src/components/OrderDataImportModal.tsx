@@ -28,6 +28,8 @@ interface OrderDataImportModalProps {
   isOpen: boolean;
   existingOrders: OrderRecord[];
   staffList: string[];
+  canSelectAllStaff?: boolean;
+  currentUserName?: string;
   onClose: () => void;
   onError: (message: string) => void;
   onCommitOrders: (
@@ -40,10 +42,13 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   isOpen,
   existingOrders,
   staffList,
+  canSelectAllStaff = true,
+  currentUserName = '',
   onClose,
   onError,
   onCommitOrders,
 }) => {
+  const lockedStaffName = !canSelectAllStaff ? currentUserName.trim() : '';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fileName, setFileName] = useState<string | null>(null);
@@ -55,9 +60,12 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   const [progressText, setProgressText] = useState('');
 
   const allStaffOptions = useMemo(() => {
+    if (lockedStaffName) {
+      return [lockedStaffName];
+    }
     const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
     return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b, 'vi'));
-  }, [staffList]);
+  }, [staffList, lockedStaffName]);
 
   if (!isOpen) return null;
 
@@ -92,7 +100,9 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
 
     try {
       const parsed = await parseSpreadsheetFile(file);
-      const extracted = extractOrdersFromRawRows(parsed.rows, existingOrders);
+      const extracted = extractOrdersFromRawRows(parsed.rows, existingOrders).map((d) =>
+        lockedStaffName ? { ...d, nhanVien: lockedStaffName } : d
+      );
       setFileName(file.name);
       setParsedSheet(parsed);
       setDrafts(extracted);
@@ -402,21 +412,26 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                             </td>
                             <td className="py-2 px-2.5 align-middle">
                               <select
-                                value={d.nhanVien}
-                                disabled={isSubmitting}
-                                onChange={(e) =>
-                                  updateDraft(d.tempId, { nhanVien: e.target.value })
-                                }
-                                className={`w-full rounded-lg border px-2 py-1 text-[12px] font-medium bg-white ${
-                                  !d.nhanVien && d.selected
+                                value={lockedStaffName || d.nhanVien}
+                                disabled={isSubmitting || Boolean(lockedStaffName)}
+                                onChange={(e) => {
+                                  if (lockedStaffName) return;
+                                  updateDraft(d.tempId, { nhanVien: e.target.value });
+                                }}
+                                className={`w-full rounded-lg border px-2 py-1 text-[12px] font-medium ${
+                                  lockedStaffName
+                                    ? 'border-[#cbd5e1] bg-[#f1f5f9] text-[#334155] cursor-not-allowed'
+                                    : !d.nhanVien && d.selected
                                     ? 'border-[#f59e0b] bg-[#fffbeb] text-[#92400e]'
-                                    : 'border-[#cbd5e1] text-[#0f172a]'
+                                    : 'border-[#cbd5e1] bg-white text-[#0f172a]'
                                 }`}
                               >
-                                <option value="">— Chọn NV —</option>
-                                {d.nhanVien && !allStaffOptions.includes(d.nhanVien) && (
-                                  <option value={d.nhanVien}>{d.nhanVien}</option>
-                                )}
+                                {!lockedStaffName && <option value="">— Chọn NV —</option>}
+                                {!lockedStaffName &&
+                                  d.nhanVien &&
+                                  !allStaffOptions.includes(d.nhanVien) && (
+                                    <option value={d.nhanVien}>{d.nhanVien}</option>
+                                  )}
                                 {allStaffOptions.map((st) => (
                                   <option key={st} value={st}>
                                     {st}
