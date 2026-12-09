@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v45-ios-google-auth';
+const CACHE_NAME = 'ql-don-dat-hang-v46-admin-only-google';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',

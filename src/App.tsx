@@ -475,23 +475,15 @@ export default function App() {
 
   const loadOrders = useCallback(
     async (options?: { notifyIfOffline?: boolean }) => {
-      if (!firebaseUser) {
-        if (options?.notifyIfOffline) {
-          showToast(
-            'success',
-            'Đơn đặt hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
-          );
-        }
-        return;
-      }
-
       setIsSyncingOrders(true);
       setOrdersError(null);
       try {
-        await ensureScheduleMembership(firebaseUser, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
+        if (permissions.isAdmin && firebaseUser) {
+          await ensureScheduleMembership(firebaseUser, {
+            code: currentUser?.code,
+            name: currentUser?.name,
+          });
+        }
         const cloudOrders = await fetchOrdersFromCloud();
         if (cloudOrders !== null) {
           const nowMonthId = getCurrentMonthIdVN();
@@ -502,7 +494,7 @@ export default function App() {
           const sortedKept = sortOrdersNewestFirst(keptOrders);
           setOrders(sortedKept);
           saveCachedOrders(sortedKept);
-          if (removedCount > 0) {
+          if (removedCount > 0 && permissions.isAdmin && firebaseUser) {
             const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
             if (lastPrunedCloudOrdersSigRef.current !== sig) {
               lastPrunedCloudOrdersSigRef.current = sig;
@@ -515,12 +507,12 @@ export default function App() {
           if (options?.notifyIfOffline) {
             showToast(
               'success',
-              removedCount > 0
+              removedCount > 0 && permissions.isAdmin && firebaseUser
                 ? `Đã đồng bộ đơn đặt hàng & tự động dọn ${removedCount} đơn đã trả của tháng trước.`
                 : 'Đã đồng bộ dữ liệu đặt hàng mới nhất từ đám mây.'
             );
           }
-        } else if (ordersRef.current.length > 0) {
+        } else if (permissions.isAdmin && firebaseUser && ordersRef.current.length > 0) {
           const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
             ordersRef.current,
             getCurrentMonthIdVN()
@@ -529,6 +521,13 @@ export default function App() {
             code: currentUser?.code,
             name: currentUser?.name,
           });
+        } else if (options?.notifyIfOffline) {
+          showToast(
+            'success',
+            permissions.isAdmin && !firebaseUser
+              ? 'Đơn đặt hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+              : 'Đã cập nhật dữ liệu đơn đặt hàng mới nhất.'
+          );
         }
       } catch (err) {
         const msg =
@@ -541,7 +540,7 @@ export default function App() {
         setIsSyncingOrders(false);
       }
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [firebaseUser, permissions.isAdmin, currentUser?.code, currentUser?.name, showToast]
   );
 
   const syncDriveKpiCounts = useCallback(
@@ -584,24 +583,16 @@ export default function App() {
       const isBackground = options?.background ?? true;
       const targetMonthId = summaryMonthIdRef.current;
 
-      if (!firebaseUser) {
-        if (!isBackground) {
-          showToast(
-            'success',
-            'Báo cáo tổng hợp đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
-          );
-        }
-        return;
-      }
-
       setIsSyncingReport(true);
       setReportError(null);
 
       try {
-        await ensureScheduleMembership(firebaseUser, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
+        if (permissions.isAdmin && firebaseUser) {
+          await ensureScheduleMembership(firebaseUser, {
+            code: currentUser?.code,
+            name: currentUser?.name,
+          });
+        }
         const [cloudMonths, cloudReport] = await Promise.all([
           fetchSummaryMonthsIndexFromCloud(),
           fetchSummaryReportMonthFromCloud(targetMonthId),
@@ -636,16 +627,28 @@ export default function App() {
           }
         } else if (summaryMonthIdRef.current === targetMonthId) {
           const currentLocal = reportDataRef.current;
-          if (currentLocal && currentLocal.monthId === targetMonthId) {
+          if (
+            permissions.isAdmin &&
+            firebaseUser &&
+            currentLocal &&
+            currentLocal.monthId === targetMonthId
+          ) {
             await saveSummaryReportMonthToCloud(targetMonthId, currentLocal, {
               code: currentUser?.code,
               name: currentUser?.name,
             });
-          }
-          if (!isBackground) {
+            if (!isBackground) {
+              showToast(
+                'success',
+                `Đã sao lưu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} lên đám mây.`
+              );
+            }
+          } else if (!isBackground) {
             showToast(
               'success',
-              `Đã sao lưu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} lên đám mây.`
+              permissions.isAdmin
+                ? 'Báo cáo tổng hợp đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+                : `Đã cập nhật dữ liệu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)}.`
             );
           }
         }
@@ -661,7 +664,7 @@ export default function App() {
         setIsSyncingReport(false);
       }
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast, syncDriveKpiCounts]
+    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast, syncDriveKpiCounts]
   );
 
   const handleChangeSummaryMonth = useCallback((nextMonthId: string) => {
@@ -702,7 +705,7 @@ export default function App() {
         )
       );
 
-      if (!firebaseUser) {
+      if (!permissions.isAdmin || !firebaseUser) {
         showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
         return;
       }
@@ -725,7 +728,7 @@ export default function App() {
         showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
       }
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleParsedTotalData = useCallback(
@@ -904,9 +907,9 @@ export default function App() {
     [scheduleYear, scheduleMonth]
   );
 
-  // Subscribe to real-time Firestore updates for the active schedule month when Google cloud sync is connected
+  // Subscribe to real-time Firestore updates for the active schedule month (Staff read-only without Google login; Admin full sync)
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
 
@@ -915,10 +918,12 @@ export default function App() {
 
     const startSync = async () => {
       try {
-        await ensureScheduleMembership(firebaseUser, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
+        if (permissions.isAdmin && firebaseUser) {
+          await ensureScheduleMembership(firebaseUser, {
+            code: currentUser.code,
+            name: currentUser.name,
+          });
+        }
         if (cancelled) return;
         unsubscribe = subscribeWorkScheduleMonth(
           targetYear,
@@ -949,11 +954,11 @@ export default function App() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [firebaseUser, scheduleYear, scheduleMonth, currentUser?.code, currentUser?.name]);
+  }, [currentUser, permissions.isAdmin, firebaseUser, scheduleYear, scheduleMonth]);
 
-  // Subscribe to real-time Firestore updates for Orders & Customer Care when Google cloud sync is connected
+  // Subscribe to real-time Firestore updates for Orders (all logged-in staff read-only; Admin read/write) & Customer Care (Admin only)
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     let cancelled = false;
     let unsubOrders: (() => void) | null = null;
     let unsubCustomers: (() => void) | null = null;
@@ -962,10 +967,12 @@ export default function App() {
 
     const startCloudSync = async () => {
       try {
-        await ensureScheduleMembership(firebaseUser, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
+        if (permissions.isAdmin && firebaseUser) {
+          await ensureScheduleMembership(firebaseUser, {
+            code: currentUser.code,
+            name: currentUser.name,
+          });
+        }
         if (cancelled) return;
 
         unsubOrders = subscribeOrdersFromCloud((cloudOrders) => {
@@ -981,42 +988,44 @@ export default function App() {
               setOrders(sortedKept);
               saveCachedOrders(sortedKept);
             }
-            if (removedCount > 0) {
+            if (removedCount > 0 && permissions.isAdmin && firebaseUser) {
               const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
               if (lastPrunedCloudOrdersSigRef.current !== sig) {
                 lastPrunedCloudOrdersSigRef.current = sig;
                 void saveOrdersToCloud(sortedKept, {
-                  code: currentUser?.code,
-                  name: currentUser?.name,
+                  code: currentUser.code,
+                  name: currentUser.name,
                 });
               }
             }
-          } else if (!seededOrders && ordersRef.current.length > 0) {
+          } else if (permissions.isAdmin && firebaseUser && !seededOrders && ordersRef.current.length > 0) {
             seededOrders = true;
             const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
               ordersRef.current,
               nowMonthId
             );
             void saveOrdersToCloud(keptOrders, {
-              code: currentUser?.code,
-              name: currentUser?.name,
+              code: currentUser.code,
+              name: currentUser.name,
             });
           }
         });
 
-        unsubCustomers = subscribeBirthdayCustomersFromCloud((cloudCustomers) => {
-          if (cancelled) return;
-          if (cloudCustomers !== null) {
-            setBirthdayCustomers(cloudCustomers);
-            saveBirthdayCustomers(cloudCustomers);
-          } else if (!seededCustomers && birthdayCustomersRef.current.length > 0) {
-            seededCustomers = true;
-            void saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
-              code: currentUser?.code,
-              name: currentUser?.name,
-            });
-          }
-        });
+        if (permissions.isAdmin && firebaseUser) {
+          unsubCustomers = subscribeBirthdayCustomersFromCloud((cloudCustomers) => {
+            if (cancelled) return;
+            if (cloudCustomers !== null) {
+              setBirthdayCustomers(cloudCustomers);
+              saveBirthdayCustomers(cloudCustomers);
+            } else if (!seededCustomers && birthdayCustomersRef.current.length > 0) {
+              seededCustomers = true;
+              void saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
+                code: currentUser.code,
+                name: currentUser.name,
+              });
+            }
+          });
+        }
       } catch {
         // Keep local cache safely if offline or temporarily unreachable
       }
@@ -1028,11 +1037,11 @@ export default function App() {
       unsubOrders?.();
       unsubCustomers?.();
     };
-  }, [firebaseUser, currentUser?.code, currentUser?.name]);
+  }, [currentUser, permissions.isAdmin, firebaseUser]);
 
-  // Subscribe to real-time Firestore updates for active Summary Report month when Google cloud sync is connected
+  // Subscribe to real-time Firestore updates for active Summary Report month (Staff read-only without Google login; Admin read/write)
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
     let seededReport = false;
@@ -1040,10 +1049,12 @@ export default function App() {
 
     const startSummarySync = async () => {
       try {
-        await ensureScheduleMembership(firebaseUser, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
+        if (permissions.isAdmin && firebaseUser) {
+          await ensureScheduleMembership(firebaseUser, {
+            code: currentUser.code,
+            name: currentUser.name,
+          });
+        }
         if (cancelled) return;
 
         unsubscribe = subscribeSummaryReportMonth(
@@ -1063,14 +1074,16 @@ export default function App() {
                 )
               );
             } else if (
+              permissions.isAdmin &&
+              firebaseUser &&
               !seededReport &&
               reportDataRef.current &&
               reportDataRef.current.monthId === targetMonthId
             ) {
               seededReport = true;
               void saveSummaryReportMonthToCloud(targetMonthId, reportDataRef.current, {
-                code: currentUser?.code,
-                name: currentUser?.name,
+                code: currentUser.code,
+                name: currentUser.name,
               });
             }
           },
@@ -1099,7 +1112,7 @@ export default function App() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [firebaseUser, summaryMonthId, currentUser?.code, currentUser?.name]);
+  }, [currentUser, permissions.isAdmin, firebaseUser, summaryMonthId]);
 
   // Guarded automatic cloud retention cleanup (runs at most once per month per signed-in Google user & on month rollover):
   // 1) Delete Summary Reports >= 2 months older than current month
@@ -1107,7 +1120,7 @@ export default function App() {
   // 3) Delete returned orders (traHang === true) created in previous months
   const runMonthlyCloudCleanup = useCallback(
     async (targetMonthId: string, options?: { force?: boolean }) => {
-      if (!firebaseUser) return;
+      if (!permissions.isAdmin || !firebaseUser) return;
       const runKey = `${firebaseUser.uid}:${targetMonthId}`;
       const sentinelStorageKey = `${CLOUD_CLEANUP_SENTINEL_PREFIX}${firebaseUser.uid}`;
 
@@ -1192,14 +1205,14 @@ export default function App() {
         showToast('success', `Đã tự động dọn dữ liệu đám mây: ${summaryParts.join(', ')}.`);
       }
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
-  // Trigger guarded monthly cloud cleanup when Google cloud sync connects
+  // Trigger guarded monthly cloud cleanup when Admin Google cloud sync connects
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!permissions.isAdmin || !firebaseUser) return;
     void runMonthlyCloudCleanup(getCurrentMonthIdVN());
-  }, [firebaseUser, runMonthlyCloudCleanup]);
+  }, [permissions.isAdmin, firebaseUser, runMonthlyCloudCleanup]);
 
   // Automatic Month Rollover: switches Summary Report to the new month & triggers retention cleanup
   useEffect(() => {
@@ -1246,7 +1259,7 @@ export default function App() {
         ).sort((a, b) => b.localeCompare(a))
       );
 
-      if (firebaseUser) {
+      if (permissions.isAdmin && firebaseUser) {
         void saveSummaryReportMonthToCloud(nowMonthId, nextReport, {
           code: currentUser?.code,
           name: currentUser?.name,
@@ -1269,7 +1282,7 @@ export default function App() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [firebaseUser, currentUser?.code, currentUser?.name, showToast, runMonthlyCloudCleanup]);
+  }, [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast, runMonthlyCloudCleanup]);
 
   const CLOUD_MANUAL_DISCONNECT_KEY = 'ht23_cloud_manual_disconnect_v1';
   const CLOUD_AUTOCONNECT_SESSION_KEY = 'ht23_cloud_autoconnect_tried_v1';
@@ -1318,9 +1331,9 @@ export default function App() {
     }
   }, [currentUser?.code, currentUser?.name, showToast]);
 
-  // Automatically connect Google Cloud sync on the user's first tap (never before a tap, because iOS Safari/PWA freezes non-gesture popups!)
+  // Automatically connect Google Cloud sync ONLY for Admin accounts on their first tap (never for staff accounts!)
   useEffect(() => {
-    if (!currentUser || !isFirebaseAuthReady || firebaseUser) return;
+    if (!currentUser || !permissions.isAdmin || !isFirebaseAuthReady || firebaseUser) return;
 
     const env = detectMobileAuthEnvironment();
     if (env.isInAppBrowser) return;
@@ -1380,7 +1393,7 @@ export default function App() {
           }
         })
         .catch(() => {
-          // Silent fallback: user can still tap "Kết nối Google" manually anytime
+          // Silent fallback: admin can still tap "Kết nối Google" manually anytime
         })
         .finally(() => {
           isCloudAuthBusyRef.current = false;
@@ -1396,7 +1409,7 @@ export default function App() {
       cancelled = true;
       window.removeEventListener('click', onFirstUserGesture, { capture: true });
     };
-  }, [currentUser, isFirebaseAuthReady, firebaseUser, showToast]);
+  }, [currentUser, permissions.isAdmin, isFirebaseAuthReady, firebaseUser, showToast]);
 
   const handleDisconnectScheduleCloud = useCallback(async () => {
     if (isCloudAuthBusyRef.current) return;
@@ -1425,7 +1438,7 @@ export default function App() {
     if (isSavingSchedule || isScheduleLocked) return;
     saveWorkScheduleStore(scheduleStore, scheduleYear, scheduleMonth);
 
-    if (!firebaseUser) {
+    if (!permissions.isAdmin || !firebaseUser) {
       updateScheduleLocked(true);
       showToast(
         'success',
@@ -1469,6 +1482,7 @@ export default function App() {
     scheduleStore,
     scheduleYear,
     scheduleMonth,
+    permissions.isAdmin,
     firebaseUser,
     currentUser?.code,
     currentUser?.name,
@@ -1479,7 +1493,7 @@ export default function App() {
   const handleUnlockSchedule = useCallback(async () => {
     if (!isScheduleLocked || isSavingSchedule) return;
 
-    if (!firebaseUser) {
+    if (!permissions.isAdmin || !firebaseUser) {
       updateScheduleLocked(false);
       showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
       return;
@@ -1509,6 +1523,7 @@ export default function App() {
   }, [
     isScheduleLocked,
     isSavingSchedule,
+    permissions.isAdmin,
     firebaseUser,
     scheduleStore,
     scheduleYear,
@@ -1537,7 +1552,7 @@ export default function App() {
       setBirthdayCustomers(nextCustomers);
       saveBirthdayCustomers(nextCustomers);
 
-      if (!firebaseUser) {
+      if (!permissions.isAdmin || !firebaseUser) {
         if (successMessage) {
           showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
         }
@@ -1571,16 +1586,18 @@ export default function App() {
       }
       return true;
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
   const loadCustomerCareData = useCallback(
     async (options?: { notifyOnError?: boolean }) => {
-      if (!firebaseUser) {
+      if (!permissions.isAdmin || !firebaseUser) {
         if (options?.notifyOnError) {
           showToast(
             'success',
-            'Danh sách khách hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+            permissions.isAdmin
+              ? 'Danh sách khách hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+              : 'Danh sách khách hàng đang hiển thị từ dữ liệu đã lưu.'
           );
         }
         return;
@@ -1620,7 +1637,7 @@ export default function App() {
         setIsSyncingCustomerCare(false);
       }
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
   // Silently sync Bonus Report & Drive KPI counts on app open (Summary Report, Orders & CSKH sync via Firebase)
@@ -1662,7 +1679,7 @@ export default function App() {
         return true;
       }
 
-      if (!firebaseUser) {
+      if (!permissions.isAdmin || !firebaseUser) {
         if (options?.successMessage) {
           showToast('success', `${options.successMessage} (Đã lưu trên thiết bị)`);
         }
@@ -1696,7 +1713,7 @@ export default function App() {
       }
       return true;
     },
-    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleSaveOrder = async (values: OrderFormValues): Promise<boolean> => {
@@ -2021,10 +2038,10 @@ export default function App() {
           customers={birthdayCustomers}
           isSyncing={isSyncingCustomerCare}
           isAdmin={permissions.canManageCustomerCare}
-          cloudUserEmail={firebaseUser?.email ?? null}
+          cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
           isCloudAuthBusy={isCloudAuthBusy}
-          onConnectCloud={() => void handleConnectScheduleCloud()}
-          onDisconnectCloud={() => void handleDisconnectScheduleCloud()}
+          onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
+          onDisconnectCloud={permissions.isAdmin ? () => void handleDisconnectScheduleCloud() : undefined}
           onCommitCustomers={handleCommitBirthdayCustomers}
           onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
           onBackHome={() => {
@@ -2642,8 +2659,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Cloud Sync Bar for Theo dõi đặt hàng */}
-        {activeModule === 'orders' && (
+        {/* Cloud Sync Bar for Theo dõi đặt hàng (Admin only) */}
+        {activeModule === 'orders' && permissions.isAdmin && (
           <div className="mb-3 sm:mb-4 rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               {firebaseUser?.email ? (
@@ -2766,10 +2783,10 @@ export default function App() {
                 onChangeMonth={handleChangeSummaryMonth}
                 onSaveReportUpdates={handleSaveSummaryReport}
                 isSavingReport={isSavingReport}
-                cloudUserEmail={firebaseUser?.email ?? null}
+                cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
                 isCloudAuthBusy={isCloudAuthBusy}
-                onConnectCloud={() => void handleConnectScheduleCloud()}
-                onDisconnectCloud={() => void handleDisconnectScheduleCloud()}
+                onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
+                onDisconnectCloud={permissions.isAdmin ? () => void handleDisconnectScheduleCloud() : undefined}
                 isSyncingDriveKpi={isSyncingDriveKpi}
                 onRefreshDriveKpi={() =>
                   void syncDriveKpiCounts(liveReportData.kpiChecklist, {
@@ -2805,10 +2822,10 @@ export default function App() {
               isScheduleLocked={isScheduleLocked}
               currentUserCode={currentUser.code}
               currentUserName={currentUser.name}
-              cloudUserEmail={firebaseUser?.email ?? null}
+              cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
               isCloudAuthBusy={isCloudAuthBusy}
-              onConnectCloud={() => void handleConnectScheduleCloud()}
-              onDisconnectCloud={() => void handleDisconnectScheduleCloud()}
+              onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
+              onDisconnectCloud={permissions.isAdmin ? () => void handleDisconnectScheduleCloud() : undefined}
               onUpdateStore={handleUpdateScheduleStore}
               openRegisterTrigger={scheduleRegTrigger}
               openAddStaffTrigger={scheduleAddStaffTrigger}

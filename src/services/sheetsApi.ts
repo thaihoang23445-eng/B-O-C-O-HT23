@@ -428,7 +428,6 @@ async function readOrderChunks(chunkCount: number): Promise<OrderRecord[]> {
  * Returns null if the cloud store has not been initialized yet.
  */
 export async function fetchOrdersFromCloud(): Promise<OrderRecord[] | null> {
-  if (!auth.currentUser) return null;
   const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
   try {
     const metaSnap = await getDoc(doc(db, 'store_orders_meta', ORDERS_STORE_ID));

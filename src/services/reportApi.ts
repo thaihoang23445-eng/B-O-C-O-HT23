@@ -2167,7 +2167,6 @@ function serializeSummaryReportForFirestore(
 }
 
 export async function fetchSummaryMonthsIndexFromCloud(): Promise<string[] | null> {
-  if (!auth.currentUser) return null;
   const ref = doc(db, 'summary_reports_index', SUMMARY_STORE_ID);
   try {
     const snap = await getDoc(ref);
@@ -2186,7 +2185,7 @@ export async function fetchSummaryMonthsIndexFromCloud(): Promise<string[] | nul
 export async function fetchSummaryReportMonthFromCloud(
   monthId: string
 ): Promise<HT23ReportData | null> {
-  if (!auth.currentUser || !isValidMonthId(monthId)) return null;
+  if (!isValidMonthId(monthId)) return null;
   const ref = doc(db, 'summary_reports', monthId);
   try {
     const snap = await getDoc(ref);
@@ -2297,10 +2296,18 @@ export async function saveSummaryReportMonthToCloud(
     const batch = writeBatch(db);
 
     if (existingReportSnap.exists()) {
-      const existingCreatedAt = existingReportSnap.data()?.createdAt;
-      batch.set(reportRef, {
-        ...serialized,
-        createdAt: existingCreatedAt || serverTimestamp(),
+      // Use batch.update omitting immutable fields (monthId, year, month, createdAt) so Firestore rules never fail on createdAt mismatch
+      const {
+        monthId: _m,
+        year: _y,
+        month: _mo,
+        ...mutableFields
+      } = serialized;
+      void _m;
+      void _y;
+      void _mo;
+      batch.update(reportRef, {
+        ...mutableFields,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -2312,14 +2319,11 @@ export async function saveSummaryReportMonthToCloud(
     }
 
     if (existingIndexSnap.exists()) {
-      const existingIdxCreatedAt = existingIndexSnap.data()?.createdAt;
-      batch.set(indexRef, {
-        storeId: SUMMARY_STORE_ID,
+      batch.update(indexRef, {
         months: mergedMonths.slice(0, 120),
         latestMonth,
         updatedByCode: cleanActorCode,
         updatedByUid: user.uid,
-        createdAt: existingIdxCreatedAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -2337,6 +2341,7 @@ export async function saveSummaryReportMonthToCloud(
     await batch.commit();
     return { synced: true };
   } catch (err) {
+    console.error('saveSummaryReportMonthToCloud error:', err);
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes('permission')) {
       return {

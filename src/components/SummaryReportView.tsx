@@ -736,54 +736,56 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 min-w-0">
-          {cloudUserEmail ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#15803d] truncate">
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden md:inline truncate">Lưu đám mây ({cloudUserEmail})</span>
-                <span className="md:hidden">Đã kết nối đám mây</span>
-              </span>
-              {onDisconnectCloud && (
-                <button
-                  type="button"
-                  disabled={isCloudAuthBusy}
-                  onClick={onDisconnectCloud}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2 py-1 text-[11px] sm:text-[12px] font-semibold text-[#475569] cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  {isCloudAuthBusy ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <LogOut className="w-3 h-3" />
-                  )}
-                  <span>Ngắt</span>
-                </button>
-              )}
-            </>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11.5px] text-[#64748b]">
-                <CloudOff className="w-3.5 h-3.5" />
-                <span>Lưu trên thiết bị</span>
-              </span>
-              {onConnectCloud && (
-                <button
-                  type="button"
-                  disabled={isCloudAuthBusy}
-                  onClick={onConnectCloud}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] sm:text-[12px] font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  {isCloudAuthBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Cloud className="w-3.5 h-3.5" />
-                  )}
-                  <span>Kết nối Google</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        {(onConnectCloud || onDisconnectCloud) && (
+          <div className="flex items-center gap-2 min-w-0">
+            {cloudUserEmail ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#15803d] truncate">
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden md:inline truncate">Lưu đám mây ({cloudUserEmail})</span>
+                  <span className="md:hidden">Đã kết nối đám mây</span>
+                </span>
+                {onDisconnectCloud && (
+                  <button
+                    type="button"
+                    disabled={isCloudAuthBusy}
+                    onClick={onDisconnectCloud}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2 py-1 text-[11px] sm:text-[12px] font-semibold text-[#475569] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isCloudAuthBusy ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <LogOut className="w-3 h-3" />
+                    )}
+                    <span>Ngắt</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11.5px] text-[#64748b]">
+                  <CloudOff className="w-3.5 h-3.5" />
+                  <span>Lưu trên thiết bị</span>
+                </span>
+                {onConnectCloud && (
+                  <button
+                    type="button"
+                    disabled={isCloudAuthBusy}
+                    onClick={onConnectCloud}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] sm:text-[12px] font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isCloudAuthBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5" />
+                    )}
+                    <span>Kết nối Google</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ==================== TAB 1: TỔNG QUAN ==================== */}

@@ -655,7 +655,8 @@ service cloud.firestore {
     }
 
     match /work_schedules/{monthId} {
-      allow get: if isVerified() && isValidMonthId(monthId) && isStoreMember();
+      // Non-PII shift roster: readable by exact monthId for staff without requiring Google login; writes require verified Google sync
+      allow get: if isValidMonthId(monthId);
       allow create: if isVerified() && isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) && incoming().createdAt == request.time && isStoreMember();
       allow update: if isVerified() && isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
@@ -673,7 +674,8 @@ service cloud.firestore {
     }
 
     match /store_orders_meta/{storeId} {
-      allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
+      // Non-PII order sync metadata: readable by exact storeId for staff without requiring Google login; writes require verified Google sync
+      allow get: if isValidStoreId(storeId);
       allow create: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
       allow update: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
@@ -685,7 +687,8 @@ service cloud.firestore {
     }
 
     match /store_orders_chunks/{chunkId} {
-      allow get: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+      // Non-PII order items: readable by exact chunkId for staff without requiring Google login; writes require verified Google sync
+      allow get: if isValidChunkId(chunkId);
       allow create: if isVerified() && isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
         incoming().createdAt == request.time &&
         isStoreMember() &&
@@ -702,6 +705,7 @@ service cloud.firestore {
     }
 
     match /store_customer_care_meta/{storeId} {
+      // Contains customer PII via chunks: strictly requires verified Google account
       allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
       allow create: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
       allow update: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) &&
@@ -714,6 +718,7 @@ service cloud.firestore {
     }
 
     match /store_customer_care_chunks/{chunkId} {
+      // Contains customer PII (phone, address): strictly requires verified Google account
       allow get: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
       allow create: if isVerified() && isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
         incoming().createdAt == request.time &&
@@ -731,7 +736,8 @@ service cloud.firestore {
     }
 
     match /summary_reports_index/{storeId} {
-      allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
+      // Non-PII available months list: readable by exact storeId for staff without requiring Google login; writes require verified Google sync
+      allow get: if isValidStoreId(storeId);
       allow create: if isVerified() && isValidStoreId(storeId) && isValidSummaryReportsIndex(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
       allow update: if isVerified() && isValidStoreId(storeId) && isValidSummaryReportsIndex(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
@@ -743,7 +749,8 @@ service cloud.firestore {
     }
 
     match /summary_reports/{monthId} {
-      allow get: if isVerified() && isValidMonthId(monthId) && isStoreMember();
+      // Non-PII store KPI & target metrics: readable by exact monthId for staff without requiring Google login; writes require verified Google sync
+      allow get: if isValidMonthId(monthId);
       allow create: if isVerified() && isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) && incoming().createdAt == request.time && isStoreMember();
       allow update: if isVerified() && isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
