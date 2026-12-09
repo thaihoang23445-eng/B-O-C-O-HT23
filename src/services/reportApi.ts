@@ -618,7 +618,7 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
   const daysInMonth = getDaysInMonth(year, month);
   const mm = String(month).padStart(2, '0');
 
-  const rawStaff = Array.isArray(raw.staff) && raw.staff.length > 0
+  const rawStaff: Array<Partial<LiveStaffReport>> = Array.isArray(raw.staff) && raw.staff.length > 0
     ? raw.staff
     : HT23_STAFF_REPORT.map((s) => ({
         name: s.name,

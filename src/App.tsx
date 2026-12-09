@@ -35,6 +35,7 @@ import type {
 import {
   buildNewOrderRecord,
   fetchOrdersFromCloud,
+  formatVND,
   getTodayVN,
   pruneReturnedOrdersFromPreviousMonths,
   saveOrdersToCloud,

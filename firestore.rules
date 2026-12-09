@@ -39,6 +39,24 @@ service cloud.firestore {
       return id is string && id.size() == 7 && id.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
     }
 
+    function isValidStaffCode(code) {
+      return code is string && code.size() >= 1 && code.size() <= 32 && code.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidActorUid(uid, staffCode) {
+      return isValidId(uid) && (
+        (isVerified() && uid == request.auth.uid) ||
+        (!isSignedIn() && isValidStaffCode(staffCode) && uid == 'staff_' + staffCode)
+      );
+    }
+
+    function isValidChunkActorUid(uid) {
+      return isValidId(uid) && (
+        (isVerified() && uid == request.auth.uid) ||
+        (!isSignedIn() && uid.matches('^staff_[A-Za-z0-9_\\-]{1,32}$'))
+      );
+    }
+
     function isAdmin() {
       return isVerified() && (
         request.auth.token.email == 'thaihoang23445@gmail.com' ||
@@ -59,10 +77,7 @@ service cloud.firestore {
         data.keys().hasOnly(['uid', 'staffCode', 'createdAt']) &&
         isValidId(data.uid) &&
         data.uid == docId &&
-        data.staffCode is string &&
-        data.staffCode.size() >= 1 &&
-        data.staffCode.size() <= 32 &&
-        data.staffCode.matches('^[A-Za-z0-9_\\-]+$') &&
+        isValidStaffCode(data.staffCode) &&
         data.createdAt is timestamp;
     }
 
@@ -71,10 +86,7 @@ service cloud.firestore {
         data.keys().hasOnly(['uid', 'staffCode', 'staffName', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         data.uid == docId &&
-        data.staffCode is string &&
-        data.staffCode.size() >= 1 &&
-        data.staffCode.size() <= 32 &&
-        data.staffCode.matches('^[A-Za-z0-9_\\-]+$') &&
+        isValidStaffCode(data.staffCode) &&
         data.staffName is string &&
         data.staffName.size() >= 1 &&
         data.staffName.size() <= 100 &&
@@ -136,11 +148,8 @@ service cloud.firestore {
         data.registrations is map &&
         data.registrations.size() <= 2500 &&
         data.isLocked is bool &&
-        data.updatedByCode is string &&
-        data.updatedByCode.size() >= 1 &&
-        data.updatedByCode.size() <= 32 &&
-        isValidId(data.updatedByUid) &&
-        data.updatedByUid == request.auth.uid &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -177,14 +186,17 @@ service cloud.firestore {
         data.totalCount <= 10000 &&
         data.revision is int &&
         data.revision >= 1 &&
-        data.updatedByCode is string &&
-        data.updatedByCode.size() >= 1 &&
-        data.updatedByCode.size() <= 32 &&
-        isValidId(data.updatedByUid) &&
-        data.updatedByUid == request.auth.uid &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
+    }
+
+    function isValidCustomerCareMeta(data, storeId) {
+      return isValidStoreMeta(data, storeId) &&
+        isVerified() &&
+        data.updatedByUid == request.auth.uid;
     }
 
     function isValidOrderItem(item) {
@@ -275,8 +287,7 @@ service cloud.firestore {
         data.items is list &&
         data.items.size() <= 250 &&
         (data.items.size() == 0 || isValidOrderItem(data.items[0])) &&
-        isValidId(data.updatedByUid) &&
-        data.updatedByUid == request.auth.uid &&
+        isValidChunkActorUid(data.updatedByUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -382,11 +393,8 @@ service cloud.firestore {
         data.months.size() <= 120 &&
         isValidMonthId(data.months[0]) &&
         isValidMonthId(data.latestMonth) &&
-        data.updatedByCode is string &&
-        data.updatedByCode.size() >= 1 &&
-        data.updatedByCode.size() <= 32 &&
-        isValidId(data.updatedByUid) &&
-        data.updatedByUid == request.auth.uid &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -424,9 +432,8 @@ service cloud.firestore {
         data.storeMonthTarget is number && data.storeMonthTarget >= 0 && data.storeMonthTarget <= 1000000000000 &&
         data.storeActual is number && data.storeActual >= 0 && data.storeActual <= 1000000000000 &&
         data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 300000 &&
-        data.updatedByCode is string && data.updatedByCode.size() >= 1 && data.updatedByCode.size() <= 32 &&
-        isValidId(data.updatedByUid) &&
-        data.updatedByUid == request.auth.uid &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -452,60 +459,61 @@ service cloud.firestore {
     }
 
     match /work_schedules/{monthId} {
-      // Non-PII shift roster: readable by exact monthId for staff without requiring Google login; writes require verified Google sync
+      // Non-PII shift roster: readable & registrable by store staff without Google login; locking/unlocking & editing locked schedule require verified Admin
       allow get: if isValidMonthId(monthId);
-      allow create: if isVerified() && isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) && incoming().createdAt == request.time && isStoreMember();
-      allow update: if isVerified() && isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) &&
+      allow create: if isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) && incoming().createdAt == request.time && (
+        isAdmin() ||
+        (!isSignedIn() && incoming().isLocked == false) ||
+        isStoreMember()
+      );
+      allow update: if isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
         incoming().year == existing().year &&
         incoming().month == existing().month &&
         incoming().createdAt == existing().createdAt && (
           // Action 1 (Admin): Full schedule, staff roster, and lock state management
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          // Action 2 (Store Member): Weekly shift registration (allowed even when official schedule is locked)
-          (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly(['registrations', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          // Action 3 (Store Member on unlocked schedule): Edit shifts/staff before admin locks
-          (isStoreMember() && existing().isLocked == false && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt']))
+          // Action 2 (Store Staff / Member): Weekly shift registration (allowed even when official schedule is locked)
+          ((isStoreMember() || !isSignedIn()) && incoming().diff(existing()).affectedKeys().hasOnly(['registrations', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          // Action 3 (Store Staff / Member on unlocked schedule): Edit shifts/staff before admin locks
+          ((isStoreMember() || !isSignedIn()) && existing().isLocked == false && incoming().isLocked == false && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'updatedByCode', 'updatedByUid', 'updatedAt']))
         );
       allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
     }
 
     match /store_orders_meta/{storeId} {
-      // Non-PII order sync metadata: readable by exact storeId for staff without requiring Google login; writes require verified Google sync
+      // Non-PII order sync metadata: HT23 store staff can sync orders automatically without Google sign-in; deletes remain Admin-only
       allow get: if isValidStoreId(storeId);
-      allow create: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
-      allow update: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) &&
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidStoreMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
-          isAdmin() || isStoreMember()
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
     match /store_orders_chunks/{chunkId} {
-      // Non-PII order items: readable by exact chunkId for staff without requiring Google login; writes require verified Google sync
+      // Non-PII order items for store ht23: HT23 staff can sync orders automatically without Google sign-in; deletes remain Admin-only
       allow get: if isValidChunkId(chunkId);
-      allow create: if isVerified() && isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
+      allow create: if isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
         incoming().createdAt == request.time &&
-        isStoreMember() &&
         existsAfter(/databases/$(database)/documents/store_orders_meta/$(incoming().storeId));
-      allow update: if isVerified() && isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
+      allow update: if isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
         incoming().chunkId == existing().chunkId &&
         incoming().storeId == existing().storeId &&
         incoming().chunkIndex == existing().chunkIndex &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']) && (
-          isAdmin() || isStoreMember()
-        );
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
     }
 
     match /store_customer_care_meta/{storeId} {
       // Contains customer PII via chunks: strictly requires verified Google account
       allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
-      allow create: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
-      allow update: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) &&
+      allow create: if isVerified() && isValidStoreId(storeId) && isValidCustomerCareMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
+      allow update: if isVerified() && isValidStoreId(storeId) && isValidCustomerCareMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
@@ -529,35 +537,35 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']) && (
           isAdmin() || isStoreMember()
         );
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
     }
 
     match /summary_reports_index/{storeId} {
-      // Non-PII available months list: readable by exact storeId for staff without requiring Google login; writes require verified Google sync
+      // Non-PII available months list for store ht23: staff uploading sales/trade-in files can sync automatically; deletes remain Admin-only
       allow get: if isValidStoreId(storeId);
-      allow create: if isVerified() && isValidStoreId(storeId) && isValidSummaryReportsIndex(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
-      allow update: if isVerified() && isValidStoreId(storeId) && isValidSummaryReportsIndex(incoming(), storeId) &&
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidSummaryReportsIndex(incoming(), storeId) && incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidSummaryReportsIndex(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
-          isAdmin() || isStoreMember()
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
     match /summary_reports/{monthId} {
-      // Non-PII store KPI & target metrics: readable by exact monthId for staff without requiring Google login; writes require verified Google sync
+      // Non-PII store KPI & target metrics: staff uploading sales/trade-in files can update revenue/payload without changing storeMonthTarget; Admin can edit targets & delete
       allow get: if isValidMonthId(monthId);
-      allow create: if isVerified() && isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) && incoming().createdAt == request.time && isStoreMember();
-      allow update: if isVerified() && isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) &&
+      allow create: if isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) && incoming().createdAt == request.time;
+      allow update: if isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
         incoming().year == existing().year &&
         incoming().month == existing().month &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt'
-        ]) && (
-          isAdmin() || isStoreMember()
+        incoming().createdAt == existing().createdAt && (
+          // Action 1 (Admin): Can update monthly targets, actuals, KPI, and payload
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          // Action 2 (Store Staff): Can sync uploaded sales/trade-in data without modifying storeMonthTarget
+          (!isSignedIn() && incoming().storeMonthTarget == existing().storeMonthTarget && incoming().diff(existing()).affectedKeys().hasOnly(['storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          // Action 3 (Verified Store Member): Full report sync
+          (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']))
         );
       allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
     }
