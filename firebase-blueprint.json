@@ -426,7 +426,7 @@
     },
     "SummaryReportMonth": {
       "title": "SummaryReportMonth",
-      "description": "Per-month HT23 Summary Report stored in Firestore containing targets, daily sales, weekly date ranges, staff performance, product groups, and KPI checklist.",
+      "description": "Per-month HT23 Summary Report stored in Firestore with indexed summary metadata and serialized JSON payload for targets, daily sales, weekly ranges, staff metrics, and KPI checklist.",
       "type": "object",
       "properties": {
         "monthId": {
@@ -444,22 +444,6 @@
           "type": "number",
           "description": "Calendar month (1..12)."
         },
-        "title": {
-          "type": "string",
-          "description": "Report display title.",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "todayTargetLabel": {
-          "type": "string",
-          "description": "Display badge label for active target date.",
-          "maxLength": 120
-        },
-        "todayIso": {
-          "type": "string",
-          "description": "Active ISO date YYYY-MM-DD.",
-          "maxLength": 16
-        },
         "storeMonthTarget": {
           "type": "number",
           "description": "Store monthly revenue target in VND."
@@ -468,78 +452,11 @@
           "type": "number",
           "description": "Store actual revenue in VND for this month."
         },
-        "storeCompletionPct": {
-          "type": "number",
-          "description": "Store completion percentage."
-        },
-        "storeMissingUntilToday": {
-          "type": "number",
-          "description": "Gap vs expected pace until today (negative means ahead)."
-        },
-        "storeProjectedPct": {
-          "type": "number",
-          "description": "Projected month-end completion percentage."
-        },
-        "storeProjectedRevenue": {
-          "type": "number",
-          "description": "Projected month-end revenue in VND."
-        },
-        "storeProjectedWithOrdersPct": {
-          "type": "number",
-          "description": "Projected month-end completion % including pending orders."
-        },
-        "storeProjectedWithOrdersRevenue": {
-          "type": "number",
-          "description": "Projected month-end revenue including pending orders."
-        },
-        "storeTodayTarget": {
-          "type": "number",
-          "description": "Store daily target for today."
-        },
-        "staff": {
-          "type": "array",
-          "description": "Bounded list (1..40) of per-staff report metrics."
-        },
-        "weekDaysHeader": {
-          "type": "array",
-          "description": "Bounded list (0..14) of week day headers."
-        },
-        "dailySales": {
-          "type": "array",
-          "description": "Bounded list (0..31) of daily store sales entries."
-        },
-        "weeklyTargets": {
-          "type": "array",
-          "description": "Bounded list (1..6) of configurable weekly targets with startDay and endDay."
-        },
-        "productGroupColumns": {
-          "type": "array",
-          "description": "Bounded list (0..40) of product group code headers."
-        },
-        "productGroupsCurrent": {
-          "type": "array",
-          "description": "Bounded list (0..40) of product group counts."
-        },
-        "topSkus3M": {
-          "type": "array",
-          "description": "Bounded list (0..40) of top selling SKUs."
-        },
-        "topGroups3M": {
-          "type": "array",
-          "description": "Bounded list (0..40) of top selling product groups."
-        },
-        "kpiShortNames": {
-          "type": "array",
-          "description": "Bounded list (0..40) of staff short names for KPI table."
-        },
-        "kpiChecklist": {
-          "type": "array",
-          "description": "Bounded list (0..50) of KPI activity & customer care rows."
-        },
-        "lastSyncedAt": {
+        "payloadJson": {
           "type": "string",
-          "description": "ISO timestamp of last sales upload or edit.",
-          "maxLength": 40
+          "description": "Serialized JSON payload of the normalized HT23ReportData object (max 300000 chars).",
+          "minLength": 2,
+          "maxLength": 300000
         },
         "updatedByCode": {
           "type": "string",
@@ -569,29 +486,9 @@
         "monthId",
         "year",
         "month",
-        "title",
-        "todayTargetLabel",
-        "todayIso",
         "storeMonthTarget",
         "storeActual",
-        "storeCompletionPct",
-        "storeMissingUntilToday",
-        "storeProjectedPct",
-        "storeProjectedRevenue",
-        "storeProjectedWithOrdersPct",
-        "storeProjectedWithOrdersRevenue",
-        "storeTodayTarget",
-        "staff",
-        "weekDaysHeader",
-        "dailySales",
-        "weeklyTargets",
-        "productGroupColumns",
-        "productGroupsCurrent",
-        "topSkus3M",
-        "topGroups3M",
-        "kpiShortNames",
-        "kpiChecklist",
-        "lastSyncedAt",
+        "payloadJson",
         "updatedByCode",
         "updatedByUid",
         "createdAt",

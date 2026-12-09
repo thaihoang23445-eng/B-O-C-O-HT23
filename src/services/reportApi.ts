@@ -2057,12 +2057,7 @@ function sanitizeGroupCountsMap(raw: Record<string, number> | undefined): Record
   return out;
 }
 
-function serializeSummaryReportForFirestore(
-  monthId: string,
-  report: HT23ReportData,
-  actorCode: string,
-  uid: string
-): Record<string, unknown> {
+function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Record<string, unknown> {
   const normalized = normalizeStaffAndDailySales(report, monthId);
   const { year, month } = parseMonthId(monthId);
   const syncedAt = (normalized.lastSyncedAt || new Date().toISOString()).slice(0, 40);
@@ -2161,9 +2156,53 @@ function serializeSummaryReportForFirestore(
       driveCountMode: row.driveCountMode ? String(row.driveCountMode).slice(0, 40) : null,
     })),
     lastSyncedAt: syncedAt,
+  };
+}
+
+function serializeSummaryReportForFirestore(
+  monthId: string,
+  report: HT23ReportData,
+  actorCode: string,
+  uid: string
+): {
+  monthId: string;
+  year: number;
+  month: number;
+  storeMonthTarget: number;
+  storeActual: number;
+  payloadJson: string;
+  updatedByCode: string;
+  updatedByUid: string;
+} {
+  const payloadObj = buildCompactSummaryPayload(monthId, report);
+  const { year, month } = parseMonthId(monthId);
+  const payloadJson = JSON.stringify(payloadObj);
+
+  return {
+    monthId,
+    year,
+    month,
+    storeMonthTarget: Number(payloadObj.storeMonthTarget) || 0,
+    storeActual: Number(payloadObj.storeActual) || 0,
+    payloadJson,
     updatedByCode: (actorCode || 'HT23').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'HT23',
     updatedByUid: uid,
   };
+}
+
+function parseSummaryReportFromFirestoreDoc(
+  rawDoc: Record<string, unknown>,
+  monthId: string
+): HT23ReportData {
+  if (typeof rawDoc.payloadJson === 'string' && rawDoc.payloadJson.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawDoc.payloadJson) as Partial<HT23ReportData>;
+      return normalizeStaffAndDailySales(parsed, monthId);
+    } catch {
+      // Fallback to direct fields if JSON parsing fails
+    }
+  }
+  return normalizeStaffAndDailySales(rawDoc as Partial<HT23ReportData>, monthId);
 }
 
 export async function fetchSummaryMonthsIndexFromCloud(): Promise<string[] | null> {
@@ -2190,8 +2229,8 @@ export async function fetchSummaryReportMonthFromCloud(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) return null;
-    const data = snap.data() as Partial<HT23ReportData>;
-    return normalizeStaffAndDailySales(data, monthId);
+    const data = snap.data() as Record<string, unknown>;
+    return parseSummaryReportFromFirestoreDoc(data, monthId);
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `summary_reports/${monthId}`);
     return null;
@@ -2215,8 +2254,8 @@ export function subscribeSummaryReportMonth(
         onReport(null);
         return;
       }
-      const data = snap.data() as Partial<HT23ReportData>;
-      onReport(normalizeStaffAndDailySales(data, monthId));
+      const data = snap.data() as Record<string, unknown>;
+      onReport(parseSummaryReportFromFirestoreDoc(data, monthId));
     },
     () => {
       // Silently preserve local cache on temporary network disconnects
@@ -2259,7 +2298,7 @@ export async function saveSummaryReportMonthToCloud(
     return { synced: false, reason: 'error', errorMessage: 'Mã tháng không hợp lệ.' };
   }
 
-  try {
+  const commitWrite = async () => {
     await ensureScheduleMembership(user, {
       code: actor?.code,
       name: actor?.name,
@@ -2296,18 +2335,12 @@ export async function saveSummaryReportMonthToCloud(
     const batch = writeBatch(db);
 
     if (existingReportSnap.exists()) {
-      // Use batch.update omitting immutable fields (monthId, year, month, createdAt) so Firestore rules never fail on createdAt mismatch
-      const {
-        monthId: _m,
-        year: _y,
-        month: _mo,
-        ...mutableFields
-      } = serialized;
-      void _m;
-      void _y;
-      void _mo;
       batch.update(reportRef, {
-        ...mutableFields,
+        storeMonthTarget: serialized.storeMonthTarget,
+        storeActual: serialized.storeActual,
+        payloadJson: serialized.payloadJson,
+        updatedByCode: serialized.updatedByCode,
+        updatedByUid: serialized.updatedByUid,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -2339,22 +2372,34 @@ export async function saveSummaryReportMonthToCloud(
     }
 
     await batch.commit();
+  };
+
+  try {
+    await commitWrite();
     return { synced: true };
-  } catch (err) {
-    console.error('saveSummaryReportMonthToCloud error:', err);
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.toLowerCase().includes('permission')) {
+  } catch (firstErr) {
+    // Refresh Firebase ID token once in case the session token just rotated or membership was just created
+    try {
+      await user.getIdToken(true);
+      await commitWrite();
+      return { synced: true };
+    } catch (err) {
+      const finalErr = err ?? firstErr;
+      console.error('saveSummaryReportMonthToCloud error:', finalErr);
+      const msg = finalErr instanceof Error ? finalErr.message : String(finalErr);
+      if (msg.toLowerCase().includes('permission')) {
+        return {
+          synced: false,
+          reason: 'permission-denied',
+          errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
+        };
+      }
       return {
         synced: false,
-        reason: 'permission-denied',
-        errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
+        reason: 'error',
+        errorMessage: 'Không thể đồng bộ Báo cáo tổng hợp lên đám mây lúc này.',
       };
     }
-    return {
-      synced: false,
-      reason: 'error',
-      errorMessage: 'Không thể đồng bộ Báo cáo tổng hợp lên đám mây lúc này.',
-    };
   }
 }
 
