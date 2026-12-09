@@ -135,11 +135,11 @@ export async function ensureScheduleMembership(
 ): Promise<void> {
   const path = `schedule_members/${user.uid}`;
   const memberRef = doc(db, 'schedule_members', user.uid);
-  try {
-    const snap = await getDoc(memberRef);
-    const staffCode = sanitizeStaffCode(staffInfo?.code || user.email?.split('@')[0]);
-    const staffName = sanitizeStaffName(staffInfo?.name || user.displayName || user.email);
+  const staffCode = sanitizeStaffCode(staffInfo?.code || user.email?.split('@')[0]);
+  const staffName = sanitizeStaffName(staffInfo?.name || user.displayName || user.email);
 
+  const attemptWrite = async () => {
+    const snap = await getDoc(memberRef);
     if (!snap.exists()) {
       await setDoc(memberRef, {
         uid: user.uid,
@@ -149,8 +149,17 @@ export async function ensureScheduleMembership(
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  };
+
+  try {
+    await attemptWrite();
+  } catch (firstError) {
+    try {
+      await user.getIdToken(true);
+      await attemptWrite();
+    } catch (retryError) {
+      handleFirestoreError(retryError ?? firstError, OperationType.WRITE, path);
+    }
   }
 }
 

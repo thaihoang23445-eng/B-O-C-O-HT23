@@ -90,6 +90,7 @@ import {
 } from './data/workScheduleData';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  formatFirebaseAuthError,
   signInWithGoogleForSchedule,
   signOutGoogleForSchedule,
   subscribeFirebaseAuth,
@@ -313,7 +314,9 @@ export default function App() {
     loadScheduleLockedForMonth(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
   );
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [isFirebaseAuthReady, setIsFirebaseAuthReady] = useState(false);
   const [isCloudAuthBusy, setIsCloudAuthBusy] = useState(false);
+  const isCloudAuthBusyRef = useRef(false);
 
   const updateScheduleLocked = useCallback(
     (locked: boolean) => {
@@ -326,6 +329,7 @@ export default function App() {
   useEffect(() => {
     return subscribeFirebaseAuth((user) => {
       setFirebaseUser(user);
+      setIsFirebaseAuthReady(true);
     });
   }, []);
 
@@ -398,7 +402,8 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3500);
+    const duration = toast.type === 'error' ? 7500 : 3500;
+    const timer = window.setTimeout(() => setToast(null), duration);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -1261,36 +1266,151 @@ export default function App() {
     };
   }, [firebaseUser, currentUser?.code, currentUser?.name, showToast, runMonthlyCloudCleanup]);
 
+  const CLOUD_MANUAL_DISCONNECT_KEY = 'ht23_cloud_manual_disconnect_v1';
+  const CLOUD_AUTOCONNECT_SESSION_KEY = 'ht23_cloud_autoconnect_tried_v1';
+
   const handleConnectScheduleCloud = useCallback(async () => {
-    if (isCloudAuthBusy) return;
+    if (isCloudAuthBusyRef.current) return;
+    isCloudAuthBusyRef.current = true;
     setIsCloudAuthBusy(true);
     try {
+      try {
+        localStorage.removeItem(CLOUD_MANUAL_DISCONNECT_KEY);
+        sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
       const user = await signInWithGoogleForSchedule();
-      await ensureScheduleMembership(user, {
-        code: currentUser?.code,
-        name: currentUser?.name,
-      });
+      try {
+        await ensureScheduleMembership(user, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+      } catch (memberErr) {
+        console.warn('Cloud membership sync warning:', memberErr);
+      }
       showToast(
         'success',
         `Đã kết nối đồng bộ đám mây (${user.email || 'Google'}) cho Báo cáo tổng hợp, Lịch phân ca, Đặt hàng & CSKH.`
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (
-        !msg.includes('popup-closed-by-user') &&
-        !msg.includes('cancelled-popup-request')
-      ) {
-        showToast('error', 'Không thể đăng nhập Google để đồng bộ đám mây.');
+      console.error('Firebase Google Sign-In error:', err);
+      const diagnosis = formatFirebaseAuthError(err);
+      if (!diagnosis.isUserCancelled) {
+        showToast('error', diagnosis.message);
       }
     } finally {
+      isCloudAuthBusyRef.current = false;
       setIsCloudAuthBusy(false);
     }
-  }, [isCloudAuthBusy, currentUser?.code, currentUser?.name, showToast]);
+  }, [currentUser?.code, currentUser?.name, showToast]);
+
+  // Automatically connect Google Cloud sync whenever the user is logged in and not yet connected
+  useEffect(() => {
+    if (!currentUser || !isFirebaseAuthReady || firebaseUser) return;
+
+    let manuallyDisconnected = false;
+    let alreadyAttemptedInSession = false;
+    try {
+      manuallyDisconnected = localStorage.getItem(CLOUD_MANUAL_DISCONNECT_KEY) === '1';
+      alreadyAttemptedInSession = sessionStorage.getItem(CLOUD_AUTOCONNECT_SESSION_KEY) === '1';
+    } catch {
+      // Ignore storage access errors
+    }
+
+    if (manuallyDisconnected || alreadyAttemptedInSession) return;
+
+    let cancelled = false;
+    let gestureListenerAttached = false;
+
+    const runAutoConnect = (fromUserGesture: boolean) => {
+      if (cancelled || isCloudAuthBusyRef.current) return;
+      isCloudAuthBusyRef.current = true;
+      setIsCloudAuthBusy(true);
+
+      if (fromUserGesture) {
+        try {
+          sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
+      // Invoke signInWithPopup synchronously inside gesture stack to satisfy Safari/Chrome popup rules
+      void signInWithGoogleForSchedule({ silentAuto: true })
+        .then(async (user) => {
+          try {
+            sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
+            localStorage.removeItem(CLOUD_MANUAL_DISCONNECT_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+          try {
+            await ensureScheduleMembership(user, {
+              code: currentUser.code,
+              name: currentUser.name,
+            });
+          } catch (memberErr) {
+            console.warn('Auto cloud membership sync warning:', memberErr);
+          }
+          if (!cancelled) {
+            showToast(
+              'success',
+              `Đã tự động kết nối Google (${user.email || 'Đám mây'}) để đồng bộ dữ liệu.`
+            );
+          }
+        })
+        .catch((err) => {
+          const diagnosis = formatFirebaseAuthError(err);
+          // If blocked because no user gesture occurred yet, arm a one-time listener on the user's first tap
+          if (!fromUserGesture && diagnosis.code === 'auth/popup-blocked' && !cancelled) {
+            if (!gestureListenerAttached) {
+              gestureListenerAttached = true;
+              window.addEventListener('click', onFirstUserGesture, { once: true, capture: true });
+            }
+            return;
+          }
+          // Otherwise mark attempted for this session so we never nag with repeated popups
+          try {
+            sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
+          } catch {
+            // Ignore storage errors
+          }
+        })
+        .finally(() => {
+          isCloudAuthBusyRef.current = false;
+          if (!cancelled) {
+            setIsCloudAuthBusy(false);
+          }
+        });
+    };
+
+    const onFirstUserGesture = () => {
+      gestureListenerAttached = false;
+      runAutoConnect(true);
+    };
+
+    // Try automatic connection immediately; falls back to the user's very first tap if browser requires a gesture
+    runAutoConnect(false);
+
+    return () => {
+      cancelled = true;
+      if (gestureListenerAttached) {
+        window.removeEventListener('click', onFirstUserGesture, { capture: true });
+      }
+    };
+  }, [currentUser, isFirebaseAuthReady, firebaseUser, showToast]);
 
   const handleDisconnectScheduleCloud = useCallback(async () => {
-    if (isCloudAuthBusy) return;
+    if (isCloudAuthBusyRef.current) return;
+    isCloudAuthBusyRef.current = true;
     setIsCloudAuthBusy(true);
     try {
+      try {
+        localStorage.setItem(CLOUD_MANUAL_DISCONNECT_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
       await signOutGoogleForSchedule();
       showToast(
         'success',
@@ -1299,9 +1419,10 @@ export default function App() {
     } catch {
       showToast('error', 'Không thể đăng xuất tài khoản Google lúc này.');
     } finally {
+      isCloudAuthBusyRef.current = false;
       setIsCloudAuthBusy(false);
     }
-  }, [isCloudAuthBusy, showToast]);
+  }, [showToast]);
 
   const handleSaveOfficialSchedule = useCallback(async () => {
     if (isSavingSchedule || isScheduleLocked) return;

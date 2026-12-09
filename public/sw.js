@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v42-auto-cleanup';
+const CACHE_NAME = 'ql-don-dat-hang-v44-qr-model1-auto-google';
 const AUTH_SCRIPT_ID = 'AKfycbypko2WKEuawMVzSkSiZy9d2CDrNc6Eq_iUbmfOGxo0NcZESDef9tTG2ZTSuZLD3GJT';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
@@ -6,6 +6,7 @@ const APP_SHELL_ASSETS = [
   '/apple-touch-icon.png',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
+  '/wasm/zxing_reader.wasm',
 ];
 
 self.addEventListener('install', (event) => {
@@ -49,14 +50,27 @@ self.addEventListener('fetch', (event) => {
 
   const isSameOrigin = url.origin === self.location.origin;
 
-  // Never cache backend API routes (auth status, login, user management) or Vite dev modules
+  // Never cache backend API routes, Firebase Auth/Firestore endpoints, or Vite dev modules
   if (
     isSameOrigin &&
     (url.pathname.startsWith('/api/') ||
+      url.pathname.startsWith('/__/auth/') ||
+      url.pathname.startsWith('/__/firebase/') ||
+      url.pathname === '/firebase-applet-config.json' ||
       url.pathname.startsWith('/src/') ||
       url.pathname.startsWith('/@') ||
       url.pathname.startsWith('/node_modules/') ||
       url.pathname === '/sw.js')
+  ) {
+    return;
+  }
+
+  // Never intercept Firebase Auth / Firestore / Google OAuth domains
+  if (
+    url.hostname.endsWith('.firebaseapp.com') ||
+    url.hostname.endsWith('.googleapis.com') ||
+    url.hostname === 'accounts.google.com' ||
+    url.hostname === 'apis.google.com'
   ) {
     return;
   }

@@ -2,6 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import {
+  prepareZXingModule,
+  readBarcodes,
+  type ReaderOptions,
+} from 'zxing-wasm/reader';
+import {
   AlertTriangle,
   Camera,
   CheckCircle2,
@@ -62,6 +67,71 @@ const HTML5_FORMATS: Html5QrcodeSupportedFormats[] = [
   Html5QrcodeSupportedFormats.UPC_E,
   Html5QrcodeSupportedFormats.DATA_MATRIX,
 ];
+
+const ZXING_FORMATS: NonNullable<ReaderOptions['formats']> = [
+  'QRCode',
+  'MicroQRCode',
+  'RMQRCode',
+  'Code128',
+  'Code39',
+  'Code93',
+  'EAN-13',
+  'EAN-8',
+  'DataMatrix',
+  'UPC-A',
+  'UPC-E',
+  'ITF',
+];
+
+const ZXING_LIVE_OPTIONS: ReaderOptions = {
+  formats: ZXING_FORMATS,
+  tryHarder: true,
+  tryRotate: true,
+  tryInvert: true,
+  tryDownscale: true,
+  maxNumberOfSymbols: 1,
+};
+
+const ZXING_PHOTO_OPTIONS: ReaderOptions = {
+  formats: ZXING_FORMATS,
+  tryHarder: true,
+  tryRotate: true,
+  tryInvert: true,
+  tryDownscale: true,
+  maxNumberOfSymbols: 5,
+};
+
+let zxingInitPromise: Promise<boolean> | null = null;
+
+/**
+ * Loads the bundled zxing-cpp WebAssembly reader from local /wasm/zxing_reader.wasm.
+ * Required to decode QR Code Model 1 (used on Huy Thanh thermal jewelry tags),
+ * Model 2, MicroQR, DataMatrix, and 1D barcodes both online and offline.
+ */
+function ensureZXingReady(): Promise<boolean> {
+  if (!zxingInitPromise) {
+    zxingInitPromise = Promise.resolve(
+      prepareZXingModule({
+        overrides: {
+          locateFile: (path: string, prefix: string) => {
+            if (path.endsWith('.wasm')) {
+              return '/wasm/zxing_reader.wasm';
+            }
+            return prefix + path;
+          },
+        },
+        fireImmediately: true,
+      })
+    )
+      .then(() => true)
+      .catch((err) => {
+        console.warn('ZXing WASM init failed, will retry:', err);
+        zxingInitPromise = null;
+        return false;
+      });
+  }
+  return zxingInitPromise;
+}
 
 function playBeep(kind: 'success' | 'duplicate' | 'warning') {
   try {
@@ -141,19 +211,48 @@ function buildHighContrastImageData(source: ImageData): ImageData {
 }
 
 /**
- * Runs multi-pass jsQR decoding (normal + high-contrast + padded white quiet zone)
- * on a canvas region. Padding adds a crisp white quiet zone for tiny jewelry tags
- * whose printed text sits right against the QR border.
+ * Decodes ImageData with zxing-wasm (supports QR Code Model 1 + Model 2 + MicroQR + 1D barcodes).
  */
-function tryDecodeCanvasWithJsQR(
-  canvas: HTMLCanvasElement,
-  ctx: CanvasRenderingContext2D,
+async function tryDecodeImageDataWithZXing(
+  imgData: ImageData,
+  includeHighContrast: boolean
+): Promise<string | null> {
+  try {
+    const ready = await ensureZXingReady();
+    if (!ready) return null;
+
+    const results = await readBarcodes(imgData, ZXING_LIVE_OPTIONS);
+    const valid = results.find((r) => r.isValid && r.text?.trim()) || results.find((r) => r.text?.trim());
+    if (valid?.text?.trim()) {
+      return valid.text.trim();
+    }
+
+    if (includeHighContrast) {
+      const boosted = buildHighContrastImageData(imgData);
+      const boostedResults = await readBarcodes(boosted, ZXING_LIVE_OPTIONS);
+      const boostedValid =
+        boostedResults.find((r) => r.isValid && r.text?.trim()) ||
+        boostedResults.find((r) => r.text?.trim());
+      if (boostedValid?.text?.trim()) {
+        return boostedValid.text.trim();
+      }
+    }
+  } catch {
+    // Ignore transient WASM decode errors and fall through to secondary decoders
+  }
+  return null;
+}
+
+/**
+ * Runs multi-pass jsQR decoding (normal + high-contrast) as a lightweight secondary fallback.
+ */
+function tryDecodeImageDataWithJsQR(
+  imgData: ImageData,
   includeHighContrast: boolean
 ): string | null {
-  const { width, height } = canvas;
+  const { width, height } = imgData;
   if (width < 24 || height < 24) return null;
 
-  const imgData = ctx.getImageData(0, 0, width, height);
   const direct = jsQR(imgData.data, width, height, {
     inversionAttempts: 'attemptBoth',
   });
@@ -378,7 +477,16 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           targetCropDim
         );
 
-        // Tier 1A: Native hardware BarcodeDetector on zoomed center crop
+        const cropImgData = cropCtx.getImageData(0, 0, cropCanvas.width, cropCanvas.height);
+
+        // Tier 1A: ZXing-WASM on zoomed center crop (supports QR Code Model 1 jewelry tags, Model 2, MicroQR, 1D barcodes)
+        const zxingCropHit = await tryDecodeImageDataWithZXing(cropImgData, tick % 2 === 0);
+        if (zxingCropHit) {
+          handleDecoded(zxingCropHit);
+          return;
+        }
+
+        // Tier 1B: Native hardware BarcodeDetector on zoomed center crop
         if (nativeDetectorRef.current) {
           try {
             const barcodes = await nativeDetectorRef.current.detect(cropCanvas);
@@ -392,8 +500,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           }
         }
 
-        // Tier 2A: jsQR on zoomed center crop (+ high-contrast pass every alternating frame)
-        const qrCropHit = tryDecodeCanvasWithJsQR(cropCanvas, cropCtx, tick % 2 === 0);
+        // Tier 1C: jsQR fallback on zoomed center crop
+        const qrCropHit = tryDecodeImageDataWithJsQR(cropImgData, tick % 2 === 0);
         if (qrCropHit) {
           handleDecoded(qrCropHit);
           return;
@@ -413,6 +521,13 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
         if (workCtx) {
           workCtx.drawImage(video, 0, 0, fw, fh);
+          const fullImgData = workCtx.getImageData(0, 0, fw, fh);
+
+          const zxingFullHit = await tryDecodeImageDataWithZXing(fullImgData, tick % 4 === 0);
+          if (zxingFullHit) {
+            handleDecoded(zxingFullHit);
+            return;
+          }
 
           if (nativeDetectorRef.current) {
             try {
@@ -427,7 +542,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             }
           }
 
-          const qrFullHit = tryDecodeCanvasWithJsQR(workCanvas, workCtx, tick % 4 === 0);
+          const qrFullHit = tryDecodeImageDataWithJsQR(fullImgData, tick % 4 === 0);
           if (qrFullHit) {
             handleDecoded(qrFullHit);
             return;
@@ -576,6 +691,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     }
     setLastResult(null);
     setPhotoError(null);
+    void ensureZXingReady();
     void startCamera(facingMode);
     return () => {
       stopCamera();
@@ -610,73 +726,101 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     setPhotoError(null);
 
     try {
-      const bitmapUrl = URL.createObjectURL(file);
       let decodedText: string | null = null;
 
+      // Pass 1: Direct full-resolution ZXing-WASM decode on the uploaded File/Blob
+      // (Handles Huy Thanh QR Code Model 1 jewelry tags, Model 2, MicroQR, DataMatrix & 1D barcodes natively)
       try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error('Không thể đọc file ảnh.'));
-          el.src = bitmapUrl;
-        });
-
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
-        if (ctx) {
-          const iw = img.naturalWidth || img.width;
-          const ih = img.naturalHeight || img.height;
-
-          // Try multiple crops & resolutions (full image + center + 3x3 sliding macro tiles)
-          const regions: Array<{ sx: number; sy: number; sw: number; sh: number; maxDim: number }> = [
-            { sx: 0, sy: 0, sw: iw, sh: ih, maxDim: 1400 },
-            { sx: iw * 0.15, sy: ih * 0.15, sw: iw * 0.7, sh: ih * 0.7, maxDim: 1100 },
-            { sx: iw * 0.25, sy: ih * 0.25, sw: iw * 0.5, sh: ih * 0.5, maxDim: 900 },
-            { sx: iw * 0.15, sy: ih * 0.15, sw: iw * 0.45, sh: ih * 0.55, maxDim: 800 },
-            { sx: iw * 0.35, sy: ih * 0.2, sw: iw * 0.45, sh: ih * 0.55, maxDim: 800 },
-            { sx: 0, sy: 0, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
-            { sx: iw * 0.4, sy: 0, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
-            { sx: 0, sy: ih * 0.4, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
-            { sx: iw * 0.4, sy: ih * 0.4, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
-          ];
-
-          for (const reg of regions) {
-            const scale = Math.min(1, reg.maxDim / Math.max(reg.sw, reg.sh));
-            const dw = Math.max(64, Math.round(reg.sw * scale));
-            const dh = Math.max(64, Math.round(reg.sh * scale));
-            const pad = 24;
-            canvas.width = dw + pad * 2;
-            canvas.height = dh + pad * 2;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, reg.sx, reg.sy, reg.sw, reg.sh, pad, pad, dw, dh);
-
-            if (nativeDetectorRef.current) {
-              try {
-                const found = await nativeDetectorRef.current.detect(canvas);
-                const hit = found.find((b) => b.rawValue && b.rawValue.trim());
-                if (hit?.rawValue) {
-                  decodedText = hit.rawValue.trim();
-                  break;
-                }
-              } catch {
-                // continue to jsQR
-              }
-            }
-
-            const jsQrHit = tryDecodeCanvasWithJsQR(canvas, ctx, true);
-            if (jsQrHit) {
-              decodedText = jsQrHit;
-              break;
-            }
+        const ready = await ensureZXingReady();
+        if (ready) {
+          const directResults = await readBarcodes(file, ZXING_PHOTO_OPTIONS);
+          const best =
+            directResults.find((r) => r.isValid && r.text?.trim()) ||
+            directResults.find((r) => r.text?.trim());
+          if (best?.text?.trim()) {
+            decodedText = best.text.trim();
           }
         }
-      } finally {
-        URL.revokeObjectURL(bitmapUrl);
+      } catch {
+        // Fall through to multi-region canvas scan
       }
 
-      // Fallback to Html5Qrcode.scanFile (ZXing) for 1D linear barcodes in still photos
+      // Pass 2: Multi-region macro crops with ZXing-WASM + native BarcodeDetector + jsQR
+      if (!decodedText) {
+        const bitmapUrl = URL.createObjectURL(file);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Không thể đọc file ảnh.'));
+            el.src = bitmapUrl;
+          });
+
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+          if (ctx) {
+            const iw = img.naturalWidth || img.width;
+            const ih = img.naturalHeight || img.height;
+
+            // Try multiple crops & resolutions (full image + center + sliding macro tiles)
+            const regions: Array<{ sx: number; sy: number; sw: number; sh: number; maxDim: number }> = [
+              { sx: 0, sy: 0, sw: iw, sh: ih, maxDim: 1600 },
+              { sx: iw * 0.15, sy: ih * 0.15, sw: iw * 0.7, sh: ih * 0.7, maxDim: 1100 },
+              { sx: iw * 0.25, sy: ih * 0.25, sw: iw * 0.5, sh: ih * 0.5, maxDim: 900 },
+              { sx: iw * 0.15, sy: ih * 0.15, sw: iw * 0.45, sh: ih * 0.55, maxDim: 800 },
+              { sx: iw * 0.35, sy: ih * 0.2, sw: iw * 0.45, sh: ih * 0.55, maxDim: 800 },
+              { sx: 0, sy: 0, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+              { sx: iw * 0.4, sy: 0, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+              { sx: 0, sy: ih * 0.4, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+              { sx: iw * 0.4, sy: ih * 0.4, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+            ];
+
+            for (const reg of regions) {
+              const scale = Math.min(1, reg.maxDim / Math.max(reg.sw, reg.sh));
+              const dw = Math.max(64, Math.round(reg.sw * scale));
+              const dh = Math.max(64, Math.round(reg.sh * scale));
+              const pad = 24;
+              canvas.width = dw + pad * 2;
+              canvas.height = dh + pad * 2;
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(img, reg.sx, reg.sy, reg.sw, reg.sh, pad, pad, dw, dh);
+
+              const cropImgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+              const zxingHit = await tryDecodeImageDataWithZXing(cropImgData, true);
+              if (zxingHit) {
+                decodedText = zxingHit;
+                break;
+              }
+
+              if (nativeDetectorRef.current) {
+                try {
+                  const found = await nativeDetectorRef.current.detect(canvas);
+                  const hit = found.find((b) => b.rawValue && b.rawValue.trim());
+                  if (hit?.rawValue) {
+                    decodedText = hit.rawValue.trim();
+                    break;
+                  }
+                } catch {
+                  // continue to jsQR
+                }
+              }
+
+              const jsQrHit = tryDecodeImageDataWithJsQR(cropImgData, true);
+              if (jsQrHit) {
+                decodedText = jsQrHit;
+                break;
+              }
+            }
+          }
+        } finally {
+          URL.revokeObjectURL(bitmapUrl);
+        }
+      }
+
+      // Pass 3: Fallback to Html5Qrcode.scanFile for 1D linear barcodes
       if (!decodedText) {
         try {
           const fallbackScanner = new Html5Qrcode(hiddenFileRegionId, {
