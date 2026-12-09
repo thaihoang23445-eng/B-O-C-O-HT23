@@ -137,6 +137,21 @@ export interface LiveKpiChecklistRow {
   driveCountMode?: DriveKpiCountMode | null;
 }
 
+export interface SummaryFormulaBreakdown {
+  formulaVersion: number; // 2 = excludes 12 gold/investment SKUs + deducts Mua đổi (K=100)
+  rawTotalBeforeSkuExclusion: number;
+  excludedSkuRows: number;
+  excludedSkuAmount: number;
+  netAfterSkuExclusion: number;
+  tradeInDeductionAmount: number;
+  tradeInMatchedRows: number;
+  netFinalTotal: number;
+  salesSourceFile?: string | null;
+  tradeInSourceFile?: string | null;
+  salesUpdatedAt?: string | null;
+  tradeInUpdatedAt?: string | null;
+}
+
 export interface HT23ReportData {
   monthId: string; // YYYY-MM
   year: number;
@@ -163,6 +178,7 @@ export interface HT23ReportData {
   topGroups3M: LiveTopItem[];
   kpiShortNames: string[];
   kpiChecklist: LiveKpiChecklistRow[];
+  formulaBreakdown?: SummaryFormulaBreakdown;
   lastSyncedAt: string | null;
 }
 
@@ -178,6 +194,9 @@ export interface SalesFileComputeResult {
   matchedRows: number;
   excludedRows: number;
   excludedRevenue: number;
+  rawTotalBeforeSkuExclusion: number;
+  netAfterSkuExclusion: number;
+  tradeInDeductionAmount: number;
   totalRevenue: number;
   billCount: number;
   itemCount: number;
@@ -189,7 +208,9 @@ export interface TradeInFileComputeResult {
   detectedMonthId: string;
   matchedRows: number;
   totalDeduction: number;
+  netFinalTotal: number;
   unmatchedStaffRows: number;
+  unmatchedStaffNames: string[];
 }
 
 // ==================== PRIMITIVE & DATE HELPERS ====================
@@ -780,6 +801,37 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
       ? raw.productGroupColumns
       : [...PRODUCT_GROUP_COLUMNS];
 
+  const formulaBreakdown =
+    raw.formulaBreakdown && typeof raw.formulaBreakdown === 'object'
+      ? {
+          formulaVersion: Math.max(1, Math.round(toSafeNumber(raw.formulaBreakdown.formulaVersion))),
+          rawTotalBeforeSkuExclusion: Math.round(
+            toSafeNumber(raw.formulaBreakdown.rawTotalBeforeSkuExclusion)
+          ),
+          excludedSkuRows: Math.max(
+            0,
+            Math.round(toSafeNumber(raw.formulaBreakdown.excludedSkuRows))
+          ),
+          excludedSkuAmount: Math.round(toSafeNumber(raw.formulaBreakdown.excludedSkuAmount)),
+          netAfterSkuExclusion: Math.round(
+            toSafeNumber(raw.formulaBreakdown.netAfterSkuExclusion)
+          ),
+          tradeInDeductionAmount: Math.max(
+            0,
+            Math.round(toSafeNumber(raw.formulaBreakdown.tradeInDeductionAmount))
+          ),
+          tradeInMatchedRows: Math.max(
+            0,
+            Math.round(toSafeNumber(raw.formulaBreakdown.tradeInMatchedRows))
+          ),
+          netFinalTotal: Math.round(toSafeNumber(raw.formulaBreakdown.netFinalTotal)),
+          salesSourceFile: raw.formulaBreakdown.salesSourceFile ?? null,
+          tradeInSourceFile: raw.formulaBreakdown.tradeInSourceFile ?? null,
+          salesUpdatedAt: raw.formulaBreakdown.salesUpdatedAt ?? null,
+          tradeInUpdatedAt: raw.formulaBreakdown.tradeInUpdatedAt ?? null,
+        }
+      : undefined;
+
   return {
     monthId,
     year,
@@ -809,6 +861,7 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
     topGroups3M: Array.isArray(raw.topGroups3M) ? raw.topGroups3M : [],
     kpiShortNames,
     kpiChecklist,
+    ...(formulaBreakdown ? { formulaBreakdown } : {}),
     lastSyncedAt: raw.lastSyncedAt ?? null,
   };
 }
@@ -1121,6 +1174,13 @@ export function recalculateSummaryReport(
     };
   });
 
+  const nextFormulaBreakdown = report.formulaBreakdown
+    ? {
+        ...report.formulaBreakdown,
+        netFinalTotal: storeActual,
+      }
+    : undefined;
+
   return {
     ...report,
     monthId,
@@ -1143,6 +1203,7 @@ export function recalculateSummaryReport(
     dailySales: finalDailySales,
     weeklyTargets: nextWeeklyTargets,
     kpiShortNames: finalStaff.map((s) => s.shortName),
+    ...(nextFormulaBreakdown ? { formulaBreakdown: nextFormulaBreakdown } : {}),
   };
 }
 
@@ -1211,6 +1272,7 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     let billCol = -1;
     let staffCol = -1;
     let skuCol = -1;
+    let skuPriority = 0;
     let productNameCol = -1;
     let groupCol = -1;
     let qtyCol = -1;
@@ -1274,27 +1336,52 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         }
       }
 
-      // SKU / Product code
-      if (
-        skuCol < 0 &&
-        (h.includes('ma hang') ||
+      // SKU / Product code (explicitly exclude bill/order/customer/staff code columns)
+      const isNonSkuCodeHeader =
+        h.includes('hoa don') ||
+        h.includes('chung tu') ||
+        h.includes('don hang') ||
+        h.includes('so phieu') ||
+        h.includes('khach hang') ||
+        h.includes('nhan vien') ||
+        h.includes('ma kh') ||
+        h.includes('ma nv') ||
+        h.includes('ma hd') ||
+        h.includes('ma ct') ||
+        h.includes('cua hang') ||
+        h.includes('chi nhanh') ||
+        h.includes('thu ngan');
+
+      if (!isNonSkuCodeHeader) {
+        let sPrio = 0;
+        if (
+          h.includes('ma hang') ||
           h.includes('ma sp') ||
           h.includes('ma san pham') ||
+          h.includes('sku') ||
+          h.includes('item code') ||
+          h.includes('product code')
+        ) {
+          sPrio = 3;
+        } else if (
           h.includes('ma hh') ||
           h.includes('ma vat tu') ||
           h.includes('ma mau') ||
           h.includes('ma thiet ke') ||
           h.includes('ma model') ||
           h.includes('ma ki hieu') ||
-          h.includes('item code') ||
-          h.includes('product code') ||
-          h.includes('sku') ||
+          h.includes('ma ky hieu') ||
           h.includes('barcode') ||
-          h.includes('ma vach') ||
-          h === 'ma' ||
-          h === 'code')
-      ) {
-        skuCol = cIdx;
+          h.includes('ma vach')
+        ) {
+          sPrio = 2;
+        } else if (h === 'ma' || h === 'code') {
+          sPrio = 1;
+        }
+        if (sPrio > skuPriority) {
+          skuPriority = sPrio;
+          skuCol = cIdx;
+        }
       }
 
       // Product name
@@ -1396,31 +1483,55 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     }
   }
 
-  // Fallback for exact 'Tổng hợp' column layout (Col C=SKU, E=Staff, G=Revenue, M=Date)
-  if (!bestMap && rows.length >= 2) {
+  // Exact 'Tổng hợp' layout check (Col C=SKU [2], Col E=Staff [4], Col G=Revenue [6], Col M=Date [12]).
+  // When data rows clearly follow this 13+ column ERP structure, lock onto C, E, G, M so extra date/money/code
+  // headers cannot override the exact Google Sheets SUMIFS('Tổng hợp'!$G:$G; $E:$E; ...; $M:$M; ...; $C:$C) columns.
+  if (rows.length >= 2) {
+    const startDataRow = bestMap ? bestMap.headerRowIdx + 1 : 1;
+    const sampleLimit = Math.min(rows.length, startDataRow + 60);
     let validTongHopRows = 0;
-    const sampleLimit = Math.min(rows.length, 40);
-    for (let r = 1; r < sampleLimit; r++) {
+    let skuColHits = 0;
+    let staffColHits = 0;
+
+    for (let r = startDataRow; r < sampleLimit; r++) {
       const row = rows[r];
       if (!Array.isArray(row) || row.length < 13) continue;
       const dIso = parseSheetDate(row[12]);
       const rev = toSafeNumber(row[6]);
+      const skuVal = toText(row[2]);
+      const staffVal = toText(row[4]);
       if (dIso && /^\d{4}-\d{2}-\d{2}$/.test(dIso) && rev !== 0) {
         validTongHopRows += 1;
+        if (skuVal && /[A-Za-z]{2,}/.test(skuVal)) skuColHits += 1;
+        if (staffVal && /[A-Za-zÀ-ỹ]{2,}/.test(staffVal) && !/^\d+$/.test(staffVal)) {
+          staffColHits += 1;
+        }
       }
     }
-    if (validTongHopRows >= 2) {
-      bestMap = {
-        headerRowIdx: 0,
-        dateCol: 12,
-        billCol: 0,
-        staffCol: 4,
-        skuCol: 2,
-        productNameCol: -1,
-        groupCol: -1,
-        qtyCol: -1,
-        revenueCol: 6,
-      };
+
+    if (validTongHopRows >= 2 && skuColHits >= 2 && staffColHits >= 2) {
+      const headerRow = bestMap ? rows[bestMap.headerRowIdx] : rows[0];
+      const hSku = stripAccentsLower(toText(headerRow?.[2]));
+      const hRev = stripAccentsLower(toText(headerRow?.[6]));
+      const hDate = stripAccentsLower(toText(headerRow?.[12]));
+      const headerContradicts =
+        (hSku && (hSku.includes('ngay') || hSku.includes('tien') || hSku.includes('so luong'))) ||
+        (hRev && (hRev.includes('ngay') || hRev === 'sl' || hRev.includes('so luong'))) ||
+        (hDate && (hDate.includes('tien') || hDate.includes('doanh thu')));
+
+      if (!headerContradicts) {
+        bestMap = {
+          headerRowIdx: bestMap ? bestMap.headerRowIdx : 0,
+          dateCol: 12,
+          billCol: bestMap ? bestMap.billCol : 0,
+          staffCol: 4,
+          skuCol: 2,
+          productNameCol: bestMap ? bestMap.productNameCol : -1,
+          groupCol: bestMap ? bestMap.groupCol : -1,
+          qtyCol: bestMap ? bestMap.qtyCol : -1,
+          revenueCol: 6,
+        };
+      }
     }
   }
 
@@ -1535,7 +1646,8 @@ export function computeSummaryReportFromSalesRows(
   rows: CellPrimitive[][],
   currentReport: HT23ReportData,
   orders: OrderRecord[],
-  preferredMonthId?: string
+  preferredMonthId?: string,
+  sourceFileName?: string
 ): SalesFileComputeResult {
   const colMap = detectSalesColumns(rows);
   if (!colMap) {
@@ -1723,10 +1835,15 @@ export function computeSummaryReportFromSalesRows(
   const storeGroupMonthTotals = new Map<string, number>();
   const allMonthBills = new Set<string>();
   let totalMonthItems = 0;
+  let matchedRows = 0;
   let excludedRows = 0;
   let excludedRevenue = 0;
+  let netAfterSkuExclusionRaw = 0;
 
   for (const r of monthRows) {
+    const sIdx = resolveOrAddStaff(r.staffRaw);
+    if (sIdx < 0) continue;
+
     // Apply exact Google Sheets SKU exclusion formula (VNTT*, THANTAIPHAT*, KIM*, MOC*, THUY*, HOA*, THO*, *LNKIM*..*LNTHO*)
     if (isExcludedSalesSku(r.sku)) {
       excludedRows += 1;
@@ -1734,6 +1851,8 @@ export function computeSummaryReportFromSalesRows(
       continue;
     }
 
+    matchedRows += 1;
+    netAfterSkuExclusionRaw += r.revenue;
     const dIdx = Math.min(daysInMonth - 1, Math.max(0, r.day - 1));
     storeDailyRaw[dIdx] += r.revenue;
     allMonthBills.add(r.billId);
@@ -1745,9 +1864,6 @@ export function computeSummaryReportFromSalesRows(
         (storeGroupMonthTotals.get(r.groupCode) || 0) + r.qty
       );
     }
-
-    const sIdx = resolveOrAddStaff(r.staffRaw);
-    if (sIdx < 0) continue;
 
     const st = staffList[sIdx];
     if (!st.grossDailySales) {
@@ -1777,6 +1893,7 @@ export function computeSummaryReportFromSalesRows(
   }
 
   // Finalize per-staff net dailySales = grossDailySales - tradeInDeductions, plus AOV & IPT
+  let totalExistingTradeIn = 0;
   staffList.forEach((st, sIdx) => {
     const grossArr = (st.grossDailySales || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
       Math.round(v)
@@ -1784,6 +1901,7 @@ export function computeSummaryReportFromSalesRows(
     const tradeInArr = (st.tradeInDeductions || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
       Math.max(0, Math.round(v))
     );
+    totalExistingTradeIn += tradeInArr.reduce((s, v) => s + v, 0);
     st.grossDailySales = grossArr;
     st.tradeInDeductions = tradeInArr;
     st.dailySales = grossArr.map((g, dIdx) => Math.round(g - (tradeInArr[dIdx] || 0)));
@@ -1873,6 +1991,12 @@ export function computeSummaryReportFromSalesRows(
     ),
   }));
 
+  const nowIso = new Date().toISOString();
+  const excludedRounded = Math.round(excludedRevenue);
+  const netAfterSkuRounded = Math.round(netAfterSkuExclusionRaw);
+  const rawTotalBeforeRounded = netAfterSkuRounded + excludedRounded;
+  const prevTradeIn = baseReport.formulaBreakdown?.tradeInMatchedRows || 0;
+
   const draftReport: HT23ReportData = {
     ...baseReport,
     monthId: detectedMonthId,
@@ -1886,7 +2010,21 @@ export function computeSummaryReportFromSalesRows(
     topGroups3M,
     kpiShortNames,
     kpiChecklist,
-    lastSyncedAt: new Date().toISOString(),
+    formulaBreakdown: {
+      formulaVersion: 2,
+      rawTotalBeforeSkuExclusion: rawTotalBeforeRounded,
+      excludedSkuRows: excludedRows,
+      excludedSkuAmount: excludedRounded,
+      netAfterSkuExclusion: netAfterSkuRounded,
+      tradeInDeductionAmount: totalExistingTradeIn,
+      tradeInMatchedRows: totalExistingTradeIn > 0 ? Math.max(1, prevTradeIn) : 0,
+      netFinalTotal: Math.max(0, netAfterSkuRounded - totalExistingTradeIn),
+      salesSourceFile: sourceFileName || baseReport.formulaBreakdown?.salesSourceFile || null,
+      tradeInSourceFile: baseReport.formulaBreakdown?.tradeInSourceFile || null,
+      salesUpdatedAt: nowIso,
+      tradeInUpdatedAt: baseReport.formulaBreakdown?.tradeInUpdatedAt || null,
+    },
+    lastSyncedAt: nowIso,
   };
 
   const finalReport = recalculateSummaryReport(draftReport, orders);
@@ -1894,9 +2032,12 @@ export function computeSummaryReportFromSalesRows(
   return {
     report: finalReport,
     detectedMonthId,
-    matchedRows: monthRows.length - excludedRows,
+    matchedRows,
     excludedRows,
-    excludedRevenue: Math.round(excludedRevenue),
+    excludedRevenue: excludedRounded,
+    rawTotalBeforeSkuExclusion: rawTotalBeforeRounded,
+    netAfterSkuExclusion: netAfterSkuRounded,
+    tradeInDeductionAmount: totalExistingTradeIn,
     totalRevenue: finalReport.storeActual,
     billCount: allMonthBills.size,
     itemCount: Math.round(totalMonthItems),
@@ -2016,7 +2157,8 @@ export function computeTradeInDeductionsFromRows(
   rows: CellPrimitive[][],
   currentReport: HT23ReportData,
   orders: OrderRecord[],
-  preferredMonthId?: string
+  preferredMonthId?: string,
+  sourceFileName?: string
 ): TradeInFileComputeResult {
   const cols = detectTradeInColumns(rows);
 
@@ -2109,12 +2251,16 @@ export function computeTradeInDeductionsFromRows(
   let matchedRows = 0;
   let totalDeduction = 0;
   let unmatchedStaffRows = 0;
+  const unmatchedNamesSet = new Set<string>();
 
   for (const r of monthRows) {
     const dIdx = Math.min(daysInMonth - 1, Math.max(0, r.day - 1));
     const sIdx = findMatchingStaffIndex(staffList, r.staffRaw);
     if (sIdx < 0) {
       unmatchedStaffRows += 1;
+      if (r.staffRaw && unmatchedNamesSet.size < 8) {
+        unmatchedNamesSet.add(r.staffRaw.trim());
+      }
       continue;
     }
     const st = staffList[sIdx];
@@ -2126,6 +2272,7 @@ export function computeTradeInDeductionsFromRows(
     totalDeduction += r.amount;
   }
 
+  let totalGrossAcrossStaff = 0;
   staffList.forEach((st) => {
     const grossArr = (st.grossDailySales || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
       Math.round(v)
@@ -2133,6 +2280,7 @@ export function computeTradeInDeductionsFromRows(
     const tradeInArr = (st.tradeInDeductions || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
       Math.max(0, Math.round(v))
     );
+    totalGrossAcrossStaff += grossArr.reduce((s, v) => s + v, 0);
     st.grossDailySales = grossArr;
     st.tradeInDeductions = tradeInArr;
     st.dailySales = grossArr.map((g, dIdx) => Math.round(g - (tradeInArr[dIdx] || 0)));
@@ -2144,6 +2292,10 @@ export function computeTradeInDeductionsFromRows(
     sales: Math.round(staffList.reduce((sum, st) => sum + (st.dailySales[idx] || 0), 0)),
   }));
 
+  const nowIso = new Date().toISOString();
+  const prevBreakdown = baseReport.formulaBreakdown;
+  const roundedDeduction = Math.round(totalDeduction);
+
   const draftReport: HT23ReportData = {
     ...baseReport,
     monthId: detectedMonthId,
@@ -2151,7 +2303,22 @@ export function computeTradeInDeductionsFromRows(
     month,
     staff: staffList,
     dailySales,
-    lastSyncedAt: new Date().toISOString(),
+    formulaBreakdown: {
+      formulaVersion: prevBreakdown?.formulaVersion === 2 ? 2 : 1,
+      rawTotalBeforeSkuExclusion:
+        prevBreakdown?.rawTotalBeforeSkuExclusion ?? totalGrossAcrossStaff,
+      excludedSkuRows: prevBreakdown?.excludedSkuRows ?? 0,
+      excludedSkuAmount: prevBreakdown?.excludedSkuAmount ?? 0,
+      netAfterSkuExclusion: prevBreakdown?.netAfterSkuExclusion ?? totalGrossAcrossStaff,
+      tradeInDeductionAmount: roundedDeduction,
+      tradeInMatchedRows: matchedRows,
+      netFinalTotal: Math.max(0, totalGrossAcrossStaff - roundedDeduction),
+      salesSourceFile: prevBreakdown?.salesSourceFile || null,
+      tradeInSourceFile: sourceFileName || prevBreakdown?.tradeInSourceFile || null,
+      salesUpdatedAt: prevBreakdown?.salesUpdatedAt || null,
+      tradeInUpdatedAt: nowIso,
+    },
+    lastSyncedAt: nowIso,
   };
 
   const finalReport = recalculateSummaryReport(draftReport, orders);
@@ -2160,8 +2327,10 @@ export function computeTradeInDeductionsFromRows(
     report: finalReport,
     detectedMonthId,
     matchedRows,
-    totalDeduction: Math.round(totalDeduction),
+    totalDeduction: roundedDeduction,
+    netFinalTotal: finalReport.storeActual,
     unmatchedStaffRows,
+    unmatchedStaffNames: Array.from(unmatchedNamesSet),
   };
 }
 
@@ -2639,6 +2808,28 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       driveFolders: row.driveFolders.slice(0, 40).map((f) => (f ? String(f).slice(0, 128) : null)),
       driveCountMode: row.driveCountMode ? String(row.driveCountMode).slice(0, 40) : null,
     })),
+    ...(normalized.formulaBreakdown
+      ? {
+          formulaBreakdown: {
+            formulaVersion: normalized.formulaBreakdown.formulaVersion,
+            rawTotalBeforeSkuExclusion: normalized.formulaBreakdown.rawTotalBeforeSkuExclusion,
+            excludedSkuRows: normalized.formulaBreakdown.excludedSkuRows,
+            excludedSkuAmount: normalized.formulaBreakdown.excludedSkuAmount,
+            netAfterSkuExclusion: normalized.formulaBreakdown.netAfterSkuExclusion,
+            tradeInDeductionAmount: normalized.formulaBreakdown.tradeInDeductionAmount,
+            tradeInMatchedRows: normalized.formulaBreakdown.tradeInMatchedRows,
+            netFinalTotal: normalized.formulaBreakdown.netFinalTotal,
+            salesSourceFile: normalized.formulaBreakdown.salesSourceFile
+              ? normalized.formulaBreakdown.salesSourceFile.slice(0, 120)
+              : null,
+            tradeInSourceFile: normalized.formulaBreakdown.tradeInSourceFile
+              ? normalized.formulaBreakdown.tradeInSourceFile.slice(0, 120)
+              : null,
+            salesUpdatedAt: normalized.formulaBreakdown.salesUpdatedAt || null,
+            tradeInUpdatedAt: normalized.formulaBreakdown.tradeInUpdatedAt || null,
+          },
+        }
+      : {}),
     lastSyncedAt: syncedAt,
   };
 }

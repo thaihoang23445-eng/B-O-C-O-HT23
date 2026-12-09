@@ -305,7 +305,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
     onUpdateStore(() => nextStore);
     setIsSavingReg(true);
-    const { synced } = await saveWorkScheduleToCloud({
+    const { synced, errorMessage } = await saveWorkScheduleToCloud({
       store: nextStore,
       year: selectedYear,
       month: selectedMonth,
@@ -324,8 +324,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       );
     } else {
       onNotify?.(
-        'success',
-        `Đã lưu đăng kí ca ${weekDef?.label || ''} cho ${staffMember?.name || 'nhân viên'} trên thiết bị.`
+        'error',
+        errorMessage ||
+          `Đã lưu tạm đăng kí ca ${weekDef?.label || ''} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`
       );
     }
   };
@@ -370,7 +371,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     const wasEditing = Boolean(editingStaff);
     setEditingStaff(null);
 
-    const { synced } = await saveWorkScheduleToCloud({
+    const { synced, errorMessage } = await saveWorkScheduleToCloud({
       store: nextStore,
       year: selectedYear,
       month: selectedMonth,
@@ -378,12 +379,20 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       updatedByCode: currentUserCode,
       updatedByName: currentUserName,
     });
-    onNotify?.(
-      'success',
-      wasEditing
-        ? `Đã cập nhật nhân sự ${name}${synced ? ' lên đám mây' : ''}.`
-        : `Đã thêm nhân sự ${name} (${code})${synced ? ' lên đám mây' : ''}.`
-    );
+    if (synced) {
+      onNotify?.(
+        'success',
+        wasEditing
+          ? `Đã cập nhật nhân sự ${name} lên đám mây.`
+          : `Đã thêm nhân sự ${name} (${code}) lên đám mây.`
+      );
+    } else {
+      onNotify?.(
+        'error',
+        errorMessage ||
+          `Đã cập nhật nhân sự ${name} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`
+      );
+    }
   };
 
   const handleDeleteStaff = async () => {
@@ -407,7 +416,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     setStaffModalOpen(false);
     setEditingStaff(null);
 
-    const { synced } = await saveWorkScheduleToCloud({
+    const { synced, errorMessage } = await saveWorkScheduleToCloud({
       store: nextStore,
       year: selectedYear,
       month: selectedMonth,
@@ -415,10 +424,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       updatedByCode: currentUserCode,
       updatedByName: currentUserName,
     });
-    onNotify?.(
-      'success',
-      `Đã xóa nhân sự ${target.name} khỏi lịch phân ca${synced ? ' trên đám mây' : ''}.`
-    );
+    if (synced) {
+      onNotify?.(
+        'success',
+        `Đã xóa nhân sự ${target.name} khỏi lịch phân ca trên đám mây.`
+      );
+    } else {
+      onNotify?.(
+        'error',
+        errorMessage ||
+          `Đã xóa nhân sự ${target.name} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`
+      );
+    }
   };
 
   const renderScheduleImageForWeek = async (weekId: Exclude<WeekTabId, 'all'>) => {

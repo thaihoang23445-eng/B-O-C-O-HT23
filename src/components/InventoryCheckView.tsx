@@ -29,6 +29,7 @@ import type {
 } from '../types/inventory';
 import {
   clearAllInventoryStorage,
+  clearSavedInventoryDataset,
   exportInventoryToExcel,
   extractScannedBarcode,
   fetchDefaultInventoryCsv,
@@ -38,10 +39,16 @@ import {
   loadInventoryCheckOverrides,
   loadInventoryExtraItems,
   loadSavedInventoryDataset,
+  loadSavedInventoryDatasetRevision,
   parseInventoryUploadedFile,
+  resetInventorySessionToCloud,
   saveInventoryCheckOverrides,
+  saveInventoryChecksToCloud,
   saveInventoryExtraItems,
   saveSavedInventoryDataset,
+  saveSavedInventoryDatasetRevision,
+  subscribeInventoryFromCloud,
+  uploadInventoryDatasetToCloud,
 } from '../services/inventoryApi';
 import { formatVND } from '../services/sheetsApi';
 import { QrScannerModal } from './QrScannerModal';
@@ -107,6 +114,20 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const checkOverridesRef = useRef(checkOverrides);
   const extraItemsRef = useRef(extraItems);
+  const baseItemsRef = useRef(baseItems);
+  const metaRef = useRef(meta);
+  const datasetModeRef = useRef<'default' | 'custom'>('default');
+  const datasetRevisionRef = useRef<number | null>(loadSavedInventoryDatasetRevision());
+  const pendingDeletedChecksRef = useRef<Set<string>>(new Set());
+  const pendingDeletedExtrasRef = useRef<Set<string>>(new Set());
+  const syncTimerRef = useRef<number | null>(null);
+  const cloudSyncChainRef = useRef<Promise<void>>(Promise.resolve());
+  const syncGenerationRef = useRef(0);
+  const onNotifyRef = useRef(onNotify);
+
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+  }, [onNotify]);
 
   useEffect(() => {
     checkOverridesRef.current = checkOverrides;
@@ -118,28 +139,136 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     saveInventoryExtraItems(extraItems);
   }, [extraItems]);
 
-  // Load previously uploaded inventory file if present; otherwise load default HT23 stock list
+  useEffect(() => {
+    baseItemsRef.current = baseItems;
+  }, [baseItems]);
+
+  useEffect(() => {
+    metaRef.current = meta;
+  }, [meta]);
+
+  const queueCloudChecksFlush = useCallback(
+    (generation: number) => {
+      const deletedCheckBarcodes = Array.from(pendingDeletedChecksRef.current);
+      const deletedExtraBarcodes = Array.from(pendingDeletedExtrasRef.current);
+      pendingDeletedChecksRef.current.clear();
+      pendingDeletedExtrasRef.current.clear();
+
+      cloudSyncChainRef.current = cloudSyncChainRef.current.then(async () => {
+        if (generation !== syncGenerationRef.current) return;
+        const res = await saveInventoryChecksToCloud({
+          checkOverrides: checkOverridesRef.current,
+          extraItems: extraItemsRef.current,
+          meta: metaRef.current,
+          datasetMode: datasetModeRef.current,
+          customBaseItems:
+            datasetModeRef.current === 'custom' ? baseItemsRef.current : undefined,
+          expectedDatasetRevision: datasetRevisionRef.current,
+          deletedCheckBarcodes,
+          deletedExtraBarcodes,
+          userInfo: { code: currentUser.code, name: currentUser.name },
+        });
+        if (generation !== syncGenerationRef.current) return;
+        if (res.synced) {
+          if (res.datasetRevision) {
+            datasetRevisionRef.current = res.datasetRevision;
+            saveSavedInventoryDatasetRevision(res.datasetRevision);
+          }
+          return;
+        }
+        for (const bc of deletedCheckBarcodes) {
+          pendingDeletedChecksRef.current.add(bc);
+        }
+        for (const bc of deletedExtraBarcodes) {
+          pendingDeletedExtrasRef.current.add(bc);
+        }
+        if (res.conflict) {
+          onNotifyRef.current?.(
+            'error',
+            res.errorMessage || 'Phiên kiểm kê vừa thay đổi trên thiết bị khác. Đang tải lại...'
+          );
+        } else {
+          onNotifyRef.current?.(
+            'error',
+            res.errorMessage || 'Chưa đồng bộ được kiểm kê lên đám mây.'
+          );
+        }
+      });
+      return cloudSyncChainRef.current;
+    },
+    [currentUser.code, currentUser.name]
+  );
+
+  const scheduleChecksCloudSync = useCallback(
+    (options?: {
+      deletedCheckBarcode?: string;
+      deletedExtraBarcode?: string;
+      immediate?: boolean;
+    }) => {
+      if (options?.deletedCheckBarcode) {
+        pendingDeletedChecksRef.current.add(options.deletedCheckBarcode);
+      }
+      if (options?.deletedExtraBarcode) {
+        pendingDeletedExtrasRef.current.add(options.deletedExtraBarcode);
+      }
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      const generation = syncGenerationRef.current;
+      if (options?.immediate) {
+        void queueCloudChecksFlush(generation);
+        return;
+      }
+      syncTimerRef.current = window.setTimeout(() => {
+        syncTimerRef.current = null;
+        void queueCloudChecksFlush(generation);
+      }, 400);
+    },
+    [queueCloudChecksFlush]
+  );
+
+  // Flush any pending debounced scan on unmount
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+        void queueCloudChecksFlush(syncGenerationRef.current);
+      }
+    };
+  }, [queueCloudChecksFlush]);
+
+  // Load initial local cache / default CSV immediately and subscribe to live Firestore cloud inventory sync
   useEffect(() => {
     let cancelled = false;
+    let unsubscribeCloud: (() => void) | null = null;
+
     const loadInitial = async () => {
       setIsLoading(true);
       try {
         const saved = loadSavedInventoryDataset();
         if (saved && saved.items.length > 0) {
           if (!cancelled) {
+            datasetModeRef.current = 'custom';
+            baseItemsRef.current = saved.items;
+            metaRef.current = saved.meta;
             setBaseItems(saved.items);
             setMeta(saved.meta);
           }
-          return;
-        }
-        const res = await fetchDefaultInventoryCsv();
-        if (!cancelled) {
-          setBaseItems(res.items);
-          setMeta(res.meta);
+        } else {
+          const res = await fetchDefaultInventoryCsv();
+          if (!cancelled) {
+            datasetModeRef.current = 'default';
+            baseItemsRef.current = res.items;
+            metaRef.current = res.meta;
+            setBaseItems(res.items);
+            setMeta(res.meta);
+          }
         }
       } catch (err) {
         if (!cancelled) {
-          onNotify?.(
+          onNotifyRef.current?.(
             'error',
             err instanceof Error ? err.message : 'Không thể tải danh mục tồn kho mặc định.'
           );
@@ -149,10 +278,113 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       }
     };
     void loadInitial();
+
+    unsubscribeCloud = subscribeInventoryFromCloud(
+      (snapshot) => {
+        if (cancelled || !snapshot) return;
+
+        const prevRev = datasetRevisionRef.current;
+        const isNewDatasetSession = prevRev !== null && prevRev !== snapshot.datasetRevision;
+        datasetRevisionRef.current = snapshot.datasetRevision;
+        saveSavedInventoryDatasetRevision(snapshot.datasetRevision);
+
+        if (snapshot.datasetMode === 'custom' && snapshot.baseItems && snapshot.baseItems.length > 0) {
+          datasetModeRef.current = 'custom';
+          baseItemsRef.current = snapshot.baseItems;
+          metaRef.current = snapshot.meta;
+          setBaseItems(snapshot.baseItems);
+          setMeta(snapshot.meta);
+          saveSavedInventoryDataset(snapshot.baseItems, snapshot.meta);
+        } else if (snapshot.datasetMode === 'default') {
+          const wasCustom = datasetModeRef.current !== 'default';
+          datasetModeRef.current = 'default';
+          metaRef.current = snapshot.meta;
+          setMeta(snapshot.meta);
+          clearSavedInventoryDataset();
+          if (wasCustom || baseItemsRef.current.length === 0) {
+            void fetchDefaultInventoryCsv()
+              .then((res) => {
+                if (cancelled || datasetModeRef.current !== 'default') return;
+                baseItemsRef.current = res.items;
+                setBaseItems(res.items);
+              })
+              .catch(() => {
+                // ignore transient fetch errors
+              });
+          }
+        }
+
+        if (isNewDatasetSession) {
+          if (syncTimerRef.current !== null) {
+            window.clearTimeout(syncTimerRef.current);
+            syncTimerRef.current = null;
+          }
+          pendingDeletedChecksRef.current.clear();
+          pendingDeletedExtrasRef.current.clear();
+          checkOverridesRef.current = snapshot.checkOverrides;
+          extraItemsRef.current = snapshot.extraItems;
+          setCheckOverrides(snapshot.checkOverrides);
+          setExtraItems(snapshot.extraItems);
+          setRecentLogs([]);
+          setEditItemTarget(null);
+          return;
+        }
+
+        const hasPendingLocalWrite =
+          syncTimerRef.current !== null ||
+          pendingDeletedChecksRef.current.size > 0 ||
+          pendingDeletedExtrasRef.current.size > 0;
+
+        if (!hasPendingLocalWrite) {
+          checkOverridesRef.current = snapshot.checkOverrides;
+          extraItemsRef.current = snapshot.extraItems;
+          setCheckOverrides(snapshot.checkOverrides);
+          setExtraItems(snapshot.extraItems);
+          return;
+        }
+
+        // Preserve un-flushed local scans/deletions while absorbing other staff updates
+        const mergedChecks: Record<string, InventoryCheckOverride> = {
+          ...snapshot.checkOverrides,
+        };
+        for (const deletedBc of pendingDeletedChecksRef.current) {
+          delete mergedChecks[deletedBc];
+        }
+        for (const [bc, localOv] of Object.entries(checkOverridesRef.current)) {
+          if (pendingDeletedChecksRef.current.has(bc)) continue;
+          const cloudOv = mergedChecks[bc];
+          if (!cloudOv || localOv.updatedAt >= cloudOv.updatedAt) {
+            mergedChecks[bc] = localOv;
+          }
+        }
+        checkOverridesRef.current = mergedChecks;
+        setCheckOverrides(mergedChecks);
+
+        const mergedExtrasMap = new Map<string, InventoryItem>();
+        for (const item of snapshot.extraItems) {
+          if (!pendingDeletedExtrasRef.current.has(item.barcode)) {
+            mergedExtrasMap.set(item.barcode, item);
+          }
+        }
+        for (const localItem of extraItemsRef.current) {
+          if (!pendingDeletedExtrasRef.current.has(localItem.barcode)) {
+            mergedExtrasMap.set(localItem.barcode, localItem);
+          }
+        }
+        const mergedExtras = Array.from(mergedExtrasMap.values());
+        extraItemsRef.current = mergedExtras;
+        setExtraItems(mergedExtras);
+      },
+      () => {
+        // Keep local cache safely if offline or temporarily unreachable
+      }
+    );
+
     return () => {
       cancelled = true;
+      unsubscribeCloud?.();
     };
-  }, [onNotify]);
+  }, []);
 
   // Merged list with local scan counts & overrides
   const mergedItems = useMemo<InventoryItem[]>(() => {
@@ -446,8 +678,10 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           ...checkOverridesRef.current,
           [matched.barcode]: override,
         };
+        pendingDeletedChecksRef.current.delete(matched.barcode);
         setCheckOverrides(checkOverridesRef.current);
         setDuplicateAlert(null);
+        scheduleChecksCloudSync();
 
         const result: ScanLogEntry['result'] =
           nextSl === matched.soLuong
@@ -524,8 +758,10 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         isExtra: true,
       };
       extraItemsRef.current = [extra, ...extraItemsRef.current];
+      pendingDeletedExtrasRef.current.delete(extra.barcode);
       setExtraItems(extraItemsRef.current);
       setDuplicateAlert(null);
+      scheduleChecksCloudSync();
 
       const entry: ScanLogEntry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -540,7 +776,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       setRecentLogs((prev) => [entry, ...prev].slice(0, 30));
       return entry;
     },
-    [barcodeIndex, currentUser.name, onNotify]
+    [barcodeIndex, currentUser.name, onNotify, scheduleChecksCloudSync]
   );
 
   const handleQuickBarcodeSubmit = (e: React.FormEvent) => {
@@ -581,42 +817,53 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     const nowStr = safeSl > 0 ? formatNowVN() : '';
     if (item.isExtra) {
       if (safeSl === 0) {
-        setExtraItems((prev) => prev.filter((i) => i.id !== item.id));
+        const nextExtras = extraItemsRef.current.filter((i) => i.id !== item.id);
+        extraItemsRef.current = nextExtras;
+        setExtraItems(nextExtras);
+        scheduleChecksCloudSync({ deletedExtraBarcode: item.barcode });
         return;
       }
-      setExtraItems((prev) =>
-        prev.map((i) =>
-          i.id === item.id
-            ? {
-                ...i,
-                slKiem: safeSl,
-                nguoiKiem: currentUser.name,
-                thoiGianKiem: nowStr,
-              }
-            : i
-        )
+      const nextExtras = extraItemsRef.current.map((i) =>
+        i.id === item.id
+          ? {
+              ...i,
+              slKiem: safeSl,
+              nguoiKiem: currentUser.name,
+              thoiGianKiem: nowStr,
+            }
+          : i
       );
+      extraItemsRef.current = nextExtras;
+      pendingDeletedExtrasRef.current.delete(item.barcode);
+      setExtraItems(nextExtras);
+      scheduleChecksCloudSync();
       return;
     }
 
-    setCheckOverrides((prev) => {
-      if (safeSl === 0 && !item.ghiChuKiem) {
-        const copy = { ...prev };
-        delete copy[item.barcode];
-        return copy;
-      }
-      return {
-        ...prev,
-        [item.barcode]: {
-          checked: safeSl > 0,
-          slKiem: safeSl,
-          nguoiKiem: safeSl > 0 ? currentUser.name : '',
-          thoiGianKiem: nowStr,
-          ghiChuKiem: item.ghiChuKiem || '',
-          updatedAt: Date.now(),
-        },
-      };
-    });
+    const prevMap = checkOverridesRef.current;
+    if (safeSl === 0 && !item.ghiChuKiem) {
+      const copy = { ...prevMap };
+      delete copy[item.barcode];
+      checkOverridesRef.current = copy;
+      setCheckOverrides(copy);
+      scheduleChecksCloudSync({ deletedCheckBarcode: item.barcode });
+      return;
+    }
+    const nextMap: Record<string, InventoryCheckOverride> = {
+      ...prevMap,
+      [item.barcode]: {
+        checked: safeSl > 0,
+        slKiem: safeSl,
+        nguoiKiem: safeSl > 0 ? currentUser.name : '',
+        thoiGianKiem: nowStr,
+        ghiChuKiem: item.ghiChuKiem || '',
+        updatedAt: Date.now(),
+      },
+    };
+    checkOverridesRef.current = nextMap;
+    pendingDeletedChecksRef.current.delete(item.barcode);
+    setCheckOverrides(nextMap);
+    scheduleChecksCloudSync();
   };
 
   const handleToggleItemChecked = (item: InventoryItem) => {
@@ -639,25 +886,36 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
     if (editItemTarget.isExtra) {
       if (sl === 0) {
-        setExtraItems((prev) => prev.filter((i) => i.id !== editItemTarget.id));
+        const nextExtras = extraItemsRef.current.filter((i) => i.id !== editItemTarget.id);
+        extraItemsRef.current = nextExtras;
+        setExtraItems(nextExtras);
+        scheduleChecksCloudSync({ deletedExtraBarcode: editItemTarget.barcode, immediate: true });
       } else {
-        setExtraItems((prev) =>
-          prev.map((i) =>
-            i.id === editItemTarget.id
-              ? {
-                  ...i,
-                  slKiem: sl,
-                  ghiChuKiem: note,
-                  nguoiKiem: currentUser.name,
-                  thoiGianKiem: nowStr,
-                }
-              : i
-          )
+        const nextExtras = extraItemsRef.current.map((i) =>
+          i.id === editItemTarget.id
+            ? {
+                ...i,
+                slKiem: sl,
+                ghiChuKiem: note,
+                nguoiKiem: currentUser.name,
+                thoiGianKiem: nowStr,
+              }
+            : i
         );
+        extraItemsRef.current = nextExtras;
+        pendingDeletedExtrasRef.current.delete(editItemTarget.barcode);
+        setExtraItems(nextExtras);
+        scheduleChecksCloudSync({ immediate: true });
       }
+    } else if (sl === 0 && !note) {
+      const copy = { ...checkOverridesRef.current };
+      delete copy[editItemTarget.barcode];
+      checkOverridesRef.current = copy;
+      setCheckOverrides(copy);
+      scheduleChecksCloudSync({ deletedCheckBarcode: editItemTarget.barcode, immediate: true });
     } else {
-      setCheckOverrides((prev) => ({
-        ...prev,
+      const nextMap: Record<string, InventoryCheckOverride> = {
+        ...checkOverridesRef.current,
         [editItemTarget.barcode]: {
           checked: sl > 0,
           slKiem: sl,
@@ -666,7 +924,11 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           ghiChuKiem: note,
           updatedAt: Date.now(),
         },
-      }));
+      };
+      checkOverridesRef.current = nextMap;
+      pendingDeletedChecksRef.current.delete(editItemTarget.barcode);
+      setCheckOverrides(nextMap);
+      scheduleChecksCloudSync({ immediate: true });
     }
 
     setEditItemTarget(null);
@@ -687,9 +949,24 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         );
         return;
       }
+
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      syncGenerationRef.current += 1;
+      pendingDeletedChecksRef.current.clear();
+      pendingDeletedExtrasRef.current.clear();
+
       // Wipe all old inventory check data, extra items, and previous uploaded dataset first
       clearAllInventoryStorage();
       saveSavedInventoryDataset(parsed.items, parsed.meta);
+
+      datasetModeRef.current = 'custom';
+      baseItemsRef.current = parsed.items;
+      metaRef.current = parsed.meta;
+      checkOverridesRef.current = {};
+      extraItemsRef.current = [];
 
       setBaseItems(parsed.items);
       setMeta(parsed.meta);
@@ -702,10 +979,29 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       setSearchQuery('');
       setPage(1);
       setActiveTab('scan');
-      onNotify?.(
-        'success',
-        `Đã xóa toàn bộ dữ liệu kiểm kê cũ và nhập file "${file.name}" (${parsed.items.length.toLocaleString('vi-VN')} sản phẩm).`
-      );
+
+      const cloudRes = await uploadInventoryDatasetToCloud({
+        items: parsed.items,
+        meta: parsed.meta,
+        userInfo: { code: currentUser.code, name: currentUser.name },
+      });
+
+      if (cloudRes.synced) {
+        if (cloudRes.datasetRevision) {
+          datasetRevisionRef.current = cloudRes.datasetRevision;
+          saveSavedInventoryDatasetRevision(cloudRes.datasetRevision);
+        }
+        onNotify?.(
+          'success',
+          `Đã xóa dữ liệu kiểm kê cũ, nhập file "${file.name}" (${parsed.items.length.toLocaleString('vi-VN')} sản phẩm) và đồng bộ đám mây.`
+        );
+      } else {
+        onNotify?.(
+          'error',
+          cloudRes.errorMessage ||
+            `Đã nhập file "${file.name}" trên máy nhưng chưa đồng bộ được lên đám mây.`
+        );
+      }
     } catch (err) {
       onNotify?.(
         'error',
@@ -716,12 +1012,41 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     }
   };
 
-  const handleResetAllChecks = () => {
+  const handleResetAllChecks = async () => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    syncGenerationRef.current += 1;
+    pendingDeletedChecksRef.current.clear();
+    pendingDeletedExtrasRef.current.clear();
+
+    checkOverridesRef.current = {};
+    extraItemsRef.current = [];
     setCheckOverrides({});
     setExtraItems([]);
     setRecentLogs([]);
     setResetConfirmOpen(false);
-    onNotify?.('success', 'Đã đặt lại toàn bộ phiên kiểm kê về 0.');
+
+    const cloudRes = await resetInventorySessionToCloud({
+      meta: metaRef.current,
+      datasetMode: datasetModeRef.current,
+      datasetTotalCount: baseItemsRef.current.length,
+      userInfo: { code: currentUser.code, name: currentUser.name },
+    });
+
+    if (cloudRes.synced) {
+      if (cloudRes.datasetRevision) {
+        datasetRevisionRef.current = cloudRes.datasetRevision;
+        saveSavedInventoryDatasetRevision(cloudRes.datasetRevision);
+      }
+      onNotify?.('success', 'Đã đặt lại toàn bộ phiên kiểm kê về 0 và đồng bộ đám mây.');
+    } else {
+      onNotify?.(
+        'error',
+        cloudRes.errorMessage || 'Đã đặt lại trên máy nhưng chưa đồng bộ được lên đám mây.'
+      );
+    }
   };
 
   const renderStatusBadge = (item: InventoryItem) => {
@@ -1689,7 +2014,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleResetAllChecks}
+                onClick={() => void handleResetAllChecks()}
                 className="min-h-[38px] px-4 rounded-xl bg-[#be123c] hover:bg-[#9f1239] text-[13px] font-bold text-white cursor-pointer"
               >
                 Xác nhận kiểm lại

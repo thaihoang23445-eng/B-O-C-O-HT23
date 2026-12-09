@@ -494,6 +494,298 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreInventoryState": {
+      "title": "StoreInventoryState",
+      "description": "State and metadata for HT23 store inventory verification session, tracking active dataset mode and chunk counts.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "datasetMode": {
+          "type": "string",
+          "description": "Dataset source mode: 'default' uses bundled CSV, 'custom' reads chunked dataset.",
+          "enum": ["default", "custom"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Inventory sheet title.",
+          "maxLength": 160
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Active inventory file name.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "reportDate": {
+          "type": "string",
+          "description": "Report date label from Excel.",
+          "maxLength": 80
+        },
+        "warehouseCode": {
+          "type": "string",
+          "description": "Warehouse code.",
+          "maxLength": 32
+        },
+        "warehouseName": {
+          "type": "string",
+          "description": "Warehouse display name.",
+          "maxLength": 80
+        },
+        "importedAt": {
+          "type": "string",
+          "description": "Formatted VN timestamp when imported.",
+          "maxLength": 40
+        },
+        "datasetChunkCount": {
+          "type": "number",
+          "description": "Number of custom dataset chunks (0..40)."
+        },
+        "datasetTotalCount": {
+          "type": "number",
+          "description": "Total custom dataset rows (0..10000)."
+        },
+        "checksChunkCount": {
+          "type": "number",
+          "description": "Number of active check override chunks (0..40)."
+        },
+        "checksTotalCount": {
+          "type": "number",
+          "description": "Total check override items (0..10000)."
+        },
+        "extrasChunkCount": {
+          "type": "number",
+          "description": "Number of extra scanned items chunks (0..40)."
+        },
+        "extrasTotalCount": {
+          "type": "number",
+          "description": "Total extra scanned items (0..10000)."
+        },
+        "datasetRevision": {
+          "type": "number",
+          "description": "Revision incremented when Excel dataset is replaced or session is reset."
+        },
+        "revision": {
+          "type": "number",
+          "description": "Monotonic revision counter incremented on each write."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who saved inventory state.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who saved inventory state.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when inventory state was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "datasetMode",
+        "title",
+        "fileName",
+        "reportDate",
+        "warehouseCode",
+        "warehouseName",
+        "importedAt",
+        "datasetChunkCount",
+        "datasetTotalCount",
+        "checksChunkCount",
+        "checksTotalCount",
+        "extrasChunkCount",
+        "extrasTotalCount",
+        "datasetRevision",
+        "revision",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreInventoryChecksChunk": {
+      "title": "StoreInventoryChecksChunk",
+      "description": "Bounded chunk (max 250 items) of scanned inventory check overrides synchronized to Firestore.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID in format `${storeId}_${chunkIndex}`.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+_[0-9]{1,2}$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier matching store_inventory_state.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based chunk index (0..39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (max 250) of check override records."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who wrote this chunk.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest chunk update."
+        }
+      },
+      "required": [
+        "chunkId",
+        "storeId",
+        "chunkIndex",
+        "items",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreInventoryExtrasChunk": {
+      "title": "StoreInventoryExtrasChunk",
+      "description": "Bounded chunk (max 250 items) of extra inventory items scanned outside the Excel list.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID in format `${storeId}_${chunkIndex}`.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+_[0-9]{1,2}$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier matching store_inventory_state.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based chunk index (0..39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (max 250) of extra item records."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who wrote this chunk.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest chunk update."
+        }
+      },
+      "required": [
+        "chunkId",
+        "storeId",
+        "chunkIndex",
+        "items",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreInventoryDatasetChunk": {
+      "title": "StoreInventoryDatasetChunk",
+      "description": "Bounded chunk (max 250 items) of custom uploaded Excel inventory catalog items.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID in format `${storeId}_${chunkIndex}`.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+_[0-9]{1,2}$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier matching store_inventory_state.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based chunk index (0..39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (max 250) of base InventoryDatasetRecord items."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who wrote this chunk.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest chunk update."
+        }
+      },
+      "required": [
+        "chunkId",
+        "storeId",
+        "chunkIndex",
+        "items",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -550,6 +842,30 @@
         "$ref": "#/entities/SummaryReportMonth"
       },
       "description": "Per-month HT23 summary report document keyed by YYYY-MM (e.g. 2026-12)."
+    },
+    "/store_inventory_state/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreInventoryState"
+      },
+      "description": "Active inventory verification metadata, dataset mode, and chunk counts for store ht23."
+    },
+    "/store_inventory_checks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StoreInventoryChecksChunk"
+      },
+      "description": "Bounded chunks of up to 250 inventory check overrides keyed by `${storeId}_${chunkIndex}`."
+    },
+    "/store_inventory_extras/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StoreInventoryExtrasChunk"
+      },
+      "description": "Bounded chunks of up to 250 extra scanned inventory items keyed by `${storeId}_${chunkIndex}`."
+    },
+    "/store_inventory_dataset/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StoreInventoryDatasetChunk"
+      },
+      "description": "Bounded chunks of up to 250 custom Excel inventory catalog items keyed by `${storeId}_${chunkIndex}`."
     }
   }
 }

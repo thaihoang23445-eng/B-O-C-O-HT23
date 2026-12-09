@@ -352,6 +352,7 @@ export default function App() {
   }, [orders]);
 
   const isTrackingEditModeRef = useRef<boolean>(isTrackingEditMode);
+  const hasUnsavedTrackingChangesRef = useRef<boolean>(false);
   useEffect(() => {
     isTrackingEditModeRef.current = isTrackingEditMode;
   }, [isTrackingEditMode]);
@@ -739,7 +740,8 @@ export default function App() {
         rows,
         reportDataRef.current,
         ordersRef.current,
-        summaryMonthIdRef.current
+        summaryMonthIdRef.current,
+        fileName
       );
       const targetMonthId = initialResult.detectedMonthId;
 
@@ -752,7 +754,8 @@ export default function App() {
             rows,
             cachedTargetMonth,
             ordersRef.current,
-            targetMonthId
+            targetMonthId,
+            fileName
           );
         }
       }
@@ -777,15 +780,24 @@ export default function App() {
         name: currentUser?.name,
       });
 
+      if (!cloudRes.synced) {
+        showToast(
+          'error',
+          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.'
+        );
+      }
+
       const excludedNote =
         finalResult.excludedRows > 0
-          ? `, đã loại trừ ${finalResult.excludedRows} dòng vàng/đầu tư`
+          ? `, đã trừ ${finalResult.excludedRows} dòng vàng/đầu tư (${formatVND(finalResult.excludedRevenue)})`
           : '';
-      const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : '';
+      const syncNote = cloudRes.synced
+        ? ' · Đã đồng bộ đám mây'
+        : ' · Chưa đồng bộ đám mây';
 
-      return `Đã tự tính Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} từ "${fileName}" (${finalResult.matchedRows} dòng, ${finalResult.billCount} bill${excludedNote})${syncNote}.`;
+      return `Đã tính Báo cáo ${formatMonthLabelVN(targetMonthId)}: Thực đạt ${formatVND(finalResult.totalRevenue)} (${finalResult.matchedRows} dòng${excludedNote})${syncNote}.`;
     },
-    [currentUser?.code, currentUser?.name]
+    [currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleParsedTradeInData = useCallback(
@@ -794,7 +806,8 @@ export default function App() {
         rows,
         reportDataRef.current,
         ordersRef.current,
-        summaryMonthIdRef.current
+        summaryMonthIdRef.current,
+        fileName
       );
       const targetMonthId = initialResult.detectedMonthId;
 
@@ -806,7 +819,8 @@ export default function App() {
             rows,
             cachedTargetMonth,
             ordersRef.current,
-            targetMonthId
+            targetMonthId,
+            fileName
           );
         }
       }
@@ -831,10 +845,19 @@ export default function App() {
         name: currentUser?.name,
       });
 
-      const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : '';
-      return `Đã khấu trừ Mua đổi (100%) ${formatMonthLabelVN(targetMonthId)} từ "${fileName}" (${finalResult.matchedRows} dòng, tổng trừ ${formatVND(finalResult.totalDeduction)})${syncNote}.`;
+      if (!cloudRes.synced) {
+        showToast(
+          'error',
+          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.'
+        );
+      }
+
+      const syncNote = cloudRes.synced
+        ? ' · Đã đồng bộ đám mây'
+        : ' · Chưa đồng bộ đám mây';
+      return `Đã khấu trừ Mua đổi (100%) ${formatMonthLabelVN(targetMonthId)}: Trừ ${formatVND(finalResult.totalDeduction)} → Còn ${formatVND(finalResult.netFinalTotal)}${syncNote}.`;
     },
-    [currentUser?.code, currentUser?.name]
+    [currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleExportPdfForMonth = useCallback(
@@ -1386,6 +1409,13 @@ export default function App() {
     }
   }, [currentUser?.code, currentUser?.name, showToast]);
 
+  // Ensure Staff accounts never keep a stale Google Firebase Auth session from previous logins
+  useEffect(() => {
+    if (currentUser && !permissions.isAdmin && isFirebaseAuthReady && firebaseUser) {
+      void signOutGoogleForSchedule().catch(() => {});
+    }
+  }, [currentUser, permissions.isAdmin, isFirebaseAuthReady, firebaseUser]);
+
   // Automatically connect Google Cloud sync ONLY for Admin accounts on their first tap (never for staff accounts!)
   useEffect(() => {
     if (!currentUser || !permissions.isAdmin || !isFirebaseAuthReady || firebaseUser) return;
@@ -1519,18 +1549,11 @@ export default function App() {
           `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} lên đám mây.`
         );
       }
-    } else if (result.reason === 'permission-denied') {
+    } else {
       showToast(
         'error',
-        result.errorMessage || 'Tài khoản này chưa có quyền cập nhật lịch đã khóa.'
-      );
-    } else {
-      if (canLockOnCloud) {
-        updateScheduleLocked(true);
-      }
-      showToast(
-        'success',
-        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị.`
+        result.errorMessage ||
+          `Đã lưu tạm lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`
       );
     }
   }, [
@@ -1750,18 +1773,14 @@ export default function App() {
         return true;
       }
 
-      if (res.reason === 'permission-denied') {
-        showToast(
-          'error',
-          res.errorMessage || 'Chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.'
-        );
-        return false;
-      }
-
-      if (options?.successMessage) {
-        showToast('success', `${options.successMessage} (Đã lưu trên thiết bị)`);
-      }
-      return true;
+      showToast(
+        'error',
+        res.errorMessage ||
+          (options?.successMessage
+            ? `${options.successMessage} Nhưng chưa đồng bộ được lên đám mây.`
+            : 'Chưa đồng bộ được dữ liệu đặt hàng lên đám mây.')
+      );
+      return false;
     },
     [currentUser?.code, currentUser?.name, showToast]
   );
@@ -1804,7 +1823,26 @@ export default function App() {
     await persistOrders(nextOrders, { syncCloud: true, successMessage: message });
   };
 
+  const flushPendingTrackingEdits = useCallback(async () => {
+    if (!isTrackingEditModeRef.current && !hasUnsavedTrackingChangesRef.current) return;
+    setIsTrackingEditMode(false);
+    if (!hasUnsavedTrackingChangesRef.current) return;
+    hasUnsavedTrackingChangesRef.current = false;
+    saveCachedOrders(ordersRef.current);
+    const res = await saveOrdersToCloud(ordersRef.current, {
+      code: currentUser?.code,
+      name: currentUser?.name,
+    });
+    if (!res.synced) {
+      showToast(
+        'error',
+        res.errorMessage || 'Thay đổi Theo dõi đặt hàng vừa rồi chưa đồng bộ được lên đám mây.'
+      );
+    }
+  }, [currentUser?.code, currentUser?.name, showToast]);
+
   const handleStartEditTracking = () => {
+    hasUnsavedTrackingChangesRef.current = false;
     setIsTrackingEditMode(true);
   };
 
@@ -1820,21 +1858,16 @@ export default function App() {
       });
 
       if (res.synced) {
+        hasUnsavedTrackingChangesRef.current = false;
         setIsTrackingEditMode(false);
         showToast(
           'success',
           'Đã lưu thay đổi theo dõi đặt hàng lên đám mây và khóa chỉnh sửa.'
         );
-      } else if (res.reason === 'permission-denied') {
+      } else {
         showToast(
           'error',
-          res.errorMessage || 'Chưa có quyền lưu thay đổi lên đám mây.'
-        );
-      } else {
-        setIsTrackingEditMode(false);
-        showToast(
-          'success',
-          'Đã lưu thay đổi theo dõi đặt hàng trên thiết bị và khóa chỉnh sửa.'
+          res.errorMessage || 'Chưa lưu được thay đổi theo dõi đặt hàng lên đám mây. Vui lòng thử lại.'
         );
       }
     } finally {
@@ -1851,8 +1884,11 @@ export default function App() {
     const nextOrders = ordersRef.current.map((o) =>
       o.id === originalOrder.id ? updatedOrder : o
     );
-    // Inside Tracking tab edit mode, save locally immediately and flush to cloud when clicking "Lưu"
+    // Inside Tracking tab edit mode, save locally immediately and flush to cloud when clicking "Lưu" (or navigating away)
     const shouldSyncImmediately = activeTab !== 'tracking';
+    if (!shouldSyncImmediately) {
+      hasUnsavedTrackingChangesRef.current = true;
+    }
     void persistOrders(nextOrders, {
       syncCloud: shouldSyncImmediately,
       successMessage: successMsg,
@@ -1931,6 +1967,9 @@ export default function App() {
     setDeleteTarget(null);
     const nextOrders = ordersRef.current.filter((o) => o.id !== order.id);
     const shouldSyncImmediately = activeTab !== 'tracking';
+    if (!shouldSyncImmediately) {
+      hasUnsavedTrackingChangesRef.current = true;
+    }
     await persistOrders(nextOrders, {
       syncCloud: shouldSyncImmediately,
       successMessage:
@@ -2012,6 +2051,7 @@ export default function App() {
           onSelectModule={(mod) => {
             setActiveModule(mod);
             if (mod === 'orders') {
+              hasUnsavedTrackingChangesRef.current = false;
               setIsTrackingEditMode(false);
             } else if (mod === 'summary') {
               loadSummaryReport({ background: true });
@@ -2238,7 +2278,12 @@ export default function App() {
           <div className="min-w-0 flex items-center gap-2 sm:gap-3.5">
             <button
               type="button"
-              onClick={() => setActiveModule('home')}
+              onClick={() => {
+                if (activeModule === 'orders') {
+                  void flushPendingTrackingEdits();
+                }
+                setActiveModule('home');
+              }}
               aria-label="Quay lại trang bắt đầu"
               title="Về trang bắt đầu"
               className="min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
@@ -2323,7 +2368,10 @@ export default function App() {
               >
                 <button
                   type="button"
-                  onClick={() => setActiveTab('entry')}
+                  onClick={() => {
+                    void flushPendingTrackingEdits();
+                    setActiveTab('entry');
+                  }}
                   className={`min-h-[48px] inline-flex items-center gap-2.5 rounded-xl px-6 py-2.5 text-[15px] lg:text-[16px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'entry'
                       ? 'bg-[#243b70] text-white shadow-md'
@@ -2805,6 +2853,9 @@ export default function App() {
             <>
               {permissions.canImportSummaryReport && (
                 <SheetImportBar
+                  reportData={liveReportData}
+                  orders={orders}
+                  activeMonthId={summaryMonthId}
                   onSuccess={(msg) => showToast('success', msg)}
                   onError={(msg) => showToast('error', msg)}
                   onParsedTotalData={handleParsedTotalData}
@@ -2895,6 +2946,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                void flushPendingTrackingEdits();
                 setActiveTab('entry');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
@@ -2942,6 +2994,9 @@ export default function App() {
       <button
         type="button"
         onClick={() => {
+          if (activeModule === 'orders') {
+            void flushPendingTrackingEdits();
+          }
           setActiveModule('home');
           window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
         }}

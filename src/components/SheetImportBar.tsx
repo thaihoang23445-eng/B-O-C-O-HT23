@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Calculator,
   Check,
   Copy,
   FileSpreadsheet,
@@ -17,8 +18,22 @@ import {
   type ParsedSpreadsheetResult,
   type SheetImportKind,
 } from '../services/sheetImportApi';
+import {
+  computeSummaryReportFromSalesRows,
+  computeTradeInDeductionsFromRows,
+  formatMonthLabelVN,
+  loadCachedSummaryReportForMonth,
+  type HT23ReportData,
+  type SalesFileComputeResult,
+  type TradeInFileComputeResult,
+} from '../services/reportApi';
+import { formatVND } from '../services/sheetsApi';
+import type { OrderRecord } from '../types/order';
 
 interface SheetImportBarProps {
+  reportData?: HT23ReportData;
+  orders?: OrderRecord[];
+  activeMonthId?: string;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
   onParsedTotalData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
@@ -32,7 +47,20 @@ interface PendingImportState {
   parsed: ParsedSpreadsheetResult;
 }
 
+type PreviewComputeResult =
+  | { kind: 'du_lieu'; ok: true; data: SalesFileComputeResult }
+  | { kind: 'mua_doi'; ok: true; data: TradeInFileComputeResult }
+  | { kind: 'error'; ok: false; message: string };
+
+const PREFERRED_SHEET_NAMES: Record<SheetImportKind, string[]> = {
+  du_lieu: ['Tổng hợp', 'Tong hop', 'Dữ liệu tổng', 'Du lieu tong', 'Dữ liệu', 'Du lieu', 'Data'],
+  mua_doi: ['Mua đổi', 'Mua doi', 'Mua-doi'],
+};
+
 export const SheetImportBar: React.FC<SheetImportBarProps> = ({
+  reportData,
+  orders = [],
+  activeMonthId,
   onSuccess,
   onError,
   onParsedTotalData,
@@ -48,6 +76,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
   const [progressPct, setProgressPct] = useState(0);
   const [progressText, setProgressText] = useState('');
   const [scriptNeededError, setScriptNeededError] = useState<string | null>(null);
+  const [calcErrorBanner, setCalcErrorBanner] = useState<string | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   const handleFileChosen = async (
@@ -61,11 +90,14 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
 
     setParsingKind(kind);
     setScriptNeededError(null);
+    setCalcErrorBanner(null);
     setProgressPct(0);
     setProgressText('');
 
     try {
-      const parsed = await parseSpreadsheetFile(file);
+      const parsed = await parseSpreadsheetFile(file, {
+        preferredSheetNames: PREFERRED_SHEET_NAMES[kind],
+      });
       setPendingImport({
         kind,
         fileName: file.name,
@@ -82,12 +114,80 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
     }
   };
 
+  // Compute live preview of the Excel formula BEFORE user confirms upload
+  const previewCalculation = useMemo<PreviewComputeResult | null>(() => {
+    if (!pendingImport || !reportData) return null;
+    try {
+      if (pendingImport.kind === 'du_lieu') {
+        const first = computeSummaryReportFromSalesRows(
+          pendingImport.parsed.rows,
+          reportData,
+          orders,
+          activeMonthId,
+          pendingImport.fileName
+        );
+        if (first.detectedMonthId !== reportData.monthId) {
+          const cachedTarget = loadCachedSummaryReportForMonth(first.detectedMonthId);
+          if (cachedTarget) {
+            return {
+              kind: 'du_lieu',
+              ok: true,
+              data: computeSummaryReportFromSalesRows(
+                pendingImport.parsed.rows,
+                cachedTarget,
+                orders,
+                first.detectedMonthId,
+                pendingImport.fileName
+              ),
+            };
+          }
+        }
+        return { kind: 'du_lieu', ok: true, data: first };
+      } else {
+        const first = computeTradeInDeductionsFromRows(
+          pendingImport.parsed.rows,
+          reportData,
+          orders,
+          activeMonthId,
+          pendingImport.fileName
+        );
+        if (first.detectedMonthId !== reportData.monthId) {
+          const cachedTarget = loadCachedSummaryReportForMonth(first.detectedMonthId);
+          if (cachedTarget) {
+            return {
+              kind: 'mua_doi',
+              ok: true,
+              data: computeTradeInDeductionsFromRows(
+                pendingImport.parsed.rows,
+                cachedTarget,
+                orders,
+                first.detectedMonthId,
+                pendingImport.fileName
+              ),
+            };
+          }
+        }
+        return { kind: 'mua_doi', ok: true, data: first };
+      }
+    } catch (err) {
+      return {
+        kind: 'error',
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Không thể đọc đúng cấu trúc cột trong file vừa chọn.',
+      };
+    }
+  }, [pendingImport, reportData, orders, activeMonthId]);
+
   const handleConfirmUpload = async () => {
     if (!pendingImport || isUploading) return;
     const config = SHEET_IMPORT_CONFIGS[pendingImport.kind];
 
     setIsUploading(true);
     setScriptNeededError(null);
+    setCalcErrorBanner(null);
     setProgressPct(5);
     setProgressText(
       pendingImport.kind === 'du_lieu'
@@ -117,7 +217,9 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             calcErr instanceof Error
               ? calcErr.message
               : 'Không thể tự động tính chỉ số từ file Dữ liệu tổng.';
+          setCalcErrorBanner(calcMsg);
           onError(calcMsg);
+          return;
         }
       } else if (pendingImport.kind === 'mua_doi' && onParsedTradeInData) {
         try {
@@ -135,7 +237,9 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             calcErr instanceof Error
               ? calcErr.message
               : 'Không thể tự động tính khấu trừ từ file Dữ liệu mua đổi.';
+          setCalcErrorBanner(calcMsg);
           onError(calcMsg);
+          return;
         }
       }
 
@@ -215,7 +319,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
               <span className="hidden sm:inline"> (Tự tính Báo cáo tổng hợp &amp; dán Google Sheet)</span>
             </p>
             <p className="hidden sm:block text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
-              File Dữ liệu tổng tự cập nhật các chỉ số báo cáo lên đám mây, đồng thời dán mới vào Google Sheet như trước
+              Tải lên Dữ liệu tổng (trừ 12 mã vàng/đầu tư) &amp; Dữ liệu mua đổi (100%) để đồng bộ số liệu mới
             </p>
           </div>
         </div>
@@ -287,11 +391,12 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                     Xác nhận dán {SHEET_IMPORT_CONFIGS[pendingImport.kind].buttonLabel}
                   </h3>
                   <p className="text-[12px] text-[#64748b] truncate">
-                    Đích: Sheet{' '}
+                    Đọc sheet{' '}
+                    <strong className="text-[#0f172a]">"{pendingImport.parsed.sourceSheetName}"</strong>{' '}
+                    → Đích{' '}
                     <strong className="text-[#243b70]">
                       "{SHEET_IMPORT_CONFIGS[pendingImport.kind].sheetName}"
-                    </strong>{' '}
-                    · Google Sheet BÁO CÁO TỔNG HỢP HT23
+                    </strong>
                   </p>
                 </div>
               </div>
@@ -301,6 +406,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                 onClick={() => {
                   setPendingImport(null);
                   setScriptNeededError(null);
+                  setCalcErrorBanner(null);
                 }}
                 aria-label="Đóng"
                 className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#64748b] hover:bg-[#e2e8f0] hover:text-[#0f172a] disabled:opacity-40 cursor-pointer shrink-0"
@@ -323,10 +429,10 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                 </div>
                 <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">
-                    Sheet đích
+                    Sheet đã chọn {pendingImport.parsed.allSheetNames.length > 1 ? `(1/${pendingImport.parsed.allSheetNames.length})` : ''}
                   </p>
-                  <p className="mt-0.5 text-[13px] font-extrabold text-[#243b70]">
-                    {SHEET_IMPORT_CONFIGS[pendingImport.kind].sheetName}
+                  <p className="mt-0.5 text-[13px] font-extrabold text-[#243b70] truncate" title={pendingImport.parsed.allSheetNames.join(', ')}>
+                    {pendingImport.parsed.sourceSheetName}
                   </p>
                 </div>
                 <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5">
@@ -339,6 +445,92 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                   </p>
                 </div>
               </div>
+
+              {/* Live Formula Calculation Preview */}
+              {previewCalculation && previewCalculation.ok && previewCalculation.kind === 'du_lieu' && (
+                <div className="rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#1e3a8a]">
+                      <Calculator className="w-4 h-4 shrink-0" />
+                      <span>Kết quả dự kiến · {formatMonthLabelVN(previewCalculation.data.detectedMonthId)}</span>
+                    </span>
+                    <span className="text-[11.5px] font-bold text-[#1d4ed8] tabular-nums">
+                      {previewCalculation.data.matchedRows.toLocaleString('vi-VN')} dòng hợp lệ
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
+                    <div className="rounded-lg bg-white/85 border border-[#dbeafe] px-2.5 py-1.5">
+                      <p className="text-[10.5px] text-[#64748b]">Doanh số gộp</p>
+                      <p className="font-bold text-[#0f172a] tabular-nums">
+                        {formatVND(previewCalculation.data.rawTotalBeforeSkuExclusion)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white/85 border border-[#dbeafe] px-2.5 py-1.5">
+                      <p className="text-[10.5px] text-[#64748b]">
+                        Trừ 12 mã ({previewCalculation.data.excludedRows} dòng)
+                      </p>
+                      <p className="font-bold text-[#dc2626] tabular-nums">
+                        −{formatVND(previewCalculation.data.excludedRevenue)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white/85 border border-[#dbeafe] px-2.5 py-1.5">
+                      <p className="text-[10.5px] text-[#64748b]">Mua đổi (100%)</p>
+                      <p className="font-bold text-[#7c3aed] tabular-nums">
+                        −{formatVND(previewCalculation.data.tradeInDeductionAmount)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-[#243b70] px-2.5 py-1.5 text-white">
+                      <p className="text-[10.5px] text-white/80">Thực đạt mới</p>
+                      <p className="font-extrabold tabular-nums">
+                        {formatVND(previewCalculation.data.totalRevenue)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {previewCalculation && previewCalculation.ok && previewCalculation.kind === 'mua_doi' && (
+                <div className="rounded-xl border border-[#ddd6fe] bg-[#f5f3ff] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#5b21b6]">
+                      <Calculator className="w-4 h-4 shrink-0" />
+                      <span>Khấu trừ Mua đổi (100%) · {formatMonthLabelVN(previewCalculation.data.detectedMonthId)}</span>
+                    </span>
+                    <span className="text-[11.5px] font-bold text-[#6d28d9] tabular-nums">
+                      {previewCalculation.data.matchedRows.toLocaleString('vi-VN')} dòng khớp NV
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                    <div className="rounded-lg bg-white/90 border border-[#e9d5ff] px-3 py-1.5">
+                      <p className="text-[10.5px] text-[#64748b]">Tổng tiền Mua đổi (cột K = 100)</p>
+                      <p className="font-extrabold text-[#dc2626] tabular-nums">
+                        −{formatVND(previewCalculation.data.totalDeduction)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-[#5b21b6] px-3 py-1.5 text-white">
+                      <p className="text-[10.5px] text-white/80">Thực đạt sau khấu trừ</p>
+                      <p className="font-extrabold tabular-nums">
+                        {formatVND(previewCalculation.data.netFinalTotal)}
+                      </p>
+                    </div>
+                  </div>
+                  {previewCalculation.data.unmatchedStaffRows > 0 && (
+                    <p className="text-[11.5px] text-[#92400e]">
+                      Lưu ý: có {previewCalculation.data.unmatchedStaffRows} dòng không khớp tên nhân viên (
+                      {previewCalculation.data.unmatchedStaffNames.join(', ') || 'trống'}).
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {(calcErrorBanner || (previewCalculation && !previewCalculation.ok)) && (
+                <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[#be123c]">
+                  <AlertTriangle className="w-4 h-4 text-[#e11d48] shrink-0 mt-0.5" />
+                  <span>
+                    {calcErrorBanner || (previewCalculation && !previewCalculation.ok ? previewCalculation.message : '')}
+                  </span>
+                </div>
+              )}
 
               {/* Warning Banner */}
               <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[#92400e]">
@@ -447,6 +639,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                 onClick={() => {
                   setPendingImport(null);
                   setScriptNeededError(null);
+                  setCalcErrorBanner(null);
                 }}
                 className="min-h-[40px] rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-50 px-4 py-2 text-[13px] font-bold text-[#475569] cursor-pointer"
               >
@@ -461,12 +654,12 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                 {isUploading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang dán dữ liệu...</span>
+                    <span>Đang lưu dữ liệu...</span>
                   </>
                 ) : (
                   <>
                     <Upload className="w-4 h-4" />
-                    <span>Xóa dữ liệu cũ & Dán vào Sheet</span>
+                    <span>Cập nhật báo cáo &amp; Dán Sheet</span>
                   </>
                 )}
               </button>

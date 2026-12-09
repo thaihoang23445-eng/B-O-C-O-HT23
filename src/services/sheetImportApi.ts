@@ -32,6 +32,18 @@ export interface ParsedSpreadsheetResult {
   rowCount: number;
   colCount: number;
   sourceSheetName: string;
+  allSheetNames: string[];
+}
+
+function normalizeSheetLabel(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 function pad2(n: number): string {
@@ -58,11 +70,18 @@ function formatExcelSerialDate(
   return `${dateStr} ${pad2(parsed.H)}:${pad2(parsed.M)}:${pad2(parsed.S)}`;
 }
 
+export interface ParseSpreadsheetOptions {
+  preferredSheetNames?: string[];
+}
+
 /**
  * Parses an attached Excel (.xlsx, .xls, .ods) or CSV file into a clean rectangular 2D array
  * preserving exact numbers, Vietnamese strings, and native Google-Sheets-compatible dates/times.
  */
-export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadsheetResult> {
+export async function parseSpreadsheetFile(
+  file: File,
+  options?: ParseSpreadsheetOptions
+): Promise<ParsedSpreadsheetResult> {
   const xlsxMod = await import('xlsx');
   const XLSX =
     ((xlsxMod as unknown as { default?: typeof xlsxMod }).default ?? xlsxMod) as typeof xlsxMod;
@@ -81,17 +100,40 @@ export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadshee
     throw new Error('File không có trang tính (sheet) nào.');
   }
 
-  // Pick the first non-empty worksheet
-  let chosenName = workbook.SheetNames[0];
-  let worksheet = workbook.Sheets[chosenName];
-  for (const name of workbook.SheetNames) {
+  const nonEmptySheetNames = workbook.SheetNames.filter((name) => {
     const ws = workbook.Sheets[name];
-    if (ws && ws['!ref']) {
-      chosenName = name;
-      worksheet = ws;
-      break;
+    return Boolean(ws && ws['!ref']);
+  });
+
+  if (nonEmptySheetNames.length === 0) {
+    throw new Error('File đính kèm không có dữ liệu.');
+  }
+
+  let chosenName = nonEmptySheetNames[0];
+  const preferred = (options?.preferredSheetNames || [])
+    .map(normalizeSheetLabel)
+    .filter(Boolean);
+
+  if (preferred.length > 0 && nonEmptySheetNames.length > 1) {
+    let matchedName: string | undefined;
+    for (const pref of preferred) {
+      matchedName = nonEmptySheetNames.find((name) => normalizeSheetLabel(name) === pref);
+      if (matchedName) break;
+    }
+    if (!matchedName) {
+      for (const pref of preferred) {
+        matchedName = nonEmptySheetNames.find((name) =>
+          normalizeSheetLabel(name).includes(pref)
+        );
+        if (matchedName) break;
+      }
+    }
+    if (matchedName) {
+      chosenName = matchedName;
     }
   }
+
+  const worksheet = workbook.Sheets[chosenName];
 
   if (!worksheet || !worksheet['!ref']) {
     throw new Error('File đính kèm không có dữ liệu.');
@@ -182,6 +224,7 @@ export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadshee
     rowCount: rows.length,
     colCount,
     sourceSheetName: chosenName,
+    allSheetNames: nonEmptySheetNames,
   };
 }
 

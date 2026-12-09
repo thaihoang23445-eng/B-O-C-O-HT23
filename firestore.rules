@@ -439,6 +439,303 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidInventoryState(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'datasetMode',
+          'title',
+          'fileName',
+          'reportDate',
+          'warehouseCode',
+          'warehouseName',
+          'importedAt',
+          'datasetChunkCount',
+          'datasetTotalCount',
+          'checksChunkCount',
+          'checksTotalCount',
+          'extrasChunkCount',
+          'extrasTotalCount',
+          'datasetRevision',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'datasetMode',
+          'title',
+          'fileName',
+          'reportDate',
+          'warehouseCode',
+          'warehouseName',
+          'importedAt',
+          'datasetChunkCount',
+          'datasetTotalCount',
+          'checksChunkCount',
+          'checksTotalCount',
+          'extrasChunkCount',
+          'extrasTotalCount',
+          'datasetRevision',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.datasetMode in ['default', 'custom'] &&
+        data.title is string && data.title.size() <= 160 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.reportDate is string && data.reportDate.size() <= 80 &&
+        data.warehouseCode is string && data.warehouseCode.size() <= 32 &&
+        data.warehouseName is string && data.warehouseName.size() <= 80 &&
+        data.importedAt is string && data.importedAt.size() <= 40 &&
+        data.datasetChunkCount is int && data.datasetChunkCount >= 0 && data.datasetChunkCount <= 40 &&
+        data.datasetTotalCount is int && data.datasetTotalCount >= 0 && data.datasetTotalCount <= 10000 &&
+        data.checksChunkCount is int && data.checksChunkCount >= 0 && data.checksChunkCount <= 40 &&
+        data.checksTotalCount is int && data.checksTotalCount >= 0 && data.checksTotalCount <= 10000 &&
+        data.extrasChunkCount is int && data.extrasChunkCount >= 0 && data.extrasChunkCount <= 40 &&
+        data.extrasTotalCount is int && data.extrasTotalCount >= 0 && data.extrasTotalCount <= 10000 &&
+        data.datasetRevision is int && data.datasetRevision >= 1 &&
+        data.revision is int && data.revision >= 1 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidInventoryCheckItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'barcode',
+          'checked',
+          'slKiem',
+          'nguoiKiem',
+          'thoiGianKiem',
+          'ghiChuKiem',
+          'updatedAt'
+        ]) &&
+        item.keys().hasOnly([
+          'barcode',
+          'checked',
+          'slKiem',
+          'nguoiKiem',
+          'thoiGianKiem',
+          'ghiChuKiem',
+          'updatedAt'
+        ]) &&
+        item.barcode is string && item.barcode.size() >= 1 && item.barcode.size() <= 80 &&
+        item.checked is bool &&
+        item.slKiem is int && item.slKiem >= 0 && item.slKiem <= 100000 &&
+        item.nguoiKiem is string && item.nguoiKiem.size() <= 100 &&
+        item.thoiGianKiem is string && item.thoiGianKiem.size() <= 40 &&
+        item.ghiChuKiem is string && item.ghiChuKiem.size() <= 500 &&
+        item.updatedAt is number && item.updatedAt >= 0;
+    }
+
+    function isValidInventoryChecksChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidStoreId(data.storeId) &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 39 &&
+        data.chunkId == data.storeId + '_' + string(data.chunkIndex) &&
+        data.items is list &&
+        data.items.size() <= 250 &&
+        (data.items.size() == 0 || isValidInventoryCheckItem(data.items[0])) &&
+        isValidChunkActorUid(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidInventoryExtraItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'stt',
+          'barcode',
+          'tenHang',
+          'slKiem',
+          'nguoiKiem',
+          'thoiGianKiem',
+          'ghiChuKiem'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'stt',
+          'barcode',
+          'tenHang',
+          'slKiem',
+          'nguoiKiem',
+          'thoiGianKiem',
+          'ghiChuKiem'
+        ]) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 128 &&
+        item.stt is int && item.stt >= 0 && item.stt <= 100000 &&
+        item.barcode is string && item.barcode.size() >= 1 && item.barcode.size() <= 80 &&
+        item.tenHang is string && item.tenHang.size() <= 200 &&
+        item.slKiem is int && item.slKiem >= 0 && item.slKiem <= 100000 &&
+        item.nguoiKiem is string && item.nguoiKiem.size() <= 100 &&
+        item.thoiGianKiem is string && item.thoiGianKiem.size() <= 40 &&
+        item.ghiChuKiem is string && item.ghiChuKiem.size() <= 500;
+    }
+
+    function isValidInventoryExtrasChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidStoreId(data.storeId) &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 39 &&
+        data.chunkId == data.storeId + '_' + string(data.chunkIndex) &&
+        data.items is list &&
+        data.items.size() <= 250 &&
+        (data.items.size() == 0 || isValidInventoryExtraItem(data.items[0])) &&
+        isValidChunkActorUid(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidInventoryDatasetItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'stt',
+          'barcode',
+          'maHang',
+          'tenHang',
+          'thongTinSp',
+          'ho',
+          'nhomGia',
+          'loai',
+          'size',
+          'mau',
+          'soLuong',
+          'ttl',
+          'tlDa',
+          'tlv',
+          'giaBan',
+          'giaCong',
+          'ghiChu2Nl'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'stt',
+          'barcode',
+          'maHang',
+          'tenHang',
+          'thongTinSp',
+          'ho',
+          'nhomGia',
+          'loai',
+          'size',
+          'mau',
+          'soLuong',
+          'ttl',
+          'tlDa',
+          'tlv',
+          'giaBan',
+          'giaCong',
+          'ghiChu2Nl'
+        ]) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 128 &&
+        item.stt is int && item.stt >= 0 && item.stt <= 100000 &&
+        item.barcode is string && item.barcode.size() <= 80 &&
+        item.maHang is string && item.maHang.size() <= 120 &&
+        item.tenHang is string && item.tenHang.size() <= 200 &&
+        item.thongTinSp is string && item.thongTinSp.size() <= 300 &&
+        item.ho is string && item.ho.size() <= 80 &&
+        item.nhomGia is string && item.nhomGia.size() <= 80 &&
+        item.loai is string && item.loai.size() <= 80 &&
+        item.size is string && item.size.size() <= 40 &&
+        item.mau is string && item.mau.size() <= 60 &&
+        item.soLuong is int && item.soLuong >= 0 && item.soLuong <= 100000 &&
+        item.ttl is number && item.ttl >= 0 && item.ttl <= 1000000 &&
+        item.tlDa is number && item.tlDa >= 0 && item.tlDa <= 1000000 &&
+        item.tlv is number && item.tlv >= 0 && item.tlv <= 1000000 &&
+        item.giaBan is number && item.giaBan >= 0 && item.giaBan <= 100000000000 &&
+        item.giaCong is number && item.giaCong >= 0 && item.giaCong <= 100000000000 &&
+        item.ghiChu2Nl is string && item.ghiChu2Nl.size() <= 300;
+    }
+
+    function isValidInventoryDatasetChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidStoreId(data.storeId) &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 39 &&
+        data.chunkId == data.storeId + '_' + string(data.chunkIndex) &&
+        data.items is list &&
+        data.items.size() <= 250 &&
+        (data.items.size() == 0 || isValidInventoryDatasetItem(data.items[0])) &&
+        isValidChunkActorUid(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -568,6 +865,87 @@ service cloud.firestore {
           (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']))
         );
       allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+    }
+
+    match /store_inventory_state/{storeId} {
+      // Non-PII inventory verification state: both Admin and Staff (without Google login) sync scans, resets & Excel imports; deletes remain Admin-only
+      allow get: if isValidStoreId(storeId);
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidInventoryState(incoming(), storeId) && incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidInventoryState(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'datasetMode',
+          'title',
+          'fileName',
+          'reportDate',
+          'warehouseCode',
+          'warehouseName',
+          'importedAt',
+          'datasetChunkCount',
+          'datasetTotalCount',
+          'checksChunkCount',
+          'checksTotalCount',
+          'extrasChunkCount',
+          'extrasTotalCount',
+          'datasetRevision',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_inventory_checks/{chunkId} {
+      // Non-PII scanned barcode check overrides for store ht23
+      allow get: if isValidChunkId(chunkId);
+      allow create: if isValidChunkId(chunkId) && isValidInventoryChecksChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_inventory_state/$(incoming().storeId));
+      allow update: if isValidChunkId(chunkId) && isValidInventoryChecksChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+    }
+
+    match /store_inventory_extras/{chunkId} {
+      // Non-PII extra scanned items outside Excel catalog for store ht23
+      allow get: if isValidChunkId(chunkId);
+      allow create: if isValidChunkId(chunkId) && isValidInventoryExtrasChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_inventory_state/$(incoming().storeId));
+      allow update: if isValidChunkId(chunkId) && isValidInventoryExtrasChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+    }
+
+    match /store_inventory_dataset/{chunkId} {
+      // Non-PII custom Excel inventory catalog items for store ht23
+      allow get: if isValidChunkId(chunkId);
+      allow create: if isValidChunkId(chunkId) && isValidInventoryDatasetChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_inventory_state/$(incoming().storeId));
+      allow update: if isValidChunkId(chunkId) && isValidInventoryDatasetChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
     }
   }
 }

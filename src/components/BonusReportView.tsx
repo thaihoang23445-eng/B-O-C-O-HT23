@@ -251,12 +251,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.voucherSn, rowValues);
       if (res.synced) onRefreshBonus();
       setIsSubmittingInline(false);
-      onNotify?.(
-        'success',
-        res.synced
-          ? 'Đã lưu phiếu Voucher Sinh Nhật lên Google Sheets.'
-          : 'Đã lưu tạm phiếu Voucher Sinh Nhật.'
-      );
+      if (res.synced) {
+        onNotify?.('success', 'Đã lưu phiếu Voucher Sinh Nhật lên Google Sheets.');
+      } else {
+        onNotify?.(
+          'error',
+          'Đã lưu tạm phiếu Voucher Sinh Nhật trên thiết bị, nhưng chưa đồng bộ được lên Google Sheets. Vui lòng thử lại.'
+        );
+      }
     }
 
     setEditingVoucherId(null);
@@ -378,12 +380,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.thuCuMoi, rowValues);
       if (res.synced) onRefreshBonus();
       setIsSubmittingInline(false);
-      onNotify?.(
-        'success',
-        res.synced
-          ? 'Đã lưu phiếu Thu cũ đổi mới lên Google Sheets.'
-          : 'Đã lưu tạm phiếu Thu cũ đổi mới.'
-      );
+      if (res.synced) {
+        onNotify?.('success', 'Đã lưu phiếu Thu cũ đổi mới lên Google Sheets.');
+      } else {
+        onNotify?.(
+          'error',
+          'Đã lưu tạm phiếu Thu cũ đổi mới trên thiết bị, nhưng chưa đồng bộ được lên Google Sheets. Vui lòng thử lại.'
+        );
+      }
     }
 
     setEditingThuCuId(null);
