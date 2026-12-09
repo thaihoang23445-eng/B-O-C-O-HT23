@@ -47,6 +47,7 @@ import {
   buildFreshMonthlyReport,
   buildInitialFallbackReport,
   computeSummaryReportFromSalesRows,
+  computeTradeInDeductionsFromRows,
   fetchDriveKpiCounts,
   fetchSummaryMonthsIndexFromCloud,
   fetchSummaryReportMonthFromCloud,
@@ -770,16 +771,69 @@ export default function App() {
         )
       );
 
-      if (firebaseUser) {
-        await saveSummaryReportMonthToCloud(targetMonthId, finalReport, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
+      const cloudRes = await saveSummaryReportMonthToCloud(targetMonthId, finalReport, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+
+      const excludedNote =
+        finalResult.excludedRows > 0
+          ? `, đã loại trừ ${finalResult.excludedRows} dòng vàng/đầu tư`
+          : '';
+      const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : '';
+
+      return `Đã tự tính Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} từ "${fileName}" (${finalResult.matchedRows} dòng, ${finalResult.billCount} bill${excludedNote})${syncNote}.`;
+    },
+    [currentUser?.code, currentUser?.name]
+  );
+
+  const handleParsedTradeInData = useCallback(
+    async (rows: CellPrimitive[][], fileName: string): Promise<string> => {
+      const initialResult = computeTradeInDeductionsFromRows(
+        rows,
+        reportDataRef.current,
+        ordersRef.current,
+        summaryMonthIdRef.current
+      );
+      const targetMonthId = initialResult.detectedMonthId;
+
+      let finalResult = initialResult;
+      if (targetMonthId !== summaryMonthIdRef.current) {
+        const cachedTargetMonth = loadCachedSummaryReportForMonth(targetMonthId);
+        if (cachedTargetMonth) {
+          finalResult = computeTradeInDeductionsFromRows(
+            rows,
+            cachedTargetMonth,
+            ordersRef.current,
+            targetMonthId
+          );
+        }
       }
 
-      return `Đã tự tính Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} từ "${fileName}" (${finalResult.matchedRows} dòng, ${finalResult.billCount} bill).`;
+      const finalReport =
+        targetMonthId === getCurrentMonthIdVN()
+          ? applyDriveKpiCountsToReport(finalResult.report, loadCachedDriveKpiCounts())
+          : finalResult.report;
+
+      summaryMonthIdRef.current = targetMonthId;
+      setSummaryMonthId(targetMonthId);
+      setReportData(finalReport);
+      saveCachedSummaryReportForMonth(targetMonthId, finalReport);
+      setAvailableSummaryMonths((prev) =>
+        Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
+          b.localeCompare(a)
+        )
+      );
+
+      const cloudRes = await saveSummaryReportMonthToCloud(targetMonthId, finalReport, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+
+      const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : '';
+      return `Đã khấu trừ Mua đổi (100%) ${formatMonthLabelVN(targetMonthId)} từ "${fileName}" (${finalResult.matchedRows} dòng, tổng trừ ${formatVND(finalResult.totalDeduction)})${syncNote}.`;
     },
-    [firebaseUser, currentUser?.code, currentUser?.name]
+    [currentUser?.code, currentUser?.name]
   );
 
   const handleExportPdfForMonth = useCallback(
@@ -1438,42 +1492,44 @@ export default function App() {
     if (isSavingSchedule || isScheduleLocked) return;
     saveWorkScheduleStore(scheduleStore, scheduleYear, scheduleMonth);
 
-    if (!permissions.isAdmin || !firebaseUser) {
-      updateScheduleLocked(true);
-      showToast(
-        'success',
-        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị và khóa chỉnh sửa.`
-      );
-      return;
-    }
+    const canLockOnCloud = permissions.isAdmin && Boolean(firebaseUser);
 
     setIsSavingSchedule(true);
     const result = await saveWorkScheduleToCloud({
       store: scheduleStore,
       year: scheduleYear,
       month: scheduleMonth,
-      isLocked: true,
+      isLocked: canLockOnCloud,
       updatedByCode: currentUser?.code,
       updatedByName: currentUser?.name,
     });
     setIsSavingSchedule(false);
 
     if (result.synced) {
-      updateScheduleLocked(true);
-      showToast(
-        'success',
-        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} lên đám mây và khóa chỉnh sửa.`
-      );
+      if (canLockOnCloud) {
+        updateScheduleLocked(true);
+        showToast(
+          'success',
+          `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} lên đám mây và khóa chỉnh sửa.`
+        );
+      } else {
+        showToast(
+          'success',
+          `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} lên đám mây.`
+        );
+      }
     } else if (result.reason === 'permission-denied') {
       showToast(
         'error',
-        result.errorMessage || 'Tài khoản Google này chưa có quyền cập nhật lịch đã khóa.'
+        result.errorMessage || 'Tài khoản này chưa có quyền cập nhật lịch đã khóa.'
       );
     } else {
-      updateScheduleLocked(true);
+      if (canLockOnCloud) {
+        updateScheduleLocked(true);
+      }
       showToast(
         'success',
-        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị và khóa chỉnh sửa.`
+        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị.`
       );
     }
   }, [
@@ -1679,13 +1735,6 @@ export default function App() {
         return true;
       }
 
-      if (!permissions.isAdmin || !firebaseUser) {
-        if (options?.successMessage) {
-          showToast('success', `${options.successMessage} (Đã lưu trên thiết bị)`);
-        }
-        return true;
-      }
-
       setIsSyncingOrders(true);
       const res = await saveOrdersToCloud(sorted, {
         code: currentUser?.code,
@@ -1703,7 +1752,7 @@ export default function App() {
       if (res.reason === 'permission-denied') {
         showToast(
           'error',
-          res.errorMessage || 'Tài khoản Google chưa có quyền đồng bộ đám mây.'
+          res.errorMessage || 'Chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.'
         );
         return false;
       }
@@ -1713,7 +1762,7 @@ export default function App() {
       }
       return true;
     },
-    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleSaveOrder = async (values: OrderFormValues): Promise<boolean> => {
@@ -1763,14 +1812,6 @@ export default function App() {
     setIsSavingTracking(true);
     try {
       saveCachedOrders(ordersRef.current);
-      if (!firebaseUser) {
-        setIsTrackingEditMode(false);
-        showToast(
-          'success',
-          'Đã lưu thay đổi theo dõi đặt hàng trên thiết bị và khóa chỉnh sửa.'
-        );
-        return;
-      }
 
       const res = await saveOrdersToCloud(ordersRef.current, {
         code: currentUser?.code,
@@ -1786,7 +1827,7 @@ export default function App() {
       } else if (res.reason === 'permission-denied') {
         showToast(
           'error',
-          res.errorMessage || 'Tài khoản Google này chưa có quyền lưu lên đám mây.'
+          res.errorMessage || 'Chưa có quyền lưu thay đổi lên đám mây.'
         );
       } else {
         setIsTrackingEditMode(false);
@@ -2766,6 +2807,7 @@ export default function App() {
                   onSuccess={(msg) => showToast('success', msg)}
                   onError={(msg) => showToast('error', msg)}
                   onParsedTotalData={handleParsedTotalData}
+                  onParsedTradeInData={handleParsedTradeInData}
                   onAfterImport={async () => {
                     await loadBonusData({ background: true });
                   }}

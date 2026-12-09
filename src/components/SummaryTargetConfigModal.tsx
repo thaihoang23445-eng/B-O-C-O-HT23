@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Check, Plus, RotateCcw, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { formatVND } from '../services/sheetsApi';
 import {
+  buildDefaultWeeklyTargets,
   formatMonthLabelVN,
   getDaysInMonth,
   type HT23ReportData,
@@ -115,22 +116,18 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
   };
 
   const handleResetStandardWeeks = () => {
-    const baseQuarter = Math.round(storeTargetNum / 4);
-    const ranges: Array<[number, number]> = [
-      [1, Math.min(7, daysInMonth)],
-      [Math.min(8, daysInMonth), Math.min(14, daysInMonth)],
-      [Math.min(15, daysInMonth), Math.min(21, daysInMonth)],
-      [Math.min(22, daysInMonth), daysInMonth],
-    ];
+    const standardWeeks = buildDefaultWeeklyTargets(
+      reportData.year,
+      reportData.month,
+      storeTargetNum
+    );
     setWeekDrafts(
-      ranges.map(([s, e], idx) => ({
+      standardWeeks.map((wk, idx) => ({
         id: idx + 1,
-        label: `TUẦN ${idx + 1}`,
-        startDay: s,
-        endDay: e,
-        targetText: formatNumberInput(
-          idx === 3 ? Math.max(0, storeTargetNum - baseQuarter * 3) : baseQuarter
-        ),
+        label: wk.label,
+        startDay: wk.startDay,
+        endDay: wk.endDay,
+        targetText: formatNumberInput(wk.target),
       }))
     );
   };
@@ -376,11 +373,11 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                 <button
                   type="button"
                   onClick={handleResetStandardWeeks}
-                  title="Chia lại 4 tuần mặc định"
+                  title="Chia lại các tuần chuẩn từ Thứ 2 đến Chủ nhật"
                   className="inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2 py-1 text-[11px] font-bold text-[#475569] cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>4 tuần chuẩn</span>
+                  <span>Tuần T2–CN</span>
                 </button>
                 {weekDrafts.length < 6 && (
                   <button

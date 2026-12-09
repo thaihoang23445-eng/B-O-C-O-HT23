@@ -495,15 +495,16 @@ export async function saveOrdersToCloud(
   userInfo?: { code?: string; name?: string }
 ): Promise<SaveOrdersCloudResult> {
   const user = auth.currentUser;
-  if (!user) {
-    return { synced: false, reason: 'not-signed-in' };
-  }
+  const updatedByCode = sanitizeStaffCode(userInfo?.code || user?.email?.split('@')[0]);
+  const actorUid = user ? user.uid : `staff_${updatedByCode}`;
 
   const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
   const metaRef = doc(db, 'store_orders_meta', ORDERS_STORE_ID);
 
   try {
-    await ensureScheduleMembership(user, userInfo);
+    if (user) {
+      await ensureScheduleMembership(user, userInfo);
+    }
 
     const maxItems = ORDERS_CHUNK_SIZE * ORDERS_MAX_CHUNKS;
     const sanitized = sortOrdersNewestFirst(
@@ -533,7 +534,6 @@ export async function saveOrdersToCloud(
     );
 
     const batch = writeBatch(db);
-    const updatedByCode = sanitizeStaffCode(userInfo?.code || user.email?.split('@')[0]);
 
     if (!metaSnap.exists()) {
       batch.set(metaRef, {
@@ -542,7 +542,7 @@ export async function saveOrdersToCloud(
         totalCount: sanitized.length,
         revision: 1,
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -552,7 +552,7 @@ export async function saveOrdersToCloud(
         totalCount: sanitized.length,
         revision: prevRevision + 1,
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
       });
     }
@@ -563,7 +563,7 @@ export async function saveOrdersToCloud(
       if (existingChunkSnaps[i]?.exists()) {
         batch.update(chunkRef, {
           items: chunks[i],
-          updatedByUid: user.uid,
+          updatedByUid: actorUid,
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -572,17 +572,26 @@ export async function saveOrdersToCloud(
           storeId: ORDERS_STORE_ID,
           chunkIndex: i,
           items: chunks[i],
-          updatedByUid: user.uid,
+          updatedByUid: actorUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
     }
 
-    // Delete any stale trailing chunks when total orders shrank
+    // Clear or delete any stale trailing chunks when total orders shrank
     for (let i = chunks.length; i < prevChunkCount; i++) {
       if (existingChunkSnaps[i]?.exists()) {
-        batch.delete(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`));
+        const trailingRef = doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`);
+        if (user) {
+          batch.delete(trailingRef);
+        } else {
+          batch.update(trailingRef, {
+            items: [],
+            updatedByUid: actorUid,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     }
 

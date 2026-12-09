@@ -77,7 +77,9 @@ export interface LiveStaffReport {
   pendingOrdersValue: number;
   todayTarget: number;
   todayActual: number;
-  dailySales: number[]; // aligned with dailySales dates (length = daysInMonth)
+  dailySales: number[]; // net daily sales aligned with dates (grossDailySales - tradeInDeductions; may be negative on heavy trade-in days)
+  grossDailySales?: number[]; // daily sales after excluding gold/bullion SKUs, BEFORE Mua đổi K=100 deductions
+  tradeInDeductions?: number[]; // daily Mua đổi (K=100, Col O) deductions per staff
   dailyTargets: number[]; // aligned with dailySales dates (length = daysInMonth)
   aovCurrent: number;
   aovWeek: number;
@@ -174,10 +176,20 @@ export interface SalesFileComputeResult {
   report: HT23ReportData;
   detectedMonthId: string;
   matchedRows: number;
+  excludedRows: number;
+  excludedRevenue: number;
   totalRevenue: number;
   billCount: number;
   itemCount: number;
   staffCount: number;
+}
+
+export interface TradeInFileComputeResult {
+  report: HT23ReportData;
+  detectedMonthId: string;
+  matchedRows: number;
+  totalDeduction: number;
+  unmatchedStaffRows: number;
 }
 
 // ==================== PRIMITIVE & DATE HELPERS ====================
@@ -312,6 +324,49 @@ function getUtcWeekdayFromIso(iso: string): number {
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
 }
 
+/**
+ * Splits a calendar month into Monday–Sunday (T2–CN) week ranges.
+ * Week 1 runs from day 1 through the first Sunday; subsequent weeks run Monday–Sunday through month end.
+ */
+export function getMondayToSundayWeekRanges(year: number, month: number): Array<[number, number]> {
+  const daysInMonth = getDaysInMonth(year, month);
+  const ranges: Array<[number, number]> = [];
+  let start = 1;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
+    if (dow === 0 || day === daysInMonth) {
+      ranges.push([start, day]);
+      start = day + 1;
+    }
+  }
+  return ranges.slice(0, 6);
+}
+
+/**
+ * Checks if existing weeklyTargets still use the legacy fixed 1-7 / 8-14 / 15-21 / 22-end layout
+ * on a month whose 1st day is NOT a Monday.
+ */
+function isLegacyFixed4WeekLayout(
+  weeks: LiveWeeklyTarget[],
+  year: number,
+  month: number
+): boolean {
+  const daysInMonth = getDaysInMonth(year, month);
+  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  if (firstDow === 1) return false; // 1-7 already happens to be Mon-Sun
+  if (weeks.length !== 4) return false;
+  return (
+    weeks[0]?.startDay === 1 &&
+    weeks[0]?.endDay === Math.min(7, daysInMonth) &&
+    weeks[1]?.startDay === Math.min(8, daysInMonth) &&
+    weeks[1]?.endDay === Math.min(14, daysInMonth) &&
+    weeks[2]?.startDay === Math.min(15, daysInMonth) &&
+    weeks[2]?.endDay === Math.min(21, daysInMonth) &&
+    weeks[3]?.startDay === Math.min(22, daysInMonth) &&
+    weeks[3]?.endDay === daysInMonth
+  );
+}
+
 export function buildDefaultWeeklyTargets(
   year: number,
   month: number,
@@ -319,17 +374,16 @@ export function buildDefaultWeeklyTargets(
   templateWeeks?: LiveWeeklyTarget[]
 ): LiveWeeklyTarget[] {
   const daysInMonth = getDaysInMonth(year, month);
-  const defaultRanges: Array<[number, number]> = [
-    [1, Math.min(7, daysInMonth)],
-    [Math.min(8, daysInMonth), Math.min(14, daysInMonth)],
-    [Math.min(15, daysInMonth), Math.min(21, daysInMonth)],
-    [Math.min(22, daysInMonth), daysInMonth],
-  ];
+  const monSunRanges = getMondayToSundayWeekRanges(year, month);
 
-  if (Array.isArray(templateWeeks) && templateWeeks.length >= 1) {
+  if (
+    Array.isArray(templateWeeks) &&
+    templateWeeks.length >= 1 &&
+    !isLegacyFixed4WeekLayout(templateWeeks, year, month)
+  ) {
     const templateSum = templateWeeks.reduce((s, w) => s + Math.max(0, w.target || 0), 0);
     return templateWeeks.slice(0, 6).map((w, idx) => {
-      const fallbackRange = defaultRanges[Math.min(idx, defaultRanges.length - 1)];
+      const fallbackRange = monSunRanges[Math.min(idx, monSunRanges.length - 1)] || [1, daysInMonth];
       const rawStart = Number.isInteger(w.startDay) && w.startDay >= 1 ? w.startDay : fallbackRange[0];
       const startDay = Math.min(daysInMonth, Math.max(1, rawStart));
       const rawEnd =
@@ -358,9 +412,16 @@ export function buildDefaultWeeklyTargets(
     });
   }
 
-  const baseQuarter = Math.round(storeMonthTarget / 4);
-  return defaultRanges.map(([startDay, endDay], idx) => {
-    const target = idx === 3 ? Math.max(0, storeMonthTarget - baseQuarter * 3) : baseQuarter;
+  // Distribute storeMonthTarget proportionally by number of days in each Monday–Sunday week
+  const totalDays = Math.max(1, daysInMonth);
+  let allocated = 0;
+  return monSunRanges.map(([startDay, endDay], idx) => {
+    const isLast = idx === monSunRanges.length - 1;
+    const weekDays = Math.max(1, endDay - startDay + 1);
+    const target = isLast
+      ? Math.max(0, Math.round(storeMonthTarget - allocated))
+      : Math.max(0, Math.round((storeMonthTarget * weekDays) / totalDays));
+    allocated += target;
     return {
       id: idx + 1,
       label: `TUẦN ${idx + 1}`,
@@ -609,7 +670,7 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
       day,
       isoDate: `${year}-${mm}-${dd}`,
       label: `${dd}-${mm}`,
-      sales: Math.max(0, Math.round(toSafeNumber(prev?.sales))),
+      sales: Math.round(toSafeNumber(prev?.sales)),
       dailyTarget:
         prev?.dailyTarget !== null && prev?.dailyTarget !== undefined
           ? Math.max(0, Math.round(toSafeNumber(prev.dailyTarget)))
@@ -620,8 +681,18 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
   const staff: LiveStaffReport[] = rawStaff.map((s, idx) => {
     const palette = STAFF_PALETTE[idx % STAFF_PALETTE.length];
     const alignedDailySales = Array.from({ length: daysInMonth }, (_, dIdx) =>
-      Math.max(0, Math.round(toSafeNumber(s.dailySales?.[dIdx])))
+      Math.round(toSafeNumber(s.dailySales?.[dIdx]))
     );
+    const alignedGrossDailySales = Array.isArray(s.grossDailySales)
+      ? Array.from({ length: daysInMonth }, (_, dIdx) =>
+          Math.round(toSafeNumber(s.grossDailySales?.[dIdx]))
+        )
+      : undefined;
+    const alignedTradeInDeductions = Array.isArray(s.tradeInDeductions)
+      ? Array.from({ length: daysInMonth }, (_, dIdx) =>
+          Math.max(0, Math.round(toSafeNumber(s.tradeInDeductions?.[dIdx])))
+        )
+      : undefined;
     const alignedDailyTargets = Array.from({ length: daysInMonth }, (_, dIdx) =>
       Math.max(0, Math.round(toSafeNumber(s.dailyTargets?.[dIdx])))
     );
@@ -630,7 +701,7 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
       shortName: (s.shortName || getShortName(s.name || `NV${idx + 1}`)).trim(),
       dotColor: s.dotColor || palette.dotColor,
       barColor: s.barColor || palette.barColor,
-      monthActual: Math.max(0, Math.round(toSafeNumber(s.monthActual))),
+      monthActual: Math.round(toSafeNumber(s.monthActual)),
       monthTarget: Math.max(0, Math.round(toSafeNumber(s.monthTarget))),
       monthPct: toSafeNumber(s.monthPct),
       missingUntilToday: Math.round(toSafeNumber(s.missingUntilToday)),
@@ -640,15 +711,17 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
       projectedWithOrdersRevenue: Math.round(toSafeNumber(s.projectedWithOrdersRevenue)),
       pendingOrdersValue: Math.max(0, Math.round(toSafeNumber(s.pendingOrdersValue))),
       todayTarget: Math.max(0, Math.round(toSafeNumber(s.todayTarget))),
-      todayActual: Math.max(0, Math.round(toSafeNumber(s.todayActual))),
+      todayActual: Math.round(toSafeNumber(s.todayActual)),
       dailySales: alignedDailySales,
+      ...(alignedGrossDailySales ? { grossDailySales: alignedGrossDailySales } : {}),
+      ...(alignedTradeInDeductions ? { tradeInDeductions: alignedTradeInDeductions } : {}),
       dailyTargets: alignedDailyTargets,
       aovCurrent: Math.max(0, Math.round(toSafeNumber(s.aovCurrent))),
       aovWeek: Math.max(0, Math.round(toSafeNumber(s.aovWeek))),
       iptCurrent: Math.max(0, roundDecimal(toSafeNumber(s.iptCurrent), 2)),
       iptWeek: Math.max(0, roundDecimal(toSafeNumber(s.iptWeek), 2)),
       weekDaily: Array.isArray(s.weekDaily) ? s.weekDaily.slice(0, 14) : [],
-      weekTotal: Math.max(0, Math.round(toSafeNumber(s.weekTotal))),
+      weekTotal: Math.round(toSafeNumber(s.weekTotal)),
       groupCountsToDate: s.groupCountsToDate && typeof s.groupCountsToDate === 'object' ? { ...s.groupCountsToDate } : {},
       groupCountsWeek: s.groupCountsWeek && typeof s.groupCountsWeek === 'object' ? { ...s.groupCountsWeek } : {},
     };
@@ -806,17 +879,17 @@ export function recalculateSummaryReport(
     ? `TỔNG KẾT THÁNG ${String(month).padStart(2, '0')}/${year}`
     : `KẾ HOẠCH THÁNG ${String(month).padStart(2, '0')}/${year}`;
 
-  // 1. Sync dailySales & staff.monthActual
+  // 1. Sync dailySales & staff.monthActual (preserve signed daily net so Mua đổi deductions are exact)
   const hasAnyStaffDailySales = report.staff.some((s) =>
-    s.dailySales.some((v) => v > 0)
+    s.dailySales.some((v) => v !== 0)
   );
   const nextDailySales = report.dailySales.map((d, dIdx) => {
     const staffDaySum = hasAnyStaffDailySales
-      ? report.staff.reduce((sum, st) => sum + Math.max(0, st.dailySales[dIdx] || 0), 0)
+      ? report.staff.reduce((sum, st) => sum + (st.dailySales[dIdx] || 0), 0)
       : d.sales;
     return {
       ...d,
-      sales: Math.max(0, Math.round(staffDaySum)),
+      sales: Math.round(staffDaySum),
     };
   });
 
@@ -836,7 +909,7 @@ export function recalculateSummaryReport(
 
   // 3. Determine active elapsed days for projections & pacing
   const latestDayWithSales = nextDailySales.reduce(
-    (maxDay, entry) => (entry.sales > 0 ? Math.max(maxDay, entry.day) : maxDay),
+    (maxDay, entry) => (entry.sales !== 0 ? Math.max(maxDay, entry.day) : maxDay),
     0
   );
 
@@ -860,10 +933,10 @@ export function recalculateSummaryReport(
   // 4. Recalculate per-staff metrics
   const nextStaff: LiveStaffReport[] = report.staff.map((st, sIdx) => {
     const monthTarget = st.monthTarget > 0 ? Math.round(st.monthTarget) : defaultStaffTarget;
-    const sumDaily = st.dailySales.reduce((sum, v) => sum + Math.max(0, v), 0);
+    const sumDaily = st.dailySales.reduce((sum, v) => sum + v, 0);
     const monthActual = hasAnyStaffDailySales
       ? Math.round(sumDaily)
-      : Math.max(0, Math.round(st.monthActual));
+      : Math.round(st.monthActual);
 
     const monthPct = monthTarget > 0 ? (monthActual / monthTarget) * 100 : 0;
 
@@ -871,12 +944,12 @@ export function recalculateSummaryReport(
     const salesBeforeToday = isCurrentMonth
       ? st.dailySales
           .slice(0, Math.max(0, refDay - 1))
-          .reduce((sum, v) => sum + Math.max(0, v), 0)
+          .reduce((sum, v) => sum + v, 0)
       : 0;
 
     const todayActual =
       isCurrentMonth && refDay >= 1 && refDay <= daysInMonth
-        ? Math.max(0, Math.round(st.dailySales[refDay - 1] || 0))
+        ? Math.round(st.dailySales[refDay - 1] || 0)
         : 0;
 
     const remainingTargetForStaff = Math.max(0, monthTarget - salesBeforeToday);
@@ -1038,7 +1111,7 @@ export function recalculateSummaryReport(
     const wDaily: Array<number | null> = weekDaysHeader.map((h) => {
       const dayNum = Number(h.isoDate.slice(8, 10)) || 0;
       const val = dayNum >= 1 ? st.dailySales[dayNum - 1] || 0 : 0;
-      return val > 0 ? val : null;
+      return val !== 0 ? val : null;
     });
     const wTotal = wDaily.reduce<number>((sum, v) => sum + (v || 0), 0);
     return {
@@ -1075,6 +1148,43 @@ export function recalculateSummaryReport(
 
 // ==================== AUTO-COMPUTE FROM ATTACHED "DỮ LIỆU TỔNG" ====================
 
+// ==================== SKU EXCLUSION FORMULA (TỔNG HỢP - 12 MÃ LOẠI TRỪ) ====================
+
+const EXCLUDED_SALES_SKU_PREFIXES = [
+  'VNTT',
+  'THANTAIPHAT',
+  'KIM',
+  'MOC',
+  'THUY',
+  'HOA',
+  'THO',
+] as const;
+
+const EXCLUDED_SALES_SKU_SUBSTRINGS = [
+  'LNKIM',
+  'LNMOC',
+  'LNTHUY',
+  'LNHOA',
+  'LNTHO',
+] as const;
+
+/**
+ * Matches the exact 12 excluded SKU patterns from Google Sheets 'Tổng hợp'!$C:$C:
+ * Prefixes: VNTT*, THANTAIPHAT*, KIM*, MOC*, THUY*, HOA*, THO*
+ * Substrings: *LNKIM*, *LNMOC*, *LNTHUY*, *LNHOA*, *LNTHO*
+ */
+export function isExcludedSalesSku(rawSku: string): boolean {
+  const sku = rawSku.trim().toUpperCase();
+  if (!sku) return false;
+  for (const prefix of EXCLUDED_SALES_SKU_PREFIXES) {
+    if (sku.startsWith(prefix)) return true;
+  }
+  for (const sub of EXCLUDED_SALES_SKU_SUBSTRINGS) {
+    if (sku.includes(sub)) return true;
+  }
+  return false;
+}
+
 interface DetectedColumnMap {
   headerRowIdx: number;
   dateCol: number;
@@ -1097,6 +1207,7 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     if (!Array.isArray(row) || row.length < 3) continue;
 
     let dateCol = -1;
+    let datePriority = 0;
     let billCol = -1;
     let staffCol = -1;
     let skuCol = -1;
@@ -1110,16 +1221,24 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
       const h = stripAccentsLower(toText(cell));
       if (!h) return;
 
-      // Date column
+      // Date column (prefer accounting/invoice/sales date over generic date)
       if (
-        dateCol < 0 &&
         (/\bngay\b/.test(h) || h.includes('date') || h.includes('thoi gian')) &&
         !h.includes('sinh') &&
         !h.includes('hen') &&
         !h.includes('giao') &&
         !h.includes('tra hang')
       ) {
-        dateCol = cIdx;
+        const dPrio =
+          h.includes('chung tu') || h.includes('hoa don') || h.includes('ban') || h.includes('hach toan')
+            ? 3
+            : h === 'ngay' || h === 'date'
+            ? 2
+            : 1;
+        if (dPrio > datePriority) {
+          datePriority = dPrio;
+          dateCol = cIdx;
+        }
       }
 
       // Invoice / Bill number
@@ -1162,9 +1281,18 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
           h.includes('ma sp') ||
           h.includes('ma san pham') ||
           h.includes('ma hh') ||
+          h.includes('ma vat tu') ||
+          h.includes('ma mau') ||
+          h.includes('ma thiet ke') ||
+          h.includes('ma model') ||
+          h.includes('ma ki hieu') ||
+          h.includes('item code') ||
+          h.includes('product code') ||
           h.includes('sku') ||
           h.includes('barcode') ||
-          h.includes('ma vach'))
+          h.includes('ma vach') ||
+          h === 'ma' ||
+          h === 'code')
       ) {
         skuCol = cIdx;
       }
@@ -1204,6 +1332,7 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
       // Revenue (prioritize net revenue / thực thu / thành tiền sau CK)
       const isExcludedMoney =
         h.includes('don gia') ||
+        h.includes('gia ban') ||
         h.includes('gia niem yet') ||
         h.includes('chiet khau') ||
         h.includes('giam gia') ||
@@ -1211,11 +1340,22 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         h.includes('gia von') ||
         h.includes('voucher') ||
         h.includes('thue') ||
-        h.includes('vat');
+        h.includes('vat') ||
+        h.includes('dat coc') ||
+        h.includes('tam ung');
 
       if (!isExcludedMoney) {
         let prio = 0;
-        if (h.includes('thuc thu') || h.includes('thanh tien sau') || h.includes('doanh thu thuan')) {
+        if (
+          h.includes('thuc thu') ||
+          h.includes('thanh tien sau') ||
+          h.includes('sau chiet khau') ||
+          h.includes('sau giam gia') ||
+          h.includes('doanh thu thuan') ||
+          h.includes('tien thanh toan') ||
+          h.includes('tong thanh toan') ||
+          h.includes('phai thu')
+        ) {
           prio = 5;
         } else if (h.includes('doanh thu') || h.includes('doanh so')) {
           prio = 4;
@@ -1253,6 +1393,55 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         qtyCol,
         revenueCol,
       };
+    }
+  }
+
+  // Fallback for exact 'Tổng hợp' column layout (Col C=SKU, E=Staff, G=Revenue, M=Date)
+  if (!bestMap && rows.length >= 2) {
+    let validTongHopRows = 0;
+    const sampleLimit = Math.min(rows.length, 40);
+    for (let r = 1; r < sampleLimit; r++) {
+      const row = rows[r];
+      if (!Array.isArray(row) || row.length < 13) continue;
+      const dIso = parseSheetDate(row[12]);
+      const rev = toSafeNumber(row[6]);
+      if (dIso && /^\d{4}-\d{2}-\d{2}$/.test(dIso) && rev !== 0) {
+        validTongHopRows += 1;
+      }
+    }
+    if (validTongHopRows >= 2) {
+      bestMap = {
+        headerRowIdx: 0,
+        dateCol: 12,
+        billCol: 0,
+        staffCol: 4,
+        skuCol: 2,
+        productNameCol: -1,
+        groupCol: -1,
+        qtyCol: -1,
+        revenueCol: 6,
+      };
+    }
+  }
+
+  // If header matched Date & Revenue but SKU header wasn't recognized, check Col C (index 2) as fallback
+  if (
+    bestMap &&
+    bestMap.skuCol < 0 &&
+    bestMap.dateCol !== 2 &&
+    bestMap.staffCol !== 2 &&
+    bestMap.revenueCol !== 2
+  ) {
+    let skuLikeCount = 0;
+    const endSample = Math.min(rows.length, bestMap.headerRowIdx + 35);
+    for (let r = bestMap.headerRowIdx + 1; r < endSample; r++) {
+      const val = toText(rows[r]?.[2]);
+      if (/^[A-Za-z]{2,}[A-Za-z0-9._-]{2,}$/.test(val)) {
+        skuLikeCount += 1;
+      }
+    }
+    if (skuLikeCount >= 2) {
+      bestMap.skuCol = 2;
     }
   }
 
@@ -1458,11 +1647,15 @@ export function computeSummaryReportFromSalesRows(
 
   const monthRows = parsedRows.filter((pr) => pr.monthId === detectedMonthId);
 
-  // Build mutable staff roster starting with existing staff
+  // Build mutable staff roster starting with existing staff (preserving any existing Mua đổi deductions for this month)
   const staffList: LiveStaffReport[] = baseReport.staff.map((s) => ({
     ...s,
     monthActual: 0,
     dailySales: Array.from({ length: daysInMonth }, () => 0),
+    grossDailySales: Array.from({ length: daysInMonth }, () => 0),
+    tradeInDeductions: Array.from({ length: daysInMonth }, (_, dIdx) =>
+      Math.max(0, Math.round(toSafeNumber(s.tradeInDeductions?.[dIdx])))
+    ),
     aovCurrent: 0,
     aovWeek: 0,
     iptCurrent: 0,
@@ -1496,6 +1689,8 @@ export function computeSummaryReportFromSalesRows(
       todayTarget: 0,
       todayActual: 0,
       dailySales: Array.from({ length: daysInMonth }, () => 0),
+      grossDailySales: Array.from({ length: daysInMonth }, () => 0),
+      tradeInDeductions: Array.from({ length: daysInMonth }, () => 0),
       dailyTargets: Array.from({ length: daysInMonth }, () => 0),
       aovCurrent: 0,
       aovWeek: 0,
@@ -1528,8 +1723,17 @@ export function computeSummaryReportFromSalesRows(
   const storeGroupMonthTotals = new Map<string, number>();
   const allMonthBills = new Set<string>();
   let totalMonthItems = 0;
+  let excludedRows = 0;
+  let excludedRevenue = 0;
 
   for (const r of monthRows) {
+    // Apply exact Google Sheets SKU exclusion formula (VNTT*, THANTAIPHAT*, KIM*, MOC*, THUY*, HOA*, THO*, *LNKIM*..*LNTHO*)
+    if (isExcludedSalesSku(r.sku)) {
+      excludedRows += 1;
+      excludedRevenue += r.revenue;
+      continue;
+    }
+
     const dIdx = Math.min(daysInMonth - 1, Math.max(0, r.day - 1));
     storeDailyRaw[dIdx] += r.revenue;
     allMonthBills.add(r.billId);
@@ -1546,7 +1750,10 @@ export function computeSummaryReportFromSalesRows(
     if (sIdx < 0) continue;
 
     const st = staffList[sIdx];
-    st.dailySales[dIdx] += r.revenue;
+    if (!st.grossDailySales) {
+      st.grossDailySales = Array.from({ length: daysInMonth }, () => 0);
+    }
+    st.grossDailySales[dIdx] += r.revenue;
 
     if (!staffMonthBills.has(sIdx)) staffMonthBills.set(sIdx, new Set());
     staffMonthBills.get(sIdx)!.add(r.billId);
@@ -1569,9 +1776,17 @@ export function computeSummaryReportFromSalesRows(
     }
   }
 
-  // Finalize per-staff AOV, IPT, and clamp dailySales >= 0
+  // Finalize per-staff net dailySales = grossDailySales - tradeInDeductions, plus AOV & IPT
   staffList.forEach((st, sIdx) => {
-    st.dailySales = st.dailySales.map((v) => Math.max(0, Math.round(v)));
+    const grossArr = (st.grossDailySales || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
+      Math.round(v)
+    );
+    const tradeInArr = (st.tradeInDeductions || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
+      Math.max(0, Math.round(v))
+    );
+    st.grossDailySales = grossArr;
+    st.tradeInDeductions = tradeInArr;
+    st.dailySales = grossArr.map((g, dIdx) => Math.round(g - (tradeInArr[dIdx] || 0)));
     st.monthActual = st.dailySales.reduce((s, v) => s + v, 0);
 
     const mBills = staffMonthBills.get(sIdx)?.size || 0;
@@ -1604,10 +1819,11 @@ export function computeSummaryReportFromSalesRows(
       color: GROUP_BAR_PALETTE[idx % GROUP_BAR_PALETTE.length],
     }));
 
-  // Compute Top SKUs & Top Groups across all rows present in the attached file (supports 3-month exports too)
+  // Compute Top SKUs & Top Groups across non-excluded rows present in the attached file
   const skuTotals3M = new Map<string, number>();
   const groupTotals3M = new Map<string, number>();
   for (const r of parsedRows) {
+    if (isExcludedSalesSku(r.sku)) continue;
     if (r.sku && r.qty > 0) {
       skuTotals3M.set(r.sku, (skuTotals3M.get(r.sku) || 0) + r.qty);
     }
@@ -1650,7 +1866,11 @@ export function computeSummaryReportFromSalesRows(
 
   const dailySales = buildEmptyDailySalesForMonth(year, month).map((entry, idx) => ({
     ...entry,
-    sales: Math.max(0, Math.round(storeDailyRaw[idx] || 0)),
+    sales: Math.round(
+      staffList.reduce((sum, st) => sum + (st.dailySales[idx] || 0), 0) ||
+        storeDailyRaw[idx] ||
+        0
+    ),
   }));
 
   const draftReport: HT23ReportData = {
@@ -1674,11 +1894,274 @@ export function computeSummaryReportFromSalesRows(
   return {
     report: finalReport,
     detectedMonthId,
-    matchedRows: monthRows.length,
+    matchedRows: monthRows.length - excludedRows,
+    excludedRows,
+    excludedRevenue: Math.round(excludedRevenue),
     totalRevenue: finalReport.storeActual,
     billCount: allMonthBills.size,
     itemCount: Math.round(totalMonthItems),
     staffCount: finalReport.staff.length,
+  };
+}
+
+// ==================== AUTO-COMPUTE FROM ATTACHED "DỮ LIỆU MUA ĐỔI" ====================
+
+function isTradeInRate100(cell: CellPrimitive | undefined): boolean {
+  if (cell === null || cell === undefined || cell === '') return false;
+  if (typeof cell === 'number') {
+    return Number.isFinite(cell) && Math.abs(cell - 100) < 0.001;
+  }
+  const text = String(cell).trim().replace(/\s+/g, '');
+  if (/^100([.,]0+)?%?$/.test(text)) return true;
+  const num = toSafeNumber(text);
+  return Number.isFinite(num) && Math.abs(num - 100) < 0.001;
+}
+
+interface DetectedTradeInColumns {
+  startRowIdx: number;
+  dateCol: number;
+  rateCol: number;
+  amountCol: number;
+  staffCol: number;
+}
+
+function detectTradeInColumns(rows: CellPrimitive[][]): DetectedTradeInColumns {
+  // Primary: Exact 'Mua đổi' ERP layout anchored at A1:
+  // Col B (1) = Date, Col K (10) = Rate (=100), Col O (14) = Deduction Amount, Col V (21) = Staff
+  const maxCols = rows.reduce((m, r) => (Array.isArray(r) ? Math.max(m, r.length) : m), 0);
+  if (maxCols >= 22) {
+    let validDateCount = 0;
+    const scanMax = Math.min(rows.length, 60);
+    for (let r = 0; r < scanMax; r++) {
+      const iso = parseSheetDate(rows[r]?.[1]);
+      if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+        validDateCount += 1;
+      }
+    }
+    if (validDateCount >= 1) {
+      return {
+        startRowIdx: 0, // rows without valid YYYY-MM-DD in Col B (e.g., rows 1..5 headers) are skipped automatically
+        dateCol: 1,
+        rateCol: 10,
+        amountCol: 14,
+        staffCol: 21,
+      };
+    }
+  }
+
+  // Fallback: header-based detection if sheet has fewer than 22 columns
+  const maxScan = Math.min(rows.length, 15);
+  for (let r = 0; r < maxScan; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row) || row.length < 4) continue;
+    let dateCol = -1;
+    let rateCol = -1;
+    let amountCol = -1;
+    let staffCol = -1;
+
+    row.forEach((cell, cIdx) => {
+      const h = stripAccentsLower(toText(cell));
+      if (!h) return;
+      if (dateCol < 0 && (/\bngay\b/.test(h) || h.includes('date'))) {
+        dateCol = cIdx;
+      }
+      if (rateCol < 0 && (h.includes('ty le') || h.includes('ti le') || h.includes('%') || h.includes('phan tram'))) {
+        rateCol = cIdx;
+      }
+      if (
+        amountCol < 0 &&
+        (h.includes('thanh tien') ||
+          h.includes('gia tri') ||
+          h.includes('tien mua') ||
+          h.includes('tien thu') ||
+          h.includes('tong tien'))
+      ) {
+        amountCol = cIdx;
+      }
+      if (
+        staffCol < 0 &&
+        (h.includes('nhan vien') || h.includes('tu van vien') || h === 'nv' || h === 'tvv')
+      ) {
+        staffCol = cIdx;
+      }
+    });
+
+    if (dateCol >= 0 && rateCol >= 0 && amountCol >= 0 && staffCol >= 0) {
+      return {
+        startRowIdx: r + 1,
+        dateCol,
+        rateCol,
+        amountCol,
+        staffCol,
+      };
+    }
+  }
+
+  // Last resort default to exact B/K/O/V indices
+  return {
+    startRowIdx: 5,
+    dateCol: 1,
+    rateCol: 10,
+    amountCol: 14,
+    staffCol: 21,
+  };
+}
+
+/**
+ * Applies the exact Google Sheets 'Mua đổi' deduction formula:
+ * SUMPRODUCT((TEXT('Mua đổi'!$B$6:$B$3000;"yyyy-mm-dd")=TEXT(E$30;"yyyy-mm-dd"))
+ *   * ('Mua đổi'!$V$6:$V$3000 = $C31) * ('Mua đổi'!$K$6:$K$3000=100) * ('Mua đổi'!$O$6:$O$3000))
+ */
+export function computeTradeInDeductionsFromRows(
+  rows: CellPrimitive[][],
+  currentReport: HT23ReportData,
+  orders: OrderRecord[],
+  preferredMonthId?: string
+): TradeInFileComputeResult {
+  const cols = detectTradeInColumns(rows);
+
+  interface ParsedTradeInRow {
+    isoDate: string;
+    monthId: string;
+    day: number;
+    staffRaw: string;
+    amount: number;
+  }
+
+  const parsedRows: ParsedTradeInRow[] = [];
+  const allDatesMonthCounts = new Map<string, number>();
+
+  for (let r = cols.startRowIdx; r < rows.length; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+
+    const isoDate = parseSheetDate(row[cols.dateCol]);
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) continue;
+
+    const monthId = isoDate.slice(0, 7);
+    if (!isValidMonthId(monthId)) continue;
+    allDatesMonthCounts.set(monthId, (allDatesMonthCounts.get(monthId) || 0) + 1);
+
+    if (!isTradeInRate100(row[cols.rateCol])) continue;
+
+    const amount = toSafeNumber(row[cols.amountCol]);
+    if (amount === 0) continue;
+
+    const day = Number(isoDate.slice(8, 10)) || 1;
+    const staffRaw = toText(row[cols.staffCol]);
+
+    parsedRows.push({
+      isoDate,
+      monthId,
+      day,
+      staffRaw,
+      amount: Math.abs(amount),
+    });
+  }
+
+  if (allDatesMonthCounts.size === 0) {
+    throw new Error(
+      'File Dữ liệu mua đổi không có dòng ngày hợp lệ ở cột B. Vui lòng kiểm tra đúng file Mua đổi.'
+    );
+  }
+
+  let detectedMonthId =
+    preferredMonthId && isValidMonthId(preferredMonthId)
+      ? preferredMonthId
+      : currentReport.monthId;
+
+  if (!allDatesMonthCounts.has(detectedMonthId)) {
+    const sortedMonths = Array.from(allDatesMonthCounts.entries()).sort((a, b) =>
+      b[0].localeCompare(a[0])
+    );
+    detectedMonthId = sortedMonths[0][0];
+  }
+
+  const { year, month } = parseMonthId(detectedMonthId);
+  const daysInMonth = getDaysInMonth(year, month);
+
+  const baseReport =
+    currentReport.monthId === detectedMonthId
+      ? normalizeStaffAndDailySales(currentReport, detectedMonthId)
+      : buildFreshMonthlyReport(detectedMonthId, currentReport, orders);
+
+  const monthRows = parsedRows.filter((pr) => pr.monthId === detectedMonthId);
+
+  // Preserve grossDailySales so re-uploading Mua đổi NEVER double-subtracts!
+  const staffList: LiveStaffReport[] = baseReport.staff.map((st) => {
+    const prevTradeIn = Array.from({ length: daysInMonth }, (_, dIdx) =>
+      Math.max(0, Math.round(toSafeNumber(st.tradeInDeductions?.[dIdx])))
+    );
+    const grossArr = Array.isArray(st.grossDailySales)
+      ? Array.from({ length: daysInMonth }, (_, dIdx) =>
+          Math.round(toSafeNumber(st.grossDailySales?.[dIdx]))
+        )
+      : Array.from({ length: daysInMonth }, (_, dIdx) =>
+          Math.round(toSafeNumber(st.dailySales?.[dIdx]) + prevTradeIn[dIdx])
+        );
+    return {
+      ...st,
+      grossDailySales: grossArr,
+      tradeInDeductions: Array.from({ length: daysInMonth }, () => 0),
+    };
+  });
+
+  let matchedRows = 0;
+  let totalDeduction = 0;
+  let unmatchedStaffRows = 0;
+
+  for (const r of monthRows) {
+    const dIdx = Math.min(daysInMonth - 1, Math.max(0, r.day - 1));
+    const sIdx = findMatchingStaffIndex(staffList, r.staffRaw);
+    if (sIdx < 0) {
+      unmatchedStaffRows += 1;
+      continue;
+    }
+    const st = staffList[sIdx];
+    if (!st.tradeInDeductions) {
+      st.tradeInDeductions = Array.from({ length: daysInMonth }, () => 0);
+    }
+    st.tradeInDeductions[dIdx] += r.amount;
+    matchedRows += 1;
+    totalDeduction += r.amount;
+  }
+
+  staffList.forEach((st) => {
+    const grossArr = (st.grossDailySales || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
+      Math.round(v)
+    );
+    const tradeInArr = (st.tradeInDeductions || Array.from({ length: daysInMonth }, () => 0)).map((v) =>
+      Math.max(0, Math.round(v))
+    );
+    st.grossDailySales = grossArr;
+    st.tradeInDeductions = tradeInArr;
+    st.dailySales = grossArr.map((g, dIdx) => Math.round(g - (tradeInArr[dIdx] || 0)));
+    st.monthActual = st.dailySales.reduce((s, v) => s + v, 0);
+  });
+
+  const dailySales = buildEmptyDailySalesForMonth(year, month).map((entry, idx) => ({
+    ...entry,
+    sales: Math.round(staffList.reduce((sum, st) => sum + (st.dailySales[idx] || 0), 0)),
+  }));
+
+  const draftReport: HT23ReportData = {
+    ...baseReport,
+    monthId: detectedMonthId,
+    year,
+    month,
+    staff: staffList,
+    dailySales,
+    lastSyncedAt: new Date().toISOString(),
+  };
+
+  const finalReport = recalculateSummaryReport(draftReport, orders);
+
+  return {
+    report: finalReport,
+    detectedMonthId,
+    matchedRows,
+    totalDeduction: Math.round(totalDeduction),
+    unmatchedStaffRows,
   };
 }
 
@@ -1755,12 +2238,8 @@ export function buildFreshMonthlyReport(
         }))
       : buildDefaultKpiChecklist(kpiShortNames.length);
 
-  const weeklyTargets = buildDefaultWeeklyTargets(
-    year,
-    month,
-    storeMonthTarget,
-    base?.weeklyTargets
-  );
+  // Always generate fresh Monday–Sunday (T2–CN) weeks for the new calendar month
+  const weeklyTargets = buildDefaultWeeklyTargets(year, month, storeMonthTarget);
 
   const fresh: HT23ReportData = {
     monthId,
@@ -1866,12 +2345,7 @@ export function buildInitialFallbackReport(orders: OrderRecord[] = []): HT23Repo
       sales: d.sales,
       dailyTarget: d.dailyTarget,
     })),
-    weeklyTargets: [
-      { id: 1, label: 'TUẦN 1', startDay: 1, endDay: 7, target: 539100000, projected: 551519200, actual: storeActual, missing: 539100000 - storeActual },
-      { id: 2, label: 'TUẦN 2', startDay: 8, endDay: 14, target: 463900000, projected: 0, actual: 0, missing: 463900000 },
-      { id: 3, label: 'TUẦN 3', startDay: 15, endDay: 21, target: 550400000, projected: 0, actual: 0, missing: 550400000 },
-      { id: 4, label: 'TUẦN 4', startDay: 22, endDay: 31, target: 525600000, projected: 0, actual: 0, missing: 525600000 },
-    ],
+    weeklyTargets: buildDefaultWeeklyTargets(year, month, 1979000000),
     productGroupColumns: [...PRODUCT_GROUP_COLUMNS],
     productGroupsCurrent: TOP_PRODUCT_GROUPS_CURRENT,
     topSkus3M: TOP_SKU_3M,
@@ -2083,7 +2557,7 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       shortName: s.shortName.slice(0, 40),
       dotColor: (s.dotColor || '#243b70').slice(0, 24),
       barColor: (s.barColor || '#243b70').slice(0, 24),
-      monthActual: Math.max(0, Math.round(s.monthActual)),
+      monthActual: Math.round(s.monthActual),
       monthTarget: Math.max(0, Math.round(s.monthTarget)),
       monthPct: roundDecimal(s.monthPct, 2),
       missingUntilToday: Math.round(s.missingUntilToday),
@@ -2093,15 +2567,25 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       projectedWithOrdersRevenue: Math.round(s.projectedWithOrdersRevenue),
       pendingOrdersValue: Math.max(0, Math.round(s.pendingOrdersValue)),
       todayTarget: Math.max(0, Math.round(s.todayTarget)),
-      todayActual: Math.max(0, Math.round(s.todayActual)),
-      dailySales: s.dailySales.slice(0, 31).map((v) => Math.max(0, Math.round(toSafeNumber(v)))),
+      todayActual: Math.round(s.todayActual),
+      dailySales: s.dailySales.slice(0, 31).map((v) => Math.round(toSafeNumber(v))),
+      ...(Array.isArray(s.grossDailySales)
+        ? { grossDailySales: s.grossDailySales.slice(0, 31).map((v) => Math.round(toSafeNumber(v))) }
+        : {}),
+      ...(Array.isArray(s.tradeInDeductions)
+        ? {
+            tradeInDeductions: s.tradeInDeductions
+              .slice(0, 31)
+              .map((v) => Math.max(0, Math.round(toSafeNumber(v)))),
+          }
+        : {}),
       dailyTargets: s.dailyTargets.slice(0, 31).map((v) => Math.max(0, Math.round(toSafeNumber(v)))),
       aovCurrent: Math.max(0, Math.round(s.aovCurrent)),
       aovWeek: Math.max(0, Math.round(s.aovWeek)),
       iptCurrent: Math.max(0, roundDecimal(s.iptCurrent, 2)),
       iptWeek: Math.max(0, roundDecimal(s.iptWeek, 2)),
-      weekDaily: s.weekDaily.slice(0, 14).map((v) => (v === null ? null : Math.max(0, Math.round(toSafeNumber(v))))),
-      weekTotal: Math.max(0, Math.round(s.weekTotal)),
+      weekDaily: s.weekDaily.slice(0, 14).map((v) => (v === null ? null : Math.round(toSafeNumber(v)))),
+      weekTotal: Math.round(s.weekTotal),
       groupCountsToDate: sanitizeGroupCountsMap(s.groupCountsToDate),
       groupCountsWeek: sanitizeGroupCountsMap(s.groupCountsWeek),
     })),
@@ -2114,7 +2598,7 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       day: Math.min(31, Math.max(1, Math.round(d.day))),
       isoDate: d.isoDate.slice(0, 16),
       label: d.label.slice(0, 16),
-      sales: Math.max(0, Math.round(d.sales)),
+      sales: Math.round(d.sales),
       dailyTarget: d.dailyTarget === null ? null : Math.max(0, Math.round(d.dailyTarget)),
     })),
     weeklyTargets: normalized.weeklyTargets.slice(0, 6).map((w, idx) => {
@@ -2127,7 +2611,7 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
         endDay,
         target: Math.max(0, Math.min(1000000000000, Math.round(w.target))),
         projected: Math.round(w.projected),
-        actual: Math.max(0, Math.round(w.actual)),
+        actual: Math.round(w.actual),
         missing: Math.round(w.missing),
       };
     }),
@@ -2290,19 +2774,24 @@ export async function saveSummaryReportMonthToCloud(
   report: HT23ReportData,
   actor?: { code?: string; name?: string }
 ): Promise<SaveSummaryCloudResult> {
-  const user = auth.currentUser;
-  if (!user) {
-    return { synced: false, reason: 'not-signed-in' };
-  }
   if (!isValidMonthId(monthId)) {
     return { synced: false, reason: 'error', errorMessage: 'Mã tháng không hợp lệ.' };
   }
 
+  const user = auth.currentUser;
+  const cleanActorCode =
+    (actor?.code || user?.email?.split('@')[0] || 'HT23')
+      .replace(/[^A-Za-z0-9_-]/g, '')
+      .slice(0, 32) || 'HT23';
+  const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
+
   const commitWrite = async () => {
-    await ensureScheduleMembership(user, {
-      code: actor?.code,
-      name: actor?.name,
-    });
+    if (user) {
+      await ensureScheduleMembership(user, {
+        code: actor?.code,
+        name: actor?.name,
+      });
+    }
 
     const reportRef = doc(db, 'summary_reports', monthId);
     const indexRef = doc(db, 'summary_reports_index', SUMMARY_STORE_ID);
@@ -2312,14 +2801,11 @@ export async function saveSummaryReportMonthToCloud(
       getDoc(indexRef),
     ]);
 
-    const cleanActorCode =
-      (actor?.code || 'HT23').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'HT23';
-
     const serialized = serializeSummaryReportForFirestore(
       monthId,
       report,
       cleanActorCode,
-      user.uid
+      actorUid
     );
 
     const existingMonths: string[] = existingIndexSnap.exists() && Array.isArray(existingIndexSnap.data()?.months)
@@ -2335,14 +2821,25 @@ export async function saveSummaryReportMonthToCloud(
     const batch = writeBatch(db);
 
     if (existingReportSnap.exists()) {
-      batch.update(reportRef, {
-        storeMonthTarget: serialized.storeMonthTarget,
-        storeActual: serialized.storeActual,
-        payloadJson: serialized.payloadJson,
-        updatedByCode: serialized.updatedByCode,
-        updatedByUid: serialized.updatedByUid,
-        updatedAt: serverTimestamp(),
-      });
+      if (user) {
+        batch.update(reportRef, {
+          storeMonthTarget: serialized.storeMonthTarget,
+          storeActual: serialized.storeActual,
+          payloadJson: serialized.payloadJson,
+          updatedByCode: serialized.updatedByCode,
+          updatedByUid: serialized.updatedByUid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        // Staff sync without Google login: preserve storeMonthTarget immutability per Firestore rules
+        batch.update(reportRef, {
+          storeActual: serialized.storeActual,
+          payloadJson: serialized.payloadJson,
+          updatedByCode: serialized.updatedByCode,
+          updatedByUid: serialized.updatedByUid,
+          updatedAt: serverTimestamp(),
+        });
+      }
     } else {
       batch.set(reportRef, {
         ...serialized,
@@ -2356,7 +2853,7 @@ export async function saveSummaryReportMonthToCloud(
         months: mergedMonths.slice(0, 120),
         latestMonth,
         updatedByCode: cleanActorCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -2365,7 +2862,7 @@ export async function saveSummaryReportMonthToCloud(
         months: mergedMonths.slice(0, 120),
         latestMonth,
         updatedByCode: cleanActorCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -2378,28 +2875,44 @@ export async function saveSummaryReportMonthToCloud(
     await commitWrite();
     return { synced: true };
   } catch (firstErr) {
-    // Refresh Firebase ID token once in case the session token just rotated or membership was just created
-    try {
-      await user.getIdToken(true);
-      await commitWrite();
-      return { synced: true };
-    } catch (err) {
-      const finalErr = err ?? firstErr;
-      console.error('saveSummaryReportMonthToCloud error:', finalErr);
-      const msg = finalErr instanceof Error ? finalErr.message : String(finalErr);
-      if (msg.toLowerCase().includes('permission')) {
+    // Refresh Firebase ID token once if signed in, in case the session token just rotated
+    if (user) {
+      try {
+        await user.getIdToken(true);
+        await commitWrite();
+        return { synced: true };
+      } catch (err) {
+        const finalErr = err ?? firstErr;
+        console.error('saveSummaryReportMonthToCloud error:', finalErr);
+        const msg = finalErr instanceof Error ? finalErr.message : String(finalErr);
+        if (msg.toLowerCase().includes('permission')) {
+          return {
+            synced: false,
+            reason: 'permission-denied',
+            errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
+          };
+        }
         return {
           synced: false,
-          reason: 'permission-denied',
-          errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
+          reason: 'error',
+          errorMessage: 'Không thể đồng bộ Báo cáo tổng hợp lên đám mây lúc này.',
         };
       }
+    }
+    console.error('saveSummaryReportMonthToCloud error:', firstErr);
+    const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+    if (msg.toLowerCase().includes('permission')) {
       return {
         synced: false,
-        reason: 'error',
-        errorMessage: 'Không thể đồng bộ Báo cáo tổng hợp lên đám mây lúc này.',
+        reason: 'permission-denied',
+        errorMessage: 'Chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
       };
     }
+    return {
+      synced: false,
+      reason: 'error',
+      errorMessage: 'Không thể đồng bộ Báo cáo tổng hợp lên đám mây lúc này.',
+    };
   }
 }
 

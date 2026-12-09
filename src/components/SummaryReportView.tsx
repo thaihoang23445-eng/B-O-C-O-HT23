@@ -1307,7 +1307,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   {/* Bars */}
                   <div className="relative z-10 flex-1 h-full flex items-end justify-around gap-0.5 sm:gap-3">
                     {chartDailyRows.map((row) => {
-                      const barPct = chartMaxY > 0 ? (row.sales / chartMaxY) * 100 : 0;
+                      const barPct =
+                        chartMaxY > 0 ? (Math.max(0, row.sales) / chartMaxY) * 100 : 0;
                       const targetPct =
                         row.dailyTarget && chartMaxY > 0
                           ? (row.dailyTarget / chartMaxY) * 100

@@ -22,6 +22,7 @@ interface SheetImportBarProps {
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
   onParsedTotalData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
+  onParsedTradeInData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
   onAfterImport: () => Promise<void> | void;
 }
 
@@ -35,6 +36,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
   onSuccess,
   onError,
   onParsedTotalData,
+  onParsedTradeInData,
   onAfterImport,
 }) => {
   const totalInputRef = useRef<HTMLInputElement | null>(null);
@@ -90,10 +92,14 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
     setProgressText(
       pendingImport.kind === 'du_lieu'
         ? 'Đang phân tích file Dữ liệu tổng & tính toán chỉ số Báo cáo tổng hợp...'
-        : `Đang chuẩn bị xóa dữ liệu cũ trên sheet "${config.sheetName}"...`
+        : 'Đang phân tích file Mua đổi (tỷ lệ 100%) & khấu trừ vào Báo cáo tổng hợp...'
     );
 
     let cloudSummaryNote = '';
+    const hasLocalParser =
+      (pendingImport.kind === 'du_lieu' && Boolean(onParsedTotalData)) ||
+      (pendingImport.kind === 'mua_doi' && Boolean(onParsedTradeInData));
+
     try {
       if (pendingImport.kind === 'du_lieu' && onParsedTotalData) {
         try {
@@ -113,13 +119,31 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
               : 'Không thể tự động tính chỉ số từ file Dữ liệu tổng.';
           onError(calcMsg);
         }
+      } else if (pendingImport.kind === 'mua_doi' && onParsedTradeInData) {
+        try {
+          const note = await onParsedTradeInData(
+            pendingImport.parsed.rows,
+            pendingImport.fileName
+          );
+          if (typeof note === 'string' && note) {
+            cloudSummaryNote = note;
+          }
+          setProgressPct(25);
+          setProgressText(`Đã khấu trừ Mua đổi vào Báo cáo tổng hợp. Đang dán vào Google Sheet "${config.sheetName}"...`);
+        } catch (calcErr) {
+          const calcMsg =
+            calcErr instanceof Error
+              ? calcErr.message
+              : 'Không thể tự động tính khấu trừ từ file Dữ liệu mua đổi.';
+          onError(calcMsg);
+        }
       }
 
       const result = await replaceReportSheetData(
         config.sheetName,
         pendingImport.parsed.rows,
         (pct, text) => {
-          const scaled = pendingImport.kind === 'du_lieu' ? 25 + Math.round(pct * 0.75) : pct;
+          const scaled = hasLocalParser ? 25 + Math.round(pct * 0.75) : pct;
           setProgressPct(scaled);
           setProgressText(text);
         }

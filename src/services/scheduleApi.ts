@@ -217,9 +217,6 @@ export async function saveWorkScheduleToCloud(params: {
   registrationOnly?: boolean;
 }): Promise<SaveScheduleCloudResult> {
   const user = auth.currentUser;
-  if (!user) {
-    return { synced: false, reason: 'not-signed-in' };
-  }
 
   const year = params.year ?? DEFAULT_SCHEDULE_YEAR;
   const month = params.month ?? DEFAULT_SCHEDULE_MONTH;
@@ -238,13 +235,16 @@ export async function saveWorkScheduleToCloud(params: {
 
   const shifts = sanitizeShiftMap(params.store.shifts);
   const registrations = sanitizeShiftMap(params.store.registrations);
-  const updatedByCode = sanitizeStaffCode(params.updatedByCode || user.email?.split('@')[0]);
+  const updatedByCode = sanitizeStaffCode(params.updatedByCode || user?.email?.split('@')[0]);
+  const actorUid = user ? user.uid : `staff_${updatedByCode}`;
 
   try {
-    await ensureScheduleMembership(user, {
-      code: params.updatedByCode,
-      name: params.updatedByName,
-    });
+    if (user) {
+      await ensureScheduleMembership(user, {
+        code: params.updatedByCode,
+        name: params.updatedByName,
+      });
+    }
 
     const existingSnap = await getDoc(scheduleRef);
     if (!existingSnap.exists()) {
@@ -255,9 +255,9 @@ export async function saveWorkScheduleToCloud(params: {
         staff,
         shifts,
         registrations,
-        isLocked: Boolean(params.isLocked),
+        isLocked: user ? Boolean(params.isLocked) : false,
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -265,17 +265,27 @@ export async function saveWorkScheduleToCloud(params: {
       await updateDoc(scheduleRef, {
         registrations,
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } else if (user) {
       await updateDoc(scheduleRef, {
         staff,
         shifts,
         registrations,
         isLocked: Boolean(params.isLocked),
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      // Staff editing an unlocked schedule without Google sign-in cannot alter isLocked
+      await updateDoc(scheduleRef, {
+        staff,
+        shifts,
+        registrations,
+        updatedByCode,
+        updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
       });
     }
