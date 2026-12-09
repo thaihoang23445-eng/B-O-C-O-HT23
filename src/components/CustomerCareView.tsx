@@ -603,36 +603,63 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#faf7f2] text-[#1c140d] pb-24 md:pb-10">
-      <div className="w-full px-3 sm:px-5 lg:px-7 pt-4 sm:pt-6">
-        {/* Top Header matching Screenshots 1, 2, 3 */}
-        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 mb-4 sm:mb-5">
-          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <button
-              type="button"
-              onClick={onBackHome}
-              aria-label="Quay lại trang bắt đầu"
-              title="Về trang bắt đầu"
-              className="mt-0.5 sm:mt-0 min-h-[38px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Trang chủ</span>
-            </button>
+    <div className="min-h-screen bg-[#faf7f2] text-[#1c140d] pb-18 md:pb-10">
+      <div className="w-full px-2.5 sm:px-5 lg:px-7 pt-2.5 sm:pt-6">
+        {/* Top Header */}
+        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3.5 mb-2.5 sm:mb-5">
+          <div className="flex items-center justify-between gap-2 sm:gap-3.5 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <button
+                type="button"
+                onClick={onBackHome}
+                aria-label="Quay lại trang bắt đầu"
+                title="Về trang bắt đầu"
+                className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Trang chủ</span>
+              </button>
 
-            <div className="min-w-0">
-              <p className="text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#8a7c6d] truncate">
-                HUY THANH JEWELRY · CỬA HÀNG HT 23 · THÁNG 12
-              </p>
-              <h1 className="mt-0.5 text-[21px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight">
-                CHĂM SÓC SINH NHẬT HT23{' '}
-                <span className="text-[#8b5425] tabular-nums">
-                  ({customers.length})
-                </span>
-              </h1>
+              <div className="min-w-0">
+                <p className="text-[9.5px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[#8a7c6d] truncate">
+                  HUY THANH · HT23 · THÁNG 12
+                </p>
+                <h1 className="text-[16.5px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight truncate">
+                  CHĂM SÓC SINH NHẬT{' '}
+                  <span className="text-[#8b5425] tabular-nums">
+                    ({customers.length})
+                  </span>
+                </h1>
+              </div>
+            </div>
+
+            {/* Mobile compact refresh + add buttons inline with title */}
+            <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isSyncing}
+                title="Đồng bộ danh sách từ Google Sheets"
+                aria-label="Đồng bộ từ Google Sheets"
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white active:bg-[#f3ece2] text-[#5b4b3c] cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={openAddModal}
+                  aria-label="Thêm khách hàng"
+                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-[#6b3f1a] active:scale-[0.98] px-2.5 text-[11.5px] font-semibold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Thêm</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Right Action Controls: 3-Tab Switcher + Thêm khách hàng */}
+          {/* Right Action Controls: 3-Tab Switcher + Desktop Refresh/Add */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="hidden sm:block">
               <PWAInstallButton />
@@ -640,12 +667,12 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
             <nav
               aria-label="Chuyển chế độ xem chăm sóc khách hàng"
-              className="inline-flex items-center gap-1 rounded-xl bg-[#f1e9de] border border-[#e6dcd0] p-1 overflow-x-auto no-scrollbar max-w-full"
+              className="w-full lg:w-auto grid grid-cols-3 lg:inline-flex items-center gap-1 rounded-xl bg-[#f1e9de] border border-[#e6dcd0] p-1"
             >
               <button
                 type="button"
                 onClick={() => setActiveTab('today')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'today'
                     ? 'bg-[#6b3f1a] text-white shadow-xs'
                     : 'text-[#3f342b] hover:text-[#1c140d]'
@@ -658,20 +685,20 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('calendar')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'calendar'
                     ? 'bg-[#6b3f1a] text-white shadow-xs'
                     : 'text-[#3f342b] hover:text-[#1c140d]'
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
-                <span>Lịch tháng 12</span>
+                <span>Lịch T12</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('list')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'list'
                     ? 'bg-[#6b3f1a] text-white shadow-xs'
                     : 'text-[#3f342b] hover:text-[#1c140d]'
@@ -688,7 +715,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               disabled={isSyncing}
               title="Đồng bộ danh sách từ Google Sheets"
               aria-label="Đồng bộ từ Google Sheets"
-              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[#5b4b3c] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+              className="hidden lg:inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[#5b4b3c] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
             </button>
@@ -697,7 +724,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <button
                 type="button"
                 onClick={openAddModal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] active:scale-[0.98] px-3.5 sm:px-4 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-semibold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] active:scale-[0.98] px-3.5 sm:px-4 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-semibold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>Thêm khách hàng</span>
@@ -709,17 +736,17 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
         {/* Search & Tier Filter Bar */}
         <section
           aria-label="Tìm kiếm và lọc hạng thẻ"
-          className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 mb-4 sm:mb-5"
+          className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-3 mb-2.5 sm:mb-5"
         >
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <div className="relative w-full sm:w-[240px] md:w-[260px]">
-              <Search className="w-4 h-4 text-[#9a8b7c] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9a8b7c] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm tên, SĐT, mã KH..."
-                className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-[#e5dacb] focus:border-[#70441e] focus:outline-none focus:ring-2 focus:ring-[#70441e]/15 text-[12.5px] md:text-[13.5px] text-[#1c140d] placeholder:text-[#a69889]"
+                className="w-full pl-8.5 sm:pl-9 pr-8 py-1.5 sm:py-2 rounded-xl bg-white border border-[#e5dacb] focus:border-[#70441e] focus:outline-none focus:ring-2 focus:ring-[#70441e]/15 text-[12.5px] md:text-[13.5px] text-[#1c140d] placeholder:text-[#a69889]"
               />
               {searchQuery && (
                 <button
@@ -733,7 +760,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full py-0.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar max-w-full py-0.5">
               {TIER_FILTERS.map((tier) => {
                 const active = tierFilter === tier.id;
                 return (
@@ -741,7 +768,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     key={tier.id}
                     type="button"
                     onClick={() => setTierFilter(tier.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-1.5 text-[11.5px] md:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a] shadow-xs'
                         : 'bg-white text-[#3f342b] border border-[#e5dacb] hover:border-[#c8b6a0]'
@@ -749,7 +776,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   >
                     {tier.dotColor && (
                       <span
-                        className="w-2 h-2 rounded-full shrink-0"
+                        className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0"
                         style={{
                           backgroundColor: active ? '#ffffff' : tier.dotColor,
                         }}
@@ -762,7 +789,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             </div>
           </div>
 
-          <p className="text-[11.5px] md:text-[13px] font-medium text-[#7c6d5f] tabular-nums lg:text-right">
+          <p className="hidden sm:block text-[11.5px] md:text-[13px] font-medium text-[#7c6d5f] tabular-nums lg:text-right">
             {activeTab === 'today'
               ? `Còn ${todayPendingCustomers.length} chờ chăm sóc · ${todayCaredCustomers.length} đã chăm sóc hôm nay (${todayInfo.formatted})`
               : `Đang lọc ${filteredCustomers.length} / ${customers.length} khách hàng`}
@@ -771,21 +798,21 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
         {/* TAB 1: HÔM NAY */}
         {activeTab === 'today' && (
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] 2xl:grid-cols-[1fr_460px] gap-4 sm:gap-5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] 2xl:grid-cols-[1fr_460px] gap-2.5 sm:gap-5 items-start">
             {/* Left Column: Pending Today + Cared Today */}
-            <div className="space-y-4 sm:space-y-5">
+            <div className="space-y-2.5 sm:space-y-5">
               {/* Pending Birthday Customers Container */}
-              <section className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-5">
-                <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-4">
-                  <div className="flex items-center gap-2 min-w-0">
+              <section className="rounded-xl sm:rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-2.5 sm:p-5">
+                <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                     <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#70441e] shrink-0" />
-                    <h2 className="tracking-[-0.015em] text-[17px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
-                      Sinh nhật hôm nay · {todayInfo.formatted}
+                    <h2 className="tracking-[-0.015em] text-[14.5px] sm:text-[20px] md:text-[22px] font-bold text-[#1c140d] truncate">
+                      Sinh nhật · {todayInfo.formatted}
                     </h2>
                   </div>
 
-                  <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-1 text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
-                    {todayPendingCustomers.length} chờ chăm sóc
+                  <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
+                    {todayPendingCustomers.length} chờ CS
                   </span>
                 </div>
 
@@ -814,14 +841,14 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3 sm:gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-3.5">
                     {todayPendingCustomers.map((customer) => {
                       const tierStyle = getTierBadgeStyle(customer.cap);
                       const isMsgSelected = selectedMessageCustomerId === customer.id;
                       return (
                         <article
                           key={customer.id}
-                          className={`rounded-xl bg-white border p-3.5 sm:p-4 transition-all flex flex-col justify-between ${
+                          className={`rounded-xl bg-white border p-2.5 sm:p-4 transition-all flex flex-col justify-between ${
                             isMsgSelected
                               ? 'border-[#70441e] ring-1 ring-[#70441e]/25 shadow-sm'
                               : 'border-[#e8dfd3] hover:border-[#cbb69c]'
@@ -831,10 +858,10 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             {/* Name + Tier Pill */}
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <h3 className="text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
+                                <h3 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
                                   {customer.tenKh}
                                 </h3>
-                                <p className="mt-0.5 text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
+                                <p className="mt-0.5 text-[10.5px] sm:text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
                                   <span className="font-mono-code">{customer.maKh}</span>
                                   {' · '}
                                   {customer.ngaySinh}
@@ -843,7 +870,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                               {customer.cap && (
                                 <span
-                                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                                  className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
                                 >
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
@@ -854,9 +881,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             </div>
 
                             {/* Contact, Address & Revenue */}
-                            <div className="mt-3 space-y-1.5 text-[12px] md:text-[13px] text-[#4f4338]">
+                            <div className="mt-2 sm:mt-3 space-y-1 sm:space-y-1.5 text-[11.5px] sm:text-[12px] md:text-[13px] text-[#4f4338]">
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
+                                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                   <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
                                   <a
                                     href={`tel:${customer.sdt}`}
@@ -865,17 +892,17 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                                     {customer.sdt}
                                   </a>
                                 </div>
-                                {renderCopyPhoneBtn(customer.sdt, `today-${customer.id}`)}
+                                {renderCopyPhoneBtn(customer.sdt, `today-${customer.id}`, true)}
                               </div>
 
-                              <div className="flex items-start gap-2">
+                              <div className="flex items-start gap-1.5 sm:gap-2">
                                 <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
-                                <span className="leading-snug text-[#685a4d]">
+                                <span className="leading-snug text-[#685a4d] line-clamp-2">
                                   {customer.diaChi || 'Chưa cập nhật địa chỉ'}
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5 sm:gap-2">
                                 <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
                                 <span className="text-[#685a4d]">
                                   DS tích lũy:{' '}
@@ -893,12 +920,12 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             </div>
                           </div>
 
-                          {/* Footer Actions (Visible & Clickable for both Admin and Staff) */}
-                          <div className="mt-3.5 pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
+                          {/* Footer Actions */}
+                          <div className="mt-2.5 sm:mt-3.5 pt-2 sm:pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() => handleSelectMessageForCustomer(customer)}
-                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                              className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
                                 isMsgSelected
                                   ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a]'
                                   : 'bg-[#f6f1ea] hover:bg-[#ede3d5] text-[#3d3126] border border-[#e6dcd0]'
@@ -912,7 +939,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                               type="button"
                               onClick={() => handleToggleCared(customer)}
                               title="Bấm để xác nhận đã chăm sóc khách hàng này"
-                              className="inline-flex items-center gap-1.5 rounded-lg border-[1.5px] border-[#d97706]/60 bg-[#fffbeb] hover:bg-[#fef3c7] hover:border-[#b45309] active:scale-[0.98] px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-bold text-[#92400e] transition-all cursor-pointer"
+                              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border-[1.5px] border-[#d97706]/60 bg-[#fffbeb] hover:bg-[#fef3c7] hover:border-[#b45309] active:scale-[0.98] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-bold text-[#92400e] transition-all cursor-pointer"
                             >
                               <Square className="w-3.5 h-3.5 text-[#d97706] shrink-0" strokeWidth={2.2} />
                               <span>Xác nhận đã CS</span>
@@ -925,48 +952,48 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 )}
               </section>
 
-              {/* New Section: Customers Cared Today (auto-clears next day) */}
-              <section className="rounded-2xl bg-[#eef8f1] border border-[#cde7d5] p-3.5 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CheckCircle2 className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#15803d] shrink-0" />
+              {/* New Section: Customers Cared Today */}
+              <section className="rounded-xl sm:rounded-2xl bg-[#eef8f1] border border-[#cde7d5] p-2.5 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#15803d] shrink-0" />
                     <div className="min-w-0">
-                      <h2 className="tracking-[-0.015em] text-[16.5px] sm:text-[19px] md:text-[21px] font-bold text-[#14532d] truncate">
+                      <h2 className="tracking-[-0.015em] text-[14px] sm:text-[19px] md:text-[21px] font-bold text-[#14532d] truncate">
                         Khách đã chăm sóc hôm nay
                       </h2>
-                      <p className="text-[11px] md:text-[12px] text-[#3f7a56]">
+                      <p className="hidden sm:block text-[11px] md:text-[12px] text-[#3f7a56]">
                         Danh sách ngày {todayInfo.formatted} · Tự động ẩn khi sang ngày hôm sau
                       </p>
                     </div>
                   </div>
 
-                  <span className="inline-flex items-center rounded-full bg-[#15803d] px-3 py-1 text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
-                    {todayCaredCustomers.length} đã chăm sóc
+                  <span className="inline-flex items-center rounded-full bg-[#15803d] px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
+                    {todayCaredCustomers.length} đã CS
                   </span>
                 </div>
 
                 {todayCaredCustomers.length === 0 ? (
-                  <div className="rounded-xl bg-white/80 border border-dashed border-[#b7dfc4] py-6 px-4 text-center">
-                    <p className="text-[12.5px] md:text-[13.5px] font-medium text-[#4d7c5f]">
+                  <div className="rounded-xl bg-white/80 border border-dashed border-[#b7dfc4] py-4 sm:py-6 px-4 text-center">
+                    <p className="text-[12px] sm:text-[12.5px] md:text-[13.5px] font-medium text-[#4d7c5f]">
                       Chưa có khách hàng nào được đánh dấu "Đã chăm sóc" trong hôm nay.
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-3">
                     {todayCaredCustomers.map((customer) => {
                       const tierStyle = getTierBadgeStyle(customer.cap);
                       return (
                         <article
                           key={customer.id}
-                          className="rounded-xl bg-white border border-[#bfe0cd] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(21,128,61,0.05)]"
+                          className="rounded-xl bg-white border border-[#bfe0cd] p-2.5 sm:p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(21,128,61,0.05)]"
                         >
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <h3 className="text-[13.5px] md:text-[15px] font-extrabold text-[#14532d] uppercase leading-snug">
+                                <h3 className="text-[13px] sm:text-[13.5px] md:text-[15px] font-extrabold text-[#14532d] uppercase leading-snug">
                                   {customer.tenKh}
                                 </h3>
-                                <p className="mt-0.5 text-[11px] md:text-[12px] font-medium text-[#5f7d6a] tabular-nums">
+                                <p className="mt-0.5 text-[10.5px] sm:text-[11px] md:text-[12px] font-medium text-[#5f7d6a] tabular-nums">
                                   <span className="font-mono-code">{customer.maKh}</span>
                                   {' · '}
                                   {customer.ngaySinh}
@@ -985,9 +1012,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                               )}
                             </div>
 
-                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3f5d4a]">
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11.5px] sm:text-[12px] text-[#3f5d4a]">
                               <div className="inline-flex items-center gap-1.5 flex-wrap">
-                                <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+                                <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
                                   <Phone className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
                                   <a href={`tel:${customer.sdt}`} className="hover:underline">
                                     {customer.sdt}
@@ -995,18 +1022,18 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                                 </span>
                                 {renderCopyPhoneBtn(customer.sdt, `cared-${customer.id}`, true)}
                               </div>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10px] sm:text-[10.5px] font-bold text-[#15803d]">
                                 <Check className="w-3 h-3 shrink-0" />
-                                <span>Đã chăm sóc</span>
+                                <span>Đã CS</span>
                               </span>
                             </div>
                           </div>
 
-                          <div className="mt-3 pt-2.5 border-t border-[#e7f4eb] flex items-center justify-between gap-2">
+                          <div className="mt-2 sm:mt-3 pt-2 sm:pt-2.5 border-t border-[#e7f4eb] flex items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() => handleSelectMessageForCustomer(customer)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4faf6] hover:bg-[#e6f4ea] border border-[#cde6d6] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#f4faf6] hover:bg-[#e6f4ea] border border-[#cde6d6] px-2.5 py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#166534] transition-colors cursor-pointer"
                             >
                               <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                               <span>Xem tin nhắn</span>
@@ -1015,7 +1042,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleCared(customer)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#fef2f2] border border-[#e2e8f0] hover:border-[#fecaca] px-2.5 py-1 text-[11.5px] font-semibold text-[#64748b] hover:text-[#dc2626] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#fef2f2] border border-[#e2e8f0] hover:border-[#fecaca] px-2.5 py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#64748b] hover:text-[#dc2626] transition-colors cursor-pointer"
                             >
                               <RotateCcw className="w-3 h-3 shrink-0" />
                               <span>Hoàn tác</span>
@@ -1030,11 +1057,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             </div>
 
             {/* Right Sticky Message Template Card */}
-            <aside className="rounded-2xl bg-white border border-[#e8dfd3] p-4 sm:p-5 xl:sticky xl:top-5">
+            <aside className="rounded-xl sm:rounded-2xl bg-white border border-[#e8dfd3] p-3 sm:p-5 xl:sticky xl:top-5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <MessageSquare className="w-4 h-4 text-[#70441e] shrink-0" />
-                  <h2 className="tracking-[-0.015em] text-[16.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
+                  <h2 className="tracking-[-0.015em] text-[14.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
                     Mẫu tin nhắn chăm sóc
                   </h2>
                 </div>
@@ -1058,11 +1085,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 </button>
               </div>
 
-              <div className="mt-2 text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
+              <div className="mt-1.5 sm:mt-2 text-[11.5px] sm:text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
                 {selectedMessageCustomer ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span>
-                      Nội dung cá nhân hóa cho{' '}
+                      Cá nhân hóa:{' '}
                       <strong className="text-[#1c140d]">
                         {selectedMessageCustomer.tenKh}
                       </strong>{' '}
@@ -1075,12 +1102,12 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     )}
                   </div>
                 ) : (
-                  'Chọn "Mẫu tin nhắn" trên thẻ khách hàng để xem nội dung cá nhân hóa.'
+                  'Chọn "Mẫu tin nhắn" trên thẻ khách hàng để cá nhân hóa.'
                 )}
               </div>
 
-              {/* Quick Pronoun Switcher when personalizing */}
-              <div className="mt-3 flex items-center justify-between gap-2">
+              {/* Quick Pronoun Switcher */}
+              <div className="mt-2 sm:mt-3 flex items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1 rounded-lg bg-[#f5efe6] p-0.5 border border-[#e8dfd3]">
                   <button
                     type="button"
@@ -1121,22 +1148,22 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
 
               {/* Selectable Soft Beige Message Box */}
-              <div className="mt-3 rounded-xl bg-[#f7f2eb] border border-[#eae1d5] p-3.5 sm:p-4">
+              <div className="mt-2 sm:mt-3 rounded-xl bg-[#f7f2eb] border border-[#eae1d5] p-2.5 sm:p-4">
                 <textarea
                   ref={messageTextareaRef}
                   readOnly
                   value={activeMessageText}
-                  rows={11}
+                  rows={8}
                   onClick={(e) => {
                     e.currentTarget.focus();
                     e.currentTarget.select();
                   }}
                   aria-label="Nội dung mẫu tin nhắn chăm sóc sinh nhật"
-                  className="w-full bg-transparent resize-none focus:outline-none text-[12.5px] md:text-[13.5px] leading-[1.65] text-[#2a2018] cursor-text"
+                  className="w-full bg-transparent resize-none focus:outline-none text-[12px] sm:text-[12.5px] md:text-[13.5px] leading-[1.55] sm:leading-[1.65] text-[#2a2018] cursor-text"
                 />
               </div>
 
-              <p className="mt-2.5 text-[11.5px] md:text-[12px] text-[#8a7c6d]">
+              <p className="hidden sm:block mt-2.5 text-[11.5px] md:text-[12px] text-[#8a7c6d]">
                 Nhấn vào khung văn bản để bôi đen toàn bộ nội dung tin nhắn.
               </p>
             </aside>
@@ -1145,24 +1172,24 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
         {/* TAB 2: LỊCH THÁNG 12 */}
         {activeTab === 'calendar' && (
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] 2xl:grid-cols-[1fr_420px] gap-4 sm:gap-5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] 2xl:grid-cols-[1fr_420px] gap-2.5 sm:gap-5 items-start">
             {/* Left White Calendar Card */}
-            <section className="rounded-2xl bg-white border border-[#e8dfd3] p-3.5 sm:p-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5 sm:mb-4">
-                <h2 className="tracking-[-0.015em] text-[18px] sm:text-[21px] md:text-[23px] font-bold text-[#1c140d]">
+            <section className="rounded-xl sm:rounded-2xl bg-white border border-[#e8dfd3] p-2.5 sm:p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2 sm:mb-4">
+                <h2 className="tracking-[-0.015em] text-[15px] sm:text-[21px] md:text-[23px] font-bold text-[#1c140d]">
                   Lịch sinh nhật Tháng 12
                 </h2>
-                <span className="text-[11.5px] md:text-[12.5px] text-[#8a7c6d]">
+                <span className="hidden sm:inline text-[11.5px] md:text-[12.5px] text-[#8a7c6d]">
                   Nhấn vào ngày để xem danh sách chi tiết
                 </span>
               </div>
 
               {/* Weekday Header Pills */}
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2">
+              <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 sm:mb-2">
                 {WEEKDAYS.map((wd) => (
                   <div
                     key={wd}
-                    className="rounded-lg bg-[#f3ece2] py-1.5 text-center text-[11px] sm:text-[12px] font-bold text-[#7d6c5d]"
+                    className="rounded-md sm:rounded-lg bg-[#f3ece2] py-1 sm:py-1.5 text-center text-[10.5px] sm:text-[12px] font-bold text-[#7d6c5d]"
                   >
                     {wd}
                   </div>
@@ -1170,11 +1197,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
 
               {/* 7-Column Calendar Grid */}
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+              <div className="grid grid-cols-7 gap-1 sm:gap-2">
                 {Array.from({ length: DEC_2026_LEADING_BLANKS }).map((_, idx) => (
                   <div
                     key={`blank-${idx}`}
-                    className="rounded-xl bg-[#fcfaf7] border border-transparent min-h-[60px] sm:min-h-[124px] xl:min-h-[136px]"
+                    className="rounded-lg sm:rounded-xl bg-[#fcfaf7] border border-transparent min-h-[44px] sm:min-h-[124px] xl:min-h-[136px]"
                   />
                 ))}
 
@@ -1189,16 +1216,16 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                       key={day}
                       type="button"
                       onClick={() => setSelectedCalendarDay(day)}
-                      className={`text-left rounded-xl p-1.5 sm:p-2.5 min-h-[60px] sm:min-h-[124px] xl:min-h-[136px] flex flex-col justify-between transition-all cursor-pointer ${
+                      className={`text-left rounded-lg sm:rounded-xl p-1 sm:p-2.5 min-h-[44px] sm:min-h-[124px] xl:min-h-[136px] flex flex-col justify-between transition-all cursor-pointer ${
                         isSelected
                           ? 'border-2 border-[#70441e] bg-[#fdfaf5] shadow-xs'
                           : 'border border-[#eee6dc] bg-white hover:border-[#cbb69c]'
                       }`}
                     >
                       <div className="w-full">
-                        <div className="flex items-center justify-between gap-1 mb-1">
+                        <div className="flex items-center justify-between gap-0.5 sm:gap-1 mb-0.5 sm:mb-1">
                           <span
-                            className={`text-[12px] sm:text-[13px] font-bold tabular-nums ${
+                            className={`text-[11px] sm:text-[13px] font-bold tabular-nums ${
                               isSelected ? 'text-[#70441e]' : 'text-[#2b2119]'
                             }`}
                           >
@@ -1206,7 +1233,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                           </span>
                           {dayList.length > 0 && (
                             <span
-                              className={`inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold tabular-nums ${
+                              className={`inline-flex items-center justify-center rounded px-1 sm:px-1.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold tabular-nums leading-none ${
                                 isSelected
                                   ? 'bg-[#6b3f1a] text-white'
                                   : 'bg-[#f3ece2] text-[#7d6c5d]'
@@ -1234,7 +1261,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                         {/* Mobile Tier Dots */}
                         {dayList.length > 0 && (
-                          <div className="flex sm:hidden flex-wrap gap-1 mt-1">
+                          <div className="flex sm:hidden flex-wrap gap-0.5 mt-0.5">
                             {dayList.slice(0, 4).map((c) => {
                               const style = getTierBadgeStyle(c.cap);
                               return (
@@ -1449,10 +1476,10 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
             </div>
 
-            {/* Mobile Card List (Zero Horizontal Scroll) */}
-            <div className="md:hidden space-y-2.5">
+            {/* Mobile Card List (Compact Zero Horizontal Scroll) */}
+            <div className="md:hidden space-y-2">
               {filteredCustomers.length === 0 ? (
-                <div className="rounded-xl bg-white border border-[#e8dfd3] py-10 px-4 text-center text-[13px] text-[#8a7c6d]">
+                <div className="rounded-xl bg-white border border-[#e8dfd3] py-8 px-4 text-center text-[12.5px] text-[#8a7c6d]">
                   Không có khách hàng nào khớp điều kiện tìm kiếm.
                 </div>
               ) : (
@@ -1461,18 +1488,18 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   return (
                     <div
                       key={customer.id}
-                      className="rounded-xl bg-white border border-[#e8dfd3] p-3.5"
+                      className="rounded-xl bg-white border border-[#e8dfd3] p-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <button
                             type="button"
                             onClick={() => setPreviewCustomerModal(customer)}
-                            className="text-left text-[13.5px] font-extrabold text-[#1c140d] uppercase leading-snug cursor-pointer"
+                            className="text-left text-[13px] font-extrabold text-[#1c140d] uppercase leading-snug cursor-pointer"
                           >
                             {customer.tenKh}
                           </button>
-                          <p className="mt-0.5 text-[11px] text-[#8a7c6d] tabular-nums">
+                          <p className="text-[10.5px] text-[#8a7c6d] tabular-nums">
                             <span className="font-mono-code">{customer.maKh}</span>
                             {' · '}
                             {customer.ngaySinh}
@@ -1481,7 +1508,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                         {customer.cap && (
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
                             {customer.cap}
@@ -1489,13 +1516,13 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                         )}
                       </div>
 
-                      <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap text-[12px]">
+                      <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap text-[11.5px]">
                         <div className="inline-flex items-center gap-1.5">
                           <a
                             href={`tel:${customer.sdt}`}
-                            className="inline-flex items-center gap-1.5 font-semibold text-[#3f342b] tabular-nums"
+                            className="inline-flex items-center gap-1 font-semibold text-[#3f342b] tabular-nums"
                           >
-                            <Phone className="w-3.5 h-3.5 text-[#9a8b7c]" />
+                            <Phone className="w-3 h-3 text-[#9a8b7c]" />
                             {customer.sdt}
                           </a>
                           {renderCopyPhoneBtn(customer.sdt, `list-mb-${customer.id}`, true)}
@@ -1512,7 +1539,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                         </span>
                       </div>
 
-                      <div className="mt-2.5 pt-2.5 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
+                      <div className="mt-2 pt-2 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setPreviewCustomerModal(customer)}

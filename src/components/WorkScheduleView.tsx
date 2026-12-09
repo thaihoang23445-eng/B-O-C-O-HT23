@@ -50,12 +50,6 @@ const SHORT_WEEKDAY_MAP: Record<string, string> = {
   'Chủ Nhật': 'CN',
 };
 
-function getCompactStaffName(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length <= 2) return fullName.trim();
-  return parts.slice(-2).join(' ');
-}
-
 function getShiftCellStyle(code: ShiftCode): string {
   switch (code) {
     case 'S':
@@ -505,11 +499,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 <th
                   className={`py-2 md:py-3.5 pl-2 md:pl-5 pr-1 md:pr-3 text-[9.5px] md:text-[13px] font-bold uppercase tracking-[0.03em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'w-[84px] min-w-[84px] md:w-[225px] md:min-w-[225px]'
-                      : 'w-[82px] sm:w-[116px] md:w-[240px] md:min-w-[205px] md:shadow-none'
+                      ? 'w-[104px] min-w-[104px] md:w-[225px] md:min-w-[225px]'
+                      : 'w-[100px] sm:w-[132px] md:w-[240px] md:min-w-[205px] md:shadow-none'
                   }`}
                 >
-                  <span className="md:hidden">NV</span>
+                  <span className="md:hidden">NHÂN VIÊN</span>
                   <span className="hidden md:inline">NHÂN VIÊN</span>
                 </th>
                 {visibleDays.map((day) => {
@@ -573,9 +567,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           title={`Bấm để sửa ${member.name}`}
                           className="text-left w-full cursor-pointer md:cursor-default md:pointer-events-none"
                         >
-                          <div className="text-[11px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-tight truncate">
-                            <span className="md:hidden">{getCompactStaffName(member.name)}</span>
-                            <span className="hidden md:inline">{member.name}</span>
+                          <div className="text-[10.5px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-[1.2] whitespace-normal break-words">
+                            {member.name}
                           </div>
                           <div className="hidden md:block text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
                             {member.code}
@@ -583,9 +576,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                         </button>
                       ) : (
                         <>
-                          <div className="text-[11px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-tight truncate">
-                            <span className="md:hidden">{getCompactStaffName(member.name)}</span>
-                            <span className="hidden md:inline">{member.name}</span>
+                          <div className="text-[10.5px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-[1.2] whitespace-normal break-words">
+                            {member.name}
                           </div>
                           <div className="hidden md:block text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
                             {member.code}
@@ -736,11 +728,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       {names.length === 0 ? (
                         <div className="text-center text-[12px] md:text-[14px] text-[#94a3b8] py-1">—</div>
                       ) : (
-                        <div className="space-y-1.5">
+                        <div className="space-y-1">
                           {names.map((name) => (
                             <div
                               key={name}
-                              className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-2 md:px-2.5 py-1 text-[11px] md:text-[13.5px] font-semibold text-[#1e3a8a] truncate"
+                              className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-1.5 sm:px-2 md:px-2.5 py-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#1e3a8a] whitespace-normal break-words leading-tight"
                             >
                               {name}
                             </div>
@@ -776,11 +768,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       {names.length === 0 ? (
                         <div className="text-center text-[12px] md:text-[14px] text-[#94a3b8] py-1">—</div>
                       ) : (
-                        <div className="space-y-1.5">
+                        <div className="space-y-1">
                           {names.map((name) => (
                             <div
                               key={name}
-                              className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2.5 py-1 text-[11.5px] md:text-[13.5px] font-semibold text-[#92400e] truncate"
+                              className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-1.5 sm:px-2 md:px-2.5 py-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#92400e] whitespace-normal break-words leading-tight"
                             >
                               {name}
                             </div>

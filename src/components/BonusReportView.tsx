@@ -802,7 +802,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     placeholder: string,
     staffPills: Array<{ name: string; dot: string }>
   ) => (
-    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
       <div className="relative w-full lg:w-[270px] shrink-0">
         <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
@@ -810,19 +810,19 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={placeholder}
-          className="w-full h-[38px] rounded-xl border border-[#e2e8f0] bg-white pl-9 pr-3 text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+          className="w-full h-[34px] sm:h-[38px] rounded-xl border border-[#e2e8f0] bg-white pl-9 pr-3 text-[12px] sm:text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
         />
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        <span className="inline-flex items-center gap-1 text-[11.5px] md:text-[13.5px] font-medium text-[#64748b] mr-1 shrink-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 sm:overflow-x-auto no-scrollbar pb-0.5">
+        <span className="hidden sm:inline-flex items-center gap-1 text-[11.5px] md:text-[13.5px] font-medium text-[#64748b] mr-1 shrink-0">
           <Filter className="w-3.5 h-3.5" />
           <span>Nhân viên:</span>
         </span>
         <button
           type="button"
           onClick={() => setSelectedStaff(null)}
-          className={`px-3 py-1.5 rounded-full text-[11.5px] md:text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             selectedStaff === null
               ? 'bg-[#243b70] text-white shadow-xs'
               : 'bg-white border border-[#e2e8f0] text-[#475569] hover:border-[#cbd5e1]'
@@ -837,7 +837,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               key={p.name}
               type="button"
               onClick={() => toggleStaffFilter(p.name)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] md:text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-[#243b70] text-white border border-[#243b70]'
                   : 'bg-white border border-[#e2e8f0] text-[#334155] hover:border-[#cbd5e1]'
@@ -856,35 +856,35 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5 sm:space-y-4">
       {/* ==================== TAB 1: BC THƯỞNG COMBO ==================== */}
       {activeSubTab === 'combo' && (
         <>
-          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Thưởng Combo theo nhân viên
                   </h2>
-                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-[12.5px] md:text-[14.5px] tabular-nums">
+              <div className="flex items-center gap-3 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
-                  Tổng combo:{' '}
+                  Tổng:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
                     {comboSummary.totalCombos}
                   </strong>
                 </span>
                 <span className="text-[#64748b]">
-                  Tổng thưởng:{' '}
+                  Thưởng:{' '}
                   <strong className="font-extrabold text-[#243b70]">
                     {formatVND(comboSummary.totalReward)}
                   </strong>
@@ -892,7 +892,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-1.5 sm:space-y-2.5">
               {comboSummary.rows.map((row) => {
                 const widthPct =
                   row.reward > 0 ? Math.max(5, (row.reward / comboSummary.maxReward) * 100) : 3.5;
@@ -902,28 +902,29 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     key={row.name}
                     type="button"
                     onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-4 py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 ${
+                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-4 sm:py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 ${
                       isSelected
                         ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/15'
                         : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between sm:w-[195px] shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 sm:w-[195px] shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: row.dot }}
                         />
-                        <span className="text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[12px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
                           {row.name}
                         </span>
                       </div>
-                      <span className="sm:hidden text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">{row.combos} cb ·</span>
                         {formatVND(row.reward)}
                       </span>
                     </div>
 
-                    <div className="flex-1 h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                    <div className="flex-1 h-[7px] sm:h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-300"
                         style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
@@ -948,19 +949,102 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           )}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách hoá đơn đạt thưởng Combo
                 </h3>
               </div>
-              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
                 {filteredCombo.length} bản ghi
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Compact Card View (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {filteredCombo.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[12px] text-[#64748b]">
+                  Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                </div>
+              ) : (
+                filteredCombo.map((row) => (
+                  <div key={row.id} className="px-3 py-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                          {row.hoaDon}
+                        </span>
+                        <span className="inline-flex items-center justify-center rounded-md bg-[#dcfce7] px-1.5 py-0.5 text-[10.5px] font-bold text-[#15803d] tabular-nums shrink-0">
+                          {row.slCombo} CB
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-semibold text-[#475569] truncate max-w-[115px]">
+                          {row.nhanVien}
+                        </span>
+                        {isAdmin && (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditCombo(row)}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateBonusData((prev) => ({
+                                  ...prev,
+                                  combo: prev.combo.filter((c) => c.id !== row.id),
+                                  comboStaffSummary: [],
+                                }));
+                                onNotify?.('success', `Đã xóa đơn Combo ${row.hoaDon}.`);
+                              }}
+                              title="Xóa"
+                              className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-[12px] font-semibold text-[#0f172a] leading-snug">
+                      {row.khachHang}
+                    </div>
+                    {(row.sp10K || row.sp14K || row.sp18K || row.charm24K) && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {row.sp10K && (
+                          <span className="inline-flex items-center rounded bg-[#f1f5f9] px-1.5 py-0.5 text-[10.5px] text-[#334155]">
+                            <strong className="mr-1 text-[#64748b]">10K:</strong>{row.sp10K}
+                          </span>
+                        )}
+                        {row.sp14K && (
+                          <span className="inline-flex items-center rounded bg-[#f1f5f9] px-1.5 py-0.5 text-[10.5px] text-[#334155]">
+                            <strong className="mr-1 text-[#64748b]">14K:</strong>{row.sp14K}
+                          </span>
+                        )}
+                        {row.sp18K && (
+                          <span className="inline-flex items-center rounded bg-[#f1f5f9] px-1.5 py-0.5 text-[10.5px] text-[#334155]">
+                            <strong className="mr-1 text-[#64748b]">18K:</strong>{row.sp18K}
+                          </span>
+                        )}
+                        {row.charm24K && (
+                          <span className="inline-flex items-center rounded bg-[#fef9c3] px-1.5 py-0.5 text-[10.5px] text-[#854d0e]">
+                            <strong className="mr-1">24K:</strong>{row.charm24K}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[1180px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
@@ -1055,31 +1139,31 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 2: BC THƯỞNG BILL ==================== */}
       {activeSubTab === 'bill' && (
         <>
-          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Thưởng Bill theo nhân viên
                   </h2>
-                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-[12.5px] md:text-[14.5px] tabular-nums">
+              <div className="flex items-center gap-3 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
-                  Tổng bill:{' '}
+                  Tổng:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
                     {billSummary.totalBills}
                   </strong>
                 </span>
                 <span className="text-[#64748b]">
-                  Tổng thưởng:{' '}
+                  Thưởng:{' '}
                   <strong className="font-extrabold text-[#243b70]">
                     {formatVND(billSummary.totalReward)}
                   </strong>
@@ -1087,7 +1171,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-1.5 sm:space-y-2.5">
               {billSummary.rows.map((row) => {
                 const widthPct =
                   row.reward > 0 ? Math.max(5, (row.reward / billSummary.maxReward) * 100) : 3.5;
@@ -1097,28 +1181,31 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     key={row.name}
                     type="button"
                     onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-4 py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 ${
+                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-4 sm:py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 ${
                       isSelected
                         ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/15'
                         : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between sm:w-[195px] shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 sm:w-[195px] shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: row.dot }}
                         />
-                        <span className="text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[12px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
                           {row.name}
                         </span>
                       </div>
-                      <span className="sm:hidden text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">
+                          {row.total} bill ·
+                        </span>
                         {formatVND(row.reward)}
                       </span>
                     </div>
 
-                    <div className="flex-1 h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                    <div className="flex-1 h-[7px] sm:h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-300"
                         style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
@@ -1153,19 +1240,88 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           )}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách hoá đơn đạt thưởng Bill
                 </h3>
               </div>
-              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
                 {filteredBill.length} bản ghi
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Compact Card View (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {filteredBill.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[12px] text-[#64748b]">
+                  Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                </div>
+              ) : (
+                filteredBill.map((row) => {
+                  const isOver25 = row.giaTriBill >= 25_000_000;
+                  return (
+                    <div key={row.id} className="px-3 py-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                            {row.hoaDon}
+                          </span>
+                          <span
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                              isOver25
+                                ? 'bg-[#dcfce7] text-[#15803d]'
+                                : 'bg-[#dbeafe] text-[#1d4ed8]'
+                            }`}
+                          >
+                            {isOver25 ? '≥ 25tr' : '15–25tr'}
+                          </span>
+                        </div>
+                        <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                          {formatVND(row.giaTriBill)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#475569]">
+                        <span className="truncate">{row.maHang || '—'}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-semibold text-[#334155]">{row.nhanVien}</span>
+                          {isAdmin && (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditBill(row)}
+                                title="Chỉnh sửa"
+                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateBonusData((prev) => ({
+                                    ...prev,
+                                    bill: prev.bill.filter((b) => b.id !== row.id),
+                                    billStaffSummary: [],
+                                  }));
+                                  onNotify?.('success', `Đã xóa đơn thưởng Bill ${row.hoaDon}.`);
+                                }}
+                                title="Xóa"
+                                className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca]"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[1040px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
@@ -1255,31 +1411,31 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 3: BC VNTT ==================== */}
       {activeSubTab === 'vntt' && (
         <>
-          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Doanh số VNTT & TTP theo nhân viên
                   </h2>
-                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-[12.5px] md:text-[14.5px] tabular-nums">
+              <div className="flex items-center gap-3 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
-                  Tổng đơn:{' '}
+                  Đơn:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
                     {vnttSummary.totalOrders}
                   </strong>
                 </span>
                 <span className="text-[#64748b]">
-                  Tổng thành tiền:{' '}
+                  Tổng:{' '}
                   <strong className="font-extrabold text-[#243b70]">
                     {formatVND(vnttSummary.totalRevenue)}
                   </strong>
@@ -1287,7 +1443,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-1.5 sm:space-y-2.5">
               {vnttSummary.rows.map((row) => {
                 const widthPct = Math.max(4, (row.revenue / vnttSummary.maxRevenue) * 100);
                 const isSelected = selectedStaff === row.name;
@@ -1296,28 +1452,29 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     key={row.name}
                     type="button"
                     onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-4 py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 ${
+                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-4 sm:py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 ${
                       isSelected
                         ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/15'
                         : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between sm:w-[195px] shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 sm:w-[195px] shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: row.dot }}
                         />
-                        <span className="text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[12px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
                           {row.name}
                         </span>
                       </div>
-                      <span className="sm:hidden text-[12.5px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums">
+                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">{row.orders} đơn ·</span>
                         {formatVND(row.revenue)}
                       </span>
                     </div>
 
-                    <div className="flex-1 h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                    <div className="flex-1 h-[7px] sm:h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-300"
                         style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
@@ -1342,19 +1499,98 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           )}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách hoá đơn VNTT & TTP
                 </h3>
               </div>
-              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
                 {filteredVntt.length} bản ghi
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Compact Card View (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {filteredVntt.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[12px] text-[#64748b]">
+                  Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                </div>
+              ) : (
+                filteredVntt.map((row) => (
+                  <div key={row.id} className="px-3 py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a]">
+                          {row.hoaDon}
+                        </span>
+                        {row.phanLoai.map((cat) => (
+                          <span
+                            key={cat}
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              cat === 'TTP'
+                                ? 'bg-[#fef3c7] text-[#b45309]'
+                                : cat === 'LN'
+                                ? 'bg-[#dcfce7] text-[#15803d]'
+                                : 'bg-[#dbeafe] text-[#1d4ed8]'
+                            }`}
+                          >
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+                      <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                        {formatVND(row.thanhTien)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="font-semibold text-[#0f172a] truncate">
+                        {row.khachHang}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 text-[11px] text-[#475569]">
+                        <span className="tabular-nums">SL {row.soLuong}</span>
+                        <span>·</span>
+                        <span className="font-semibold text-[#334155]">{row.nhanVien}</span>
+                        {isAdmin && (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditVntt(row)}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateBonusData((prev) => ({
+                                  ...prev,
+                                  vntt: prev.vntt.filter((v) => v.id !== row.id),
+                                }));
+                                onNotify?.('success', `Đã xóa đơn VNTT ${row.hoaDon}.`);
+                              }}
+                              title="Xóa"
+                              className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {row.maHang && (
+                      <div className="text-[10.5px] text-[#64748b] break-words">
+                        {row.maHang}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[1120px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
@@ -1456,16 +1692,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {activeSubTab === 'kpi' && (
         <>
           {kpiSelectableRows.length > 0 && (
-          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                <ClipboardCheck className="w-4 h-4" />
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex items-center gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
               <div>
-                <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                   Nhập liệu Video TikTok (BC KPI)
                 </h2>
-                <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                   Chọn dòng Link video (1–5), nhân viên, dán link rồi bấm Cập nhật KPI để ghi vào bảng và Google Sheets
                 </p>
               </div>
@@ -1473,16 +1709,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
             <form
               onSubmit={handleSaveKpiTopForm}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+              className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 items-end"
             >
               <div>
-                <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                   Báo cáo video
                 </label>
                 <select
                   value={safeKpiRowIdx}
                   onChange={(e) => setKpiSelectedRowIdx(Number(e.target.value))}
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                 >
                   {kpiSelectableRows.map((item, idx) => (
                     <option key={`${item.rowIndex}-${idx}`} value={idx}>
@@ -1493,13 +1729,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                   Nhân viên
                 </label>
                 <select
                   value={kpiSelectedStaffIdx}
                   onChange={(e) => setKpiSelectedStaffIdx(Number(e.target.value))}
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-medium text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                 >
                   {kpiStaffNames.map((st, idx) => (
                     <option key={st} value={idx}>
@@ -1509,8 +1745,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </select>
               </div>
 
-              <div>
-                <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
+              <div className="col-span-2 lg:col-span-1">
+                <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                   Nội dung / Link video
                 </label>
                 <input
@@ -1519,14 +1755,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   value={kpiDraftValue}
                   onChange={(e) => setKpiDraftValue(e.target.value)}
                   placeholder="Dán link video TikTok (để trống để xóa)..."
-                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isSavingKpi}
-                className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="col-span-2 lg:col-span-1 h-[38px] sm:h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[12.5px] sm:text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Check className="w-4 h-4" />
                 <span>{isSavingKpi ? 'Đang cập nhật...' : 'Cập nhật KPI'}</span>
@@ -1536,21 +1772,130 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           )}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
+                <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
                   Bảng nhập liệu KPI theo nhân viên
                 </h3>
-                <p className="text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
+                <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
                   Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive hoặc xem video)
                 </p>
               </div>
-              <span className="text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
+              <span className="hidden md:inline text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
                 Để thêm hoặc sửa Link video, vui lòng chọn ở khung phía trên và bấm Cập nhật KPI
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Zero-Horizontal-Scroll KPI Cards */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {bonusData.kpiRows.map((item, rowIdx) => {
+                if (item.type === 'section_header') {
+                  return (
+                    <div
+                      key={`m-hdr-${rowIdx}`}
+                      className="px-3 py-1.5 bg-[#f8fafc] flex items-center gap-1.5 text-[11px] font-extrabold text-[#0f172a] uppercase tracking-[0.02em]"
+                    >
+                      {item.stt && <span className="text-[#64748b]">{item.stt}.</span>}
+                      <span>{item.label}</span>
+                    </div>
+                  );
+                }
+
+                if (item.type === 'single_link') {
+                  const url = item.links[0] || 'https://drive.google.com';
+                  const textLabel = item.values[0] || 'LIVESTREAM';
+                  return (
+                    <div key={`m-sl-${rowIdx}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-bold text-[#0f172a]">
+                        {item.stt ? `${item.stt}. ` : ''}{item.label}
+                      </span>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2.5 text-[#243b70] font-bold text-[11px] inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>{textLabel}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  );
+                }
+
+                if (item.type === 'drive_per_staff') {
+                  return (
+                    <div key={`m-dps-${rowIdx}`} className="px-3 py-2 space-y-1.5">
+                      <div className="text-[11.5px] font-bold text-[#0f172a]">
+                        {item.stt ? `${item.stt}. ` : ''}{item.label}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {kpiStaffNames.map((shortName, sIdx) => {
+                          const url = item.links[sIdx] || 'https://drive.google.com';
+                          const label = item.values[sIdx] || `${shortName}-Drive`;
+                          return (
+                            <a
+                              key={shortName}
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-1.5 text-[#243b70] font-bold text-[10.5px] inline-flex items-center justify-center gap-1 truncate"
+                            >
+                              <span className="truncate">{label}</span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div key={`m-inp-${rowIdx}`} className="px-3 py-2 space-y-1.5">
+                    <div className="text-[11.5px] font-semibold text-[#334155]">
+                      {item.stt ? `${item.stt}. ` : ''}{item.label}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {kpiStaffNames.map((shortName, sIdx) => {
+                        const val = (item.values[sIdx] || '').trim();
+                        const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
+                        if (isHttpUrl) {
+                          return (
+                            <a
+                              key={shortName}
+                              href={val}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={val}
+                              className="h-[28px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2 text-[10.5px] font-bold text-[#243b70] inline-flex items-center justify-between gap-1"
+                            >
+                              <span className="truncate">{shortName}</span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
+                          );
+                        }
+                        return (
+                          <div
+                            key={shortName}
+                            title={val || undefined}
+                            className={`h-[28px] rounded-lg border px-2 text-[10.5px] flex items-center justify-between gap-1 ${
+                              val
+                                ? 'border-[#e2e8f0] bg-[#f8fafc] font-semibold text-[#0f172a]'
+                                : 'border-[#f1f5f9] bg-[#f8fafc]/60 text-[#94a3b8]'
+                            }`}
+                          >
+                            <span className="truncate">{shortName}</span>
+                            <span className="text-[9.5px] truncate max-w-[44px]">{val || '—'}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[1120px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
@@ -1682,17 +2027,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 5: VOUCHER SN ==================== */}
       {activeSubTab === 'voucher_sn' && (
         <>
-          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                  <Gift className="w-4 h-4" />
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Nhập phiếu Voucher Sinh Nhật
                   </h2>
-                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
                   </p>
                 </div>
@@ -1708,39 +2053,39 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     setVThanhTien('');
                     setVNhanVien('');
                   }}
-                  className="text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  className="text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
                 >
                   Hủy sửa
                 </button>
               )}
             </div>
 
-            <form onSubmit={handleSaveVoucherForm} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <form onSubmit={handleSaveVoucherForm} className="space-y-2 sm:space-y-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Cửa hàng
                   </label>
                   <input
                     type="text"
                     value="HT23"
                     readOnly
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[13px] md:text-[15px] font-semibold text-[#475569] focus:outline-none"
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] font-semibold text-[#475569] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Ngày
                   </label>
                   <input
                     type="date"
                     value={vNgay}
                     onChange={(e) => setVNgay(e.target.value)}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Số HĐ
                   </label>
                   <input
@@ -1748,39 +2093,39 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     type="text"
                     value={vSoHd}
                     onChange={(e) => setVSoHd(e.target.value)}
-                    placeholder="Nhập số hoá đơn..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Số hoá đơn..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Tên KH
                   </label>
                   <input
                     type="text"
                     value={vTenKh}
                     onChange={(e) => setVTenKh(e.target.value)}
-                    placeholder="Nhập tên khách hàng..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Tên khách hàng..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 items-end">
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Sản phẩm
                   </label>
                   <input
                     type="text"
                     value={vSanPham}
                     onChange={(e) => setVSanPham(e.target.value)}
-                    placeholder="Nhập mã / tên sản phẩm..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Mã / tên SP..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Thành tiền
                   </label>
                   <input
@@ -1788,18 +2133,18 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     inputMode="numeric"
                     value={vThanhTien}
                     onChange={(e) => setVThanhTien(formatVndInput(e.target.value))}
-                    placeholder="Nhập thành tiền..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Thành tiền..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Nhân viên
                   </label>
                   <select
                     value={vNhanVien}
                     onChange={(e) => setVNhanVien(e.target.value)}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     <option value="">Chọn nhân viên...</option>
                     {BONUS_STAFF_LIST.map((st) => (
@@ -1812,10 +2157,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingInline}
-                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-[36px] sm:h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[12px] sm:text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{editingVoucherId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
+                  <span>{editingVoucherId ? 'Cập nhật' : 'Lưu phiếu'}</span>
                 </button>
               </div>
             </form>
@@ -1824,92 +2169,152 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', voucherStaffPills)}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách phiếu Voucher SN đã nhập
                 </h3>
               </div>
-              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
                 {filteredVoucherSn.length} bản ghi
               </span>
             </div>
 
             {filteredVoucherSn.length === 0 ? (
-              <div className="py-16 px-4 text-center text-[13px] md:text-[15px] text-[#64748b]">
+              <div className="py-10 sm:py-16 px-4 text-center text-[12px] sm:text-[13px] md:text-[15px] text-[#64748b]">
                 Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1000px] text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                      <th className="py-3 pl-5 pr-3">Cửa hàng</th>
-                      <th className="py-3 px-3">Ngày</th>
-                      <th className="py-3 px-3">Số HĐ</th>
-                      <th className="py-3 px-3">Tên KH</th>
-                      <th className="py-3 px-3">Sản phẩm</th>
-                      <th className="py-3 px-3 text-right">Thành tiền</th>
-                      <th className="py-3 px-4">Nhân viên</th>
-                      <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
-                    {filteredVoucherSn.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                        <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
-                          {row.cuaHang}
-                        </td>
-                        <td className="py-3 px-3 tabular-nums text-[#334155]">
-                          {formatDateVN(row.ngay)}
-                        </td>
-                        <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155]">
-                          {row.soHd}
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-[#0f172a]">{row.tenKh}</td>
-                        <td className="py-3 px-3 text-[#334155]">{row.sanPham || '—'}</td>
-                        <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums">
+              <>
+                {/* Mobile Compact Card View */}
+                <div className="md:hidden divide-y divide-[#eef2f6]">
+                  {filteredVoucherSn.map((row) => (
+                    <div key={row.id} className="px-3 py-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                            {row.soHd}
+                          </span>
+                          <span className="text-[10.5px] text-[#64748b] tabular-nums shrink-0">
+                            {formatDateVN(row.ngay)}
+                          </span>
+                        </div>
+                        <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
                           {formatVND(row.thanhTien)}
-                        </td>
-                        <td className="py-3 px-4 font-medium text-[#334155]">{row.nhanVien}</td>
-                        <td className="py-3 pl-3 pr-5 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingVoucherId(row.id);
-                                  setVNgay(row.ngay);
-                                  setVSoHd(row.soHd);
-                                  setVTenKh(row.tenKh);
-                                  setVSanPham(row.sanPham);
-                                  setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                                  setVNhanVien(row.nhanVien);
-                                  voucherHdRef.current?.focus();
-                                }}
-                                title="Chỉnh sửa"
-                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <span className="font-semibold text-[#0f172a] truncate">{row.tenKh}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-medium text-[#475569]">{row.nhanVien}</span>
+                          {isAdmin && (
                             <button
                               type="button"
-                              disabled={deletingRowId === row.id}
-                              onClick={() => void handleDeleteVoucher(row)}
-                              title="Xóa"
-                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
+                              onClick={() => {
+                                setEditingVoucherId(row.id);
+                                setVNgay(row.ngay);
+                                setVSoHd(row.soHd);
+                                setVTenKh(row.tenKh);
+                                setVSanPham(row.sanPham);
+                                setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                                setVNhanVien(row.nhanVien);
+                                voucherHdRef.current?.focus();
+                              }}
+                              title="Chỉnh sửa"
+                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Pencil className="w-3 h-3" />
                             </button>
-                          </div>
-                        </td>
+                          )}
+                          <button
+                            type="button"
+                            disabled={deletingRowId === row.id}
+                            onClick={() => void handleDeleteVoucher(row)}
+                            title="Xóa"
+                            className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca] disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                      {row.sanPham && (
+                        <div className="text-[10.5px] text-[#64748b] truncate">{row.sanPham}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full min-w-[1000px] text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                        <th className="py-3 pl-5 pr-3">Cửa hàng</th>
+                        <th className="py-3 px-3">Ngày</th>
+                        <th className="py-3 px-3">Số HĐ</th>
+                        <th className="py-3 px-3">Tên KH</th>
+                        <th className="py-3 px-3">Sản phẩm</th>
+                        <th className="py-3 px-3 text-right">Thành tiền</th>
+                        <th className="py-3 px-4">Nhân viên</th>
+                        <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
+                      {filteredVoucherSn.map((row) => (
+                        <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                          <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
+                            {row.cuaHang}
+                          </td>
+                          <td className="py-3 px-3 tabular-nums text-[#334155]">
+                            {formatDateVN(row.ngay)}
+                          </td>
+                          <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155]">
+                            {row.soHd}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-[#0f172a]">{row.tenKh}</td>
+                          <td className="py-3 px-3 text-[#334155]">{row.sanPham || '—'}</td>
+                          <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums">
+                            {formatVND(row.thanhTien)}
+                          </td>
+                          <td className="py-3 px-4 font-medium text-[#334155]">{row.nhanVien}</td>
+                          <td className="py-3 pl-3 pr-5 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingVoucherId(row.id);
+                                    setVNgay(row.ngay);
+                                    setVSoHd(row.soHd);
+                                    setVTenKh(row.tenKh);
+                                    setVSanPham(row.sanPham);
+                                    setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                                    setVNhanVien(row.nhanVien);
+                                    voucherHdRef.current?.focus();
+                                  }}
+                                  title="Chỉnh sửa"
+                                  className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={deletingRowId === row.id}
+                                onClick={() => void handleDeleteVoucher(row)}
+                                title="Xóa"
+                                className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </>
@@ -1918,17 +2323,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 6: THU CŨ MỚI ==================== */}
       {activeSubTab === 'thu_cu_moi' && (
         <>
-          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                  <RefreshCw className="w-4 h-4" />
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
-                  <h2 className="text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Nhập phiếu Thu Cũ Đổi Mới
                   </h2>
-                  <p className="text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
                   </p>
                 </div>
@@ -1944,28 +2349,28 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     setTThanhTien('');
                     setTNhanVien('');
                   }}
-                  className="text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  className="text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
                 >
                   Hủy sửa
                 </button>
               )}
             </div>
 
-            <form onSubmit={handleSaveThuCuForm} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <form onSubmit={handleSaveThuCuForm} className="space-y-2 sm:space-y-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Cửa hàng
                   </label>
                   <input
                     type="text"
                     value="HT23"
                     readOnly
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-3 text-[13px] md:text-[15px] font-semibold text-[#475569] focus:outline-none"
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-[#edf1f7] px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] font-semibold text-[#475569] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Hoá đơn đổi
                   </label>
                   <input
@@ -1973,39 +2378,39 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     type="text"
                     value={tHoaDonDoi}
                     onChange={(e) => setTHoaDonDoi(e.target.value)}
-                    placeholder="Nhập số hoá đơn đổi..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Số HĐ đổi..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Khách hàng
                   </label>
                   <input
                     type="text"
                     value={tKhachHang}
                     onChange={(e) => setTKhachHang(e.target.value)}
-                    placeholder="Nhập tên khách hàng..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Tên khách hàng..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Sản phẩm mới
                   </label>
                   <input
                     type="text"
                     value={tSanPhamMoi}
                     onChange={(e) => setTSanPhamMoi(e.target.value)}
-                    placeholder="Nhập mã / tên sản phẩm mới..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Mã / tên SP mới..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_2fr] gap-3 items-end">
+              <div className="grid grid-cols-2 lg:grid-cols-[1fr_1fr_2fr] gap-2 sm:gap-3 items-end">
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Thành tiền
                   </label>
                   <input
@@ -2013,18 +2418,18 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     inputMode="numeric"
                     value={tThanhTien}
                     onChange={(e) => setTThanhTien(formatVndInput(e.target.value))}
-                    placeholder="Nhập thành tiền..."
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                    placeholder="Thành tiền..."
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] tabular-nums text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block text-[11px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#334155] mb-1">
                     Nhân viên
                   </label>
                   <select
                     value={tNhanVien}
                     onChange={(e) => setTNhanVien(e.target.value)}
-                    className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-3 text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                    className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 text-[12px] sm:text-[13px] md:text-[15px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
                   >
                     <option value="">Chọn nhân viên...</option>
                     {BONUS_STAFF_LIST.map((st) => (
@@ -2037,7 +2442,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingInline}
-                  className="h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="col-span-2 lg:col-span-1 h-[38px] sm:h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[12.5px] sm:text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{editingThuCuId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
@@ -2049,19 +2454,77 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', thuCuStaffPills)}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#9333ea] shrink-0" />
-                <h3 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
+                <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách phiếu Thu cũ mới đã nhập
                 </h3>
               </div>
-              <span className="text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
+              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
                 {filteredThuCu.length} bản ghi
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Compact Card View */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {filteredThuCu.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[12px] text-[#64748b]">
+                  Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
+                </div>
+              ) : (
+                filteredThuCu.map((row) => (
+                  <div key={row.id} className="px-3 py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                        {row.hoaDonDoi}
+                      </span>
+                      <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                        {formatVND(row.thanhTien)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="font-semibold text-[#0f172a] truncate">{row.khachHang}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-medium text-[#475569]">{row.nhanVien}</span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingThuCuId(row.id);
+                              setTHoaDonDoi(row.hoaDonDoi);
+                              setTKhachHang(row.khachHang);
+                              setTSanPhamMoi(row.sanPhamMoi);
+                              setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+                              setTNhanVien(row.nhanVien);
+                              thuCuHdRef.current?.focus();
+                            }}
+                            title="Chỉnh sửa"
+                            className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={deletingRowId === row.id}
+                          onClick={() => void handleDeleteThuCu(row)}
+                          title="Xóa"
+                          className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca] disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                    {row.sanPhamMoi && (
+                      <div className="text-[10.5px] text-[#64748b] truncate">{row.sanPhamMoi}</div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[980px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">

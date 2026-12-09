@@ -140,22 +140,23 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
 
   return (
     <>
-      <div className="mb-4 rounded-2xl border border-[#e2e8f0] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#eef3fb] text-[#243b70] shrink-0">
-            <FileSpreadsheet className="w-4.5 h-4.5" />
+      <div className="mb-2.5 sm:mb-4 rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:px-4 sm:py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <span className="inline-flex items-center justify-center w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef3fb] text-[#243b70] shrink-0">
+            <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4.5 sm:h-4.5" />
           </span>
           <div className="min-w-0">
-            <p className="text-[13px] md:text-[14.5px] font-bold text-[#0f172a] leading-tight">
-              Cập nhật dữ liệu Google Sheet (BÁO CÁO TỔNG HỢP HT23)
+            <p className="text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-[#0f172a] leading-tight truncate">
+              Cập nhật dữ liệu Google Sheet
+              <span className="hidden sm:inline"> (BÁO CÁO TỔNG HỢP HT23)</span>
             </p>
-            <p className="text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
+            <p className="hidden sm:block text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
               Đính kèm file Excel / CSV để tự động xóa dữ liệu cũ và dán mới vào sheet tương ứng
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           <input
             ref={totalInputRef}
             type="file"
@@ -176,12 +177,12 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             disabled={parsingKind !== null || isUploading}
             onClick={() => totalInputRef.current?.click()}
             title='Đính kèm file để dán vào sheet "Dữ liệu"'
-            className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#bfd0ee] bg-[#eef4ff] hover:bg-[#e0ebff] active:scale-[0.98] disabled:opacity-60 px-3.5 py-2 text-[12.5px] md:text-[13.5px] font-bold text-[#1e3a8a] transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[34px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl border border-[#bfd0ee] bg-[#eef4ff] hover:bg-[#e0ebff] active:scale-[0.98] disabled:opacity-60 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12.5px] md:text-[13.5px] font-bold text-[#1e3a8a] transition-all cursor-pointer whitespace-nowrap"
           >
             {parsingKind === 'du_lieu' ? (
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
             ) : (
-              <Upload className="w-4 h-4 shrink-0" />
+              <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             )}
             <span>Dữ liệu tổng</span>
           </button>
@@ -191,12 +192,12 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             disabled={parsingKind !== null || isUploading}
             onClick={() => tradeInputRef.current?.click()}
             title='Đính kèm file để dán vào sheet "Mua đổi"'
-            className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#d8ccf5] bg-[#f5f0ff] hover:bg-[#ebe3ff] active:scale-[0.98] disabled:opacity-60 px-3.5 py-2 text-[12.5px] md:text-[13.5px] font-bold text-[#5b21b6] transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[34px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl border border-[#d8ccf5] bg-[#f5f0ff] hover:bg-[#ebe3ff] active:scale-[0.98] disabled:opacity-60 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12.5px] md:text-[13.5px] font-bold text-[#5b21b6] transition-all cursor-pointer whitespace-nowrap"
           >
             {parsingKind === 'mua_doi' ? (
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
             ) : (
-              <Upload className="w-4 h-4 shrink-0" />
+              <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             )}
             <span>Dữ liệu mua đổi</span>
           </button>

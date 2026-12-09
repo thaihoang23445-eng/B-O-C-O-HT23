@@ -1312,13 +1312,13 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setBonusSubTab(tab.id)}
-                  className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0 ${
+                  className={`min-h-[32px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0 ${
                     active
                       ? 'bg-[#243b70] text-white shadow-xs'
                       : 'text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <Icon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -1328,11 +1328,11 @@ export default function App() {
 
         {/* Mobile 3-Tab Switcher for Báo cáo tổng hợp */}
         {activeModule === 'summary' && (
-          <div className="md:hidden mb-4 flex items-center gap-1 rounded-xl bg-[#edf1f7] p-1 overflow-x-auto no-scrollbar">
+          <div className="md:hidden mb-2.5 flex items-center gap-1 rounded-xl bg-[#edf1f7] p-1 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setSummarySubTab('overview')}
-              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] md:text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+              className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'overview'
                   ? 'bg-[#243b70] text-white shadow-xs'
                   : 'text-[#475569]'
@@ -1345,7 +1345,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSummarySubTab('staff_groups')}
-              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] md:text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+              className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'staff_groups'
                   ? 'bg-[#243b70] text-white shadow-xs'
                   : 'text-[#475569]'
@@ -1358,7 +1358,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSummarySubTab('kpi')}
-              className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] md:text-[14px] font-bold whitespace-nowrap cursor-pointer ${
+              className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'kpi'
                   ? 'bg-[#243b70] text-white shadow-xs'
                   : 'text-[#475569]'
