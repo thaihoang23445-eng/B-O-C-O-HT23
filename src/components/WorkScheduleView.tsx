@@ -667,16 +667,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         <div className="overflow-x-auto">
           <table
             className={`w-full text-left border-collapse ${
-              isFullMonth ? 'min-w-[2400px] md:min-w-[3450px]' : 'min-w-[500px] md:min-w-[1040px]'
+              isFullMonth
+                ? 'min-w-[1550px] md:min-w-[3450px]'
+                : 'table-fixed md:table-auto md:min-w-[1040px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#eef2f6] bg-[#fcfdff]">
                 <th
-                  className={`py-2 md:py-3 pl-2.5 md:pl-5 pr-1.5 md:pr-3 text-[10px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
+                  className={`py-1.5 md:py-3 pl-1.5 md:pl-5 pr-1 md:pr-3 text-[9.5px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] text-center md:text-left align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'w-[76px] min-w-[76px] md:w-[160px] md:min-w-[160px]'
-                      : 'w-[76px] min-w-[76px] md:w-[185px] md:min-w-[160px] md:shadow-none'
+                      ? 'w-[36px] min-w-[36px] md:w-[160px] md:min-w-[160px]'
+                      : 'w-[34px] min-w-[34px] md:w-[185px] md:min-w-[160px] md:shadow-none'
                   }`}
                 >
                   <span className="md:hidden">CA</span>
@@ -684,21 +686,23 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </th>
                 {visibleDays.map((day) => {
                   const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
+                  const dayNum = day.key.split('/')[0] || day.key;
                   return (
-                  <th
-                    key={day.key}
-                    className={`py-1.5 md:py-2.5 px-1 md:px-2 text-center align-middle ${
-                      day.isWeekend ? 'bg-[#fefce8]/60' : ''
-                    } ${isFullMonth ? 'w-[105px] min-w-[105px] md:w-[138px] md:min-w-[132px]' : ''}`}
-                  >
-                    <div className="text-[11px] md:text-[14px] font-extrabold text-[#0f172a] tabular-nums">
-                      {day.key}
-                    </div>
-                    <div className="text-[9.5px] md:text-[12.5px] font-medium text-[#64748b] whitespace-nowrap">
-                      <span className="md:hidden">{shortWd}</span>
-                      <span className="hidden md:inline">{day.weekdayLabel}</span>
-                    </div>
-                  </th>
+                    <th
+                      key={day.key}
+                      className={`py-1.5 md:py-2.5 px-0.5 md:px-2 text-center align-middle ${
+                        day.isWeekend ? 'bg-[#fefce8]/60' : ''
+                      } ${isFullMonth ? 'w-[54px] min-w-[54px] md:w-[138px] md:min-w-[132px]' : ''}`}
+                    >
+                      <div className="text-[10.5px] md:text-[14px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+                        <span className="md:hidden">{dayNum}</span>
+                        <span className="hidden md:inline">{day.key}</span>
+                      </div>
+                      <div className="text-[9px] md:text-[12.5px] font-semibold md:font-medium text-[#64748b] whitespace-nowrap leading-none mt-0.5">
+                        <span className="md:hidden">{shortWd}</span>
+                        <span className="hidden md:inline">{day.weekdayLabel}</span>
+                      </div>
+                    </th>
                   );
                 })}
               </tr>
@@ -707,11 +711,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               {/* Row 1: Ca sáng (S) */}
               <tr>
                 <td
-                  className={`py-3 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 align-top sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
+                  className={`py-2 md:py-3.5 pl-1.5 md:pl-5 pr-1 md:pr-3 align-top text-center md:text-left sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
                     isFullMonth ? '' : 'md:shadow-none'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1 md:gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#dbeafe] px-2 md:px-2.5 py-1 text-[11px] md:text-[13.5px] font-bold text-[#1d4ed8] whitespace-nowrap">
+                  <span className="md:hidden inline-flex items-center justify-center w-6 h-6 rounded-md border border-[#bfdbfe] bg-[#dbeafe] text-[11px] font-extrabold text-[#1d4ed8]">
+                    S
+                  </span>
+                  <span className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#dbeafe] px-2.5 py-1 text-[13.5px] font-bold text-[#1d4ed8] whitespace-nowrap">
                     <Sun className="w-3.5 h-3.5 shrink-0" />
                     <span>Ca sáng (S)</span>
                   </span>
@@ -721,22 +728,28 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   return (
                     <td
                       key={day.key}
-                      className={`py-3 px-1.5 align-top ${
+                      className={`py-1.5 md:py-3 px-[2px] md:px-1.5 align-top ${
                         day.isWeekend ? 'bg-[#fefce8]/45' : ''
                       }`}
                     >
                       {names.length === 0 ? (
-                        <div className="text-center text-[12px] md:text-[14px] text-[#94a3b8] py-1">—</div>
+                        <div className="text-center text-[11px] md:text-[14px] text-[#94a3b8] py-1">—</div>
                       ) : (
                         <div className="space-y-1">
-                          {names.map((name) => (
-                            <div
-                              key={name}
-                              className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-1.5 sm:px-2 md:px-2.5 py-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#1e3a8a] whitespace-normal break-words leading-tight"
-                            >
-                              {name}
-                            </div>
-                          ))}
+                          {names.map((name) => {
+                            const parts = name.trim().split(/\s+/);
+                            const givenName = parts[parts.length - 1] || name;
+                            return (
+                              <div
+                                key={name}
+                                title={name}
+                                className="rounded md:rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-0.5 md:px-2.5 py-0.5 md:py-1 text-[10px] sm:text-[11px] md:text-[13.5px] font-bold md:font-semibold text-[#1e3a8a] text-center md:text-left leading-tight truncate md:whitespace-normal md:break-words"
+                              >
+                                <span className="md:hidden">{givenName}</span>
+                                <span className="hidden md:inline">{name}</span>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </td>
@@ -747,11 +760,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               {/* Row 2: Ca chiều (C) */}
               <tr>
                 <td
-                  className={`py-3 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 align-top sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
+                  className={`py-2 md:py-3.5 pl-1.5 md:pl-5 pr-1 md:pr-3 align-top text-center md:text-left sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
                     isFullMonth ? '' : 'md:shadow-none'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1 md:gap-1.5 rounded-lg border border-[#fde68a] bg-[#fef3c7] px-2 md:px-2.5 py-1 text-[11px] md:text-[13.5px] font-bold text-[#92400e] whitespace-nowrap">
+                  <span className="md:hidden inline-flex items-center justify-center w-6 h-6 rounded-md border border-[#fde68a] bg-[#fef3c7] text-[11px] font-extrabold text-[#92400e]">
+                    C
+                  </span>
+                  <span className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[#fde68a] bg-[#fef3c7] px-2.5 py-1 text-[13.5px] font-bold text-[#92400e] whitespace-nowrap">
                     <Moon className="w-3.5 h-3.5 shrink-0" />
                     <span>Ca chiều (C)</span>
                   </span>
@@ -761,22 +777,28 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   return (
                     <td
                       key={day.key}
-                      className={`py-3 px-1.5 align-top ${
+                      className={`py-1.5 md:py-3 px-[2px] md:px-1.5 align-top ${
                         day.isWeekend ? 'bg-[#fefce8]/45' : ''
                       }`}
                     >
                       {names.length === 0 ? (
-                        <div className="text-center text-[12px] md:text-[14px] text-[#94a3b8] py-1">—</div>
+                        <div className="text-center text-[11px] md:text-[14px] text-[#94a3b8] py-1">—</div>
                       ) : (
                         <div className="space-y-1">
-                          {names.map((name) => (
-                            <div
-                              key={name}
-                              className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-1.5 sm:px-2 md:px-2.5 py-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-semibold text-[#92400e] whitespace-normal break-words leading-tight"
-                            >
-                              {name}
-                            </div>
-                          ))}
+                          {names.map((name) => {
+                            const parts = name.trim().split(/\s+/);
+                            const givenName = parts[parts.length - 1] || name;
+                            return (
+                              <div
+                                key={name}
+                                title={name}
+                                className="rounded md:rounded-lg border border-[#fde68a] bg-[#fffbeb] px-0.5 md:px-2.5 py-0.5 md:py-1 text-[10px] sm:text-[11px] md:text-[13.5px] font-bold md:font-semibold text-[#92400e] text-center md:text-left leading-tight truncate md:whitespace-normal md:break-words"
+                              >
+                                <span className="md:hidden">{givenName}</span>
+                                <span className="hidden md:inline">{name}</span>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </td>

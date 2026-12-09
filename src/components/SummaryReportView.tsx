@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ExternalLink, FolderOpen, X } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FolderOpen, X } from 'lucide-react';
 import type { OrderRecord } from '../types/order';
 import { formatVND, getTodayVN } from '../services/sheetsApi';
 import {
@@ -78,6 +78,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 }) => {
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [rankingPeriod, setRankingPeriod] = useState<'day' | 'week' | 'month'>('month');
+  const [selectedRankWeekIdx, setSelectedRankWeekIdx] = useState<number | null>(null);
+  const [selectedRankDayIdx, setSelectedRankDayIdx] = useState<number | null>(null);
   const [showFullMonth, setShowFullMonth] = useState(false);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
 
@@ -136,106 +138,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     });
     return { totalPending, byStaff };
   }, [reportData.staff, orders]);
-
-  // Ranking list sorted descending
-  const rankedStaff = useMemo(() => {
-    const weekTargetPerStaff = Math.round(effectiveWeeklyTargets[0] / staffCount);
-    return [...reportData.staff]
-      .map((s) => {
-        const val =
-          rankingPeriod === 'day'
-            ? s.todayActual
-            : rankingPeriod === 'week'
-            ? s.weekTotal
-            : s.monthActual;
-        const target =
-          rankingPeriod === 'day'
-            ? s.todayTarget
-            : rankingPeriod === 'week'
-            ? weekTargetPerStaff
-            : s.monthTarget || staffMonthlyTarget;
-        const pct =
-          rankingPeriod === 'month' && s.monthPct > 0
-            ? s.monthPct
-            : target > 0
-            ? (val / target) * 100
-            : 0;
-        return { ...s, displayVal: val, displayTarget: target, displayPct: pct };
-      })
-      .sort((a, b) => b.displayVal - a.displayVal);
-  }, [reportData.staff, rankingPeriod, effectiveWeeklyTargets, staffCount, staffMonthlyTarget]);
-
-  // Daily chart rows (entire store or filtered by selectedStaff)
-  const chartDailyRows = useMemo(() => {
-    const base = showFullMonth ? reportData.dailySales : reportData.dailySales.slice(0, 10);
-    if (!selectedStaff) {
-      return base;
-    }
-
-    const staff = reportData.staff.find((s) => s.name === selectedStaff);
-    if (!staff) return base;
-
-    return base.map((d, idx) => {
-      const val = staff.dailySales[idx] ?? 0;
-      const tVal = staff.dailyTargets[idx] ?? 0;
-      return {
-        ...d,
-        sales: val,
-        dailyTarget: tVal > 0 ? Math.round(tVal) : null,
-      };
-    });
-  }, [showFullMonth, reportData.dailySales, reportData.staff, selectedStaff]);
-
-  const chartTotalSales = useMemo(
-    () => chartDailyRows.reduce((s, r) => s + r.sales, 0),
-    [chartDailyRows]
-  );
-
-  const chartMaxY = useMemo(() => {
-    const maxSale = chartDailyRows.reduce((m, r) => Math.max(m, r.sales), 0);
-    const maxTarget = chartDailyRows.reduce((m, r) => Math.max(m, r.dailyTarget || 0), 0);
-    return Math.max(maxSale, maxTarget, 10000000);
-  }, [chartDailyRows]);
-
-  // Weekly target cards directly from Sheet
-  const weeklyCards = useMemo(() => {
-    return [0, 1, 2, 3].map((idx) => {
-      const sheetWk = reportData.weeklyTargets[idx];
-      const target = effectiveWeeklyTargets[idx];
-      const actual = sheetWk?.actual ?? 0;
-      const projected = sheetWk?.projected ?? 0;
-      const missing = sheetWk?.missing ?? target - actual;
-      return {
-        label: sheetWk?.label || `TUẦN ${idx + 1}`,
-        actual,
-        target,
-        projected,
-        missing,
-      };
-    });
-  }, [reportData.weeklyTargets, effectiveWeeklyTargets]);
-
-  const toggleStaffFilter = (name: string) => {
-    setSelectedStaff((prev) => (prev === name ? null : name));
-  };
-
-  // Product Group Totals for Tab 2 bottom table (Nhóm hàng bán theo Tuần)
-  const groupTotalsRow = useMemo(() => {
-    const totals: Record<string, number> = {};
-    let grandTotal = 0;
-    for (const col of reportData.productGroupColumns) {
-      let sum = 0;
-      for (const s of reportData.staff) {
-        sum += s.groupCountsWeek[col] || 0;
-      }
-      totals[col] = sum;
-      grandTotal += sum;
-    }
-    return { totals, grandTotal };
-  }, [reportData.productGroupColumns, reportData.staff]);
-
-  const maxGroupCount = reportData.productGroupsCurrent[0]?.count || 1;
-  const isAheadOfSchedule = reportData.storeMissingUntilToday < 0;
 
   // Build selectable Monday-to-Sunday weeks from full-month dailySales (with sheet fallback)
   const todayIsoVN = useMemo(() => getTodayVN(), []);
@@ -318,6 +220,192 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     );
     return vnIdx >= 0 ? vnIdx : 0;
   }, [salesWeekGroups, reportData.todayIso, todayIsoVN]);
+
+  // Default day index for Daily Ranking (today, or latest day with sales)
+  const defaultRankDayIdx = useMemo(() => {
+    if (reportData.dailySales.length === 0) return 0;
+    const targetIso = reportData.todayIso || todayIsoVN;
+    const exact = reportData.dailySales.findIndex((d) => d.isoDate === targetIso);
+    if (exact >= 0) return exact;
+    const vnExact = reportData.dailySales.findIndex((d) => d.isoDate === todayIsoVN);
+    if (vnExact >= 0) return vnExact;
+    for (let i = reportData.dailySales.length - 1; i >= 0; i--) {
+      if (reportData.dailySales[i].sales > 0) return i;
+    }
+    return 0;
+  }, [reportData.dailySales, reportData.todayIso, todayIsoVN]);
+
+  const activeRankDayIdx =
+    selectedRankDayIdx !== null && selectedRankDayIdx < reportData.dailySales.length
+      ? selectedRankDayIdx
+      : defaultRankDayIdx;
+  const activeRankDay = reportData.dailySales[activeRankDayIdx] || null;
+
+  const activeRankWeekIdx =
+    selectedRankWeekIdx !== null && selectedRankWeekIdx < salesWeekGroups.length
+      ? selectedRankWeekIdx
+      : defaultSalesWeekIdx;
+  const activeRankWeek = salesWeekGroups[activeRankWeekIdx] || salesWeekGroups[0];
+
+  // Week group containing the currently selected ranking day (for 1-tap week day buttons)
+  const activeRankDayWeek = useMemo(() => {
+    if (!activeRankDay) return salesWeekGroups[0] || null;
+    return (
+      salesWeekGroups.find((wk) =>
+        wk.days.some((d) => d.isoDate === activeRankDay.isoDate)
+      ) ||
+      salesWeekGroups[0] ||
+      null
+    );
+  }, [salesWeekGroups, activeRankDay]);
+
+  // Ranking list sorted descending (supports selectable Day, selectable Week, and Month)
+  const rankedStaff = useMemo(() => {
+    const fallbackWeekTargetPerStaff = Math.round(
+      (effectiveWeeklyTargets[Math.min(activeRankWeekIdx, effectiveWeeklyTargets.length - 1)] ??
+        effectiveWeeklyTargets[0]) / staffCount
+    );
+
+    return [...reportData.staff]
+      .map((s) => {
+        let val = 0;
+        let target = 0;
+
+        if (rankingPeriod === 'day') {
+          if (activeRankDay) {
+            const hasDailyVal = activeRankDayIdx < s.dailySales.length;
+            val = hasDailyVal
+              ? s.dailySales[activeRankDayIdx] ?? 0
+              : activeRankDay.isoDate === reportData.todayIso
+              ? s.todayActual
+              : 0;
+            const dailyT = s.dailyTargets[activeRankDayIdx] ?? 0;
+            target =
+              dailyT > 0
+                ? Math.round(dailyT)
+                : activeRankDay.dailyTarget && activeRankDay.dailyTarget > 0
+                ? Math.round(activeRankDay.dailyTarget / staffCount)
+                : s.todayTarget;
+          } else {
+            val = s.todayActual;
+            target = s.todayTarget;
+          }
+        } else if (rankingPeriod === 'week') {
+          if (activeRankWeek && activeRankWeek.days.length > 0) {
+            let sumSales = 0;
+            let sumTargets = 0;
+            for (const slot of activeRankWeek.days) {
+              if (slot.dailyIdx >= 0 && slot.dailyIdx < s.dailySales.length) {
+                sumSales += s.dailySales[slot.dailyIdx] || 0;
+                sumTargets += s.dailyTargets[slot.dailyIdx] || 0;
+              } else if (slot.sheetWeekIdx >= 0 && slot.sheetWeekIdx < s.weekDaily.length) {
+                sumSales += s.weekDaily[slot.sheetWeekIdx] || 0;
+              }
+            }
+            val = sumSales;
+            target = sumTargets > 0 ? Math.round(sumTargets) : fallbackWeekTargetPerStaff;
+          } else {
+            val = s.weekTotal;
+            target = fallbackWeekTargetPerStaff;
+          }
+        } else {
+          val = s.monthActual;
+          target = s.monthTarget || staffMonthlyTarget;
+        }
+
+        const pct =
+          rankingPeriod === 'month' && s.monthPct > 0
+            ? s.monthPct
+            : target > 0
+            ? (val / target) * 100
+            : 0;
+        return { ...s, displayVal: val, displayTarget: target, displayPct: pct };
+      })
+      .sort((a, b) => b.displayVal - a.displayVal);
+  }, [
+    reportData.staff,
+    reportData.todayIso,
+    rankingPeriod,
+    activeRankDay,
+    activeRankDayIdx,
+    activeRankWeek,
+    activeRankWeekIdx,
+    effectiveWeeklyTargets,
+    staffCount,
+    staffMonthlyTarget,
+  ]);
+
+  // Daily chart rows (entire store or filtered by selectedStaff)
+  const chartDailyRows = useMemo(() => {
+    const base = showFullMonth ? reportData.dailySales : reportData.dailySales.slice(0, 10);
+    if (!selectedStaff) {
+      return base;
+    }
+
+    const staff = reportData.staff.find((s) => s.name === selectedStaff);
+    if (!staff) return base;
+
+    return base.map((d, idx) => {
+      const val = staff.dailySales[idx] ?? 0;
+      const tVal = staff.dailyTargets[idx] ?? 0;
+      return {
+        ...d,
+        sales: val,
+        dailyTarget: tVal > 0 ? Math.round(tVal) : null,
+      };
+    });
+  }, [showFullMonth, reportData.dailySales, reportData.staff, selectedStaff]);
+
+  const chartTotalSales = useMemo(
+    () => chartDailyRows.reduce((s, r) => s + r.sales, 0),
+    [chartDailyRows]
+  );
+
+  const chartMaxY = useMemo(() => {
+    const maxSale = chartDailyRows.reduce((m, r) => Math.max(m, r.sales), 0);
+    const maxTarget = chartDailyRows.reduce((m, r) => Math.max(m, r.dailyTarget || 0), 0);
+    return Math.max(maxSale, maxTarget, 10000000);
+  }, [chartDailyRows]);
+
+  // Weekly target cards directly from Sheet
+  const weeklyCards = useMemo(() => {
+    return [0, 1, 2, 3].map((idx) => {
+      const sheetWk = reportData.weeklyTargets[idx];
+      const target = effectiveWeeklyTargets[idx];
+      const actual = sheetWk?.actual ?? 0;
+      const projected = sheetWk?.projected ?? 0;
+      const missing = sheetWk?.missing ?? target - actual;
+      return {
+        label: sheetWk?.label || `TUẦN ${idx + 1}`,
+        actual,
+        target,
+        projected,
+        missing,
+      };
+    });
+  }, [reportData.weeklyTargets, effectiveWeeklyTargets]);
+
+  const toggleStaffFilter = (name: string) => {
+    setSelectedStaff((prev) => (prev === name ? null : name));
+  };
+
+  // Product Group Totals for Tab 2 bottom table (Nhóm hàng bán theo Tuần)
+  const groupTotalsRow = useMemo(() => {
+    const totals: Record<string, number> = {};
+    let grandTotal = 0;
+    for (const col of reportData.productGroupColumns) {
+      let sum = 0;
+      for (const s of reportData.staff) {
+        sum += s.groupCountsWeek[col] || 0;
+      }
+      totals[col] = sum;
+      grandTotal += sum;
+    }
+    return { totals, grandTotal };
+  }, [reportData.productGroupColumns, reportData.staff]);
+
+  const maxGroupCount = reportData.productGroupsCurrent[0]?.count || 1;
+  const isAheadOfSchedule = reportData.storeMissingUntilToday < 0;
 
   const activeSalesWeekIdx =
     selectedSalesWeekIdx !== null && selectedSalesWeekIdx < salesWeekGroups.length
@@ -563,12 +651,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           <section className="grid grid-cols-1 xl:grid-cols-[465px_1fr] gap-2.5 sm:gap-4 items-start">
             {/* Left: Bảng xếp hạng Doanh số Cá nhân */}
             <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-              <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
+              <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
                 <div className="min-w-0">
                   <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
                     Bảng xếp hạng Doanh số
                   </h2>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">Nhấp nhân viên để lọc</p>
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
+                    {rankingPeriod === 'day' && activeRankDay
+                      ? `Ngày ${activeRankDay.label}${activeRankDay.isoDate === reportData.todayIso ? ' (Hôm nay)' : ''}`
+                      : rankingPeriod === 'week' && activeRankWeek
+                      ? `${activeRankWeek.label} (${activeRankWeek.rangeLabel})`
+                      : 'Nhấp nhân viên để lọc'}
+                  </p>
                 </div>
 
                 <div className="inline-flex items-center rounded-lg bg-[#edf1f7] p-0.5 shrink-0">
@@ -594,6 +688,142 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Selectable Week Buttons when viewing Weekly Ranking */}
+              {rankingPeriod === 'week' && salesWeekGroups.length > 0 && (
+                <div
+                  role="tablist"
+                  aria-label="Chọn tuần xếp hạng"
+                  className="mb-2.5 sm:mb-3 flex flex-wrap items-center gap-1 sm:gap-1.5"
+                >
+                  {salesWeekGroups.map((wk, idx) => {
+                    const isActive = idx === activeRankWeekIdx;
+                    return (
+                      <button
+                        key={wk.weekNumber}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setSelectedRankWeekIdx(idx)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[10.5px] sm:text-[11.5px] md:text-[12.5px] font-bold transition-colors cursor-pointer tabular-nums ${
+                          isActive
+                            ? 'bg-[#243b70] text-white shadow-xs'
+                            : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
+                        }`}
+                      >
+                        <span>{wk.label}</span>
+                        <span
+                          className={`text-[9.5px] sm:text-[10.5px] font-semibold ${
+                            isActive ? 'text-white/80' : 'text-[#64748b]'
+                          }`}
+                        >
+                          ({wk.rangeLabel})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Selectable Day Picker + Quick Week Day Buttons when viewing Daily Ranking */}
+              {rankingPeriod === 'day' && reportData.dailySales.length > 0 && (
+                <div className="mb-2.5 sm:mb-3 space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={activeRankDayIdx <= 0}
+                      onClick={() => setSelectedRankDayIdx(Math.max(0, activeRankDayIdx - 1))}
+                      aria-label="Ngày trước"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 text-[#334155] flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <select
+                      aria-label="Chọn ngày xem bảng xếp hạng"
+                      value={activeRankDayIdx}
+                      onChange={(e) => setSelectedRankDayIdx(Number(e.target.value))}
+                      className="flex-1 h-7 sm:h-8 rounded-lg border border-[#e2e8f0] bg-white px-2 text-[11.5px] sm:text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none cursor-pointer"
+                    >
+                      {reportData.dailySales.map((d, idx) => {
+                        const isTodayOpt = d.isoDate === reportData.todayIso;
+                        return (
+                          <option key={d.isoDate || d.label} value={idx}>
+                            Ngày {d.label}{isTodayOpt ? ' (Hôm nay)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={activeRankDayIdx >= reportData.dailySales.length - 1}
+                      onClick={() =>
+                        setSelectedRankDayIdx(
+                          Math.min(reportData.dailySales.length - 1, activeRankDayIdx + 1)
+                        )
+                      }
+                      aria-label="Ngày sau"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 text-[#334155] flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    {activeRankDayIdx !== defaultRankDayIdx && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRankDayIdx(defaultRankDayIdx)}
+                        className="h-7 sm:h-8 px-2 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] text-[10.5px] sm:text-[11.5px] font-bold text-[#243b70] whitespace-nowrap cursor-pointer"
+                      >
+                        Hôm nay
+                      </button>
+                    )}
+                  </div>
+
+                  {activeRankDayWeek && activeRankDayWeek.days.length > 0 && (
+                    <div className="grid grid-cols-7 gap-1">
+                      {activeRankDayWeek.days.map((slot) => {
+                        if (slot.dailyIdx < 0) return null;
+                        const isActive = slot.dailyIdx === activeRankDayIdx;
+                        const isTodaySlot = slot.isoDate === reportData.todayIso;
+                        const dayNum = slot.date.split('-')[0] || slot.date;
+                        const shortWd =
+                          slot.dayName === 'CHỦ NHẬT'
+                            ? 'CN'
+                            : slot.dayName === 'THỨ HAI'
+                            ? 'T2'
+                            : slot.dayName === 'THỨ BA'
+                            ? 'T3'
+                            : slot.dayName === 'THỨ TƯ'
+                            ? 'T4'
+                            : slot.dayName === 'THỨ NĂM'
+                            ? 'T5'
+                            : slot.dayName === 'THỨ SÁU'
+                            ? 'T6'
+                            : 'T7';
+                        return (
+                          <button
+                            key={slot.isoDate || slot.date}
+                            type="button"
+                            onClick={() => setSelectedRankDayIdx(slot.dailyIdx)}
+                            className={`rounded-lg py-1 px-0.5 text-center transition-colors cursor-pointer tabular-nums border ${
+                              isActive
+                                ? 'bg-[#243b70] border-[#243b70] text-white'
+                                : isTodaySlot
+                                ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#243b70]'
+                                : 'bg-[#f8fafc] border-[#edf1f7] text-[#475569] hover:bg-[#edf1f7]'
+                            }`}
+                          >
+                            <div className={`text-[9px] font-semibold leading-none ${isActive ? 'text-white/80' : 'text-[#64748b]'}`}>
+                              {shortWd}
+                            </div>
+                            <div className="mt-0.5 text-[10.5px] sm:text-[11px] font-extrabold leading-none">
+                              {dayNum}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-1.5 sm:space-y-3">
                 {rankedStaff.map((staff, idx) => {
@@ -1499,110 +1729,113 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </div>
               </div>
 
-              {/* Mobile Compact Zero-Scroll Cards (< md) */}
-              <div className="md:hidden divide-y divide-[#eef2f6]">
-                {reportData.kpiChecklist.map((rawRow) => {
-                  const baseRow = normalizeKpiChecklistRow(rawRow);
-                  const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
-                  const liveTikTokCounts = isTikTokPostRow
-                    ? computeTikTokPostCountsByStaff(bonusData, reportData.kpiShortNames)
-                    : null;
-                  const row = liveTikTokCounts
-                    ? {
-                        ...baseRow,
-                        counts: liveTikTokCounts,
-                        total: liveTikTokCounts.reduce((s, n) => s + n, 0),
-                      }
-                    : baseRow;
-                  const targetPerStaff = extractPerStaffTarget(row.targetDesc);
-                  return (
-                    <div key={row.id} className="p-2.5 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h4 className="text-[12.5px] font-bold text-[#0f172a] leading-snug">
+              {/* Mobile Ultra-Compact Zero-Scroll KPI Grid (< md) */}
+              <div className="md:hidden">
+                {/* Single Sticky Staff Header Row (eliminates repeating 5 names on every KPI row) */}
+                <div className="grid grid-cols-6 gap-1 px-2 py-1.5 bg-[#f8fafc] border-b border-[#e2e8f0] text-[9.5px] font-extrabold uppercase tracking-[0.02em] text-[#475569] text-center">
+                  {reportData.kpiShortNames.map((shortName, i) => (
+                    <span key={`${shortName}-${i}`} className="truncate">
+                      {shortName}
+                    </span>
+                  ))}
+                  <span className="text-[#243b70]">Tổng</span>
+                </div>
+
+                <div className="divide-y divide-[#eef2f6]">
+                  {reportData.kpiChecklist.map((rawRow) => {
+                    const baseRow = normalizeKpiChecklistRow(rawRow);
+                    const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
+                    const liveTikTokCounts = isTikTokPostRow
+                      ? computeTikTokPostCountsByStaff(bonusData, reportData.kpiShortNames)
+                      : null;
+                    const row = liveTikTokCounts
+                      ? {
+                          ...baseRow,
+                          counts: liveTikTokCounts,
+                          total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                        }
+                      : baseRow;
+                    const targetPerStaff = extractPerStaffTarget(row.targetDesc);
+                    const compactTarget = row.targetDesc.replace(/\s*\n+\s*/g, ' · ').trim();
+                    return (
+                      <div key={row.id} className="px-2 py-1.5 space-y-1">
+                        <div className="flex items-baseline justify-between gap-1.5 min-w-0">
+                          <h4 className="text-[11px] font-bold text-[#0f172a] leading-tight truncate">
                             {row.title}
                           </h4>
-                          <p className="text-[10.5px] text-[#64748b] leading-snug whitespace-pre-line">
-                            {row.targetDesc}
-                          </p>
+                          {compactTarget && (
+                            <span className="text-[9.5px] text-[#64748b] leading-tight truncate max-w-[46%] shrink-0">
+                              {compactTarget}
+                            </span>
+                          )}
                         </div>
-                        <span
-                          className={`inline-flex items-center justify-center min-w-[38px] rounded-lg px-2.5 py-1 text-[14px] font-extrabold tabular-nums shrink-0 ${
-                            row.total > 0
-                              ? 'bg-[#eff6ff] text-[#243b70]'
-                              : 'bg-[#f1f5f9] text-[#64748b]'
-                          }`}
-                        >
-                          {row.total}
-                        </span>
-                      </div>
 
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {row.counts.map((cnt, idx) => {
-                          const folderId = row.driveFolders[idx];
-                          const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
-                          const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
-                          return (
-                            <div
-                              key={idx}
-                              title={
-                                isMet
-                                  ? `Đạt chỉ tiêu (${cnt}/${targetPerStaff})`
-                                  : targetPerStaff !== null
-                                  ? `${cnt}/${targetPerStaff}`
-                                  : undefined
-                              }
-                              className={`rounded-lg px-1 py-1.5 flex flex-col items-center justify-center gap-1 border ${
-                                isMet
-                                  ? 'bg-[#dcfce7] border-[#22c55e] shadow-[0_1px_4px_rgba(22,163,74,0.16)]'
-                                  : 'bg-[#f8fafc] border-[#eef2f6]'
-                              }`}
-                            >
-                              <span
-                                className={`text-[10.5px] truncate max-w-full ${
+                        <div className="grid grid-cols-6 gap-1 tabular-nums">
+                          {row.counts.map((cnt, idx) => {
+                            const folderId = row.driveFolders[idx];
+                            const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
+                            const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
+                            const cellClass = `h-[24px] rounded-md px-0.5 flex items-center justify-center gap-0.5 border text-[11.5px] font-extrabold leading-none ${
+                              isMet
+                                ? 'bg-[#dcfce7] border-[#22c55e] text-[#15803d]'
+                                : cnt > 0
+                                ? 'bg-[#fde8e8] border-[#fecdd3] text-[#0f172a]'
+                                : 'bg-[#f8fafc] border-[#f1f5f9] text-[#94a3b8] font-semibold'
+                            }`;
+                            const content = (
+                              <>
+                                {isMet && <CheckCircle2 className="w-2.5 h-2.5 text-[#16a34a] shrink-0" />}
+                                <span>{cnt}</span>
+                                {folderId && <FolderOpen className="w-2.5 h-2.5 text-[#243b70] shrink-0" />}
+                              </>
+                            );
+
+                            if (folderId) {
+                              return (
+                                <a
+                                  key={idx}
+                                  href={`https://drive.google.com/drive/folders/${folderId}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Mở Drive của ${shortName}`}
+                                  title={`${shortName}: ${cnt}${targetPerStaff ? `/${targetPerStaff}` : ''} · Mở Drive`}
+                                  className={cellClass}
+                                >
+                                  {content}
+                                </a>
+                              );
+                            }
+
+                            return (
+                              <div
+                                key={idx}
+                                title={
                                   isMet
-                                    ? 'font-bold text-[#166534]'
-                                    : 'font-semibold text-[#64748b]'
-                                }`}
+                                    ? `Đạt chỉ tiêu (${cnt}/${targetPerStaff})`
+                                    : targetPerStaff !== null
+                                    ? `${cnt}/${targetPerStaff}`
+                                    : undefined
+                                }
+                                className={cellClass}
                               >
-                                {shortName}
-                              </span>
-                              <div className="flex items-center justify-center gap-0.5">
-                                {isMet ? (
-                                  <span className="inline-flex items-center gap-0.5 text-[14px] font-extrabold text-[#15803d] tabular-nums leading-none">
-                                    <CheckCircle2 className="w-3 h-3 text-[#16a34a] shrink-0" />
-                                    <span>{cnt}</span>
-                                  </span>
-                                ) : (
-                                  <span
-                                    className={`text-[14px] font-extrabold tabular-nums leading-none ${
-                                      cnt > 0
-                                        ? 'rounded-md bg-[#fde8e8] px-1.5 py-0.5 text-[#0f172a]'
-                                        : 'text-[#94a3b8] font-semibold'
-                                    }`}
-                                  >
-                                    {cnt}
-                                  </span>
-                                )}
-                                {folderId && (
-                                  <a
-                                    href={`https://drive.google.com/drive/folders/${folderId}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    aria-label={`Mở Drive của ${shortName}`}
-                                    className="inline-flex items-center justify-center w-4.5 h-4.5 rounded bg-[#eff6ff] text-[#243b70]"
-                                  >
-                                    <FolderOpen className="w-3 h-3" />
-                                  </a>
-                                )}
+                                {content}
                               </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                          <div
+                            className={`h-[24px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none ${
+                              row.total > 0
+                                ? 'bg-[#eff6ff] text-[#243b70]'
+                                : 'bg-[#f1f5f9] text-[#64748b]'
+                            }`}
+                          >
+                            {row.total}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Desktop Full Large-Number Table (>= md) */}
@@ -1731,62 +1964,62 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     ? (staff.monthActual / targetForStaff) * 100
                     : 0;
                 return (
-                  <div key={staff.name} className="p-3.5 space-y-2 tabular-nums">
+                  <div key={staff.name} className="px-2.5 py-2 space-y-1 tabular-nums">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: staff.dotColor }}
                         />
-                        <span className="text-[13.5px] font-bold text-[#0f172a] truncate">
+                        <span className="text-[12px] font-bold text-[#0f172a] truncate">
                           {staff.name}
                         </span>
                       </div>
                       <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold shrink-0 ${
+                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
                           staff.projectedPct >= 100
                             ? 'bg-[#dcfce7] text-[#15803d]'
                             : 'bg-[#f1f5f9] text-[#475569]'
                         }`}
                       >
-                        Dự kiến {formatPctVN(staff.projectedPct)}
+                        DK {formatPctVN(staff.projectedPct)}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] pt-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#64748b]">Thực đạt:</span>
-                        <span className="font-bold text-[#243b70]">
+                    <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10.5px]">
+                      <div className="truncate">
+                        <span className="text-[#64748b]">Đạt: </span>
+                        <strong className="font-bold text-[#243b70]">
                           {formatShortVND(staff.monthActual)}
-                        </span>
+                        </strong>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#64748b]">Target tháng:</span>
-                        <span className="font-medium text-[#475569]">
+                      <div className="truncate">
+                        <span className="text-[#64748b]">Target: </span>
+                        <span className="font-semibold text-[#475569]">
                           {formatShortVND(targetForStaff)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#64748b]">Target ngày:</span>
-                        <span className="font-semibold text-[#0f172a]">
+                      <div className="text-right truncate">
+                        <span className="text-[#64748b]">%: </span>
+                        <strong className="font-bold text-[#9333ea]">{formatPctVN(pct)}</strong>
+                      </div>
+                      <div className="truncate">
+                        <span className="text-[#64748b]">Ngày: </span>
+                        <strong className="font-semibold text-[#0f172a]">
                           {formatShortVND(staff.todayTarget)}
-                        </span>
+                        </strong>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#64748b]">Đạt (%):</span>
-                        <span className="font-bold text-[#9333ea]">{formatPctVN(pct)}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#64748b]">AOV:</span>
-                        <span className="font-semibold text-[#243b70]">
+                      <div className="truncate">
+                        <span className="text-[#64748b]">AOV: </span>
+                        <strong className="font-semibold text-[#243b70]">
                           {formatShortVND(staff.aovCurrent)}
-                        </span>
+                        </strong>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#64748b]">IPT:</span>
-                        <span className="font-bold text-[#9333ea]">
-                          {formatDecimalVN(staff.iptCurrent)} món/bill
-                        </span>
+                      <div className="text-right truncate">
+                        <span className="text-[#64748b]">IPT: </span>
+                        <strong className="font-bold text-[#9333ea]">
+                          {formatDecimalVN(staff.iptCurrent)}
+                        </strong>
                       </div>
                     </div>
                   </div>
