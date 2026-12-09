@@ -40,6 +40,22 @@ interface WorkScheduleViewProps {
 
 const SHIFT_CYCLE: ShiftCode[] = ['S', 'C', 'OFF', 'FULL', 'P', ''];
 
+const SHORT_WEEKDAY_MAP: Record<string, string> = {
+  'Thứ Hai': 'T2',
+  'Thứ Ba': 'T3',
+  'Thứ Tư': 'T4',
+  'Thứ Năm': 'T5',
+  'Thứ Sáu': 'T6',
+  'Thứ Bảy': 'T7',
+  'Chủ Nhật': 'CN',
+};
+
+function getCompactStaffName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 2) return fullName.trim();
+  return parts.slice(-2).join(' ');
+}
+
 function getShiftCellStyle(code: ShiftCode): string {
   switch (code) {
     case 'S':
@@ -392,129 +408,138 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   const isFullMonth = activeWeek === 'all';
 
   return (
-    <div className="space-y-3.5">
-      {/* Full-Width Search Input */}
-      <div className="relative w-full">
-        <Search className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Tìm nhân viên..."
-          className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-10 pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
-        />
-      </div>
-
-      {/* Week Selector Segmented Bar + Export Weekly Image Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
-          {SCHEDULE_WEEKS.map((w) => {
-            const active = activeWeek === w.id;
-            return (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => setActiveWeek(w.id)}
-                className={`min-h-[36px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                    : 'text-[#475569] hover:text-[#0f172a] font-medium'
-                }`}
-              >
-                {w.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setActiveWeek('all')}
-            className={`min-h-[36px] rounded-[9px] px-3.5 py-1.5 text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-              activeWeek === 'all'
-                ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                : 'text-[#475569] hover:text-[#0f172a] font-medium'
-            }`}
-          >
-            Cả tháng 12
-          </button>
+    <div className="space-y-2 sm:space-y-3.5">
+      {/* Compact Top Row on Mobile: Search Input + Export Image Button */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm nhân viên..."
+            className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-8.5 sm:pl-10 pr-3 sm:pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
+          />
         </div>
 
         <button
           type="button"
           onClick={handleOpenExportImageModal}
           title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
-          className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-4 py-2 text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+          className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
         >
           <ImageDown className="w-4 h-4 shrink-0" />
-          <span>Xuất ảnh lịch tuần</span>
+          <span className="sm:hidden">Xuất ảnh</span>
+          <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
         </button>
       </div>
 
-      {/* Inline Shift Legend */}
-      <div className="flex flex-wrap items-center gap-2 text-[12px] md:text-[14px]">
-        <span className="text-[#64748b] font-medium">
+      {/* Week Selector Segmented Bar */}
+      <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        {SCHEDULE_WEEKS.map((w) => {
+          const active = activeWeek === w.id;
+          return (
+            <button
+              key={w.id}
+              type="button"
+              onClick={() => setActiveWeek(w.id)}
+              className={`min-h-[30px] sm:min-h-[36px] rounded-[8px] sm:rounded-[9px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                active
+                  ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                  : 'text-[#475569] hover:text-[#0f172a] font-medium'
+              }`}
+            >
+              {w.label}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setActiveWeek('all')}
+          className={`min-h-[30px] sm:min-h-[36px] rounded-[8px] sm:rounded-[9px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            activeWeek === 'all'
+              ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+              : 'text-[#475569] hover:text-[#0f172a] font-medium'
+          }`}
+        >
+          Cả tháng 12
+        </button>
+      </div>
+
+      {/* Inline Shift Legend (compact single strip on mobile) */}
+      <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-[10.5px] sm:text-[12px] md:text-[14px]">
+        <span className="hidden sm:inline text-[#64748b] font-medium whitespace-nowrap">
           {isAdmin
             ? 'Nhấn vào ô để đổi ca:'
             : 'Ký hiệu ca làm việc (nhấn "Đăng kí ca tuần" để đăng kí ca):'}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8]">
-          <strong className="font-extrabold">S</strong> Ca sáng
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8] whitespace-nowrap shrink-0">
+          <strong className="font-extrabold">S</strong> Sáng
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#92400e]">
-          <strong className="font-extrabold">C</strong> Ca chiều
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#92400e] whitespace-nowrap shrink-0">
+          <strong className="font-extrabold">C</strong> Chiều
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#334155]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#334155] whitespace-nowrap shrink-0">
           <strong className="font-extrabold">OFF</strong> Nghỉ
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#15803d]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#15803d] whitespace-nowrap shrink-0">
           <strong className="font-extrabold">FULL</strong> Cả ngày
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#f3e8ff] px-2.5 py-0.5 text-[11.5px] md:text-[13.5px] font-medium text-[#7e22ce]">
+        <span className="inline-flex items-center gap-1 rounded-md bg-[#f3e8ff] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#7e22ce] whitespace-nowrap shrink-0">
           <strong className="font-extrabold">P</strong> Phép
         </span>
       </div>
 
-      {/* Main Shift Matrix Card */}
-      <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+      {/* Main Shift Matrix Card — Fits entire week on mobile screen without horizontal scrolling */}
+      <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
         <div className="overflow-x-auto">
           <table
             className={`w-full text-left border-collapse ${
-              isFullMonth ? 'min-w-[2250px] md:min-w-[2650px]' : 'min-w-[650px] md:min-w-[980px]'
+              isFullMonth
+                ? 'min-w-[1480px] md:min-w-[2650px]'
+                : 'table-fixed md:table-auto md:min-w-[980px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#e2e8f0] bg-[#fcfdff]">
                 <th
-                  className={`py-3 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
+                  className={`py-2 md:py-3.5 pl-2 md:pl-5 pr-1 md:pr-3 text-[9.5px] md:text-[13px] font-bold uppercase tracking-[0.03em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'w-[132px] min-w-[132px] md:w-[225px] md:min-w-[225px]'
-                      : 'w-[132px] min-w-[132px] md:w-[240px] md:min-w-[205px] md:shadow-none'
+                      ? 'w-[84px] min-w-[84px] md:w-[225px] md:min-w-[225px]'
+                      : 'w-[82px] sm:w-[116px] md:w-[240px] md:min-w-[205px] md:shadow-none'
                   }`}
                 >
-                  NHÂN VIÊN
+                  <span className="md:hidden">NV</span>
+                  <span className="hidden md:inline">NHÂN VIÊN</span>
                 </th>
                 {visibleDays.map((day) => {
                   const stat = dailyCounts[day.key] || { s: 0, c: 0 };
+                  const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
+                  const dayNum = day.key.split('-')[0];
                   return (
                     <th
                       key={day.key}
-                      className={`py-2.5 md:py-3 px-1 md:px-1.5 text-center align-middle ${
-                        day.isWeekend ? 'bg-[#fefce8]/60' : ''
-                      } ${isFullMonth ? 'w-[62px] min-w-[60px] md:w-[70px] md:min-w-[66px]' : ''}`}
+                      className={`py-1.5 md:py-3 px-0.5 md:px-1.5 text-center align-middle ${
+                        day.isWeekend ? 'bg-[#fefce8]/70' : ''
+                      } ${isFullMonth ? 'w-[44px] min-w-[44px] md:w-[70px] md:min-w-[66px]' : ''}`}
                     >
-                      <div className="text-[12px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
-                        {day.key}
+                      <div className="text-[11px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+                        <span className="md:hidden">{dayNum}</span>
+                        <span className="hidden md:inline">{day.key}</span>
                       </div>
-                      <div className="text-[10.5px] md:text-[13px] font-medium text-[#64748b] mt-0.5 whitespace-nowrap">
-                        {day.weekdayLabel}
+                      <div className="text-[9.5px] md:text-[13px] font-semibold md:font-medium text-[#64748b] mt-0.5 whitespace-nowrap leading-none">
+                        <span className="md:hidden">{shortWd}</span>
+                        <span className="hidden md:inline">{day.weekdayLabel}</span>
                       </div>
-                      <div className="text-[10px] md:text-[12.5px] font-medium text-[#64748b] mt-0.5 md:mt-1 tabular-nums whitespace-nowrap">
-                        S:{stat.s} · C:{stat.c}
+                      <div className="text-[8.5px] md:text-[12.5px] font-medium text-[#64748b] mt-0.5 md:mt-1 tabular-nums whitespace-nowrap leading-none">
+                        <span className="md:hidden">{stat.s}/{stat.c}</span>
+                        <span className="hidden md:inline">S:{stat.s} · C:{stat.c}</span>
                       </div>
                     </th>
                   );
                 })}
                 {!isFullMonth && isAdmin && (
-                  <th className="py-3 md:py-3.5 pl-1.5 pr-3.5 md:pl-2 md:pr-5 text-center text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] w-[48px] md:w-[58px] align-middle">
+                  <th className="hidden md:table-cell py-3.5 pl-2 pr-5 text-center text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] w-[58px] align-middle">
                     SỬA
                   </th>
                 )}
@@ -525,7 +550,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 <tr>
                   <td
                     colSpan={visibleDays.length + (!isFullMonth && isAdmin ? 2 : 1)}
-                    className="py-12 text-center text-[13px] md:text-[15px] text-[#64748b]"
+                    className="py-10 text-center text-[13px] md:text-[15px] text-[#64748b]"
                   >
                     Không tìm thấy nhân viên phù hợp.
                   </td>
@@ -537,16 +562,36 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     className="hover:bg-[#f8fafc]/60 transition-colors"
                   >
                     <td
-                      className={`py-2.5 md:py-3.5 pl-3.5 md:pl-5 pr-2.5 md:pr-3 align-middle sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
+                      className={`py-1.5 md:py-3.5 pl-2 md:pl-5 pr-1 md:pr-3 align-middle sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
                         isFullMonth ? '' : 'md:shadow-none'
                       }`}
                     >
-                      <div className="text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-snug truncate max-w-[116px] md:max-w-none md:whitespace-nowrap">
-                        {member.name}
-                      </div>
-                      <div className="text-[10.5px] md:text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
-                        {member.code}
-                      </div>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => openEditStaffModal(member)}
+                          title={`Bấm để sửa ${member.name}`}
+                          className="text-left w-full cursor-pointer md:cursor-default md:pointer-events-none"
+                        >
+                          <div className="text-[11px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-tight truncate">
+                            <span className="md:hidden">{getCompactStaffName(member.name)}</span>
+                            <span className="hidden md:inline">{member.name}</span>
+                          </div>
+                          <div className="hidden md:block text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
+                            {member.code}
+                          </div>
+                        </button>
+                      ) : (
+                        <>
+                          <div className="text-[11px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-tight truncate">
+                            <span className="md:hidden">{getCompactStaffName(member.name)}</span>
+                            <span className="hidden md:inline">{member.name}</span>
+                          </div>
+                          <div className="hidden md:block text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
+                            {member.code}
+                          </div>
+                        </>
+                      )}
                     </td>
 
                     {visibleDays.map((day) => {
@@ -556,8 +601,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       return (
                         <td
                           key={day.key}
-                          className={`py-2 md:py-2.5 ${
-                            isFullMonth ? 'px-1' : 'px-1 md:px-1.5'
+                          className={`py-1.5 md:py-2.5 ${
+                            isFullMonth ? 'px-0.5 md:px-1' : 'px-[2px] sm:px-1 md:px-1.5'
                           } text-center align-middle ${
                             day.isWeekend ? 'bg-[#fefce8]/45' : ''
                           }`}
@@ -571,9 +616,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                                 regCode ? ` · ĐK: ${regCode}` : ''
                               }`}
                               className={`w-full ${
-                                isFullMonth ? 'h-[34px] md:h-[38px] px-1 md:px-1.5' : 'h-[34px] md:h-[40px] px-1.5 md:px-2.5'
-                              } rounded-[8px] md:rounded-[9px] border text-[11.5px] md:text-[14px] font-extrabold transition-all flex items-center justify-center ${
-                                isAdmin ? 'active:scale-[0.97] cursor-pointer' : 'cursor-default'
+                                isFullMonth
+                                  ? 'h-[28px] md:h-[38px] px-0.5 md:px-1.5'
+                                  : 'h-[30px] sm:h-[34px] md:h-[40px] px-0.5 sm:px-1.5 md:px-2.5'
+                              } rounded-[6px] md:rounded-[9px] border text-[10px] sm:text-[11.5px] md:text-[14px] font-extrabold transition-all flex items-center justify-center leading-none ${
+                                isAdmin ? 'active:scale-[0.95] cursor-pointer' : 'cursor-default'
                               } ${getShiftCellStyle(
                                 code
                               )}`}
@@ -581,8 +628,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                               {code || '—'}
                             </button>
                             {regCode && (
-                              <span className="mt-1 text-[10px] md:text-[12px] font-bold text-[#243b70] leading-none whitespace-nowrap">
-                                ĐK: {regCode}
+                              <span className="mt-0.5 md:mt-1 text-[8px] md:text-[12px] font-bold text-[#243b70] leading-none whitespace-nowrap">
+                                <span className="md:hidden">ĐK:{regCode}</span>
+                                <span className="hidden md:inline">ĐK: {regCode}</span>
                               </span>
                             )}
                           </div>
@@ -591,7 +639,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     })}
 
                     {!isFullMonth && isAdmin && (
-                      <td className="py-2.5 pl-2 pr-5 text-center align-middle">
+                      <td className="hidden md:table-cell py-2.5 pl-2 pr-5 text-center align-middle">
                         <button
                           type="button"
                           onClick={() => openEditStaffModal(member)}
@@ -611,51 +659,56 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       </section>
 
       {/* Bottom Summary Card: Danh sách nhân viên theo ca */}
-      <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+      <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#243b70] shrink-0" />
-            <h2 className="text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
+            <h2 className="text-[13px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a]">
               Danh sách nhân viên theo ca
             </h2>
           </div>
-          <span className="text-[12px] md:text-[14px] font-medium text-[#64748b]">
-            {isFullMonth ? 'Theo tuần đang chọn' : 'Theo tuần đang chọn'}
+          <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b]">
+            Theo tuần đang chọn
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table
             className={`w-full text-left border-collapse ${
-              isFullMonth ? 'min-w-[2950px] md:min-w-[3450px]' : 'min-w-[760px] md:min-w-[1040px]'
+              isFullMonth ? 'min-w-[2400px] md:min-w-[3450px]' : 'min-w-[500px] md:min-w-[1040px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#eef2f6] bg-[#fcfdff]">
                 <th
-                  className={`py-3 pl-3.5 md:pl-5 pr-2.5 md:pr-3 text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
+                  className={`py-2 md:py-3 pl-2.5 md:pl-5 pr-1.5 md:pr-3 text-[10px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'w-[116px] min-w-[116px] md:w-[160px] md:min-w-[160px]'
-                      : 'w-[116px] min-w-[116px] md:w-[185px] md:min-w-[160px] md:shadow-none'
+                      ? 'w-[76px] min-w-[76px] md:w-[160px] md:min-w-[160px]'
+                      : 'w-[76px] min-w-[76px] md:w-[185px] md:min-w-[160px] md:shadow-none'
                   }`}
                 >
-                  CA LÀM VIỆC
+                  <span className="md:hidden">CA</span>
+                  <span className="hidden md:inline">CA LÀM VIỆC</span>
                 </th>
-                {visibleDays.map((day) => (
+                {visibleDays.map((day) => {
+                  const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
+                  return (
                   <th
                     key={day.key}
-                    className={`py-2.5 px-1.5 md:px-2 text-center align-middle ${
+                    className={`py-1.5 md:py-2.5 px-1 md:px-2 text-center align-middle ${
                       day.isWeekend ? 'bg-[#fefce8]/60' : ''
-                    } ${isFullMonth ? 'w-[125px] min-w-[118px] md:w-[138px] md:min-w-[132px]' : ''}`}
+                    } ${isFullMonth ? 'w-[105px] min-w-[105px] md:w-[138px] md:min-w-[132px]' : ''}`}
                   >
-                    <div className="text-[12px] md:text-[14px] font-extrabold text-[#0f172a] tabular-nums">
+                    <div className="text-[11px] md:text-[14px] font-extrabold text-[#0f172a] tabular-nums">
                       {day.key}
                     </div>
-                    <div className="text-[10.5px] md:text-[12.5px] font-medium text-[#64748b] whitespace-nowrap">
-                      {day.weekdayLabel}
+                    <div className="text-[9.5px] md:text-[12.5px] font-medium text-[#64748b] whitespace-nowrap">
+                      <span className="md:hidden">{shortWd}</span>
+                      <span className="hidden md:inline">{day.weekdayLabel}</span>
                     </div>
                   </th>
-                ))}
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eef2f6]">

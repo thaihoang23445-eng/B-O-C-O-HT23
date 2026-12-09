@@ -928,29 +928,29 @@ export default function App() {
   return (
     <div
       className={`min-h-screen bg-[#f8fafc] text-[#0f172a] ${
-        activeModule === 'orders' ? 'pb-28 md:pb-6' : 'pb-20 md:pb-8'
+        activeModule === 'orders' ? 'pb-22 md:pb-6' : 'pb-16 md:pb-8'
       }`}
     >
-      <div className="w-full px-2.5 sm:px-4 lg:px-5 pt-4 sm:pt-5">
+      <div className="w-full px-2 sm:px-4 lg:px-5 pt-2.5 sm:pt-5">
         {/* Top Page Header */}
-        <header className="flex items-start sm:items-center justify-between gap-3 mb-4 sm:mb-5">
-          <div className="min-w-0 flex items-start sm:items-center gap-2.5 sm:gap-3.5">
+        <header className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-5">
+          <div className="min-w-0 flex items-center gap-2 sm:gap-3.5">
             <button
               type="button"
               onClick={() => setActiveModule('home')}
               aria-label="Quay lại trang bắt đầu"
               title="Về trang bắt đầu"
-              className="mt-0.5 sm:mt-0 min-h-[40px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
+              className="min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Trang chủ</span>
             </button>
 
             <div className="min-w-0">
-              <p className="text-[11px] md:text-[13px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
+              <p className="text-[10px] sm:text-[11px] md:text-[13px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
                 {pageEyebrow}
               </p>
-              <h1 className="mt-0.5 sm:mt-1 text-[18.5px] md:text-[30px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
+              <h1 className="sm:mt-1 text-[16.5px] sm:text-[18.5px] md:text-[30px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight truncate">
                 {pageTitle}
                 {pageTitleAccent && (
                   <span className="text-[#243b70]"> {pageTitleAccent}</span>
@@ -1029,7 +1029,7 @@ export default function App() {
                 disabled={activeModule === 'summary' ? isSyncingReport : isSyncingOrders}
                 aria-label="Tải lại dữ liệu"
                 title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
-                className="min-h-[40px] min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
+                className="min-h-[36px] sm:min-h-[40px] min-w-[36px] sm:min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
               >
                 <RefreshCw
                   className={`w-4 h-4 ${
@@ -1248,73 +1248,55 @@ export default function App() {
           </div>
         </header>
 
-        {/* Mobile Action Bar for Lịch làm việc */}
+        {/* Mobile Action Bar for Lịch làm việc (single compact row) */}
         {activeModule === 'schedule' && (
-          <div className="sm:hidden space-y-2.5 mb-3.5">
+          <div className="sm:hidden flex items-center gap-1.5 mb-2.5">
             <button
               type="button"
               onClick={() => setScheduleRegTrigger((c) => c + 1)}
-              className="w-full min-h-[58px] inline-flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.99] px-3.5 py-2.5 text-white shadow-[0_6px_18px_rgba(79,70,229,0.34)] transition-transform cursor-pointer"
+              className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.98] px-3 py-1.5 text-[12.5px] font-extrabold text-white shadow-[0_3px_10px_rgba(79,70,229,0.28)] transition-transform cursor-pointer whitespace-nowrap"
             >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/20 ring-1 ring-white/25 shrink-0">
-                  <CalendarPlus className="w-5 h-5 text-white" />
-                </span>
-                <span className="flex flex-col items-start text-left leading-tight min-w-0">
-                  <span className="text-[15.5px] font-extrabold tracking-[-0.01em]">
-                    Đăng kí ca tuần
-                  </span>
-                  <span className="text-[11.5px] font-medium text-white/85 truncate">
-                    Chọn nhanh ca S · C · OFF · FULL · P
-                  </span>
-                </span>
-              </span>
-              <span className="inline-flex items-center rounded-xl bg-white/20 px-2.5 py-1 text-[11.5px] font-bold whitespace-nowrap shrink-0">
-                Đăng kí →
-              </span>
+              <CalendarPlus className="w-4 h-4 text-white shrink-0" />
+              <span>Đăng kí ca tuần</span>
             </button>
 
-            {(permissions.canManageScheduleStaff || permissions.canSaveOfficialSchedule) && (
-              <div className="grid grid-cols-2 gap-2">
-                {permissions.canManageScheduleStaff && (
-                  <button
-                    type="button"
-                    onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-3 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4 shrink-0" />
-                    <span>Thêm NV</span>
-                  </button>
-                )}
+            {permissions.canManageScheduleStaff && (
+              <button
+                type="button"
+                onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-2.5 py-1.5 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Thêm NV</span>
+              </button>
+            )}
 
-                {permissions.canSaveOfficialSchedule && (
-                  <button
-                    type="button"
-                    disabled={isSavingSchedule}
-                    onClick={async () => {
-                      if (isSavingSchedule) return;
-                      saveWorkScheduleStore(scheduleStore);
-                      if (SCHEDULE_API_URL) {
-                        setIsSavingSchedule(true);
-                        const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                        setIsSavingSchedule(false);
-                        showToast(
-                          synced ? 'success' : 'error',
-                          synced
-                            ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
-                            : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
-                        );
-                      } else {
-                        showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
-                      }
-                    }}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-3 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-                  >
-                    <Check className="w-4 h-4 shrink-0" />
-                    <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
-                  </button>
-                )}
-              </div>
+            {permissions.canSaveOfficialSchedule && (
+              <button
+                type="button"
+                disabled={isSavingSchedule}
+                onClick={async () => {
+                  if (isSavingSchedule) return;
+                  saveWorkScheduleStore(scheduleStore);
+                  if (SCHEDULE_API_URL) {
+                    setIsSavingSchedule(true);
+                    const { synced } = await saveWorkScheduleToSheet(scheduleStore);
+                    setIsSavingSchedule(false);
+                    showToast(
+                      synced ? 'success' : 'error',
+                      synced
+                        ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets.'
+                        : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy.'
+                    );
+                  } else {
+                    showToast('success', 'Đã lưu lịch phân ca nhân viên thành công.');
+                  }
+                }}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803d] active:bg-[#166534] disabled:opacity-60 px-2.5 py-1.5 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{isSavingSchedule ? 'Đang lưu...' : 'Lưu ca'}</span>
+              </button>
             )}
           </div>
         )}
@@ -1516,22 +1498,22 @@ export default function App() {
       {activeModule === 'orders' && (
         <nav
           aria-label="Chuyển đổi mục đơn đặt hàng"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#cbd5e1] px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(15,23,42,0.08)]"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#cbd5e1] px-2.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(15,23,42,0.08)]"
         >
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('entry');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`min-h-[54px] inline-flex items-center justify-center gap-2.5 rounded-2xl text-[15.5px] font-extrabold transition-all cursor-pointer ${
+              className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[14.5px] font-extrabold transition-all cursor-pointer ${
                 activeTab === 'entry'
                   ? 'bg-[#243b70] text-white shadow-md'
                   : 'bg-[#eef2f7] text-[#334155] active:bg-[#e2e8f0]'
               }`}
             >
-              <FilePlus2 className="w-5 h-5 shrink-0" strokeWidth={2.2} />
+              <FilePlus2 className="w-4.5 h-4.5 shrink-0" strokeWidth={2.2} />
               <span>Đơn đặt</span>
             </button>
 
@@ -1541,17 +1523,17 @@ export default function App() {
                 setActiveTab('tracking');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`min-h-[54px] inline-flex items-center justify-center gap-2.5 rounded-2xl text-[15.5px] font-extrabold transition-all cursor-pointer ${
+              className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[14.5px] font-extrabold transition-all cursor-pointer ${
                 activeTab === 'tracking'
                   ? 'bg-[#243b70] text-white shadow-md'
                   : 'bg-[#eef2f7] text-[#334155] active:bg-[#e2e8f0]'
               }`}
             >
-              <ClipboardList className="w-5 h-5 shrink-0" strokeWidth={2.2} />
+              <ClipboardList className="w-4.5 h-4.5 shrink-0" strokeWidth={2.2} />
               <span>Theo dõi</span>
               {unreturnedCount > 0 && (
                 <span
-                  className={`inline-flex items-center justify-center min-w-[24px] h-[24px] px-2 rounded-full text-[12.5px] font-extrabold tabular-nums ${
+                  className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full text-[12px] font-extrabold tabular-nums ${
                     activeTab === 'tracking'
                       ? 'bg-white/25 text-white'
                       : 'bg-[#dbe4f3] text-[#1e3a8a]'
@@ -1574,13 +1556,13 @@ export default function App() {
         }}
         aria-label="Về trang bắt đầu"
         title="Về trang bắt đầu"
-        className={`md:hidden fixed right-4 z-40 w-12 h-12 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_8px_24px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
+        className={`md:hidden fixed right-3.5 z-40 w-11 h-11 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_6px_20px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
           activeModule === 'orders'
-            ? 'bottom-[calc(86px+env(safe-area-inset-bottom))]'
-            : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'
+            ? 'bottom-[calc(72px+env(safe-area-inset-bottom))]'
+            : 'bottom-[calc(16px+env(safe-area-inset-bottom))]'
         }`}
       >
-        <Home className="w-5 h-5" strokeWidth={2.2} />
+        <Home className="w-4.5 h-4.5" strokeWidth={2.2} />
       </button>
 
       {/* Modals */}

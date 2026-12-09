@@ -191,27 +191,27 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
 
   // text-[15px] md:text-[17.5px] on mobile prevents iOS Safari auto-zoom on focus; sm:text-[15.5px] matches desktop spec
   const inputClass =
-    'w-full h-[46px] sm:h-[42px] rounded-[11px] sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[14px] md:text-[15.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12 transition-colors';
+    'w-full h-[38px] sm:h-[42px] rounded-[9px] sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3.5 text-[13.5px] sm:text-[14px] md:text-[15.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12 transition-colors';
 
-  const labelClass = 'block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1.5';
+  const labelClass = 'block text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1 sm:mb-1.5';
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-2.5 sm:space-y-5">
       {/* Card 1: Phiếu nhập nhanh */}
-      <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-4 py-4 sm:px-6 sm:py-5">
-        <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
-          <div className="flex items-center gap-2">
-            <FilePlus2 className="w-[18px] h-[18px] text-[#243b70] shrink-0" strokeWidth={2} />
-            <h2 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
+      <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-3 py-3 sm:px-6 sm:py-5">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-5">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <FilePlus2 className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] text-[#243b70] shrink-0" strokeWidth={2} />
+            <h2 className="text-[14px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
               Phiếu nhập nhanh
             </h2>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {onOpenImportModal && (
               <button
                 type="button"
                 onClick={onOpenImportModal}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[12.5px] md:text-[14px] font-bold text-[#243b70] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] text-[12px] sm:text-[12.5px] md:text-[14px] font-bold text-[#243b70] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Nhập từ file</span>
@@ -223,17 +223,17 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                 handleResetForm();
                 onRefresh();
               }}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] text-[12.5px] md:text-[14.5px] font-medium text-[#64748b] hover:text-[#243b70] px-2.5 py-1.5 rounded-lg hover:bg-[#f1f5f9] active:bg-[#e2e8f0]/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] text-[12px] sm:text-[12.5px] md:text-[14.5px] font-medium text-[#64748b] hover:text-[#243b70] px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg hover:bg-[#f1f5f9] active:bg-[#e2e8f0]/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Làm mới</span>
+              <span className="hidden sm:inline">Làm mới</span>
             </button>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-2.5 sm:space-y-4">
           {/* Row 1: Paired 2-col layout on mobile for ergonomic input; 5-col exact desktop layout on lg */}
-          <div className="grid grid-cols-2 lg:grid-cols-[2.05fr_1fr_1fr_1fr_1fr] gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-[2.05fr_1fr_1fr_1fr_1fr] gap-2 sm:gap-4">
             <div className="col-span-2 lg:col-span-1">
               <label htmlFor="entry-khach-hang" className={labelClass}>
                 Khách hàng <span className="text-[#e11d48]">*</span>
@@ -253,8 +253,8 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             </div>
 
             <div className="col-span-1">
-              <div className="flex items-center justify-between gap-1 mb-1.5">
-                <label htmlFor="entry-ma-don" className="block text-[12px] md:text-[14px] font-semibold text-[#334155]">
+              <div className="flex items-center justify-between gap-1 mb-1 sm:mb-1.5">
+                <label htmlFor="entry-ma-don" className="block text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#334155]">
                   Mã đơn
                 </label>
                 {duplicateByMaDon.length > 0 && (
@@ -328,10 +328,10 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
           </div>
 
           {/* Row 2 */}
-          <div className="grid grid-cols-2 lg:grid-cols-[2.05fr_1fr_1fr_1fr_1fr] gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-[2.05fr_1fr_1fr_1fr_1fr] gap-2 sm:gap-4">
             <div className="col-span-2 lg:col-span-1">
-              <div className="flex items-center justify-between gap-1 mb-1.5">
-                <label htmlFor="entry-ma-hang" className="block text-[12px] md:text-[14px] font-semibold text-[#334155]">
+              <div className="flex items-center justify-between gap-1 mb-1 sm:mb-1.5">
+                <label htmlFor="entry-ma-hang" className="block text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#334155]">
                   Mã hàng
                 </label>
                 {duplicateByProduct.length > 0 && (
@@ -537,8 +537,8 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             </div>
           )}
 
-          {/* Submit Row: Full-width 48px button on mobile, right-aligned compact CTA on desktop */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          {/* Submit Row */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 pt-0.5 sm:pt-1">
             <div>
               {formError ? (
                 <p className="text-[12.5px] md:text-[14.5px] font-medium text-[#dc2626]">{formError}</p>
@@ -555,7 +555,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.99] disabled:opacity-65 px-5 py-2.5 text-[14px] md:text-[15.5px] font-semibold text-white shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.99] disabled:opacity-65 px-5 py-2 text-[13.5px] sm:text-[14px] md:text-[15.5px] font-semibold text-white shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               {isSaving ? (
                 <>
@@ -574,33 +574,33 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
       </section>
 
       {/* Card 2: Danh sách đơn nhập trong ngày */}
-      <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
+      <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-6 sm:py-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[14px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
               Danh sách đơn nhập trong ngày
             </h2>
-            <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#f1f5f9] text-[#475569] text-[12px] md:text-[14px] font-semibold tabular-nums">
+            <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] sm:h-[22px] px-1.5 rounded-full bg-[#f1f5f9] text-[#475569] text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold tabular-nums">
               {dailyOrders.length}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2.5">
             <div className="relative col-span-2 sm:col-span-1">
-              <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm kiếm..."
-                className="h-[42px] sm:h-[34px] w-full sm:w-48 rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] pl-8.5 pr-3 text-[14px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none transition-colors"
+                className="h-[36px] sm:h-[34px] w-full sm:w-48 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] pl-8 pr-2.5 text-[13px] md:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none transition-colors"
               />
             </div>
 
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[36px] sm:h-[34px] rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3 text-[12.5px] sm:text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
             >
               <option value="all">Tất cả loại đơn</option>
               <option value="Đặt mới">Đặt mới</option>
@@ -610,9 +610,9 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
             <select
               value={staffFilter}
               onChange={(e) => setStaffFilter(e.target.value)}
-              className="h-[42px] sm:h-[34px] rounded-[10px] sm:rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[36px] sm:h-[34px] rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3 text-[12.5px] sm:text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
             >
-              <option value="all">Tất cả nhân viên</option>
+              <option value="all">Tất cả NV</option>
               {staffList.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -625,16 +625,16 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
         {/* Mobile Card View (< md) */}
         <div className="md:hidden border-t border-[#eef2f6]">
           {isLoading ? (
-            <div className="p-4 space-y-3">
+            <div className="p-3 space-y-2.5">
               {Array.from({ length: 3 }).map((_, idx) => (
-                <div key={idx} className="rounded-xl border border-[#e2e8f0] p-3.5 animate-pulse space-y-2.5">
+                <div key={idx} className="rounded-xl border border-[#e2e8f0] p-3 animate-pulse space-y-2">
                   <div className="h-4 bg-[#f1f5f9] rounded w-1/2" />
                   <div className="h-3.5 bg-[#f1f5f9] rounded w-3/4" />
                 </div>
               ))}
             </div>
           ) : dailyOrders.length === 0 ? (
-            <div className="py-12 px-4 text-center text-[13.5px] md:text-[15.5px] text-[#94a3b8]">
+            <div className="py-10 px-4 text-center text-[13px] md:text-[15.5px] text-[#94a3b8]">
               Chưa có đơn hàng nào phù hợp
             </div>
           ) : (
@@ -648,7 +648,7 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                   ? `${enteredInfo.isExact ? 'Nhập lúc' : 'Ngày lập'}: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
                   : '';
                 return (
-                <div key={order.id} className="p-4 space-y-2.5">
+                <div key={order.id} className="p-3 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">

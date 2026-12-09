@@ -155,22 +155,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-[#0f172a]">
-      <div className="w-full flex-1 flex flex-col px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7">
+      <div className="w-full flex-1 flex flex-col px-3 sm:px-6 lg:px-8 py-3 sm:py-7">
         {/* Top Bar */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4 sm:mb-7 shrink-0">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 sm:mb-7 shrink-0">
           <div className="min-w-0">
-            <p className="text-[10.5px] md:text-[13px] font-semibold uppercase tracking-[0.11em] sm:tracking-[0.14em] text-[#64748b] truncate">
+            <p className="text-[10px] md:text-[13px] font-semibold uppercase tracking-[0.11em] sm:tracking-[0.14em] text-[#64748b] truncate">
               HT23 · 102 QUANG TRUNG · QUẢN LÝ CỬA HÀNG
             </p>
-            <h1 className="mt-0.5 sm:mt-1 text-[20px] sm:text-[26px] md:text-[38px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
+            <h1 className="mt-0.5 sm:mt-1 text-[18px] sm:text-[26px] md:text-[38px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight">
               Chọn phân hệ làm việc
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="inline-flex items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-2.5 sm:px-3 min-h-[40px]">
+            <div className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-3 min-h-[36px] sm:min-h-[40px]">
               <span
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] md:text-[11.5px] font-bold ${
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 sm:px-2 py-0.5 text-[10px] md:text-[11.5px] font-bold ${
                   currentUser.role === 'admin'
                     ? 'bg-[#eef2fb] text-[#243b70]'
                     : 'bg-[#f1f5f9] text-[#475569]'
@@ -179,7 +179,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {currentUser.role === 'admin' && <Shield className="w-3 h-3 shrink-0" />}
                 {currentUser.role === 'admin' ? 'Quản lý' : 'Nhân viên'}
               </span>
-              <span className="text-[12px] md:text-[13.5px] font-bold text-[#0f172a] truncate max-w-[140px] sm:max-w-[180px]">
+              <span className="text-[11.5px] md:text-[13.5px] font-bold text-[#0f172a] truncate max-w-[125px] sm:max-w-[180px]">
                 {currentUser.name}
               </span>
               <span className="hidden md:inline font-mono-code text-[11.5px] text-[#64748b]">
@@ -192,9 +192,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 onClick={onOpenAccountManager}
                 title="Quản lý tài khoản & phân quyền"
-                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[12px] md:text-[13.5px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[11.5px] md:text-[13.5px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Users className="w-4 h-4 shrink-0" />
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>Tài khoản</span>
               </button>
             )}
@@ -204,7 +204,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={onOpenChangePassword}
               title="Đổi mật khẩu"
               aria-label="Đổi mật khẩu"
-              className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer shrink-0"
             >
               <KeyRound className="w-4 h-4" />
             </button>
@@ -217,7 +217,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               disabled={isSyncing}
               title="Đồng bộ dữ liệu mới nhất"
               aria-label="Đồng bộ dữ liệu"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:px-3.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               <span className="hidden md:inline">Đồng bộ</span>
@@ -228,7 +228,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={onLogout}
               title="Đăng xuất"
               aria-label="Đăng xuất"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:px-3 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12px] md:text-[13.5px] font-semibold text-[#be123c] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12px] md:text-[13.5px] font-semibold text-[#be123c] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Thoát</span>
@@ -236,12 +236,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </header>
 
-        {/* Full-Height 5 Equal-Sized Module Cards */}
+        {/* Full-Height 5 Equal-Sized Module Cards (Compact horizontal rows on mobile) */}
         <section
           aria-label="Danh mục chức năng"
           className="flex-1 flex flex-col"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 auto-rows-fr gap-3 sm:gap-4 xl:gap-5 flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 sm:auto-rows-fr gap-2 sm:gap-4 xl:gap-5 flex-1">
             {modules.map((mod) => {
               const Icon = mod.icon;
               return (
@@ -249,40 +249,45 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={mod.id}
                   type="button"
                   onClick={() => onSelectModule(mod.id)}
-                  className={`group w-full h-full text-left flex flex-col items-stretch justify-between rounded-2xl border bg-white p-4 sm:p-5 xl:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_12px_32px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer sm:min-h-[340px] ${
+                  className={`group w-full sm:h-full text-left flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 rounded-xl sm:rounded-2xl border bg-white px-3.5 py-3 sm:p-5 xl:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_12px_32px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer sm:min-h-[340px] ${
                     mod.featured
                       ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/10 hover:border-[#243b70]'
                       : `border-[#e2e8f0] ${mod.hoverBorder}`
                   }`}
                 >
-                  <div className="w-full flex flex-col flex-1">
+                  <div className="w-full flex flex-row sm:flex-col items-center sm:items-stretch flex-1 min-w-0 gap-3 sm:gap-0">
                     {/* Top Row: Icon + Quiet Index */}
-                    <div className="w-full flex items-center sm:items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 sm:block min-w-0">
-                        <div
-                          className={`w-11 h-11 sm:w-13 sm:h-13 xl:w-14 xl:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
-                        >
-                          <Icon className="w-5 h-5 sm:w-6 sm:h-6 xl:w-7 xl:h-7" />
-                        </div>
-                        <h2 className="sm:hidden text-[16.5px] font-extrabold text-[#0f172a] tracking-[-0.02em] group-hover:text-[#243b70] transition-colors leading-snug">
-                          {mod.title}
-                        </h2>
+                    <div className="sm:w-full flex items-center sm:items-start justify-between gap-3 shrink-0 sm:shrink">
+                      <div
+                        className={`w-11 h-11 sm:w-13 sm:h-13 xl:w-14 xl:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
+                      >
+                        <Icon className="w-5 h-5 sm:w-6 sm:h-6 xl:w-7 xl:h-7" />
                       </div>
-                      <span className="text-[12px] md:text-[14px] xl:text-[15px] font-bold text-[#cbd5e1] group-hover:text-[#64748b] tabular-nums transition-colors shrink-0">
+                      <span className="hidden sm:inline text-[14px] xl:text-[15px] font-bold text-[#cbd5e1] group-hover:text-[#64748b] tabular-nums transition-colors shrink-0">
                         {mod.index}
                       </span>
+                    </div>
+
+                    {/* Mobile Compact Title + 1-line Subtitle */}
+                    <div className="sm:hidden min-w-0 flex-1">
+                      <h2 className="text-[15px] font-extrabold text-[#0f172a] tracking-[-0.02em] leading-snug truncate">
+                        {mod.title}
+                      </h2>
+                      <p className="mt-0.5 text-[11.5px] text-[#64748b] leading-snug line-clamp-1">
+                        {mod.subtitle}
+                      </p>
                     </div>
 
                     {/* Desktop Title & Shared Subtitle (aligned rails across all 5 cards) */}
                     <h2 className="hidden sm:flex sm:items-start mt-5 xl:mt-6 sm:min-h-[54px] xl:min-h-[64px] text-[19px] lg:text-[18.5px] xl:text-[22px] 2xl:text-[24px] font-extrabold text-[#0f172a] tracking-[-0.02em] group-hover:text-[#243b70] transition-colors leading-snug">
                       {mod.title}
                     </h2>
-                    <p className="mt-2 sm:mt-2 sm:min-h-[66px] xl:min-h-[74px] text-[12.5px] lg:text-[13px] xl:text-[14.5px] text-[#64748b] leading-relaxed">
+                    <p className="hidden sm:block mt-2 sm:min-h-[66px] xl:min-h-[74px] text-[12.5px] lg:text-[13px] xl:text-[14.5px] text-[#64748b] leading-relaxed">
                       {mod.subtitle}
                     </p>
 
-                    {/* Key Capabilities List */}
-                    <ul className="w-full mt-3 pt-2.5 sm:mt-5 sm:pt-4 border-t border-[#f1f5f9] space-y-1.5 sm:space-y-2.5 flex-1">
+                    {/* Key Capabilities List (Desktop/Tablet) */}
+                    <ul className="hidden sm:block w-full mt-5 pt-4 border-t border-[#f1f5f9] space-y-2.5 flex-1">
                       {mod.highlights.map((item) => (
                         <li
                           key={item}
@@ -300,9 +305,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     </ul>
                   </div>
 
-                  {/* Bottom Direct Action Bar */}
-                  <div className="w-full mt-3.5 pt-2.5 sm:mt-6 sm:pt-4 border-t border-[#f1f5f9] flex items-center justify-between gap-2.5">
-                    <span className="text-[12.5px] lg:text-[13px] xl:text-[14.5px] font-bold text-[#243b70] truncate">
+                  {/* Bottom Direct Action Bar (Compact Arrow on Mobile) */}
+                  <div className="sm:w-full sm:mt-6 sm:pt-4 sm:border-t sm:border-[#f1f5f9] flex items-center justify-between gap-2.5 shrink-0">
+                    <span className="hidden sm:inline text-[12.5px] lg:text-[13px] xl:text-[14.5px] font-bold text-[#243b70] truncate">
                       {mod.actionLabel}
                     </span>
                     <span
