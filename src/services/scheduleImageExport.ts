@@ -1,6 +1,8 @@
 import {
-  DECEMBER_2026_DAYS,
-  SCHEDULE_WEEKS,
+  DEFAULT_SCHEDULE_MONTH,
+  DEFAULT_SCHEDULE_YEAR,
+  getMonthDays,
+  getMonthWeeks,
   type ShiftCode,
   type WeekTabId,
   type WorkScheduleStore,
@@ -110,7 +112,9 @@ function fitText(
  */
 export async function generateWeeklyScheduleImage(
   store: WorkScheduleStore,
-  weekId: Exclude<WeekTabId, 'all'>
+  weekId: Exclude<WeekTabId, 'all'>,
+  year: number = DEFAULT_SCHEDULE_YEAR,
+  month: number = DEFAULT_SCHEDULE_MONTH
 ): Promise<WeeklyScheduleImageResult> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
@@ -120,8 +124,10 @@ export async function generateWeeklyScheduleImage(
     }
   }
 
-  const weekDef = SCHEDULE_WEEKS.find((w) => w.id === weekId) || SCHEDULE_WEEKS[1];
-  const days = DECEMBER_2026_DAYS.filter(
+  const monthWeeks = getMonthWeeks(year, month);
+  const monthDays = getMonthDays(year, month);
+  const weekDef = monthWeeks.find((w) => w.id === weekId) || monthWeeks[0];
+  const days = monthDays.filter(
     (d) => d.day >= weekDef.startDay && d.day <= weekDef.endDay
   );
   const staffList = store.staff;
@@ -384,12 +390,13 @@ export async function generateWeeklyScheduleImage(
   });
 
   const weekNum = weekDef.id.replace('w', '');
-  const fileName = `Lich-lam-viec-Tuan-${weekNum}-HT23.png`;
+  const mm = String(month).padStart(2, '0');
+  const fileName = `Lich-lam-viec-T${mm}-${year}-Tuan-${weekNum}-HT23.png`;
 
   return {
     dataUrl,
     blob,
     fileName,
-    weekLabel: weekDef.label,
+    weekLabel: `${weekDef.label} · ${year}`,
   };
 }

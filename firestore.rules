@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVE HELPERS ====================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthId(id) {
+      return id is string && id.size() == 7 && id.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'thaihoang23445@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStoreMember() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/schedule_members/$(request.auth.uid))
+      );
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidAdminRecord(data, docId) {
+      return data.keys().hasAll(['uid', 'staffCode', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'staffCode', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == docId &&
+        data.staffCode is string &&
+        data.staffCode.size() >= 1 &&
+        data.staffCode.size() <= 32 &&
+        data.staffCode.matches('^[A-Za-z0-9_\\-]+$') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidScheduleMember(data, docId) {
+      return data.keys().hasAll(['uid', 'staffCode', 'staffName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'staffCode', 'staffName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == docId &&
+        data.staffCode is string &&
+        data.staffCode.size() >= 1 &&
+        data.staffCode.size() <= 32 &&
+        data.staffCode.matches('^[A-Za-z0-9_\\-]+$') &&
+        data.staffName is string &&
+        data.staffName.size() >= 1 &&
+        data.staffName.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStaffItem(item) {
+      return item is map &&
+        item.keys().hasAll(['id', 'name', 'code']) &&
+        item.keys().hasOnly(['id', 'name', 'code']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 64 &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 100 &&
+        item.code is string && item.code.size() >= 1 && item.code.size() <= 32;
+    }
+
+    function isValidWorkSchedule(data, monthId) {
+      return data.keys().hasAll([
+          'monthId',
+          'year',
+          'month',
+          'staff',
+          'shifts',
+          'registrations',
+          'isLocked',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'monthId',
+          'year',
+          'month',
+          'staff',
+          'shifts',
+          'registrations',
+          'isLocked',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidMonthId(data.monthId) &&
+        data.monthId == monthId &&
+        data.year is int &&
+        data.year >= 2024 &&
+        data.year <= 2035 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.staff is list &&
+        data.staff.size() >= 1 &&
+        data.staff.size() <= 60 &&
+        isValidStaffItem(data.staff[0]) &&
+        data.shifts is map &&
+        data.shifts.size() <= 2500 &&
+        data.registrations is map &&
+        data.registrations.size() <= 2500 &&
+        data.isLocked is bool &&
+        data.updatedByCode is string &&
+        data.updatedByCode.size() >= 1 &&
+        data.updatedByCode.size() <= 32 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && (adminId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(adminId) && isValidAdminRecord(incoming(), adminId) && incoming().createdAt == request.time && isAdmin();
+      allow update: if isVerified() && isValidId(adminId) && isValidAdminRecord(incoming(), adminId) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['staffCode']) && isAdmin();
+      allow delete: if isVerified() && isValidId(adminId) && isAdmin();
+    }
+
+    match /schedule_members/{memberId} {
+      allow get: if isVerified() && isValidId(memberId) && (memberId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(memberId) && memberId == request.auth.uid && isValidScheduleMember(incoming(), memberId) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(memberId) && isValidScheduleMember(incoming(), memberId) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && (
+        isAdmin() ||
+        (memberId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['staffCode', 'staffName', 'updatedAt']))
+      );
+      allow delete: if isVerified() && isValidId(memberId) && isAdmin();
+    }
+
+    match /work_schedules/{monthId} {
+      allow get: if isVerified() && isValidMonthId(monthId) && isStoreMember();
+      allow create: if isVerified() && isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) && incoming().createdAt == request.time && isStoreMember();
+      allow update: if isVerified() && isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) &&
+        incoming().monthId == existing().monthId &&
+        incoming().year == existing().year &&
+        incoming().month == existing().month &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1 (Admin): Full schedule, staff roster, and lock state management
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          // Action 2 (Store Member): Weekly shift registration (allowed even when official schedule is locked)
+          (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly(['registrations', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
+          // Action 3 (Store Member on unlocked schedule): Edit shifts/staff before admin locks
+          (isStoreMember() && existing().isLocked == false && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+    }
+  }
+}

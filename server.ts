@@ -51,8 +51,24 @@ if (!AUTH_STORE_FILE.startsWith(DATA_DIR + path.sep)) {
 // In-memory revoked token IDs and login rate limiter
 const revokedTokenIds = new Map<string, number>();
 const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+const driveRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+type DriveCountMode = 'images' | 'subfolders_with_images';
+interface DriveCountResult {
+  ok: boolean;
+  count: number | null;
+}
+const driveCountCache = new Map<string, { result: DriveCountResult; expiresAt: number }>();
 
 const CODE_REGEX = /^[A-Z0-9_-]{2,24}$/;
+const DRIVE_FOLDER_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
+const DRIVE_CACHE_TTL_MS = 60 * 1000;
+const DRIVE_MAX_BATCH = 40;
+const DRIVE_MAX_SUBFOLDERS = 60;
+const DRIVE_CONCURRENCY = 8;
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|avif|jfif)$/i;
+const IMAGE_ALT_REGEX = /\b(jpeg|jpg|png|gif|webp|heic|heif|bmp|tiff|avif|image|photo)\b|hình\s*ảnh|ảnh/i;
+const NON_IMAGE_ALT_REGEX = /\b(video|mp4|mov|avi|pdf|document|spreadsheet|presentation|audio|folder|archive|zip)\b/i;
 
 function normalizeCode(raw: unknown): string {
   return String(raw ?? '')
@@ -203,6 +219,214 @@ function pruneSecurityMaps(): void {
   const nowMs = Date.now();
   for (const [ip, rec] of failedLoginAttempts.entries()) {
     if (rec.resetAt <= nowMs) failedLoginAttempts.delete(ip);
+  }
+  for (const [ip, rec] of driveRateLimits.entries()) {
+    if (rec.resetAt <= nowMs) driveRateLimits.delete(ip);
+  }
+  for (const [key, entry] of driveCountCache.entries()) {
+    if (entry.expiresAt <= nowMs) driveCountCache.delete(key);
+  }
+}
+
+interface ParsedDriveEntry {
+  isFolder: boolean;
+  folderId: string | null;
+  isImage: boolean;
+}
+
+async function fetchPublicDriveFolderHtml(folderId: string): Promise<string | null> {
+  if (!DRIVE_FOLDER_ID_REGEX.test(folderId)) return null;
+
+  let currentUrl = new URL('https://drive.google.com/embeddedfolderview');
+  currentUrl.searchParams.set('id', folderId);
+
+  for (let hop = 0; hop < 4; hop++) {
+    if (currentUrl.protocol !== 'https:' || currentUrl.hostname !== 'drive.google.com') {
+      return null;
+    }
+
+    const res = await fetch(currentUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; HT23KpiCounter/1.0)',
+        Accept: 'text/html',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return null;
+      try {
+        const nextUrl = new URL(loc, currentUrl);
+        if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== 'drive.google.com') {
+          return null;
+        }
+        currentUrl = nextUrl;
+        continue;
+      } catch {
+        return null;
+      }
+    }
+
+    if (!res.ok) return null;
+    const html = await res.text();
+    if (!html.includes('flip-entries')) {
+      return null;
+    }
+    return html;
+  }
+
+  return null;
+}
+
+function parseDriveEmbeddedHtml(html: string): ParsedDriveEntry[] {
+  const parts = html.split('<div class="flip-entry"').slice(1);
+  const entries: ParsedDriveEntry[] = [];
+
+  for (const part of parts) {
+    const hrefMatch = part.match(/href="(https:\/\/drive\.google\.com\/[^"]+)"/);
+    const href = hrefMatch ? hrefMatch[1] : '';
+    const titleMatch = part.match(/class="flip-entry-title"[^>]*>([^<]+)</);
+    const title = titleMatch ? titleMatch[1].trim() : '';
+    const iconTypeMatch = part.match(
+      /drive-thirdparty\.googleusercontent\.com\/\d+\/type\/([^"'?]+)/i
+    );
+    const mime = iconTypeMatch ? iconTypeMatch[1].toLowerCase() : '';
+    const thumbAltMatch = part.match(/class="flip-entry-thumb"[\s\S]*?<img[^>]*alt="([^"]*)"/i);
+    const alt = thumbAltMatch ? thumbAltMatch[1].trim() : '';
+
+    const folderUrlMatch =
+      href.match(/\/drive\/folders\/([a-zA-Z0-9_-]{10,120})/) ||
+      href.match(/\/folderview\?[^"]*id=([a-zA-Z0-9_-]{10,120})/);
+    const isFolder =
+      Boolean(folderUrlMatch) || mime.includes('vnd.google-apps.folder');
+
+    if (isFolder) {
+      entries.push({
+        isFolder: true,
+        folderId: folderUrlMatch ? folderUrlMatch[1] : null,
+        isImage: false,
+      });
+      continue;
+    }
+
+    const isImageByMime = mime.startsWith('image/');
+    const isImageByAlt =
+      Boolean(alt) && IMAGE_ALT_REGEX.test(alt) && !NON_IMAGE_ALT_REGEX.test(alt);
+    const isImageByExt = IMAGE_EXT_REGEX.test(title);
+
+    entries.push({
+      isFolder: false,
+      folderId: null,
+      isImage: isImageByMime || isImageByAlt || isImageByExt,
+    });
+  }
+
+  return entries;
+}
+
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+
+  async function loop(): Promise<void> {
+    while (true) {
+      const current = nextIdx;
+      nextIdx += 1;
+      if (current >= items.length) break;
+      results[current] = await worker(items[current]);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(limit, Math.max(1, items.length)) },
+    () => loop()
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+async function subfolderHasAnyImage(folderId: string, depth = 0): Promise<boolean> {
+  try {
+    const html = await fetchPublicDriveFolderHtml(folderId);
+    if (!html) return false;
+    const entries = parseDriveEmbeddedHtml(html);
+    if (entries.some((e) => e.isImage)) return true;
+
+    // Allow 1 nested subfolder level in case images are placed inside an inner folder
+    if (depth === 0) {
+      const nestedIds = entries
+        .filter((e) => e.isFolder && e.folderId && DRIVE_FOLDER_ID_REGEX.test(e.folderId))
+        .map((e) => e.folderId as string)
+        .slice(0, 10);
+      for (const nestedId of nestedIds) {
+        if (await subfolderHasAnyImage(nestedId, 1)) return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function countDriveFolderKpi(
+  folderId: string,
+  mode: DriveCountMode,
+  forceRefresh: boolean
+): Promise<DriveCountResult> {
+  const cacheKey = `${folderId}:${mode}`;
+  const now = Date.now();
+  if (!forceRefresh) {
+    const cached = driveCountCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.result;
+    }
+  }
+
+  try {
+    const html = await fetchPublicDriveFolderHtml(folderId);
+    if (!html) {
+      return { ok: false, count: null };
+    }
+
+    const entries = parseDriveEmbeddedHtml(html);
+    let count = 0;
+
+    if (mode === 'images') {
+      count = entries.filter((e) => e.isImage).length;
+    } else {
+      const uniqueSubfolderIds = Array.from(
+        new Set(
+          entries
+            .filter((e) => e.isFolder && e.folderId && DRIVE_FOLDER_ID_REGEX.test(e.folderId))
+            .map((e) => e.folderId as string)
+        )
+      ).slice(0, DRIVE_MAX_SUBFOLDERS);
+
+      if (uniqueSubfolderIds.length > 0) {
+        const checks = await runWithConcurrency(
+          uniqueSubfolderIds,
+          DRIVE_CONCURRENCY,
+          (subId) => subfolderHasAnyImage(subId, 0)
+        );
+        count = checks.filter(Boolean).length;
+      }
+    }
+
+    const result: DriveCountResult = { ok: true, count };
+    if (driveCountCache.size > 500) {
+      driveCountCache.clear();
+    }
+    driveCountCache.set(cacheKey, { result, expiresAt: now + DRIVE_CACHE_TTL_MS });
+    return result;
+  } catch {
+    return { ok: false, count: null };
   }
 }
 
@@ -678,6 +902,61 @@ async function startServer(): Promise<void> {
     store.users = store.users.filter((u) => u.code !== targetCode);
     writeAuthStore(store);
     res.json({ ok: true });
+  });
+
+  // Public Google Drive KPI folder counter (hardened against SSRF: strict folderId allowlist & drive.google.com only)
+  app.post('/api/drive/kpi-counts', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    pruneSecurityMaps();
+
+    const ip = getClientIp(req);
+    const now = Date.now();
+    const rateRec = driveRateLimits.get(ip);
+    if (rateRec && rateRec.count >= 30 && rateRec.resetAt > now) {
+      res.status(429).json({ error: 'Quá nhiều yêu cầu kiểm tra Drive. Vui lòng thử lại sau ít phút.' });
+      return;
+    }
+    driveRateLimits.set(ip, {
+      count: (rateRec && rateRec.resetAt > now ? rateRec.count : 0) + 1,
+      resetAt: rateRec && rateRec.resetAt > now ? rateRec.resetAt : now + 60 * 1000,
+    });
+
+    const rawRequests = req.body?.requests;
+    const forceRefresh = req.body?.forceRefresh === true;
+
+    if (!Array.isArray(rawRequests) || rawRequests.length === 0) {
+      res.status(400).json({ error: 'Danh sách thư mục Drive không hợp lệ.' });
+      return;
+    }
+
+    const uniqueTasks = new Map<string, { folderId: string; mode: DriveCountMode }>();
+    for (const item of rawRequests.slice(0, DRIVE_MAX_BATCH)) {
+      if (!item || typeof item !== 'object') continue;
+      const folderId = String((item as Record<string, unknown>).folderId ?? '').trim();
+      const mode = (item as Record<string, unknown>).mode;
+      if (
+        !DRIVE_FOLDER_ID_REGEX.test(folderId) ||
+        (mode !== 'images' && mode !== 'subfolders_with_images')
+      ) {
+        continue;
+      }
+      const key = `${folderId}:${mode}`;
+      if (!uniqueTasks.has(key)) {
+        uniqueTasks.set(key, { folderId, mode });
+      }
+    }
+
+    const tasks = Array.from(uniqueTasks.entries());
+    const results: Record<string, DriveCountResult> = {};
+
+    await runWithConcurrency(tasks, 4, async ([key, task]) => {
+      results[key] = await countDriveFolderKpi(task.folderId, task.mode, forceRefresh);
+    });
+
+    res.json({
+      results,
+      checkedAt: new Date().toISOString(),
+    });
   });
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html

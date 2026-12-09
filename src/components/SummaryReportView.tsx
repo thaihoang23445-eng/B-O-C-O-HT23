@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FolderOpen, X } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FolderOpen, RefreshCw, X } from 'lucide-react';
 import type { OrderRecord } from '../types/order';
 import { formatVND, getTodayVN } from '../services/sheetsApi';
 import {
@@ -9,6 +9,7 @@ import {
   type SummarySubTab,
 } from '../data/ht23ReportData';
 import {
+  getKpiDriveCountMode,
   normalizeKpiChecklistRow,
   type HT23ReportData,
 } from '../services/reportApi';
@@ -37,6 +38,8 @@ interface SummaryReportViewProps {
   orders: OrderRecord[];
   activeSubTab: SummarySubTab;
   bonusData?: LiveBonusData;
+  isSyncingDriveKpi?: boolean;
+  onRefreshDriveKpi?: () => void;
 }
 
 const WEEKDAY_NAMES_UPPER = [
@@ -75,6 +78,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   orders,
   activeSubTab,
   bonusData,
+  isSyncingDriveKpi = false,
+  onRefreshDriveKpi,
 }) => {
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [rankingPeriod, setRankingPeriod] = useState<'day' | 'week' | 'month'>('month');
@@ -1713,12 +1718,28 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     Bảng Chỉ tiêu KPI Hoạt động & CSKH
                   </h3>
                   <p className="hidden sm:block text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
-                    Đồng bộ trực tiếp từ Google Sheets · Nhấp biểu tượng thư mục để mở bằng chứng Drive
+                    Đồng bộ Google Sheets · Tự động đếm số ảnh (Maps, Check-in) &amp; thư mục con có ảnh (TikTok, Feedback) trên Drive
                   </p>
                 </div>
 
-                {/* Achieved vs In-Progress Legend */}
+                {/* Achieved vs In-Progress Legend + Drive Recount Trigger */}
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-[11.5px] md:text-[12.5px] font-bold">
+                  {onRefreshDriveKpi && (
+                    <button
+                      type="button"
+                      onClick={onRefreshDriveKpi}
+                      disabled={isSyncingDriveKpi}
+                      title="Quét lại số hình ảnh và thư mục con trên Google Drive"
+                      className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#1d4ed8] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
+                          isSyncingDriveKpi ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>{isSyncingDriveKpi ? 'Đang quét Drive...' : 'Quét Drive'}</span>
+                    </button>
+                  )}
                   <span className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#dcfce7] border border-[#22c55e] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#15803d]">
                     <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#16a34a] shrink-0" />
                     <span>Đạt</span>
@@ -1868,10 +1889,22 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           }
                         : baseRow;
                       const targetPerStaff = extractPerStaffTarget(row.targetDesc);
+                      const driveMode = getKpiDriveCountMode(row);
+                      const driveHint =
+                        driveMode === 'images'
+                          ? 'Tự đếm số hình ảnh trong thư mục Drive'
+                          : driveMode === 'subfolders_with_images'
+                          ? 'Tự đếm số thư mục con có hình ảnh trong Drive'
+                          : null;
                       return (
                         <tr key={row.id} className="hover:bg-[#f8fafc]/80">
                           <td className="py-4 pl-6 pr-3 text-[16px] font-bold text-[#0f172a] leading-snug align-middle">
-                            {row.title}
+                            <div>{row.title}</div>
+                            {driveHint && (
+                              <div className="mt-0.5 text-[11.5px] font-semibold text-[#2563eb]">
+                                {driveHint}
+                              </div>
+                            )}
                           </td>
                           <td className="py-4 px-3 text-[15px] font-medium text-[#475569] leading-snug whitespace-pre-line align-middle">
                             {row.targetDesc}

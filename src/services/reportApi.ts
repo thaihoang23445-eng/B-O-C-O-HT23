@@ -12,6 +12,10 @@ export const REPORT_API_URL =
   'https://script.google.com/macros/s/AKfycbyhdtGm5WuU9zWHbKz5mIqIoL8X8dhQfoIXt_Cyxw8h8BImeyrzFfBespoKtJfyfnAb/exec';
 
 const REPORT_CACHE_KEY = 'ht23_summary_report_cache_v1';
+const DRIVE_KPI_COUNTS_CACHE_KEY = 'ht23_drive_kpi_counts_v1';
+
+export type DriveKpiCountMode = 'images' | 'subfolders_with_images';
+export type DriveKpiCountsMap = Record<string, number>;
 
 const STAFF_PALETTE = [
   { dotColor: '#1e3a8a', barColor: '#243b70' },
@@ -102,6 +106,7 @@ export interface LiveKpiChecklistRow {
   counts: number[];
   total: number;
   driveFolders: Array<string | null>;
+  driveCountMode?: DriveKpiCountMode | null;
 }
 
 export interface HT23ReportData {
@@ -837,6 +842,170 @@ export function saveCachedHT23Report(report: HT23ReportData): void {
     localStorage.setItem(REPORT_CACHE_KEY, JSON.stringify(report));
   } catch {
     // ignore storage quota errors
+  }
+}
+
+/**
+ * Determines whether a KPI row should be automatically counted from its staff Google Drive folders:
+ * - 'images': Google Maps 5-star reviews & Customer check-ins (count image files inside each folder)
+ * - 'subfolders_with_images': TikTok sales orders & Customer feedback (count subfolders containing images)
+ */
+export function getKpiDriveCountMode(
+  row: Pick<LiveKpiChecklistRow, 'title' | 'targetDesc'>
+): DriveKpiCountMode | null {
+  const combined = `${row.title || ''} ${row.targetDesc || ''}`.normalize('NFC');
+  if (/google\s*maps?|đánh\s*giá\s*[56]\s*sao/i.test(combined)) {
+    return 'images';
+  }
+  if (/check\s*-?\s*in/i.test(combined)) {
+    return 'images';
+  }
+  if (/đơn\s*bán\s*tiktok/i.test(combined)) {
+    return 'subfolders_with_images';
+  }
+  if (/feedback/i.test(combined)) {
+    return 'subfolders_with_images';
+  }
+  return null;
+}
+
+export function loadCachedDriveKpiCounts(): DriveKpiCountsMap {
+  try {
+    const raw = localStorage.getItem(DRIVE_KPI_COUNTS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const clean: DriveKpiCountsMap = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        clean[k] = v;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCachedDriveKpiCounts(countsMap: DriveKpiCountsMap): void {
+  try {
+    localStorage.setItem(DRIVE_KPI_COUNTS_CACHE_KEY, JSON.stringify(countsMap));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function applyDriveKpiCountsToReport(
+  report: HT23ReportData,
+  countsMap: DriveKpiCountsMap
+): HT23ReportData {
+  if (!Array.isArray(report.kpiChecklist) || report.kpiChecklist.length === 0) {
+    return report;
+  }
+
+  let changed = false;
+  const nextChecklist = report.kpiChecklist.map((rawRow) => {
+    const row = normalizeKpiChecklistRow(rawRow);
+    const mode = getKpiDriveCountMode(row);
+    if (!mode) {
+      return row;
+    }
+
+    const nextCounts = row.counts.map((existingCount, idx) => {
+      const folderId = row.driveFolders[idx];
+      if (!folderId) return existingCount;
+      const key = `${folderId}:${mode}`;
+      const liveCount = countsMap[key];
+      if (typeof liveCount === 'number' && Number.isFinite(liveCount)) {
+        if (liveCount !== existingCount) changed = true;
+        return liveCount;
+      }
+      return existingCount;
+    });
+
+    const nextTotal = nextCounts.reduce((sum, n) => sum + n, 0);
+    if (nextTotal !== row.total || row.driveCountMode !== mode) {
+      changed = true;
+    }
+
+    return {
+      ...row,
+      counts: nextCounts,
+      total: nextTotal,
+      driveCountMode: mode,
+    };
+  });
+
+  if (!changed) return report;
+  return {
+    ...report,
+    kpiChecklist: nextChecklist,
+  };
+}
+
+export async function fetchDriveKpiCounts(
+  kpiChecklist: LiveKpiChecklistRow[],
+  options?: { forceRefresh?: boolean }
+): Promise<DriveKpiCountsMap | null> {
+  const requests: Array<{ folderId: string; mode: DriveKpiCountMode }> = [];
+  const seen = new Set<string>();
+
+  for (const rawRow of kpiChecklist) {
+    const row = normalizeKpiChecklistRow(rawRow);
+    const mode = getKpiDriveCountMode(row);
+    if (!mode) continue;
+    for (const folderId of row.driveFolders) {
+      if (!folderId) continue;
+      const key = `${folderId}:${mode}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        requests.push({ folderId, mode });
+      }
+    }
+  }
+
+  if (requests.length === 0) return null;
+
+  try {
+    const res = await fetch('/api/drive/kpi-counts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      cache: 'no-store',
+      body: JSON.stringify({
+        requests,
+        forceRefresh: options?.forceRefresh === true,
+      }),
+    });
+
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      results?: Record<string, { ok?: boolean; count?: number | null }>;
+    };
+    if (!data || !data.results || typeof data.results !== 'object') {
+      return null;
+    }
+
+    const merged: DriveKpiCountsMap = { ...loadCachedDriveKpiCounts() };
+    let updatedAny = false;
+    for (const [key, entry] of Object.entries(data.results)) {
+      if (
+        entry &&
+        entry.ok === true &&
+        typeof entry.count === 'number' &&
+        Number.isFinite(entry.count)
+      ) {
+        merged[key] = entry.count;
+        updatedAny = true;
+      }
+    }
+
+    if (!updatedAny) return null;
+    saveCachedDriveKpiCounts(merged);
+    return merged;
+  } catch {
+    return null;
   }
 }
 

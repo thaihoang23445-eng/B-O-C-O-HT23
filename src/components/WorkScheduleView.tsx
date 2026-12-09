@@ -1,9 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
   Download,
   ImageDown,
   Loader2,
+  LogOut,
   Moon,
   Pencil,
   Search,
@@ -14,15 +19,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  DECEMBER_2026_DAYS,
-  SCHEDULE_WEEKS,
+  getDefaultWeekForMonth,
+  getMonthDays,
+  getMonthWeeks,
   type ScheduleDayInfo,
   type ScheduleStaffMember,
   type ShiftCode,
   type WeekTabId,
   type WorkScheduleStore,
 } from '../data/workScheduleData';
-import { saveWorkScheduleToSheet } from '../services/scheduleApi';
+import { saveWorkScheduleToCloud } from '../services/scheduleApi';
 import {
   generateWeeklyScheduleImage,
   type WeeklyScheduleImageResult,
@@ -30,9 +36,17 @@ import {
 
 interface WorkScheduleViewProps {
   store: WorkScheduleStore;
+  selectedYear: number;
+  selectedMonth: number;
+  onChangeMonthYear: (year: number, month: number) => void;
   isAdmin: boolean;
   isScheduleLocked?: boolean;
   currentUserCode?: string;
+  currentUserName?: string;
+  cloudUserEmail?: string | null;
+  isCloudAuthBusy?: boolean;
+  onConnectCloud?: () => void;
+  onDisconnectCloud?: () => void;
   onUpdateStore: (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => void;
   openRegisterTrigger: number;
   openAddStaffTrigger: number;
@@ -70,22 +84,44 @@ function getShiftCellStyle(code: ShiftCode): string {
 
 export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   store,
+  selectedYear,
+  selectedMonth,
+  onChangeMonthYear,
   isAdmin,
   isScheduleLocked = false,
   currentUserCode,
+  currentUserName,
+  cloudUserEmail = null,
+  isCloudAuthBusy = false,
+  onConnectCloud,
+  onDisconnectCloud,
   onUpdateStore,
   openRegisterTrigger,
   openAddStaffTrigger,
   onNotify,
 }) => {
   const canEditShifts = isAdmin && !isScheduleLocked;
-  const [activeWeek, setActiveWeek] = useState<WeekTabId>('w2');
+
+  const monthDays = useMemo(
+    () => getMonthDays(selectedYear, selectedMonth),
+    [selectedYear, selectedMonth]
+  );
+  const monthWeeks = useMemo(
+    () => getMonthWeeks(selectedYear, selectedMonth),
+    [selectedYear, selectedMonth]
+  );
+
+  const [activeWeek, setActiveWeek] = useState<WeekTabId>(() =>
+    getDefaultWeekForMonth(selectedYear, selectedMonth)
+  );
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal: Đăng kí ca làm việc theo tuần
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [regStaffId, setRegStaffId] = useState<string>(store.staff[0]?.id || '');
-  const [regWeekId, setRegWeekId] = useState<Exclude<WeekTabId, 'all'>>('w2');
+  const [regWeekId, setRegWeekId] = useState<Exclude<WeekTabId, 'all'>>(() =>
+    getDefaultWeekForMonth(selectedYear, selectedMonth)
+  );
   const [regDraft, setRegDraft] = useState<Record<string, ShiftCode>>({});
   const [isSavingReg, setIsSavingReg] = useState(false);
 
@@ -97,9 +133,33 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   // Modal: Xuất ảnh lịch làm việc tuần
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [exportWeekId, setExportWeekId] = useState<Exclude<WeekTabId, 'all'>>('w2');
+  const [exportWeekId, setExportWeekId] = useState<Exclude<WeekTabId, 'all'>>(() =>
+    getDefaultWeekForMonth(selectedYear, selectedMonth)
+  );
   const [exportResult, setExportResult] = useState<WeeklyScheduleImageResult | null>(null);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+
+  // Reset active week cleanly whenever the selected month/year changes
+  useEffect(() => {
+    const nextDefault = getDefaultWeekForMonth(selectedYear, selectedMonth);
+    setActiveWeek(nextDefault);
+    setRegWeekId(nextDefault);
+    setExportWeekId(nextDefault);
+  }, [selectedYear, selectedMonth]);
+
+  const handleStepMonth = (delta: number) => {
+    let nextMonth = selectedMonth + delta;
+    let nextYear = selectedYear;
+    if (nextMonth < 1) {
+      nextMonth = 12;
+      nextYear -= 1;
+    } else if (nextMonth > 12) {
+      nextMonth = 1;
+      nextYear += 1;
+    }
+    if (nextYear < 2024 || nextYear > 2030) return;
+    onChangeMonthYear(nextYear, nextMonth);
+  };
 
   // Open Register modal from top header button
   const prevRegTrigger = useRef(openRegisterTrigger);
@@ -107,7 +167,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     if (openRegisterTrigger !== prevRegTrigger.current) {
       prevRegTrigger.current = openRegisterTrigger;
       const defaultWeek: Exclude<WeekTabId, 'all'> =
-        activeWeek === 'all' ? 'w2' : activeWeek;
+        activeWeek === 'all'
+          ? getDefaultWeekForMonth(selectedYear, selectedMonth)
+          : activeWeek;
       const matchedSelf = currentUserCode
         ? store.staff.find(
             (s) => s.code.toUpperCase() === currentUserCode.toUpperCase()
@@ -118,7 +180,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       setRegWeekId(defaultWeek);
       setIsRegisterOpen(true);
     }
-  }, [openRegisterTrigger, activeWeek, store.staff, currentUserCode]);
+  }, [openRegisterTrigger, activeWeek, store.staff, currentUserCode, selectedYear, selectedMonth]);
 
   // Open Add Staff modal from top header button (Admin & unlocked only)
   const prevAddTrigger = useRef(openAddStaffTrigger);
@@ -135,20 +197,20 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   // Visible days for current tab
   const visibleDays: ScheduleDayInfo[] = useMemo(() => {
-    if (activeWeek === 'all') return DECEMBER_2026_DAYS;
-    const weekDef = SCHEDULE_WEEKS.find((w) => w.id === activeWeek) || SCHEDULE_WEEKS[1];
-    return DECEMBER_2026_DAYS.filter(
+    if (activeWeek === 'all') return monthDays;
+    const weekDef = monthWeeks.find((w) => w.id === activeWeek) || monthWeeks[0];
+    return monthDays.filter(
       (d) => d.day >= weekDef.startDay && d.day <= weekDef.endDay
     );
-  }, [activeWeek]);
+  }, [activeWeek, monthDays, monthWeeks]);
 
   // Days inside the registration modal week
   const regWeekDays: ScheduleDayInfo[] = useMemo(() => {
-    const weekDef = SCHEDULE_WEEKS.find((w) => w.id === regWeekId) || SCHEDULE_WEEKS[1];
-    return DECEMBER_2026_DAYS.filter(
+    const weekDef = monthWeeks.find((w) => w.id === regWeekId) || monthWeeks[0];
+    return monthDays.filter(
       (d) => d.day >= weekDef.startDay && d.day <= weekDef.endDay
     );
-  }, [regWeekId]);
+  }, [regWeekId, monthDays, monthWeeks]);
 
   // Populate registration draft whenever staff or week changes inside modal
   useEffect(() => {
@@ -173,7 +235,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   // Daily S & C summary counts (based on all staff in store so totals reflect full store coverage)
   const dailyCounts = useMemo(() => {
     const counts: Record<string, { s: number; c: number; morningStaff: string[]; afternoonStaff: string[] }> = {};
-    for (const d of DECEMBER_2026_DAYS) {
+    for (const d of monthDays) {
       const morningStaff: string[] = [];
       const afternoonStaff: string[] = [];
       for (const st of store.staff) {
@@ -193,7 +255,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       };
     }
     return counts;
-  }, [store.staff, store.shifts]);
+  }, [store.staff, store.shifts, monthDays]);
 
   const handleCycleShift = (staffId: string, dayKey: string) => {
     if (!canEditShifts) return;
@@ -224,7 +286,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     e.preventDefault();
     if (!regStaffId || isSavingReg) return;
     const staffMember = store.staff.find((s) => s.id === regStaffId);
-    const weekDef = SCHEDULE_WEEKS.find((w) => w.id === regWeekId);
+    const weekDef = monthWeeks.find((w) => w.id === regWeekId);
 
     const nextRegs = { ...store.registrations };
     for (const d of regWeekDays) {
@@ -243,19 +305,27 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
     onUpdateStore(() => nextStore);
     setIsSavingReg(true);
-    const { synced } = await saveWorkScheduleToSheet(nextStore);
+    const { synced } = await saveWorkScheduleToCloud({
+      store: nextStore,
+      year: selectedYear,
+      month: selectedMonth,
+      isLocked: isScheduleLocked,
+      updatedByCode: currentUserCode,
+      updatedByName: currentUserName,
+      registrationOnly: true,
+    });
     setIsSavingReg(false);
     setIsRegisterOpen(false);
 
     if (synced) {
       onNotify?.(
         'success',
-        `Đã lưu đăng kí ca ${weekDef?.label || ''} cho ${staffMember?.name || 'nhân viên'} vào Google Sheets.`
+        `Đã lưu đăng kí ca ${weekDef?.label || ''} cho ${staffMember?.name || 'nhân viên'} lên đám mây.`
       );
     } else {
       onNotify?.(
-        'error',
-        'Đã lưu đăng kí tạm trên máy, nhưng chưa ghi được vào Google Sheets (hãy kiểm tra lại hàm doPost tab T12).'
+        'success',
+        `Đã lưu đăng kí ca ${weekDef?.label || ''} cho ${staffMember?.name || 'nhân viên'} trên thiết bị.`
       );
     }
   };
@@ -300,12 +370,19 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     const wasEditing = Boolean(editingStaff);
     setEditingStaff(null);
 
-    const { synced } = await saveWorkScheduleToSheet(nextStore);
+    const { synced } = await saveWorkScheduleToCloud({
+      store: nextStore,
+      year: selectedYear,
+      month: selectedMonth,
+      isLocked: isScheduleLocked,
+      updatedByCode: currentUserCode,
+      updatedByName: currentUserName,
+    });
     onNotify?.(
       'success',
       wasEditing
-        ? `Đã cập nhật nhân sự ${name}${synced ? ' lên Google Sheets' : ''}.`
-        : `Đã thêm nhân sự ${name} (${code})${synced ? ' lên Google Sheets' : ''}.`
+        ? `Đã cập nhật nhân sự ${name}${synced ? ' lên đám mây' : ''}.`
+        : `Đã thêm nhân sự ${name} (${code})${synced ? ' lên đám mây' : ''}.`
     );
   };
 
@@ -330,17 +407,29 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     setStaffModalOpen(false);
     setEditingStaff(null);
 
-    const { synced } = await saveWorkScheduleToSheet(nextStore);
+    const { synced } = await saveWorkScheduleToCloud({
+      store: nextStore,
+      year: selectedYear,
+      month: selectedMonth,
+      isLocked: isScheduleLocked,
+      updatedByCode: currentUserCode,
+      updatedByName: currentUserName,
+    });
     onNotify?.(
       'success',
-      `Đã xóa nhân sự ${target.name} khỏi lịch phân ca${synced ? ' trên Google Sheets' : ''}.`
+      `Đã xóa nhân sự ${target.name} khỏi lịch phân ca${synced ? ' trên đám mây' : ''}.`
     );
   };
 
   const renderScheduleImageForWeek = async (weekId: Exclude<WeekTabId, 'all'>) => {
     setIsGeneratingImage(true);
     try {
-      const result = await generateWeeklyScheduleImage(store, weekId);
+      const result = await generateWeeklyScheduleImage(
+        store,
+        weekId,
+        selectedYear,
+        selectedMonth
+      );
       setExportResult(result);
     } catch (err) {
       const msg =
@@ -353,7 +442,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   const handleOpenExportImageModal = () => {
     const targetWeek: Exclude<WeekTabId, 'all'> =
-      activeWeek === 'all' ? 'w2' : activeWeek;
+      activeWeek === 'all'
+        ? getDefaultWeekForMonth(selectedYear, selectedMonth)
+        : activeWeek;
     setExportWeekId(targetWeek);
     setExportResult(null);
     setExportModalOpen(true);
@@ -407,34 +498,141 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   return (
     <div className="space-y-2 sm:space-y-3.5">
-      {/* Compact Top Row on Mobile: Search Input + Export Image Button */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm nhân viên..."
-            className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-8.5 sm:pl-10 pr-3 sm:pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
-          />
+      {/* Cloud Sync Account Control */}
+      {(onConnectCloud || onDisconnectCloud) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Cloud
+              className={`w-4 h-4 shrink-0 ${
+                cloudUserEmail ? 'text-[#15803d]' : 'text-[#243b70]'
+              }`}
+            />
+            {cloudUserEmail ? (
+              <span className="text-[12px] sm:text-[13px] font-semibold text-[#334155] truncate">
+                Đồng bộ đám mây:{' '}
+                <strong className="font-bold text-[#0f172a]">{cloudUserEmail}</strong>
+              </span>
+            ) : (
+              <span className="text-[12px] sm:text-[13px] font-medium text-[#475569]">
+                Đăng nhập Google để đồng bộ lịch phân ca giữa các thiết bị
+              </span>
+            )}
+          </div>
+
+          {cloudUserEmail ? (
+            <button
+              type="button"
+              disabled={isCloudAuthBusy}
+              onClick={onDisconnectCloud}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#475569] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              {isCloudAuthBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <LogOut className="w-3.5 h-3.5" />
+              )}
+              <span>Ngắt kết nối</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isCloudAuthBusy}
+              onClick={onConnectCloud}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              {isCloudAuthBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5" />
+              )}
+              <span>Kết nối Google</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Top Controls: Month/Year Selector + Search + Export Image */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        {/* Month & Year Picker */}
+        <div className="inline-flex items-center gap-1 rounded-xl border border-[#cbd5e1] bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)] shrink-0">
+          <button
+            type="button"
+            onClick={() => handleStepMonth(-1)}
+            aria-label="Tháng trước"
+            title="Tháng trước"
+            className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg inline-flex items-center justify-center text-[#475569] hover:bg-[#f1f5f9] hover:text-[#243b70] transition-colors cursor-pointer shrink-0"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="inline-flex items-center gap-1.5 px-1.5 flex-1 sm:flex-initial justify-center">
+            <CalendarDays className="w-4 h-4 text-[#243b70] shrink-0" />
+            <select
+              aria-label="Chọn tháng"
+              value={selectedMonth}
+              onChange={(e) => onChangeMonthYear(selectedYear, Number(e.target.value))}
+              className="h-[32px] sm:h-[34px] rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2 text-[12.5px] sm:text-[13.5px] md:text-[14.5px] font-extrabold text-[#243b70] focus:border-[#243b70] focus:outline-none cursor-pointer"
+            >
+              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                <option key={m} value={m}>
+                  Tháng {m}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Chọn năm"
+              value={selectedYear}
+              onChange={(e) => onChangeMonthYear(Number(e.target.value), selectedMonth)}
+              className="h-[32px] sm:h-[34px] rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2 text-[12.5px] sm:text-[13.5px] md:text-[14.5px] font-bold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer tabular-nums"
+            >
+              {[2024, 2025, 2026, 2027, 2028].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleStepMonth(1)}
+            aria-label="Tháng sau"
+            title="Tháng sau"
+            className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg inline-flex items-center justify-center text-[#475569] hover:bg-[#f1f5f9] hover:text-[#243b70] transition-colors cursor-pointer shrink-0"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenExportImageModal}
-          title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
-          className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <ImageDown className="w-4 h-4 shrink-0" />
-          <span className="sm:hidden">Xuất ảnh</span>
-          <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
-        </button>
+        {/* Search Input + Export Image Button */}
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm nhân viên..."
+              className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-8.5 sm:pl-10 pr-3 sm:pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleOpenExportImageModal}
+            title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
+            className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ImageDown className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">Xuất ảnh</span>
+            <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
+          </button>
+        </div>
       </div>
 
-      {/* Week Selector Segmented Bar */}
+      {/* Week Selector Segmented Bar (auto-updated for selected month) */}
       <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {SCHEDULE_WEEKS.map((w) => {
+        {monthWeeks.map((w) => {
           const active = activeWeek === w.id;
           return (
             <button
@@ -460,7 +658,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               : 'text-[#475569] hover:text-[#0f172a] font-medium'
           }`}
         >
-          Cả tháng 12
+          Cả tháng {selectedMonth}
         </button>
       </div>
 
@@ -694,7 +892,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </th>
                 {visibleDays.map((day) => {
                   const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
-                  const dayNum = day.key.split('/')[0] || day.key;
+                  const dayNum = day.key.split('-')[0] || day.key;
                   return (
                     <th
                       key={day.key}
@@ -834,7 +1032,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
             <div className="flex items-center justify-between px-4 sm:px-6 pt-3 sm:pt-5 pb-3 sm:pb-4 border-b border-[#f1f5f9] sm:border-b-0 shrink-0">
               <h3 className="text-[16px] md:text-[21px] font-extrabold text-[#0f172a] tracking-[-0.015em]">
-                Đăng kí ca làm việc theo tuần
+                Đăng kí ca làm việc · Tháng {selectedMonth}/{selectedYear}
               </h3>
               <button
                 type="button"
@@ -872,7 +1070,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
                   <div>
                     <label className="block text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#475569] mb-1.5">
-                      CHỌN TUẦN
+                      CHỌN TUẦN (THÁNG {selectedMonth}/{selectedYear})
                     </label>
                     <select
                       value={regWeekId}
@@ -881,7 +1079,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       }
                       className="w-full h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[14px] md:text-[15px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none tabular-nums"
                     >
-                      {SCHEDULE_WEEKS.map((w) => (
+                      {monthWeeks.map((w) => (
                         <option key={w.id} value={w.id}>
                           {w.label}
                         </option>
@@ -1252,7 +1450,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   }
                   className="h-[38px] rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13px] font-bold text-[#243b70] focus:border-[#243b70] focus:outline-none cursor-pointer"
                 >
-                  {SCHEDULE_WEEKS.map((w) => (
+                  {monthWeeks.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.label}
                     </option>

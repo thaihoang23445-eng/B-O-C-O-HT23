@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized store administrator entry granting elevated work schedule management privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffCode": {
+          "type": "string",
+          "description": "HT23 employee code.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "staffCode", "createdAt"]
+    },
+    "ScheduleMember": {
+      "title": "ScheduleMember",
+      "description": "Verified store user linked to Firebase Auth for reading and registering monthly work schedules.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffCode": {
+          "type": "string",
+          "description": "HT23 employee code.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "staffName": {
+          "type": "string",
+          "description": "Display name of the store employee.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when membership was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when membership was last updated."
+        }
+      },
+      "required": ["uid", "staffCode", "staffName", "createdAt", "updatedAt"]
+    },
+    "WorkScheduleMonth": {
+      "title": "WorkScheduleMonth",
+      "description": "Monthly work schedule document containing store staff roster, assigned shifts, weekly registrations, and lock state.",
+      "type": "object",
+      "properties": {
+        "monthId": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format matching document ID.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year (2024..2035)."
+        },
+        "month": {
+          "type": "number",
+          "description": "Calendar month (1..12)."
+        },
+        "staff": {
+          "type": "array",
+          "description": "Bounded list (max 60) of store staff objects { id, name, code }."
+        },
+        "shifts": {
+          "type": "object",
+          "description": "Map of `${staffId}__${dayKey}` to ShiftCode ('S' | 'C' | 'OFF' | 'FULL' | 'P')."
+        },
+        "registrations": {
+          "type": "object",
+          "description": "Map of `${staffId}__${dayKey}` to registered ShiftCode."
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "Whether the official schedule for this month is locked after saving."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who saved changes.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who saved changes.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the monthly schedule was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "monthId",
+        "year",
+        "month",
+        "staff",
+        "shifts",
+        "registrations",
+        "isLocked",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
+      "description": "Authorized admin UIDs for work schedule management."
+    },
+    "/schedule_members/{memberId}": {
+      "schema": {
+        "$ref": "#/entities/ScheduleMember"
+      },
+      "description": "Verified HT23 staff members allowed to read monthly work schedules and save weekly shift registrations."
+    },
+    "/work_schedules/{monthId}": {
+      "schema": {
+        "$ref": "#/entities/WorkScheduleMonth"
+      },
+      "description": "Per-month work schedule document keyed by YYYY-MM (e.g. 2026-12)."
+    }
+  }
+}

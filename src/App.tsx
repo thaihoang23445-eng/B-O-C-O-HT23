@@ -39,11 +39,15 @@ import {
   upsertPreReturnedNote,
 } from './services/sheetsApi';
 import {
+  applyDriveKpiCountsToReport,
   buildInitialFallbackReport,
+  fetchDriveKpiCounts,
   fetchHT23ReportFromSheet,
+  loadCachedDriveKpiCounts,
   loadCachedHT23Report,
   saveCachedHT23Report,
   type HT23ReportData,
+  type LiveKpiChecklistRow,
 } from './services/reportApi';
 import {
   buildInitialBonusFallback,
@@ -53,14 +57,24 @@ import {
   type LiveBonusData,
 } from './services/bonusApi';
 import {
+  DEFAULT_SCHEDULE_MONTH,
+  DEFAULT_SCHEDULE_YEAR,
+  loadScheduleLockedForMonth,
   loadWorkScheduleStore,
+  saveScheduleLockedForMonth,
   saveWorkScheduleStore,
   type WorkScheduleStore,
 } from './data/workScheduleData';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
-  fetchWorkScheduleFromSheet,
-  saveWorkScheduleToSheet,
-  SCHEDULE_API_URL,
+  signInWithGoogleForSchedule,
+  signOutGoogleForSchedule,
+  subscribeFirebaseAuth,
+} from './firebase';
+import {
+  ensureScheduleMembership,
+  saveWorkScheduleToCloud,
+  subscribeWorkScheduleMonth,
 } from './services/scheduleApi';
 import {
   loadBirthdayCustomers,
@@ -108,7 +122,6 @@ import { exportCombinedReportPdf } from './services/pdfExport';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
-const SCHEDULE_LOCKED_KEY = 'ht23_work_schedule_locked_v1';
 
 interface ToastState {
   type: 'success' | 'error';
@@ -209,10 +222,14 @@ export default function App() {
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   // Hydrate Summary Report immediately from localStorage cache, falling back to snapshot until live sync finishes
-  const [reportData, setReportData] = useState<HT23ReportData>(
-    () => loadCachedHT23Report() || buildInitialFallbackReport()
+  const [reportData, setReportData] = useState<HT23ReportData>(() =>
+    applyDriveKpiCountsToReport(
+      loadCachedHT23Report() || buildInitialFallbackReport(),
+      loadCachedDriveKpiCounts()
+    )
   );
   const [isSyncingReport, setIsSyncingReport] = useState(false);
+  const [isSyncingDriveKpi, setIsSyncingDriveKpi] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
   // Hydrate 6-sheet Bonus Report immediately from localStorage cache
@@ -222,28 +239,38 @@ export default function App() {
   const [isSyncingBonus, setIsSyncingBonus] = useState(false);
   const [bonusError, setBonusError] = useState<string | null>(null);
 
-  // Hydrate December 2026 Work Schedule immediately from localStorage
+  // Multi-month Work Schedule state (defaults to Dec 2026)
+  const [scheduleYear, setScheduleYear] = useState<number>(DEFAULT_SCHEDULE_YEAR);
+  const [scheduleMonth, setScheduleMonth] = useState<number>(DEFAULT_SCHEDULE_MONTH);
+  const scheduleMonthRef = useRef({
+    year: DEFAULT_SCHEDULE_YEAR,
+    month: DEFAULT_SCHEDULE_MONTH,
+  });
+
   const [scheduleStore, setScheduleStore] = useState<WorkScheduleStore>(() =>
-    loadWorkScheduleStore()
+    loadWorkScheduleStore(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
   );
   const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
   const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
-  const [isScheduleLocked, setIsScheduleLocked] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(SCHEDULE_LOCKED_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [isScheduleLocked, setIsScheduleLocked] = useState<boolean>(() =>
+    loadScheduleLockedForMonth(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
+  );
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [isCloudAuthBusy, setIsCloudAuthBusy] = useState(false);
 
-  const updateScheduleLocked = useCallback((locked: boolean) => {
-    setIsScheduleLocked(locked);
-    try {
-      localStorage.setItem(SCHEDULE_LOCKED_KEY, locked ? '1' : '0');
-    } catch {
-      // ignore storage errors
-    }
+  const updateScheduleLocked = useCallback(
+    (locked: boolean) => {
+      setIsScheduleLocked(locked);
+      saveScheduleLockedForMonth(scheduleYear, scheduleMonth, locked);
+    },
+    [scheduleYear, scheduleMonth]
+  );
+
+  useEffect(() => {
+    return subscribeFirebaseAuth((user) => {
+      setFirebaseUser(user);
+    });
   }, []);
 
   // Hydrate Birthday Customer Care immediately from localStorage cache, then live-sync 623 rows from Google Sheets
@@ -303,16 +330,55 @@ export default function App() {
     }
   }, []);
 
+  const syncDriveKpiCounts = useCallback(
+    async (
+      kpiChecklist: LiveKpiChecklistRow[],
+      options?: { forceRefresh?: boolean; notify?: boolean }
+    ) => {
+      if (!Array.isArray(kpiChecklist) || kpiChecklist.length === 0) return;
+      setIsSyncingDriveKpi(true);
+      try {
+        const countsMap = await fetchDriveKpiCounts(kpiChecklist, {
+          forceRefresh: options?.forceRefresh,
+        });
+        if (countsMap) {
+          setReportData((prev) => {
+            const enriched = applyDriveKpiCountsToReport(prev, countsMap);
+            saveCachedHT23Report(enriched);
+            return enriched;
+          });
+          if (options?.notify) {
+            showToast('success', 'Đã cập nhật số hình ảnh & thư mục con từ Google Drive.');
+          }
+        } else if (options?.notify) {
+          showToast('error', 'Không thể đọc thư mục Google Drive lúc này. Vui lòng thử lại.');
+        }
+      } finally {
+        setIsSyncingDriveKpi(false);
+      }
+    },
+    [showToast]
+  );
+
   const loadSummaryReport = useCallback(async (options?: { background?: boolean }) => {
     const isBackground = options?.background ?? true;
     setIsSyncingReport(true);
     setReportError(null);
 
     try {
-      const freshReport = await fetchHT23ReportFromSheet();
-      setReportData(freshReport);
-      saveCachedHT23Report(freshReport);
+      const rawReport = await fetchHT23ReportFromSheet();
+      const hydratedReport = applyDriveKpiCountsToReport(
+        rawReport,
+        loadCachedDriveKpiCounts()
+      );
+      setReportData(hydratedReport);
+      saveCachedHT23Report(hydratedReport);
       hasReportCacheRef.current = true;
+
+      // Refresh live Google Drive image/subfolder counts without blocking initial render
+      void syncDriveKpiCounts(rawReport.kpiChecklist, {
+        forceRefresh: !isBackground,
+      });
     } catch (err) {
       const msg =
         err instanceof Error
@@ -324,7 +390,7 @@ export default function App() {
     } finally {
       setIsSyncingReport(false);
     }
-  }, []);
+  }, [syncDriveKpiCounts]);
 
   const loadBonusData = useCallback(async (options?: { background?: boolean }) => {
     const isBackground = options?.background ?? true;
@@ -364,25 +430,212 @@ export default function App() {
     (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => {
       setScheduleStore((prev) => {
         const next = updater(prev);
-        saveWorkScheduleStore(next);
+        saveWorkScheduleStore(next, scheduleYear, scheduleMonth);
         return next;
       });
     },
-    []
+    [scheduleYear, scheduleMonth]
   );
 
-  const loadScheduleData = useCallback(async () => {
-    if (!SCHEDULE_API_URL) return;
-    try {
-      const fresh = await fetchWorkScheduleFromSheet();
-      if (fresh) {
-        setScheduleStore(fresh);
-        saveWorkScheduleStore(fresh);
+  // Subscribe to real-time Firestore updates for the active schedule month when Google cloud sync is connected
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const targetYear = scheduleYear;
+    const targetMonth = scheduleMonth;
+
+    const startSync = async () => {
+      try {
+        await ensureScheduleMembership(firebaseUser, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        if (cancelled) return;
+        unsubscribe = subscribeWorkScheduleMonth(
+          targetYear,
+          targetMonth,
+          (cloudData) => {
+            if (
+              cancelled ||
+              scheduleMonthRef.current.year !== targetYear ||
+              scheduleMonthRef.current.month !== targetMonth
+            ) {
+              return;
+            }
+            if (cloudData) {
+              setScheduleStore(cloudData.store);
+              saveWorkScheduleStore(cloudData.store, targetYear, targetMonth);
+              setIsScheduleLocked(cloudData.isLocked);
+              saveScheduleLockedForMonth(targetYear, targetMonth, cloudData.isLocked);
+            }
+          }
+        );
+      } catch {
+        // Keep local cache safely if offline or temporarily unreachable
       }
-    } catch {
-      // Keep cached schedule silently if offline
+    };
+
+    void startSync();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [firebaseUser, scheduleYear, scheduleMonth, currentUser?.code, currentUser?.name]);
+
+  const handleConnectScheduleCloud = useCallback(async () => {
+    if (isCloudAuthBusy) return;
+    setIsCloudAuthBusy(true);
+    try {
+      const user = await signInWithGoogleForSchedule();
+      await ensureScheduleMembership(user, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+      showToast(
+        'success',
+        `Đã kết nối đồng bộ đám mây (${user.email || 'Google'}) cho Lịch phân ca.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (
+        !msg.includes('popup-closed-by-user') &&
+        !msg.includes('cancelled-popup-request')
+      ) {
+        showToast('error', 'Không thể đăng nhập Google để đồng bộ đám mây.');
+      }
+    } finally {
+      setIsCloudAuthBusy(false);
     }
-  }, []);
+  }, [isCloudAuthBusy, currentUser?.code, currentUser?.name, showToast]);
+
+  const handleDisconnectScheduleCloud = useCallback(async () => {
+    if (isCloudAuthBusy) return;
+    setIsCloudAuthBusy(true);
+    try {
+      await signOutGoogleForSchedule();
+      showToast(
+        'success',
+        'Đã ngắt kết nối tài khoản Google. Lịch phân ca vẫn được lưu trên thiết bị.'
+      );
+    } catch {
+      showToast('error', 'Không thể đăng xuất tài khoản Google lúc này.');
+    } finally {
+      setIsCloudAuthBusy(false);
+    }
+  }, [isCloudAuthBusy, showToast]);
+
+  const handleSaveOfficialSchedule = useCallback(async () => {
+    if (isSavingSchedule || isScheduleLocked) return;
+    saveWorkScheduleStore(scheduleStore, scheduleYear, scheduleMonth);
+
+    if (!firebaseUser) {
+      updateScheduleLocked(true);
+      showToast(
+        'success',
+        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị và khóa chỉnh sửa.`
+      );
+      return;
+    }
+
+    setIsSavingSchedule(true);
+    const result = await saveWorkScheduleToCloud({
+      store: scheduleStore,
+      year: scheduleYear,
+      month: scheduleMonth,
+      isLocked: true,
+      updatedByCode: currentUser?.code,
+      updatedByName: currentUser?.name,
+    });
+    setIsSavingSchedule(false);
+
+    if (result.synced) {
+      updateScheduleLocked(true);
+      showToast(
+        'success',
+        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} lên đám mây và khóa chỉnh sửa.`
+      );
+    } else if (result.reason === 'permission-denied') {
+      showToast(
+        'error',
+        result.errorMessage || 'Tài khoản Google này chưa có quyền cập nhật lịch đã khóa.'
+      );
+    } else {
+      updateScheduleLocked(true);
+      showToast(
+        'success',
+        `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị và khóa chỉnh sửa.`
+      );
+    }
+  }, [
+    isSavingSchedule,
+    isScheduleLocked,
+    scheduleStore,
+    scheduleYear,
+    scheduleMonth,
+    firebaseUser,
+    currentUser?.code,
+    currentUser?.name,
+    updateScheduleLocked,
+    showToast,
+  ]);
+
+  const handleUnlockSchedule = useCallback(async () => {
+    if (!isScheduleLocked || isSavingSchedule) return;
+
+    if (!firebaseUser) {
+      updateScheduleLocked(false);
+      showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
+      return;
+    }
+
+    setIsSavingSchedule(true);
+    const result = await saveWorkScheduleToCloud({
+      store: scheduleStore,
+      year: scheduleYear,
+      month: scheduleMonth,
+      isLocked: false,
+      updatedByCode: currentUser?.code,
+      updatedByName: currentUser?.name,
+    });
+    setIsSavingSchedule(false);
+
+    if (!result.synced && result.reason === 'permission-denied') {
+      showToast(
+        'error',
+        result.errorMessage || 'Chỉ tài khoản quản trị Google mới có quyền mở khóa lịch trên đám mây.'
+      );
+      return;
+    }
+
+    updateScheduleLocked(false);
+    showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
+  }, [
+    isScheduleLocked,
+    isSavingSchedule,
+    firebaseUser,
+    scheduleStore,
+    scheduleYear,
+    scheduleMonth,
+    currentUser?.code,
+    currentUser?.name,
+    updateScheduleLocked,
+    showToast,
+  ]);
+
+  const handleChangeScheduleMonthYear = useCallback(
+    (nextYear: number, nextMonth: number) => {
+      scheduleMonthRef.current = { year: nextYear, month: nextMonth };
+      setScheduleYear(nextYear);
+      setScheduleMonth(nextMonth);
+      setScheduleStore((prev) =>
+        loadWorkScheduleStore(nextYear, nextMonth, prev.staff)
+      );
+      setIsScheduleLocked(loadScheduleLockedForMonth(nextYear, nextMonth));
+    },
+    []
+  );
 
   const handleUpdateBirthdayCustomers = useCallback(
     (updater: (prev: BirthdayCustomer[]) => BirthdayCustomer[]) => {
@@ -419,18 +672,16 @@ export default function App() {
     [showToast]
   );
 
-  // Silently sync latest Orders, Summary Report, Bonus Report, Work Schedule & Customer Care on app open
+  // Silently sync latest Orders, Summary Report, Bonus Report & Customer Care on app open
   useEffect(() => {
     loadOrders({ background: hasDataRef.current });
     loadSummaryReport({ background: true });
     loadBonusData({ background: true });
-    loadScheduleData();
     loadCustomerCareData();
   }, [
     loadOrders,
     loadSummaryReport,
     loadBonusData,
-    loadScheduleData,
     loadCustomerCareData,
   ]);
 
@@ -741,8 +992,6 @@ export default function App() {
               loadBonusData({ background: true });
             } else if (mod === 'bonus') {
               loadBonusData({ background: true });
-            } else if (mod === 'schedule') {
-              loadScheduleData();
             } else if (mod === 'customer_care') {
               loadCustomerCareData();
             }
@@ -752,7 +1001,6 @@ export default function App() {
             loadOrders({ background: false });
             loadSummaryReport({ background: false });
             loadBonusData({ background: false });
-            loadScheduleData();
             loadCustomerCareData();
           }}
           onOpenAccountManager={() => setAccountManagerOpen(true)}
@@ -932,7 +1180,7 @@ export default function App() {
       titleAccent: activeBonusTabMeta.titleAccent,
     },
     schedule: {
-      eyebrow: 'HT23 · 102 QUANG TRUNG · THÁNG 12/2026',
+      eyebrow: `HT23 · 102 QUANG TRUNG · THÁNG ${scheduleMonth}/${scheduleYear}`,
       title: 'Lịch phân ca nhân viên',
       titleAccent: `(${scheduleStore.staff.length} nhân sự)`,
     },
@@ -1246,25 +1494,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={isSavingSchedule || isScheduleLocked}
-                      onClick={async () => {
-                        if (isSavingSchedule || isScheduleLocked) return;
-                        saveWorkScheduleStore(scheduleStore);
-                        if (SCHEDULE_API_URL) {
-                          setIsSavingSchedule(true);
-                          const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                          setIsSavingSchedule(false);
-                          updateScheduleLocked(true);
-                          showToast(
-                            synced ? 'success' : 'error',
-                            synced
-                              ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets và khóa chỉnh sửa.'
-                              : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy và khóa chỉnh sửa.'
-                          );
-                        } else {
-                          updateScheduleLocked(true);
-                          showToast('success', 'Đã lưu lịch phân ca nhân viên và khóa chỉnh sửa.');
-                        }
-                      }}
+                      onClick={() => void handleSaveOfficialSchedule()}
                       className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
                         isScheduleLocked
                           ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
@@ -1284,10 +1514,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={!isScheduleLocked || isSavingSchedule}
-                      onClick={() => {
-                        updateScheduleLocked(false);
-                        showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
-                      }}
+                      onClick={() => void handleUnlockSchedule()}
                       className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
                         isScheduleLocked
                           ? 'bg-[#d97706] hover:bg-[#b45309] text-white cursor-pointer'
@@ -1332,25 +1559,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={isSavingSchedule || isScheduleLocked}
-                  onClick={async () => {
-                    if (isSavingSchedule || isScheduleLocked) return;
-                    saveWorkScheduleStore(scheduleStore);
-                    if (SCHEDULE_API_URL) {
-                      setIsSavingSchedule(true);
-                      const { synced } = await saveWorkScheduleToSheet(scheduleStore);
-                      setIsSavingSchedule(false);
-                      updateScheduleLocked(true);
-                      showToast(
-                        synced ? 'success' : 'error',
-                        synced
-                          ? 'Đã lưu lịch phân ca nhân viên lên Google Sheets và khóa chỉnh sửa.'
-                          : 'Chưa lưu được lên Google Sheets (hãy cập nhật hàm doPost cho tab T12). Đã lưu tạm trên máy và khóa chỉnh sửa.'
-                      );
-                    } else {
-                      updateScheduleLocked(true);
-                      showToast('success', 'Đã lưu lịch phân ca nhân viên và khóa chỉnh sửa.');
-                    }
-                  }}
+                  onClick={() => void handleSaveOfficialSchedule()}
                   className={`min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[12px] font-bold text-white shadow-xs whitespace-nowrap shrink-0 ${
                     isScheduleLocked
                       ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
@@ -1370,10 +1579,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={!isScheduleLocked || isSavingSchedule}
-                  onClick={() => {
-                    updateScheduleLocked(false);
-                    showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
-                  }}
+                  onClick={() => void handleUnlockSchedule()}
                   className={`min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[12px] font-bold shadow-xs whitespace-nowrap shrink-0 ${
                     isScheduleLocked
                       ? 'bg-[#d97706] active:bg-[#b45309] text-white cursor-pointer'
@@ -1553,6 +1759,13 @@ export default function App() {
                 orders={orders}
                 activeSubTab={summarySubTab}
                 bonusData={bonusData}
+                isSyncingDriveKpi={isSyncingDriveKpi}
+                onRefreshDriveKpi={() =>
+                  void syncDriveKpiCounts(reportData.kpiChecklist, {
+                    forceRefresh: true,
+                    notify: true,
+                  })
+                }
               />
             </>
           )}
@@ -1572,9 +1785,17 @@ export default function App() {
           {activeModule === 'schedule' && (
             <WorkScheduleView
               store={scheduleStore}
+              selectedYear={scheduleYear}
+              selectedMonth={scheduleMonth}
+              onChangeMonthYear={handleChangeScheduleMonthYear}
               isAdmin={permissions.isAdmin}
               isScheduleLocked={isScheduleLocked}
               currentUserCode={currentUser.code}
+              currentUserName={currentUser.name}
+              cloudUserEmail={firebaseUser?.email ?? null}
+              isCloudAuthBusy={isCloudAuthBusy}
+              onConnectCloud={() => void handleConnectScheduleCloud()}
+              onDisconnectCloud={() => void handleDisconnectScheduleCloud()}
               onUpdateStore={handleUpdateScheduleStore}
               openRegisterTrigger={scheduleRegTrigger}
               openAddStaffTrigger={scheduleAddStaffTrigger}
