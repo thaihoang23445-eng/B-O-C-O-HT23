@@ -10,12 +10,57 @@ export const DEFAULT_INVENTORY_CSV_PATH = '/assets/aistudio/KI_M_H_NG_HT23_b125c
 
 const INVENTORY_CHECKS_KEY = 'ht23_inventory_checks_v2';
 const INVENTORY_EXTRAS_KEY = 'ht23_inventory_extras_v2';
+const INVENTORY_DATASET_KEY = 'ht23_inventory_dataset_v2';
 
 export function normalizeBarcode(raw: unknown): string {
   return String(raw ?? '')
     .normalize('NFC')
     .trim()
     .toUpperCase();
+}
+
+/**
+ * Extracts a clean product barcode from either a direct barcode string
+ * (e.g. "EN2601963") or a QR code URL (e.g. "https://domain.vn/qr/EN2601963?ref=1" -> "EN2601963").
+ * When the scanned text contains '/', takes the final path segment after the last '/'.
+ */
+export function extractScannedBarcode(raw: unknown): {
+  code: string;
+  fromUrl: boolean;
+  rawText: string;
+} {
+  const rawText = String(raw ?? '').normalize('NFC').trim();
+  if (!rawText) {
+    return { code: '', fromUrl: false, rawText: '' };
+  }
+
+  if (rawText.includes('/')) {
+    const withoutQuery = rawText.split(/[?#]/)[0] || rawText;
+    const trimmedPath = withoutQuery.replace(/\/+$/, '');
+    const lastSlashIdx = trimmedPath.lastIndexOf('/');
+    if (lastSlashIdx >= 0) {
+      const segment = trimmedPath.slice(lastSlashIdx + 1).trim();
+      if (segment) {
+        let decoded = segment;
+        try {
+          decoded = decodeURIComponent(segment);
+        } catch {
+          decoded = segment;
+        }
+        return {
+          code: decoded.normalize('NFC').trim().toUpperCase(),
+          fromUrl: true,
+          rawText,
+        };
+      }
+    }
+  }
+
+  return {
+    code: rawText.toUpperCase(),
+    fromUrl: false,
+    rawText,
+  };
 }
 
 export function formatNowVN(): string {
@@ -410,6 +455,72 @@ export function saveInventoryExtraItems(items: InventoryItem[]): void {
     localStorage.setItem(INVENTORY_EXTRAS_KEY, JSON.stringify(items));
   } catch {
     // ignore storage quota errors
+  }
+}
+
+/**
+ * Deletes all previously stored inventory check records, extra items, and uploaded datasets
+ * so attaching a new inventory file starts completely clean.
+ */
+export function clearAllInventoryStorage(): void {
+  try {
+    const keysToRemove: string[] = [
+      INVENTORY_CHECKS_KEY,
+      INVENTORY_EXTRAS_KEY,
+      INVENTORY_DATASET_KEY,
+    ];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('ht23_inventory_') && !keysToRemove.includes(k)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSavedInventoryDataset(): {
+  items: InventoryItem[];
+  meta: InventoryDatasetMeta;
+} | null {
+  try {
+    const raw = localStorage.getItem(INVENTORY_DATASET_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      items?: unknown;
+      meta?: InventoryDatasetMeta;
+    };
+    if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0 || !parsed.meta) {
+      return null;
+    }
+    return {
+      items: parsed.items as InventoryItem[],
+      meta: parsed.meta,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSavedInventoryDataset(
+  items: InventoryItem[],
+  meta: InventoryDatasetMeta
+): boolean {
+  try {
+    localStorage.removeItem(INVENTORY_DATASET_KEY);
+    localStorage.setItem(INVENTORY_DATASET_KEY, JSON.stringify({ items, meta }));
+    return true;
+  } catch {
+    try {
+      localStorage.removeItem(INVENTORY_DATASET_KEY);
+    } catch {
+      // ignore
+    }
+    return false;
   }
 }
 

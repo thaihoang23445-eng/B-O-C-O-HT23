@@ -264,3 +264,57 @@ export function saveScheduleLockedForMonth(
     // ignore storage errors
   }
 }
+
+/**
+ * Removes locally cached Work Schedule & lock entries that are at least `minMonthsAgo`
+ * calendar months older than `currentMonthId` (YYYY-MM).
+ */
+export function pruneExpiredLocalWorkSchedules(
+  currentMonthId: string,
+  minMonthsAgo = 2
+): string[] {
+  const mCur = currentMonthId.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!mCur) return [];
+  const curSerial = Number(mCur[1]) * 12 + (Number(mCur[2]) - 1);
+  const deletedMonths = new Set<string>();
+
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+
+      if (k === WORK_SCHEDULE_STORAGE_KEY || k === 'ht23_work_schedule_locked_v1') {
+        const legacySerial = DEFAULT_SCHEDULE_YEAR * 12 + (DEFAULT_SCHEDULE_MONTH - 1);
+        if (curSerial - legacySerial >= minMonthsAgo) {
+          keysToRemove.push(k);
+          deletedMonths.add(
+            `${DEFAULT_SCHEDULE_YEAR}-${String(DEFAULT_SCHEDULE_MONTH).padStart(2, '0')}`
+          );
+        }
+        continue;
+      }
+
+      const match =
+        k.match(/^ht23_work_schedule_(\d{4})_(0[1-9]|1[0-2])_v1$/) ||
+        k.match(/^ht23_work_schedule_locked_(\d{4})_(0[1-9]|1[0-2])_v1$/);
+      if (match) {
+        const y = Number(match[1]);
+        const m = Number(match[2]);
+        const serial = y * 12 + (m - 1);
+        if (curSerial - serial >= minMonthsAgo) {
+          keysToRemove.push(k);
+          deletedMonths.add(`${y}-${String(m).padStart(2, '0')}`);
+        }
+      }
+    }
+
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  return Array.from(deletedMonths).sort((a, b) => b.localeCompare(a));
+}

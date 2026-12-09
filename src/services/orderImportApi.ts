@@ -1,12 +1,12 @@
-import type { OrderFormValues, OrderRecord } from '../types/order';
+import type { OrderRecord } from '../types/order';
 import {
   getTodayVN,
   parseSheetDate,
   parseVNDInput,
   recordOrderEnteredAt,
-  saveOrderToSheet,
+  sanitizeOrderRecord,
+  sortOrdersNewestFirst,
   splitProductCodes,
-  updateOrderInSheet,
 } from './sheetsApi';
 import type { CellPrimitive } from './sheetImportApi';
 
@@ -499,93 +499,108 @@ function parseFlatOrderTable(
 }
 
 /**
- * Syncs all selected imported orders directly to sheet "ĐẶT HÀNG" in THEO DÕI ĐẶT HÀNG:
- * - New orders are appended via saveOrderToSheet.
- * - Selected existing orders are updated in place via updateOrderInSheet (preserving status columns).
+ * Merges selected imported order drafts into the existing orders list:
+ * - New orders are created as fresh OrderRecords.
+ * - Selected existing orders are updated in place (preserving status columns like daCoHang/traHang).
  */
-export async function appendImportedOrdersToSheet(
+export function mergeImportedOrders(
   drafts: ImportedOrderDraft[],
-  startStt: number,
-  onProgress?: (percent: number, text: string) => void
-): Promise<{ insertedCount: number; updatedCount: number }> {
+  existingOrders: OrderRecord[]
+): {
+  mergedOrders: OrderRecord[];
+  insertedCount: number;
+  updatedCount: number;
+} {
+  const byId = new Map<string, OrderRecord>();
+  const orderedIds: string[] = [];
+  let maxStt = 0;
+  let maxRow = 0;
+
+  for (const order of existingOrders) {
+    byId.set(order.id, order);
+    orderedIds.push(order.id);
+    if (order.stt > maxStt) maxStt = order.stt;
+    if (order.rowNumber > maxRow) maxRow = order.rowNumber;
+  }
+
   let insertedCount = 0;
   let updatedCount = 0;
-  let nextStt = startStt;
+  const now = Date.now();
 
   for (let i = 0; i < drafts.length; i++) {
     const d = drafts[i];
-    const pct = Math.round(10 + ((i + 1) / Math.max(1, drafts.length)) * 85);
 
-    if (d.existingOrder) {
-      onProgress?.(
-        pct,
-        `Đang cập nhật đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) trong sheet "ĐẶT HÀNG"...`
+    if (d.existingOrder && byId.has(d.existingOrder.id)) {
+      const current = byId.get(d.existingOrder.id)!;
+      const updatedRecord = sanitizeOrderRecord(
+        {
+          ...current,
+          ngayLap: d.ngayLap || current.ngayLap || getTodayVN(),
+          nhanVien: d.nhanVien.trim() || current.nhanVien,
+          khachHang: d.khachHang.trim() || current.khachHang,
+          maDon: d.maDon.trim() || current.maDon,
+          loaiDon: d.loaiDon || current.loaiDon || 'Đặt mới',
+          maHang: d.maHang.trim() || current.maHang,
+          soLuong: Math.max(1, Math.round(Number(d.soLuong) || 1)),
+          tongTien: Math.round(Number(d.tongTien) || 0),
+          ngayHen: d.ngayHen || current.ngayHen || '',
+          ghiChu: d.ghiChu.trim() || current.ghiChu,
+        },
+        current.rowNumber
       );
-      const updatedRecord: OrderRecord = {
-        ...d.existingOrder,
-        ngayLap: d.ngayLap || d.existingOrder.ngayLap || getTodayVN(),
-        nhanVien: d.nhanVien.trim() || d.existingOrder.nhanVien,
-        khachHang: d.khachHang.trim() || d.existingOrder.khachHang,
-        maDon: d.maDon.trim() || d.existingOrder.maDon,
-        loaiDon: d.loaiDon || d.existingOrder.loaiDon || 'Đặt mới',
-        maHang: d.maHang.trim() || d.existingOrder.maHang,
-        soLuong: Math.max(1, Math.round(Number(d.soLuong) || 1)),
-        tongTien: Math.round(Number(d.tongTien) || 0),
-        ngayHen: d.ngayHen || d.existingOrder.ngayHen || '',
-        ghiChu: d.ghiChu.trim() || d.existingOrder.ghiChu,
-      };
-      const res = await updateOrderInSheet(updatedRecord, d.existingOrder);
-      if (!res.synced) {
-        const form: OrderFormValues = {
-          ngayLap: updatedRecord.ngayLap,
-          nhanVien: updatedRecord.nhanVien,
-          khachHang: updatedRecord.khachHang,
-          maDon: updatedRecord.maDon,
-          loaiDon: updatedRecord.loaiDon,
-          maHang: updatedRecord.maHang,
-          soLuong: updatedRecord.soLuong,
-          tongTien: String(updatedRecord.tongTien),
-          ngayHen: updatedRecord.ngayHen,
-          ghiChu: updatedRecord.ghiChu,
-        };
-        await saveOrderToSheet(form, nextStt);
-        nextStt += 1;
-        insertedCount += 1;
-      } else {
-        recordOrderEnteredAt(
-          updatedRecord.maDon,
-          updatedRecord.khachHang,
-          updatedRecord.maHang,
-          updatedRecord.ngayLap,
-          Date.now()
-        );
-        updatedCount += 1;
-      }
+
+      byId.set(current.id, updatedRecord);
+      recordOrderEnteredAt(
+        updatedRecord.maDon,
+        updatedRecord.khachHang,
+        updatedRecord.maHang,
+        updatedRecord.ngayLap,
+        now
+      );
+      updatedCount += 1;
       continue;
     }
 
-    const form: OrderFormValues = {
-      ngayLap: d.ngayLap || getTodayVN(),
-      nhanVien: d.nhanVien.trim(),
-      khachHang: d.khachHang.trim(),
-      maDon: d.maDon.trim(),
-      loaiDon: d.loaiDon || 'Đặt mới',
-      maHang: d.maHang.trim(),
-      soLuong: Math.max(1, Math.round(Number(d.soLuong) || 1)),
-      tongTien: String(d.tongTien || 0),
-      ngayHen: d.ngayHen || '',
-      ghiChu: d.ghiChu.trim(),
-    };
-
-    onProgress?.(
-      pct,
-      `Đang nhập đơn ${i + 1}/${drafts.length} (${d.maDon || d.khachHang}) vào sheet "ĐẶT HÀNG"...`
+    maxStt += 1;
+    maxRow += 1;
+    const newOrder = sanitizeOrderRecord(
+      {
+        id: `ord-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        rowNumber: maxRow,
+        stt: maxStt,
+        ngayLap: d.ngayLap || getTodayVN(),
+        nhanVien: d.nhanVien.trim(),
+        khachHang: d.khachHang.trim(),
+        maDon: d.maDon.trim(),
+        loaiDon: d.loaiDon || 'Đặt mới',
+        maHang: d.maHang.trim(),
+        soLuong: Math.max(1, Math.round(Number(d.soLuong) || 1)),
+        tongTien: Math.round(Number(d.tongTien) || 0),
+        ngayHen: d.ngayHen || '',
+        daCoHang: false,
+        ngayNhanHang: '',
+        traHang: false,
+        ngayTra: '',
+        ghiChu: d.ghiChu.trim(),
+      },
+      maxRow
     );
 
-    await saveOrderToSheet(form, nextStt);
-    nextStt += 1;
+    byId.set(newOrder.id, newOrder);
+    orderedIds.unshift(newOrder.id);
+    recordOrderEnteredAt(
+      newOrder.maDon,
+      newOrder.khachHang,
+      newOrder.maHang,
+      newOrder.ngayLap,
+      now
+    );
     insertedCount += 1;
   }
 
-  return { insertedCount, updatedCount };
+  const mergedOrders = sortOrdersNewestFirst(
+    orderedIds.map((id) => byId.get(id)!).filter(Boolean)
+  );
+
+  return { mergedOrders, insertedCount, updatedCount };
 }

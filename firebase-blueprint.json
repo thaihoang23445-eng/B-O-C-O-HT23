@@ -2,7 +2,7 @@
   "entities": {
     "AdminRecord": {
       "title": "AdminRecord",
-      "description": "Authorized store administrator entry granting elevated work schedule management privileges.",
+      "description": "Authorized store administrator entry granting elevated management privileges.",
       "type": "object",
       "properties": {
         "uid": {
@@ -29,7 +29,7 @@
     },
     "ScheduleMember": {
       "title": "ScheduleMember",
-      "description": "Verified store user linked to Firebase Auth for reading and registering monthly work schedules.",
+      "description": "Verified store user linked to Firebase Auth for reading and managing store schedules, orders, and customer care records.",
       "type": "object",
       "properties": {
         "uid": {
@@ -138,6 +138,465 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreOrdersMeta": {
+      "title": "StoreOrdersMeta",
+      "description": "Metadata document tracking chunked order storage revision and count for a store.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (e.g. ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of active order chunks (0..40)."
+        },
+        "totalCount": {
+          "type": "number",
+          "description": "Total number of orders across all chunks (0..10000)."
+        },
+        "revision": {
+          "type": "number",
+          "description": "Monotonic revision counter incremented on each write."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who saved orders.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who saved orders.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order metadata was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "chunkCount",
+        "totalCount",
+        "revision",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreOrdersChunk": {
+      "title": "StoreOrdersChunk",
+      "description": "Bounded chunk (max 250 items) of store order records synchronized to Firestore.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID in format `${storeId}_${chunkIndex}` (e.g. ht23_0).",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+_[0-9]{1,2}$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier matching store_orders_meta.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based chunk index (0..39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (max 250) of OrderRecord objects."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who wrote this chunk.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest chunk update."
+        }
+      },
+      "required": [
+        "chunkId",
+        "storeId",
+        "chunkIndex",
+        "items",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreCustomerCareMeta": {
+      "title": "StoreCustomerCareMeta",
+      "description": "Metadata document tracking chunked birthday customer care storage revision and count for a store.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (e.g. ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of active customer care chunks (0..40)."
+        },
+        "totalCount": {
+          "type": "number",
+          "description": "Total number of birthday customers across all chunks (0..10000)."
+        },
+        "revision": {
+          "type": "number",
+          "description": "Monotonic revision counter incremented on each write."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who saved customer care data.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who saved customer care data.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when customer care metadata was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "chunkCount",
+        "totalCount",
+        "revision",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreCustomerCareChunk": {
+      "title": "StoreCustomerCareChunk",
+      "description": "Bounded chunk (max 250 items) of birthday customer care records synchronized to Firestore.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID in format `${storeId}_${chunkIndex}` (e.g. ht23_0).",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+_[0-9]{1,2}$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier matching store_customer_care_meta.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based chunk index (0..39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (max 250) of BirthdayCustomer objects."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who wrote this chunk.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest chunk update."
+        }
+      },
+      "required": [
+        "chunkId",
+        "storeId",
+        "chunkIndex",
+        "items",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SummaryReportsIndex": {
+      "title": "SummaryReportsIndex",
+      "description": "Index document listing all archived and active YYYY-MM summary report months for a store.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (e.g. ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "months": {
+          "type": "array",
+          "description": "Bounded list (max 120) of YYYY-MM month identifiers."
+        },
+        "latestMonth": {
+          "type": "string",
+          "description": "Most recent YYYY-MM month identifier.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who updated the index.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who updated the index.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when index was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "months",
+        "latestMonth",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SummaryReportMonth": {
+      "title": "SummaryReportMonth",
+      "description": "Per-month HT23 Summary Report stored in Firestore containing targets, daily sales, weekly date ranges, staff performance, product groups, and KPI checklist.",
+      "type": "object",
+      "properties": {
+        "monthId": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format matching document ID.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year (2024..2035)."
+        },
+        "month": {
+          "type": "number",
+          "description": "Calendar month (1..12)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Report display title.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "todayTargetLabel": {
+          "type": "string",
+          "description": "Display badge label for active target date.",
+          "maxLength": 120
+        },
+        "todayIso": {
+          "type": "string",
+          "description": "Active ISO date YYYY-MM-DD.",
+          "maxLength": 16
+        },
+        "storeMonthTarget": {
+          "type": "number",
+          "description": "Store monthly revenue target in VND."
+        },
+        "storeActual": {
+          "type": "number",
+          "description": "Store actual revenue in VND for this month."
+        },
+        "storeCompletionPct": {
+          "type": "number",
+          "description": "Store completion percentage."
+        },
+        "storeMissingUntilToday": {
+          "type": "number",
+          "description": "Gap vs expected pace until today (negative means ahead)."
+        },
+        "storeProjectedPct": {
+          "type": "number",
+          "description": "Projected month-end completion percentage."
+        },
+        "storeProjectedRevenue": {
+          "type": "number",
+          "description": "Projected month-end revenue in VND."
+        },
+        "storeProjectedWithOrdersPct": {
+          "type": "number",
+          "description": "Projected month-end completion % including pending orders."
+        },
+        "storeProjectedWithOrdersRevenue": {
+          "type": "number",
+          "description": "Projected month-end revenue including pending orders."
+        },
+        "storeTodayTarget": {
+          "type": "number",
+          "description": "Store daily target for today."
+        },
+        "staff": {
+          "type": "array",
+          "description": "Bounded list (1..40) of per-staff report metrics."
+        },
+        "weekDaysHeader": {
+          "type": "array",
+          "description": "Bounded list (0..14) of week day headers."
+        },
+        "dailySales": {
+          "type": "array",
+          "description": "Bounded list (0..31) of daily store sales entries."
+        },
+        "weeklyTargets": {
+          "type": "array",
+          "description": "Bounded list (1..6) of configurable weekly targets with startDay and endDay."
+        },
+        "productGroupColumns": {
+          "type": "array",
+          "description": "Bounded list (0..40) of product group code headers."
+        },
+        "productGroupsCurrent": {
+          "type": "array",
+          "description": "Bounded list (0..40) of product group counts."
+        },
+        "topSkus3M": {
+          "type": "array",
+          "description": "Bounded list (0..40) of top selling SKUs."
+        },
+        "topGroups3M": {
+          "type": "array",
+          "description": "Bounded list (0..40) of top selling product groups."
+        },
+        "kpiShortNames": {
+          "type": "array",
+          "description": "Bounded list (0..40) of staff short names for KPI table."
+        },
+        "kpiChecklist": {
+          "type": "array",
+          "description": "Bounded list (0..50) of KPI activity & customer care rows."
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last sales upload or edit.",
+          "maxLength": 40
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who saved changes.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last user who saved changes.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this month report was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "monthId",
+        "year",
+        "month",
+        "title",
+        "todayTargetLabel",
+        "todayIso",
+        "storeMonthTarget",
+        "storeActual",
+        "storeCompletionPct",
+        "storeMissingUntilToday",
+        "storeProjectedPct",
+        "storeProjectedRevenue",
+        "storeProjectedWithOrdersPct",
+        "storeProjectedWithOrdersRevenue",
+        "storeTodayTarget",
+        "staff",
+        "weekDaysHeader",
+        "dailySales",
+        "weeklyTargets",
+        "productGroupColumns",
+        "productGroupsCurrent",
+        "topSkus3M",
+        "topGroups3M",
+        "kpiShortNames",
+        "kpiChecklist",
+        "lastSyncedAt",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -145,19 +604,55 @@
       "schema": {
         "$ref": "#/entities/AdminRecord"
       },
-      "description": "Authorized admin UIDs for work schedule management."
+      "description": "Authorized admin UIDs for store management."
     },
     "/schedule_members/{memberId}": {
       "schema": {
         "$ref": "#/entities/ScheduleMember"
       },
-      "description": "Verified HT23 staff members allowed to read monthly work schedules and save weekly shift registrations."
+      "description": "Verified HT23 staff members allowed to read and sync store schedules, orders, customer care, and summary reports."
     },
     "/work_schedules/{monthId}": {
       "schema": {
         "$ref": "#/entities/WorkScheduleMonth"
       },
       "description": "Per-month work schedule document keyed by YYYY-MM (e.g. 2026-12)."
+    },
+    "/store_orders_meta/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreOrdersMeta"
+      },
+      "description": "Revision and chunk count metadata for store orders (keyed by storeId e.g. ht23)."
+    },
+    "/store_orders_chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StoreOrdersChunk"
+      },
+      "description": "Bounded chunks of up to 250 order records keyed by `${storeId}_${chunkIndex}`."
+    },
+    "/store_customer_care_meta/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreCustomerCareMeta"
+      },
+      "description": "Revision and chunk count metadata for store customer care records (keyed by storeId e.g. ht23)."
+    },
+    "/store_customer_care_chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StoreCustomerCareChunk"
+      },
+      "description": "Bounded chunks of up to 250 birthday customer care records keyed by `${storeId}_${chunkIndex}`."
+    },
+    "/summary_reports_index/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/SummaryReportsIndex"
+      },
+      "description": "Index of available archived and active YYYY-MM monthly summary reports for store ht23."
+    },
+    "/summary_reports/{monthId}": {
+      "schema": {
+        "$ref": "#/entities/SummaryReportMonth"
+      },
+      "description": "Per-month HT23 summary report document keyed by YYYY-MM (e.g. 2026-12)."
     }
   }
 }

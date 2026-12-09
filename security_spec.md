@@ -1,23 +1,24 @@
-# Work Schedule Firestore Security Specification
+# Security Specification — HT23 Cloud Store (Schedule, Orders, Customer Care & Summary Reports)
 
-## Data Invariants
-1. Every document under `/work_schedules/{monthId}` must have a `monthId` matching `^[0-9]{4}-[0-9]{2}$` (7 chars) equal to the document ID, `year` in `2024..2035`, and `month` in `1..12`.
-2. Every write requires a verified Firebase Auth user (`request.auth != null && request.auth.token.email_verified == true`) whose UID matches `updatedByUid` (or `uid` on `/schedule_members/{memberId}`).
-3. Staff roster (`staff`) is bounded (`1..60` entries) and validated for object shape on the first element; `shifts` and `registrations` maps are bounded (`<= 2500` keys) to prevent resource exhaustion.
-4. `createdAt`, `monthId`, `year`, and `month` are immutable after document creation; `createdAt` and `updatedAt` must equal `request.time`.
-5. Once `isLocked == true` on `/work_schedules/{monthId}`, non-admin members can ONLY update `registrations` (along with `updatedByCode`, `updatedByUid`, `updatedAt`) and cannot alter `shifts`, `staff`, or `isLocked`.
-6. No blanket `list` rules exist on `/work_schedules`, `/schedule_members`, or `/admins`; all client reads target exact document IDs.
+## 1. Data Invariants
+1. **Default Deny**: All unspecified Firestore paths deny read and write access (`match /{document=**}`).
+2. **Verified Identity**: Every operation requires `request.auth != null && request.auth.token.email_verified == true`.
+3. **Store Membership Gate**: Reading or writing `work_schedules`, `store_orders_meta`, `store_orders_chunks`, `store_customer_care_meta`, `store_customer_care_chunks`, `summary_reports_index`, or `summary_reports` requires verified store membership (`/schedule_members/{uid}` or `/admins/{uid}` or bootstrapped admin email).
+4. **No Blanket List Scraping**: Zero `allow list` rules exist anywhere in the ruleset; all documents are addressed by deterministic validated IDs (`monthId`, `storeId`, `chunkId`).
+5. **Bounded Arrays & Strict Schemas**: All arrays are strictly bounded (`items <= 250`, `months <= 120`, `staff <= 40`, `dailySales <= 31`, `weeklyTargets <= 6`, `kpiChecklist <= 50`), validated with item helpers on index `[0]`, and every string enforces explicit `.size()` bounds.
+6. **Atomic Parent-Chunk Guarantee**: Creating or updating any `store_orders_chunks` or `store_customer_care_chunks` document enforces `existsAfter(...)` on its parent `meta` document to prevent orphaned chunks.
+7. **Immutable & Server-Timestamped Fields**: `createdAt == request.time` on create and immutable on update; `updatedAt == request.time` on every write; `storeId`, `chunkId`, `chunkIndex`, `monthId`, `year`, `month`, `uid` are immutable after creation.
 
-## Dirty Dozen Adversarial Payloads (Must All Return PERMISSION_DENIED)
-1. **Unauthenticated read/write** to `/work_schedules/2026-12` (`request.auth == null`).
-2. **Unverified email admin spoof**: `email == 'thaihoang23445@gmail.com'` with `email_verified: false`.
-3. **Shadow field injection** on `/work_schedules/2026-12`: adding unknown field `isAdminOverride: true`.
-4. **UID spoofing** on create/update: setting `updatedByUid` to another user's UID.
-5. **Client timestamp forgery**: passing a backdated `updatedAt` or `createdAt` not equal to `request.time`.
-6. **Locked schedule bypass**: non-admin attempting to edit `shifts` or set `isLocked: false` when `existing().isLocked == true`.
-7. **Immutable field tampering**: modifying `monthId`, `year`, `month`, or `createdAt` on an existing schedule doc.
-8. **ID poisoning**: writing to `/work_schedules/2026-12;DROP` or a 500-char document ID.
-9. **Oversized staff array / value poisoning**: sending `staff` with `> 60` entries or non-map element `[123]`.
-10. **Self-privilege escalation**: non-admin attempting to write to `/admins/{theirUid}`.
-11. **Cross-user member read**: non-admin reading `/schedule_members/{otherUid}`.
-12. **Blanket collection list**: querying `collection(db, 'work_schedules')` without permission.
+## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
+1. **Unverified Admin Email Spoof**: Token has admin email but `email_verified: false` reading `/summary_reports/2026-12`.
+2. **Non-Member Read of Store Data**: Verified user not in `/schedule_members` or `/admins` reading `/summary_reports/2026-12` or `/store_customer_care_chunks/ht23_0`.
+3. **Shadow Field Injection on Summary Report**: Verified member writes `isAdmin: true` ghost key on `/summary_reports/2026-12`.
+4. **Shadow Field Injection on Weekly Target**: Verified member writes a weekly target object with extra ghost key `hacked: true` inside `weeklyTargets[0]`.
+5. **Identity Spoofing**: Verified member sets `updatedByUid` to another user's UID on `/summary_reports/2026-12`.
+6. **Oversized Array (DoW)**: Verified member sends 32 entries in `dailySales` or 121 entries in `summary_reports_index.months`.
+7. **ID Poisoning**: Verified member tries to write `/summary_reports/2026-13` (invalid month) or a 200-char junk ID.
+8. **Orphaned Chunk Write**: Verified member creates `/store_orders_chunks/orphan_0` without creating `/store_orders_meta/orphan` in the same batch.
+9. **Client Timestamp Forgery**: Verified member sends a past `updatedAt` timestamp instead of `serverTimestamp()`.
+10. **Immutable Field Tampering**: Verified member tries to mutate `createdAt`, `monthId`, `year`, or `month` during an update on `/summary_reports/2026-12`.
+11. **Value Poisoning on Whitelisted Update Key**: Verified member updates `weeklyTargets` with `startDay: 99` or negative `storeMonthTarget: -500`.
+12. **Collection Scraping (`list`)**: Any authenticated user attempts a collection `list` query on `/summary_reports` or `/store_customer_care_chunks`.

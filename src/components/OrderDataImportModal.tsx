@@ -10,7 +10,6 @@ import {
 import type { OrderRecord } from '../types/order';
 import { BONUS_STAFF_LIST } from '../data/bonusReportData';
 import {
-  fetchOrdersFromSheet,
   formatDateVN,
   formatVND,
   parseVNDInput,
@@ -20,8 +19,8 @@ import {
   type ParsedSpreadsheetResult,
 } from '../services/sheetImportApi';
 import {
-  appendImportedOrdersToSheet,
   extractOrdersFromRawRows,
+  mergeImportedOrders,
   type ImportedOrderDraft,
 } from '../services/orderImportApi';
 
@@ -30,9 +29,11 @@ interface OrderDataImportModalProps {
   existingOrders: OrderRecord[];
   staffList: string[];
   onClose: () => void;
-  onSuccess: (message: string) => void;
   onError: (message: string) => void;
-  onAfterImport: () => Promise<void>;
+  onCommitOrders: (
+    nextOrders: OrderRecord[],
+    summary: { insertedCount: number; updatedCount: number }
+  ) => Promise<void>;
 }
 
 export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
@@ -40,9 +41,8 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   existingOrders,
   staffList,
   onClose,
-  onSuccess,
   onError,
-  onAfterImport,
+  onCommitOrders,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -53,8 +53,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressText, setProgressText] = useState('');
-
-  const [liveOrders, setLiveOrders] = useState<OrderRecord[] | null>(null);
 
   const allStaffOptions = useMemo(() => {
     const set = new Set<string>([...BONUS_STAFF_LIST, ...staffList]);
@@ -73,7 +71,6 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
     setFileName(null);
     setParsedSheet(null);
     setDrafts([]);
-    setLiveOrders(null);
     setProgressPct(0);
     setProgressText('');
   };
@@ -94,13 +91,8 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
     setProgressText('');
 
     try {
-      const [parsed, freshResult] = await Promise.all([
-        parseSpreadsheetFile(file),
-        fetchOrdersFromSheet().catch(() => null),
-      ]);
-      const latestExisting = freshResult ? freshResult.orders : existingOrders;
-      setLiveOrders(latestExisting);
-      const extracted = extractOrdersFromRawRows(parsed.rows, latestExisting);
+      const parsed = await parseSpreadsheetFile(file);
+      const extracted = extractOrdersFromRawRows(parsed.rows, existingOrders);
       setFileName(file.name);
       setParsedSheet(parsed);
       setDrafts(extracted);
@@ -126,41 +118,25 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
   const handleConfirmImport = async () => {
     if (!parsedSheet || selectedDrafts.length === 0 || isSubmitting) return;
     setIsSubmitting(true);
-    setProgressPct(8);
-    setProgressText(`Đang nhập ${selectedDrafts.length} đơn vào sheet "ĐẶT HÀNG"...`);
+    setProgressPct(25);
+    setProgressText(`Đang lưu ${selectedDrafts.length} đơn đặt hàng lên đám mây...`);
 
     try {
-      const refOrders = liveOrders ?? existingOrders;
-      const maxStt = refOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0);
-      const syncRes = await appendImportedOrdersToSheet(
+      const { mergedOrders, insertedCount, updatedCount } = mergeImportedOrders(
         selectedDrafts,
-        maxStt + 1,
-        (pct, text) => {
-          setProgressPct(pct);
-          setProgressText(text);
-        }
+        existingOrders
       );
+      setProgressPct(70);
+      await onCommitOrders(mergedOrders, { insertedCount, updatedCount });
 
       setProgressPct(100);
-      setProgressText('Đang tải lại bảng theo dõi chi tiết...');
-      await onAfterImport();
-
       resetState();
       onClose();
-      const parts: string[] = [];
-      if (syncRes.insertedCount > 0) {
-        parts.push(`đã thêm mới ${syncRes.insertedCount} đơn vào sheet "ĐẶT HÀNG"`);
-      }
-      if (syncRes.updatedCount > 0) {
-        parts.push(`đã cập nhật ${syncRes.updatedCount} đơn trong sheet "ĐẶT HÀNG"`);
-      }
-      const msg = parts.join(' & ') || 'Đã đồng bộ dữ liệu thành công';
-      onSuccess(msg.charAt(0).toUpperCase() + msg.slice(1) + ' và cập nhật bảng theo dõi.');
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Đã xảy ra lỗi khi đồng bộ dữ liệu lên Google Sheets.';
+          : 'Đã xảy ra lỗi khi lưu đơn đặt hàng.';
       onError(msg);
     } finally {
       setIsSubmitting(false);
@@ -186,8 +162,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                 Nhập dữ liệu đặt hàng từ file
               </h2>
               <p className="text-[12px] md:text-[13px] text-[#64748b] truncate">
-                Đọc file Excel/CSV → Tự động gộp mã hàng & nhập thẳng vào bảng theo dõi và sheet{' '}
-                <strong>ĐẶT HÀNG</strong>
+                Đọc file Excel/CSV → Tự động gộp mã hàng & lưu trực tiếp vào bảng theo dõi trên đám mây
               </p>
             </div>
           </div>
@@ -249,7 +224,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
             <>
               {drafts.length === 0 ? (
                 <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 text-center text-[13px] text-[#475569]">
-                  File đã đọc thành công ({parsedSheet.rowCount} dòng) nhưng chưa nhận diện được dòng đơn hàng nào để nhập vào sheet <strong>ĐẶT HÀNG</strong>. Vui lòng kiểm tra lại đúng file Bảng kê đặt hàng.
+                  File đã đọc thành công ({parsedSheet.rowCount} dòng) nhưng chưa nhận diện được dòng đơn hàng nào. Vui lòng kiểm tra lại đúng file Bảng kê đặt hàng.
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -277,7 +252,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                           onClick={() => toggleSelectAll(true)}
                           className="rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] font-bold text-[#243b70] cursor-pointer"
                         >
-                          Chọn tất cả ({drafts.length} đơn) để cập nhật sang ĐẶT HÀNG
+                          Chọn tất cả ({drafts.length} đơn) để cập nhật
                         </button>
                       )}
                       <p className="text-[11.5px] text-[#64748b]">
@@ -560,7 +535,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                 <Upload className="w-4 h-4" />
                 <span>
                   {selectedDrafts.length > 0
-                    ? `Nhập ${selectedDrafts.length} đơn vào ĐẶT HÀNG`
+                    ? `Lưu ${selectedDrafts.length} đơn vào bảng theo dõi`
                     : 'Chưa chọn đơn nào'}
                 </span>
               </>

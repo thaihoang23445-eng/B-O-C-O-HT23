@@ -1,5 +1,22 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FolderOpen, RefreshCw, X } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  CloudOff,
+  FolderOpen,
+  Loader2,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { OrderRecord } from '../types/order';
 import { formatVND, getTodayVN } from '../services/sheetsApi';
 import {
@@ -9,14 +26,21 @@ import {
   type SummarySubTab,
 } from '../data/ht23ReportData';
 import {
+  formatMonthLabelVN,
+  getCurrentMonthIdVN,
   getKpiDriveCountMode,
+  isValidMonthId,
   normalizeKpiChecklistRow,
+  recalculateSummaryReport,
   type HT23ReportData,
+  type LiveKpiChecklistRow,
 } from '../services/reportApi';
 import {
-  computeTikTokPostCountsByStaff,
+  computeTikTokPostCountsForMonth,
+  resolveBonusMonthInfo,
   type LiveBonusData,
 } from '../services/bonusApi';
+import { SummaryTargetConfigModal } from './SummaryTargetConfigModal';
 
 /**
  * Extracts numeric per-staff target from KPI target description (e.g. "20 đánh giá/nv" -> 20,
@@ -38,6 +62,20 @@ interface SummaryReportViewProps {
   orders: OrderRecord[];
   activeSubTab: SummarySubTab;
   bonusData?: LiveBonusData;
+  bonusMonthOverride?: string | null;
+  isAdmin?: boolean;
+  activeMonthId: string;
+  availableMonths: string[];
+  onChangeMonth: (monthId: string) => void;
+  onSaveReportUpdates?: (
+    updatedReport: HT23ReportData,
+    successMessage: string
+  ) => Promise<void> | void;
+  isSavingReport?: boolean;
+  cloudUserEmail?: string | null;
+  isCloudAuthBusy?: boolean;
+  onConnectCloud?: () => void;
+  onDisconnectCloud?: () => void;
   isSyncingDriveKpi?: boolean;
   onRefreshDriveKpi?: () => void;
 }
@@ -58,6 +96,17 @@ function getUtcWeekdayFromIso(iso: string): number {
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
 }
 
+function normalizeStaffKeyLocal(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 interface SalesWeekDaySlot {
   dayName: string;
   date: string; // DD-MM
@@ -69,7 +118,7 @@ interface SalesWeekDaySlot {
 interface SalesWeekGroup {
   weekNumber: number;
   label: string; // e.g. "Tuần 1"
-  rangeLabel: string; // e.g. "01–06/12"
+  rangeLabel: string; // e.g. "01–07/12"
   days: SalesWeekDaySlot[];
 }
 
@@ -78,6 +127,17 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   orders,
   activeSubTab,
   bonusData,
+  bonusMonthOverride,
+  isAdmin = false,
+  activeMonthId,
+  availableMonths,
+  onChangeMonth,
+  onSaveReportUpdates,
+  isSavingReport = false,
+  cloudUserEmail = null,
+  isCloudAuthBusy = false,
+  onConnectCloud,
+  onDisconnectCloud,
   isSyncingDriveKpi = false,
   onRefreshDriveKpi,
 }) => {
@@ -87,16 +147,21 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [selectedRankDayIdx, setSelectedRankDayIdx] = useState<number | null>(null);
   const [showFullMonth, setShowFullMonth] = useState(false);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
+  const [targetConfigOpen, setTargetConfigOpen] = useState(false);
+  const [isEditingKpi, setIsEditingKpi] = useState(false);
+  const [kpiDraftRows, setKpiDraftRows] = useState<LiveKpiChecklistRow[]>([]);
 
-  // Store targets directly from Google Sheets
+  const currentMonthIdVN = useMemo(() => getCurrentMonthIdVN(), []);
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>([currentMonthIdVN, activeMonthId, ...availableMonths]);
+    return Array.from(set)
+      .filter(isValidMonthId)
+      .sort((a, b) => b.localeCompare(a));
+  }, [currentMonthIdVN, activeMonthId, availableMonths]);
+
   const effectiveMonthTarget = reportData.storeMonthTarget;
-  const effectiveWeeklyTargets = useMemo<[number, number, number, number]>(
-    () => [
-      reportData.weeklyTargets[0]?.target ?? 539100000,
-      reportData.weeklyTargets[1]?.target ?? 463900000,
-      reportData.weeklyTargets[2]?.target ?? 550400000,
-      reportData.weeklyTargets[3]?.target ?? 525600000,
-    ],
+  const effectiveWeeklyTargets = useMemo<number[]>(
+    () => reportData.weeklyTargets.map((w) => w.target || 0),
     [reportData.weeklyTargets]
   );
 
@@ -111,29 +176,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
   const staffMonthlyTarget = Math.round(effectiveMonthTarget / staffCount);
 
-  // Pending order values: prefer exact values from the Report Sheet (R24..R28 col 31),
-  // falling back to the Orders sheet if all values are 0
+  // Pending order values: ALWAYS linked directly to Theo dõi đặt hàng (`orders`)
   const pendingOrdersSummary = useMemo(() => {
-    const sheetTotal = reportData.staff.reduce((s, st) => s + (st.pendingOrdersValue || 0), 0);
-    if (sheetTotal > 0) {
-      const byStaff = reportData.staff.map((st) => {
-        const value = st.pendingOrdersValue || 0;
-        return {
-          name: st.name,
-          dotColor: st.dotColor,
-          value,
-          pct: sheetTotal > 0 ? (value / sheetTotal) * 100 : 0,
-        };
-      });
-      return { totalPending: sheetTotal, byStaff };
-    }
-
     const unreturned = orders.filter((o) => !o.traHang);
-    const totalPending = unreturned.reduce((sum, o) => sum + o.tongTien, 0);
+    const totalPending = unreturned.reduce((sum, o) => sum + (o.tongTien || 0), 0);
+
     const byStaff = reportData.staff.map((staff) => {
+      const targetFull = normalizeStaffKeyLocal(staff.name);
+      const targetShort = normalizeStaffKeyLocal(staff.shortName);
       const value = unreturned
-        .filter((o) => o.nhanVien === staff.name)
-        .reduce((s, o) => s + o.tongTien, 0);
+        .filter((o) => {
+          const orderStaff = normalizeStaffKeyLocal(o.nhanVien || '');
+          if (!orderStaff) return false;
+          if (orderStaff === targetFull) return true;
+          const parts = orderStaff.split(' ');
+          const ordShort = parts[parts.length - 1] || '';
+          return Boolean(targetShort && (orderStaff === targetShort || ordShort === targetShort));
+        })
+        .reduce((s, o) => s + (o.tongTien || 0), 0);
       return {
         name: staff.name,
         dotColor: staff.dotColor,
@@ -144,13 +204,41 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     return { totalPending, byStaff };
   }, [reportData.staff, orders]);
 
-  // Build selectable Monday-to-Sunday weeks from full-month dailySales (with sheet fallback)
+  // Build selectable week groups strictly matching Admin's configured weeklyTargets date ranges
   const todayIsoVN = useMemo(() => getTodayVN(), []);
   const salesWeekGroups = useMemo<SalesWeekGroup[]>(() => {
     const sheetHeaderIdxByIso = new Map<string, number>();
     reportData.weekDaysHeader.forEach((h, idx) => {
       if (h.isoDate) sheetHeaderIdxByIso.set(h.isoDate, idx);
     });
+
+    if (reportData.dailySales.length > 0 && reportData.weeklyTargets.length > 0) {
+      const mmPad = String(reportData.month).padStart(2, '0');
+      return reportData.weeklyTargets.map((wk, idx) => {
+        const startDay = Math.max(1, wk.startDay || 1);
+        const endDay = Math.min(reportData.dailySales.length, Math.max(startDay, wk.endDay || startDay));
+        const days: SalesWeekDaySlot[] = [];
+        for (let d = startDay; d <= endDay; d++) {
+          const entry = reportData.dailySales[d - 1];
+          if (!entry) continue;
+          const dow = getUtcWeekdayFromIso(entry.isoDate);
+          days.push({
+            dayName: WEEKDAY_NAMES_UPPER[dow],
+            date: entry.label,
+            isoDate: entry.isoDate,
+            dailyIdx: d - 1,
+            sheetWeekIdx: sheetHeaderIdxByIso.get(entry.isoDate) ?? -1,
+          });
+        }
+        const rangeLabel = `${String(startDay).padStart(2, '0')}–${String(endDay).padStart(2, '0')}/${mmPad}`;
+        return {
+          weekNumber: idx + 1,
+          label: wk.label || `Tuần ${idx + 1}`,
+          rangeLabel,
+          days,
+        };
+      });
+    }
 
     if (reportData.dailySales.length === 0) {
       return [
@@ -211,7 +299,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         days,
       };
     });
-  }, [reportData.dailySales, reportData.weekDaysHeader]);
+  }, [reportData.dailySales, reportData.weekDaysHeader, reportData.weeklyTargets, reportData.month]);
 
   // Default to the week containing today (or reportData.todayIso), falling back to Week 1
   const defaultSalesWeekIdx = useMemo(() => {
@@ -372,23 +460,26 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     return Math.max(maxSale, maxTarget, 10000000);
   }, [chartDailyRows]);
 
-  // Weekly target cards directly from Sheet
+  // Weekly target cards computed from each week's configured [startDay .. endDay]
   const weeklyCards = useMemo(() => {
-    return [0, 1, 2, 3].map((idx) => {
-      const sheetWk = reportData.weeklyTargets[idx];
-      const target = effectiveWeeklyTargets[idx];
-      const actual = sheetWk?.actual ?? 0;
-      const projected = sheetWk?.projected ?? 0;
-      const missing = sheetWk?.missing ?? target - actual;
+    const mmPad = String(reportData.month).padStart(2, '0');
+    return reportData.weeklyTargets.map((wk, idx) => {
+      const target = wk.target || 0;
+      const actual = wk.actual || 0;
+      const projected = wk.projected || 0;
+      const missing = wk.missing ?? target - actual;
+      const rangeLabel = `${String(wk.startDay || 1).padStart(2, '0')}–${String(wk.endDay || 1).padStart(2, '0')}/${mmPad}`;
       return {
-        label: sheetWk?.label || `TUẦN ${idx + 1}`,
+        id: wk.id || idx + 1,
+        label: wk.label || `TUẦN ${idx + 1}`,
+        rangeLabel,
         actual,
         target,
         projected,
         missing,
       };
     });
-  }, [reportData.weeklyTargets, effectiveWeeklyTargets]);
+  }, [reportData.weeklyTargets, reportData.month]);
 
   const toggleStaffFilter = (name: string) => {
     setSelectedStaff((prev) => (prev === name ? null : name));
@@ -445,8 +536,256 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     return { staffRows, dayTotals, grandTotal };
   }, [activeSalesWeek, reportData.staff]);
 
+  const handleSaveTargetConfig = async (payload: {
+    storeMonthTarget: number;
+    staffTargets: Array<{ name: string; monthTarget: number }>;
+    weeklyTargets: Array<{
+      label: string;
+      startDay: number;
+      endDay: number;
+      target: number;
+    }>;
+  }) => {
+    if (!isAdmin || !onSaveReportUpdates) return;
+    const targetByStaff = new Map(
+      payload.staffTargets.map((s) => [normalizeStaffKeyLocal(s.name), s.monthTarget])
+    );
+    const updatedStaff = reportData.staff.map((st) => {
+      const nextTarget = targetByStaff.get(normalizeStaffKeyLocal(st.name));
+      return nextTarget !== undefined ? { ...st, monthTarget: nextTarget } : st;
+    });
+    const updatedWeeks = payload.weeklyTargets.map((w, idx) => ({
+      id: idx + 1,
+      label: w.label,
+      startDay: w.startDay,
+      endDay: w.endDay,
+      target: w.target,
+      projected: 0,
+      actual: 0,
+      missing: w.target,
+    }));
+
+    const recalculated = recalculateSummaryReport(
+      {
+        ...reportData,
+        storeMonthTarget: payload.storeMonthTarget,
+        staff: updatedStaff,
+        weeklyTargets: updatedWeeks,
+        lastSyncedAt: new Date().toISOString(),
+      },
+      orders
+    );
+
+    await onSaveReportUpdates(
+      recalculated,
+      `Đã cập nhật Target & Khoảng ngày tuần cho ${formatMonthLabelVN(reportData.monthId)}.`
+    );
+    setTargetConfigOpen(false);
+  };
+
+  const bonusMonthInfo = useMemo(
+    () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
+    [bonusData, bonusMonthOverride]
+  );
+  const isBonusSameMonth = bonusMonthInfo.monthId === activeMonthId;
+
+  const handleStartEditKpi = () => {
+    if (!isAdmin) return;
+    setKpiDraftRows(
+      reportData.kpiChecklist.map((rawRow) => {
+        const base = normalizeKpiChecklistRow(rawRow);
+        const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(base.title);
+        const liveTikTok = isTikTokPostRow
+          ? computeTikTokPostCountsForMonth(
+              bonusData,
+              reportData.kpiShortNames,
+              activeMonthId,
+              bonusMonthOverride
+            )
+          : null;
+        const counts = liveTikTok ? [...liveTikTok] : [...base.counts];
+        return {
+          ...base,
+          counts,
+          total: counts.reduce((s, n) => s + n, 0),
+          driveFolders: [...base.driveFolders],
+        };
+      })
+    );
+    setIsEditingKpi(true);
+  };
+
+  const handleAddKpiRow = () => {
+    if (!isAdmin) return;
+    const len = reportData.kpiShortNames.length || reportData.staff.length || 5;
+    setKpiDraftRows((prev) => [
+      ...prev,
+      {
+        id: `kpi-custom-${Date.now()}`,
+        title: 'Chỉ tiêu KPI mới',
+        targetDesc: 'Nhập định mức/nv',
+        counts: Array.from({ length: len }, () => 0),
+        total: 0,
+        driveFolders: Array.from({ length: len }, () => null),
+        driveCountMode: null,
+      },
+    ]);
+  };
+
+  const handleSaveKpiEdits = async () => {
+    if (!isAdmin || !onSaveReportUpdates) return;
+    const cleaned = kpiDraftRows
+      .filter((r) => r.title.trim().length > 0)
+      .map((r, idx) => {
+        const counts = r.counts.map((c) => Math.max(0, Math.round(Number(c) || 0)));
+        const norm = normalizeKpiChecklistRow({
+          ...r,
+          id: r.id || `kpi-${idx + 1}`,
+          title: r.title.trim(),
+          targetDesc: r.targetDesc.trim(),
+          counts,
+          total: counts.reduce((s, n) => s + n, 0),
+        });
+        return norm;
+      });
+
+    const nextReport: HT23ReportData = {
+      ...reportData,
+      kpiChecklist: cleaned,
+      lastSyncedAt: new Date().toISOString(),
+    };
+
+    await onSaveReportUpdates(
+      nextReport,
+      `Đã lưu bảng chỉ tiêu KPI hoạt động (${formatMonthLabelVN(reportData.monthId)}).`
+    );
+    setIsEditingKpi(false);
+  };
+
+  const stepMonth = (delta: number) => {
+    const [y, m] = activeMonthId.split('-').map(Number);
+    let nextM = m + delta;
+    let nextY = y;
+    while (nextM <= 0) {
+      nextM += 12;
+      nextY -= 1;
+    }
+    while (nextM > 12) {
+      nextM -= 12;
+      nextY += 1;
+    }
+    if (nextY >= 2024 && nextY <= 2035) {
+      onChangeMonth(`${nextY}-${String(nextM).padStart(2, '0')}`);
+    }
+  };
+
   return (
     <div className="space-y-2.5 sm:space-y-4">
+      {/* Compact Month Switcher & Cloud Sync Bar */}
+      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => stepMonth(-1)}
+            aria-label="Tháng trước"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1">
+            <Calendar className="w-3.5 h-3.5 text-[#243b70] shrink-0" />
+            <select
+              aria-label="Chọn tháng báo cáo"
+              value={activeMonthId}
+              onChange={(e) => {
+                setIsEditingKpi(false);
+                onChangeMonth(e.target.value);
+              }}
+              className="text-[12px] sm:text-[13px] font-extrabold text-[#0f172a] bg-transparent focus:outline-none cursor-pointer tabular-nums"
+            >
+              {monthOptions.map((mId) => (
+                <option key={mId} value={mId}>
+                  {formatMonthLabelVN(mId)}
+                  {mId === currentMonthIdVN ? ' (Hiện tại)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => stepMonth(1)}
+            aria-label="Tháng sau"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          {activeMonthId !== currentMonthIdVN && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditingKpi(false);
+                onChangeMonth(currentMonthIdVN);
+              }}
+              className="rounded-lg bg-[#eff6ff] border border-[#bfdbfe] hover:bg-[#dbeafe] px-2.5 py-1 text-[11px] sm:text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap"
+            >
+              Về tháng nay
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 min-w-0">
+          {cloudUserEmail ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#15803d] truncate">
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden md:inline truncate">Lưu đám mây ({cloudUserEmail})</span>
+                <span className="md:hidden">Đã kết nối đám mây</span>
+              </span>
+              {onDisconnectCloud && (
+                <button
+                  type="button"
+                  disabled={isCloudAuthBusy}
+                  onClick={onDisconnectCloud}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2 py-1 text-[11px] sm:text-[12px] font-semibold text-[#475569] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  {isCloudAuthBusy ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <LogOut className="w-3 h-3" />
+                  )}
+                  <span>Ngắt</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11.5px] text-[#64748b]">
+                <CloudOff className="w-3.5 h-3.5" />
+                <span>Lưu trên thiết bị</span>
+              </span>
+              {onConnectCloud && (
+                <button
+                  type="button"
+                  disabled={isCloudAuthBusy}
+                  onClick={onConnectCloud}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] sm:text-[12px] font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  {isCloudAuthBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Cloud className="w-3.5 h-3.5" />
+                  )}
+                  <span>Kết nối Google</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* ==================== TAB 1: TỔNG QUAN ==================== */}
       {activeSubTab === 'overview' && (
         <>
@@ -459,6 +798,16 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <span className="text-[10.5px] sm:text-[11px] md:text-[13px] font-bold uppercase tracking-[0.06em] text-[#64748b]">
                     Tiến độ target cửa hàng
                   </span>
+                  {isAdmin && onSaveReportUpdates && (
+                    <button
+                      type="button"
+                      onClick={() => setTargetConfigOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-2.5 py-1 text-[11px] sm:text-[12px] font-bold text-[#1d4ed8] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sửa Target &amp; Tuần</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-1.5 sm:gap-2">
@@ -1086,9 +1435,21 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* Section 4: Chỉ tiêu Doanh số theo Tuần (2-col compact grid on mobile) */}
           <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-            <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] mb-2.5 sm:mb-4">
-              Chỉ tiêu Doanh số theo Tuần
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
+              <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+                Chỉ tiêu Doanh số theo Tuần
+              </h2>
+              {isAdmin && onSaveReportUpdates && (
+                <button
+                  type="button"
+                  onClick={() => setTargetConfigOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#eff6ff] hover:border-[#bfdbfe] px-2.5 py-1 text-[11px] sm:text-[12px] font-bold text-[#243b70] transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3 shrink-0" />
+                  <span>Sửa Target &amp; Ngày tuần</span>
+                </button>
+              )}
+            </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
               {weeklyCards.map((wk) => {
@@ -1096,15 +1457,20 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 const isExceeded = wk.missing < 0;
                 return (
                   <div
-                    key={wk.label}
+                    key={`${wk.id}-${wk.label}`}
                     className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] p-2.5 sm:p-4"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#0f172a]">
-                        {wk.label}
-                      </span>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#0f172a]">
+                          {wk.label}
+                        </span>
+                        <span className="ml-1.5 text-[9.5px] sm:text-[10.5px] font-semibold text-[#64748b] tabular-nums">
+                          ({wk.rangeLabel})
+                        </span>
+                      </div>
                       <span
-                        className={`inline-flex items-center rounded-full px-1.5 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] md:text-[13px] font-bold tabular-nums ${
+                        className={`inline-flex items-center rounded-full px-1.5 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] md:text-[13px] font-bold tabular-nums shrink-0 ${
                           pct >= 100
                             ? 'bg-[#dcfce7] text-[#15803d]'
                             : pct > 0
@@ -1167,7 +1533,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <span className="hidden sm:inline"> (Tất cả đơn chưa trả)</span>
                 </h2>
                 <p className="hidden sm:block text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
-                  Bao gồm tất cả đơn đặt chưa có hàng và đã có hàng (đồng bộ trực tiếp từ Google Sheets)
+                  Liên kết trực tiếp từ mục Theo dõi đặt hàng (tự cập nhật khi đơn thay đổi)
                 </p>
               </div>
 
@@ -1694,7 +2060,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <div>
               <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
-                Theo dõi Target & Chỉ tiêu KPI
+                Theo dõi Target &amp; Chỉ tiêu KPI
               </h2>
               <p className="text-[11px] sm:text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
                 Target tháng:{' '}
@@ -1707,24 +2073,82 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </strong>
               </p>
             </div>
+            {isAdmin && onSaveReportUpdates && (
+              <button
+                type="button"
+                onClick={() => setTargetConfigOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-3 py-1.5 text-[12px] font-bold text-[#1d4ed8] transition-colors cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>Sửa Target &amp; Tuần</span>
+              </button>
+            )}
           </div>
 
-          {/* Live KPI Checklist from Google Sheet R3..R15 */}
-          {reportData.kpiChecklist.length > 0 && (
+          {/* KPI Activity & Customer Care Checklist (Editable by Admin) */}
+          {(reportData.kpiChecklist.length > 0 || isAdmin) && (
             <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
               <div className="px-3 md:px-6 py-2.5 md:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-[13.5px] sm:text-[15.5px] md:text-[19px] font-extrabold text-[#0f172a]">
-                    Bảng Chỉ tiêu KPI Hoạt động & CSKH
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[13.5px] sm:text-[15.5px] md:text-[19px] font-extrabold text-[#0f172a]">
+                      Bảng Chỉ tiêu KPI Hoạt động &amp; CSKH
+                    </h3>
+                    <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[11px] sm:text-[12px] font-extrabold text-[#243b70]">
+                      {formatMonthLabelVN(activeMonthId)}
+                    </span>
+                  </div>
                   <p className="hidden sm:block text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
-                    Đồng bộ Google Sheets · Tự động đếm số ảnh (Maps, Check-in) &amp; thư mục con có ảnh (TikTok, Feedback) trên Drive
+                    {isBonusSameMonth
+                      ? `Đang hiển thị kết quả ${formatMonthLabelVN(activeMonthId)} · Bài đăng TikTok đồng bộ tự động từ Báo cáo thưởng ${formatMonthLabelVN(bonusMonthInfo.monthId)}`
+                      : `Đang hiển thị kết quả riêng của ${formatMonthLabelVN(activeMonthId)} (Báo cáo thưởng hiện đang ở kỳ ${formatMonthLabelVN(bonusMonthInfo.monthId)})`}
                   </p>
                 </div>
 
-                {/* Achieved vs In-Progress Legend + Drive Recount Trigger */}
+                {/* Controls: Admin Edit/Save + Drive Recount + Legend */}
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-[11.5px] md:text-[12.5px] font-bold">
-                  {onRefreshDriveKpi && (
+                  {isAdmin && onSaveReportUpdates && !isEditingKpi && (
+                    <button
+                      type="button"
+                      onClick={handleStartEditKpi}
+                      className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#f59e0b] hover:bg-[#d97706] px-2.5 py-1 text-white shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>Sửa bảng KPI</span>
+                    </button>
+                  )}
+
+                  {isAdmin && isEditingKpi && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleAddKpiRow}
+                        className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-2.5 py-1 text-[#1d4ed8] cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span>Thêm dòng</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingReport}
+                        onClick={() => setIsEditingKpi(false)}
+                        className="inline-flex items-center gap-1 rounded-md sm:rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 py-1 text-[#475569] cursor-pointer"
+                      >
+                        <span>Hủy</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingReport}
+                        onClick={() => void handleSaveKpiEdits()}
+                        className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 px-2.5 py-1 text-white shadow-xs cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isSavingReport ? 'Đang lưu...' : 'Lưu KPI'}</span>
+                      </button>
+                    </>
+                  )}
+
+                  {!isEditingKpi && onRefreshDriveKpi && activeMonthId === getCurrentMonthIdVN() && (
                     <button
                       type="button"
                       onClick={onRefreshDriveKpi}
@@ -1740,123 +2164,232 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       <span>{isSyncingDriveKpi ? 'Đang quét Drive...' : 'Quét Drive'}</span>
                     </button>
                   )}
-                  <span className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#dcfce7] border border-[#22c55e] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#15803d]">
-                    <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#16a34a] shrink-0" />
-                    <span>Đạt</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#fde8e8] border border-[#fecdd3] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#9f1239]">
-                    <span>Chưa đạt</span>
-                  </span>
+
+                  {!isEditingKpi && (
+                    <>
+                      <span className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#dcfce7] border border-[#22c55e] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#15803d]">
+                        <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#16a34a] shrink-0" />
+                        <span>Đạt</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#fde8e8] border border-[#fecdd3] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#9f1239]">
+                        <span>Chưa đạt</span>
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* Mobile Ultra-Compact Zero-Scroll KPI Grid (< md) */}
-              <div className="md:hidden">
-                {/* Single Sticky Staff Header Row (eliminates repeating 5 names on every KPI row) */}
-                <div className="grid grid-cols-6 gap-1 px-2 py-1.5 bg-[#f8fafc] border-b border-[#e2e8f0] text-[9.5px] font-extrabold uppercase tracking-[0.02em] text-[#475569] text-center">
-                  {reportData.kpiShortNames.map((shortName, i) => (
-                    <span key={`${shortName}-${i}`} className="truncate">
-                      {shortName}
-                    </span>
-                  ))}
-                  <span className="text-[#243b70]">Tổng</span>
+              {/* Admin Inline Edit Mode Banner */}
+              {isAdmin && isEditingKpi && (
+                <div className="px-3 md:px-6 py-2 bg-[#fffbeb] border-b border-[#fde68a] text-[11.5px] sm:text-[12.5px] font-semibold text-[#92400e]">
+                  Đang mở chế độ chỉnh sửa KPI (chỉ dành cho Admin). Chỉnh tên nội dung, định mức hoặc số lượng từng nhân viên, sau đó bấm <strong>Lưu KPI</strong>.
                 </div>
+              )}
 
-                <div className="divide-y divide-[#eef2f6]">
-                  {reportData.kpiChecklist.map((rawRow) => {
-                    const baseRow = normalizeKpiChecklistRow(rawRow);
-                    const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
-                    const liveTikTokCounts = isTikTokPostRow
-                      ? computeTikTokPostCountsByStaff(bonusData, reportData.kpiShortNames)
-                      : null;
-                    const row = liveTikTokCounts
-                      ? {
-                          ...baseRow,
-                          counts: liveTikTokCounts,
-                          total: liveTikTokCounts.reduce((s, n) => s + n, 0),
-                        }
-                      : baseRow;
-                    const targetPerStaff = extractPerStaffTarget(row.targetDesc);
-                    const compactTarget = row.targetDesc.replace(/\s*\n+\s*/g, ' · ').trim();
-                    return (
-                      <div key={row.id} className="px-2 py-1.5 space-y-1">
-                        <div className="flex items-baseline justify-between gap-1.5 min-w-0">
-                          <h4 className="text-[11px] font-bold text-[#0f172a] leading-tight truncate">
-                            {row.title}
-                          </h4>
-                          {compactTarget && (
-                            <span className="text-[9.5px] text-[#64748b] leading-tight truncate max-w-[46%] shrink-0">
-                              {compactTarget}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-6 gap-1 tabular-nums">
-                          {row.counts.map((cnt, idx) => {
-                            const folderId = row.driveFolders[idx];
-                            const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
-                            const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
-                            const cellClass = `h-[24px] rounded-md px-0.5 flex items-center justify-center gap-0.5 border text-[11.5px] font-extrabold leading-none ${
-                              isMet
-                                ? 'bg-[#dcfce7] border-[#22c55e] text-[#15803d]'
-                                : cnt > 0
-                                ? 'bg-[#fde8e8] border-[#fecdd3] text-[#0f172a]'
-                                : 'bg-[#f8fafc] border-[#f1f5f9] text-[#94a3b8] font-semibold'
-                            }`;
-                            const content = (
-                              <>
-                                {isMet && <CheckCircle2 className="w-2.5 h-2.5 text-[#16a34a] shrink-0" />}
-                                <span>{cnt}</span>
-                                {folderId && <FolderOpen className="w-2.5 h-2.5 text-[#243b70] shrink-0" />}
-                              </>
-                            );
-
-                            if (folderId) {
-                              return (
-                                <a
-                                  key={idx}
-                                  href={`https://drive.google.com/drive/folders/${folderId}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Mở Drive của ${shortName}`}
-                                  title={`${shortName}: ${cnt}${targetPerStaff ? `/${targetPerStaff}` : ''} · Mở Drive`}
-                                  className={cellClass}
-                                >
-                                  {content}
-                                </a>
-                              );
-                            }
-
-                            return (
-                              <div
-                                key={idx}
-                                title={
-                                  isMet
-                                    ? `Đạt chỉ tiêu (${cnt}/${targetPerStaff})`
-                                    : targetPerStaff !== null
-                                    ? `${cnt}/${targetPerStaff}`
-                                    : undefined
+              {/* Mobile View (< md) */}
+              <div className="md:hidden">
+                {isAdmin && isEditingKpi ? (
+                  <div className="divide-y divide-[#eef2f6]">
+                    {kpiDraftRows.map((row, rIdx) => {
+                      const rowTotal = row.counts.reduce((s, n) => s + (Number(n) || 0), 0);
+                      return (
+                        <div key={row.id} className="p-2.5 space-y-2 bg-white">
+                          <div className="flex items-start gap-1.5">
+                            <div className="flex-1 space-y-1.5">
+                              <input
+                                type="text"
+                                value={row.title}
+                                placeholder="Tên nội dung KPI"
+                                onChange={(e) =>
+                                  setKpiDraftRows((prev) =>
+                                    prev.map((item, i) =>
+                                      i === rIdx ? { ...item, title: e.target.value } : item
+                                    )
+                                  )
                                 }
-                                className={cellClass}
-                              >
-                                {content}
+                                className="w-full h-8 rounded-lg border border-[#cbd5e1] px-2 text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                              />
+                              <input
+                                type="text"
+                                value={row.targetDesc}
+                                placeholder="Chỉ tiêu định mức (VD: 20 đánh giá/nv)"
+                                onChange={(e) =>
+                                  setKpiDraftRows((prev) =>
+                                    prev.map((item, i) =>
+                                      i === rIdx ? { ...item, targetDesc: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                className="w-full h-7 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2 text-[11px] font-medium text-[#475569] focus:border-[#243b70] focus:outline-none"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setKpiDraftRows((prev) => prev.filter((_, i) => i !== rIdx))
+                              }
+                              aria-label="Xóa dòng KPI"
+                              className="w-8 h-8 rounded-lg border border-[#fecdd3] bg-[#fff1f2] text-[#e11d48] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-6 gap-1">
+                            {reportData.kpiShortNames.map((shortName, cIdx) => (
+                              <div key={`${shortName}-${cIdx}`} className="text-center">
+                                <div className="text-[9px] font-bold text-[#64748b] truncate mb-0.5">
+                                  {shortName}
+                                </div>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  inputMode="numeric"
+                                  value={row.counts[cIdx] ?? 0}
+                                  onChange={(e) => {
+                                    const val = Math.max(0, Math.round(Number(e.target.value) || 0));
+                                    setKpiDraftRows((prev) =>
+                                      prev.map((item, i) => {
+                                        if (i !== rIdx) return item;
+                                        const nextCounts = [...item.counts];
+                                        nextCounts[cIdx] = val;
+                                        return {
+                                          ...item,
+                                          counts: nextCounts,
+                                          total: nextCounts.reduce((s, n) => s + n, 0),
+                                        };
+                                      })
+                                    );
+                                  }}
+                                  className="w-full h-7 rounded-md border border-[#cbd5e1] text-center text-[11.5px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none"
+                                />
                               </div>
-                            );
-                          })}
-                          <div
-                            className={`h-[24px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none ${
-                              row.total > 0
-                                ? 'bg-[#eff6ff] text-[#243b70]'
-                                : 'bg-[#f1f5f9] text-[#64748b]'
-                            }`}
-                          >
-                            {row.total}
+                            ))}
+                            <div className="text-center">
+                              <div className="text-[9px] font-bold text-[#243b70] mb-0.5">Tổng</div>
+                              <div className="h-7 rounded-md bg-[#eff6ff] flex items-center justify-center text-[11.5px] font-extrabold text-[#243b70] tabular-nums">
+                                {rowTotal}
+                              </div>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <>
+                    {/* Single Sticky Staff Header Row */}
+                    <div className="grid grid-cols-6 gap-1 px-2 py-1.5 bg-[#f8fafc] border-b border-[#e2e8f0] text-[9.5px] font-extrabold uppercase tracking-[0.02em] text-[#475569] text-center">
+                      {reportData.kpiShortNames.map((shortName, i) => (
+                        <span key={`${shortName}-${i}`} className="truncate">
+                          {shortName}
+                        </span>
+                      ))}
+                      <span className="text-[#243b70]">Tổng</span>
+                    </div>
+
+                    <div className="divide-y divide-[#eef2f6]">
+                      {reportData.kpiChecklist.map((rawRow) => {
+                        const baseRow = normalizeKpiChecklistRow(rawRow);
+                        const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
+                        const liveTikTokCounts = isTikTokPostRow
+                          ? computeTikTokPostCountsForMonth(
+                              bonusData,
+                              reportData.kpiShortNames,
+                              activeMonthId,
+                              bonusMonthOverride
+                            )
+                          : null;
+                        const row = liveTikTokCounts
+                          ? {
+                              ...baseRow,
+                              counts: liveTikTokCounts,
+                              total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                            }
+                          : baseRow;
+                        const targetPerStaff = extractPerStaffTarget(row.targetDesc);
+                        const compactTarget = row.targetDesc.replace(/\s*\n+\s*/g, ' · ').trim();
+                        return (
+                          <div key={row.id} className="px-2 py-1.5 space-y-1">
+                            <div className="flex items-baseline justify-between gap-1.5 min-w-0">
+                              <h4 className="text-[11px] font-bold text-[#0f172a] leading-tight truncate">
+                                {row.title}
+                              </h4>
+                              {compactTarget && (
+                                <span className="text-[9.5px] text-[#64748b] leading-tight truncate max-w-[46%] shrink-0">
+                                  {compactTarget}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-6 gap-1 tabular-nums">
+                              {row.counts.map((cnt, idx) => {
+                                const folderId = row.driveFolders[idx];
+                                const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
+                                const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
+                                const cellClass = `h-[24px] rounded-md px-0.5 flex items-center justify-center gap-0.5 border text-[11.5px] font-extrabold leading-none ${
+                                  isMet
+                                    ? 'bg-[#dcfce7] border-[#22c55e] text-[#15803d]'
+                                    : cnt > 0
+                                    ? 'bg-[#fde8e8] border-[#fecdd3] text-[#0f172a]'
+                                    : 'bg-[#f8fafc] border-[#f1f5f9] text-[#94a3b8] font-semibold'
+                                }`;
+                                const content = (
+                                  <>
+                                    {isMet && <CheckCircle2 className="w-2.5 h-2.5 text-[#16a34a] shrink-0" />}
+                                    <span>{cnt}</span>
+                                    {folderId && <FolderOpen className="w-2.5 h-2.5 text-[#243b70] shrink-0" />}
+                                  </>
+                                );
+
+                                if (folderId) {
+                                  return (
+                                    <a
+                                      key={idx}
+                                      href={`https://drive.google.com/drive/folders/${folderId}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={`Mở Drive của ${shortName}`}
+                                      title={`${shortName}: ${cnt}${targetPerStaff ? `/${targetPerStaff}` : ''} · Mở Drive`}
+                                      className={cellClass}
+                                    >
+                                      {content}
+                                    </a>
+                                  );
+                                }
+
+                                return (
+                                  <div
+                                    key={idx}
+                                    title={
+                                      isMet
+                                        ? `Đạt chỉ tiêu (${cnt}/${targetPerStaff})`
+                                        : targetPerStaff !== null
+                                        ? `${cnt}/${targetPerStaff}`
+                                        : undefined
+                                    }
+                                    className={cellClass}
+                                  >
+                                    {content}
+                                  </div>
+                                );
+                              })}
+                              <div
+                                className={`h-[24px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none ${
+                                  row.total > 0
+                                    ? 'bg-[#eff6ff] text-[#243b70]'
+                                    : 'bg-[#f1f5f9] text-[#64748b]'
+                                }`}
+                              >
+                                {row.total}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Desktop Full Large-Number Table (>= md) */}
@@ -1872,102 +2405,189 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         </th>
                       ))}
                       <th className="py-3.5 pl-2.5 pr-6 text-right w-[110px]">Tổng</th>
+                      {isAdmin && isEditingKpi && (
+                        <th className="py-3.5 pr-4 text-center w-[56px]">Xóa</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eef2f6] text-[15.5px] tabular-nums">
-                    {reportData.kpiChecklist.map((rawRow) => {
-                      const baseRow = normalizeKpiChecklistRow(rawRow);
-                      const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
-                      const liveTikTokCounts = isTikTokPostRow
-                        ? computeTikTokPostCountsByStaff(bonusData, reportData.kpiShortNames)
-                        : null;
-                      const row = liveTikTokCounts
-                        ? {
-                            ...baseRow,
-                            counts: liveTikTokCounts,
-                            total: liveTikTokCounts.reduce((s, n) => s + n, 0),
-                          }
-                        : baseRow;
-                      const targetPerStaff = extractPerStaffTarget(row.targetDesc);
-                      const driveMode = getKpiDriveCountMode(row);
-                      const driveHint =
-                        driveMode === 'images'
-                          ? 'Tự đếm số hình ảnh trong thư mục Drive'
-                          : driveMode === 'subfolders_with_images'
-                          ? 'Tự đếm số thư mục con có hình ảnh trong Drive'
-                          : null;
-                      return (
-                        <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                          <td className="py-4 pl-6 pr-3 text-[16px] font-bold text-[#0f172a] leading-snug align-middle">
-                            <div>{row.title}</div>
-                            {driveHint && (
-                              <div className="mt-0.5 text-[11.5px] font-semibold text-[#2563eb]">
-                                {driveHint}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-4 px-3 text-[15px] font-medium text-[#475569] leading-snug whitespace-pre-line align-middle">
-                            {row.targetDesc}
-                          </td>
-                          {row.counts.map((cnt, idx) => {
-                            const folderId = row.driveFolders[idx];
-                            const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
-                            return (
-                              <td key={idx} className="py-3.5 px-2 text-center align-middle">
-                                <div className="inline-flex items-center justify-center gap-2">
-                                  {isMet ? (
-                                    <span
-                                      title={`Đạt chỉ tiêu (${cnt}/${targetPerStaff})`}
-                                      className="inline-flex items-center justify-center gap-1 min-w-[60px] rounded-xl bg-[#dcfce7] border-2 border-[#22c55e] px-2.5 py-1.5 text-[21px] font-extrabold text-[#15803d] shadow-[0_2px_8px_rgba(22,163,74,0.2)] leading-none"
-                                    >
-                                      <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0" />
-                                      <span>{cnt}</span>
-                                    </span>
-                                  ) : cnt > 0 ? (
-                                    <span
-                                      title={
-                                        targetPerStaff !== null
-                                          ? `Chưa đạt chỉ tiêu (${cnt}/${targetPerStaff})`
-                                          : undefined
-                                      }
-                                      className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#fde8e8] px-3 py-1.5 text-[22px] font-extrabold text-[#0f172a] leading-none"
-                                    >
-                                      {cnt}
-                                    </span>
-                                  ) : (
-                                    <span className="text-[19px] text-[#94a3b8] font-bold leading-none">
-                                      0
-                                    </span>
-                                  )}
-                                  {folderId && (
-                                    <a
-                                      href={`https://drive.google.com/drive/folders/${folderId}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title={`Mở thư mục Drive của ${reportData.kpiShortNames[idx] || 'nhân viên'}`}
-                                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#eff6ff] text-[#243b70] hover:bg-[#dbeafe] transition-colors shrink-0"
-                                    >
-                                      <FolderOpen className="w-4 h-4" />
-                                    </a>
-                                  )}
-                                </div>
+                    {isAdmin && isEditingKpi
+                      ? kpiDraftRows.map((row, rIdx) => {
+                          const rowTotal = row.counts.reduce((s, n) => s + (Number(n) || 0), 0);
+                          return (
+                            <tr key={row.id} className="bg-white hover:bg-[#f8fafc]">
+                              <td className="py-2.5 pl-6 pr-2 align-middle">
+                                <input
+                                  type="text"
+                                  value={row.title}
+                                  onChange={(e) =>
+                                    setKpiDraftRows((prev) =>
+                                      prev.map((item, i) =>
+                                        i === rIdx ? { ...item, title: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  className="w-full h-9 rounded-lg border border-[#cbd5e1] px-2.5 text-[14px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                                />
                               </td>
-                            );
-                          })}
-                          <td className="py-3.5 pl-2.5 pr-6 text-right align-middle">
-                            <span
-                              className={`inline-flex items-center justify-center min-w-[54px] rounded-xl px-3.5 py-1.5 text-[22px] font-extrabold leading-none ${
-                                row.total > 0
-                                  ? 'bg-[#eff6ff] text-[#243b70]'
-                                  : 'bg-[#f1f5f9] text-[#64748b]'
-                              }`}
-                            >
-                              {row.total}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                              <td className="py-2.5 px-2 align-middle">
+                                <input
+                                  type="text"
+                                  value={row.targetDesc}
+                                  onChange={(e) =>
+                                    setKpiDraftRows((prev) =>
+                                      prev.map((item, i) =>
+                                        i === rIdx ? { ...item, targetDesc: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  className="w-full h-9 rounded-lg border border-[#cbd5e1] px-2.5 text-[13.5px] font-medium text-[#475569] focus:border-[#243b70] focus:outline-none"
+                                />
+                              </td>
+                              {reportData.kpiShortNames.map((_, cIdx) => (
+                                <td key={cIdx} className="py-2.5 px-1.5 text-center align-middle">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    inputMode="numeric"
+                                    value={row.counts[cIdx] ?? 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.round(Number(e.target.value) || 0));
+                                      setKpiDraftRows((prev) =>
+                                        prev.map((item, i) => {
+                                          if (i !== rIdx) return item;
+                                          const nextCounts = [...item.counts];
+                                          nextCounts[cIdx] = val;
+                                          return {
+                                            ...item,
+                                            counts: nextCounts,
+                                            total: nextCounts.reduce((s, n) => s + n, 0),
+                                          };
+                                        })
+                                      );
+                                    }}
+                                    className="w-16 h-9 rounded-lg border border-[#cbd5e1] bg-white text-center text-[15px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none"
+                                  />
+                                </td>
+                              ))}
+                              <td className="py-2.5 pl-2.5 pr-6 text-right align-middle">
+                                <span className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#eff6ff] px-3 py-1.5 text-[17px] font-extrabold text-[#243b70]">
+                                  {rowTotal}
+                                </span>
+                              </td>
+                              <td className="py-2.5 pr-4 text-center align-middle">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setKpiDraftRows((prev) => prev.filter((_, i) => i !== rIdx))
+                                  }
+                                  title="Xóa dòng KPI"
+                                  className="w-8 h-8 rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#e11d48] inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      : reportData.kpiChecklist.map((rawRow) => {
+                          const baseRow = normalizeKpiChecklistRow(rawRow);
+                          const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
+                          const liveTikTokCounts = isTikTokPostRow
+                            ? computeTikTokPostCountsForMonth(
+                                bonusData,
+                                reportData.kpiShortNames,
+                                activeMonthId,
+                                bonusMonthOverride
+                              )
+                            : null;
+                          const row = liveTikTokCounts
+                            ? {
+                                ...baseRow,
+                                counts: liveTikTokCounts,
+                                total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                              }
+                            : baseRow;
+                          const targetPerStaff = extractPerStaffTarget(row.targetDesc);
+                          const driveMode = getKpiDriveCountMode(row);
+                          const driveHint =
+                            driveMode === 'images'
+                              ? 'Tự đếm số hình ảnh trong thư mục Drive'
+                              : driveMode === 'subfolders_with_images'
+                              ? 'Tự đếm số thư mục con có hình ảnh trong Drive'
+                              : null;
+                          return (
+                            <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                              <td className="py-4 pl-6 pr-3 text-[16px] font-bold text-[#0f172a] leading-snug align-middle">
+                                <div>{row.title}</div>
+                                {driveHint && (
+                                  <div className="mt-0.5 text-[11.5px] font-semibold text-[#2563eb]">
+                                    {driveHint}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-4 px-3 text-[15px] font-medium text-[#475569] leading-snug whitespace-pre-line align-middle">
+                                {row.targetDesc}
+                              </td>
+                              {row.counts.map((cnt, idx) => {
+                                const folderId = row.driveFolders[idx];
+                                const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
+                                return (
+                                  <td key={idx} className="py-3.5 px-2 text-center align-middle">
+                                    <div className="inline-flex items-center justify-center gap-2">
+                                      {isMet ? (
+                                        <span
+                                          title={`Đạt chỉ tiêu (${cnt}/${targetPerStaff})`}
+                                          className="inline-flex items-center justify-center gap-1 min-w-[60px] rounded-xl bg-[#dcfce7] border-2 border-[#22c55e] px-2.5 py-1.5 text-[21px] font-extrabold text-[#15803d] shadow-[0_2px_8px_rgba(22,163,74,0.2)] leading-none"
+                                        >
+                                          <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0" />
+                                          <span>{cnt}</span>
+                                        </span>
+                                      ) : cnt > 0 ? (
+                                        <span
+                                          title={
+                                            targetPerStaff !== null
+                                              ? `Chưa đạt chỉ tiêu (${cnt}/${targetPerStaff})`
+                                              : undefined
+                                          }
+                                          className="inline-flex items-center justify-center min-w-[48px] rounded-xl bg-[#fde8e8] px-3 py-1.5 text-[22px] font-extrabold text-[#0f172a] leading-none"
+                                        >
+                                          {cnt}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[19px] text-[#94a3b8] font-bold leading-none">
+                                          0
+                                        </span>
+                                      )}
+                                      {folderId && (
+                                        <a
+                                          href={`https://drive.google.com/drive/folders/${folderId}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title={`Mở thư mục Drive của ${reportData.kpiShortNames[idx] || 'nhân viên'}`}
+                                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#eff6ff] text-[#243b70] hover:bg-[#dbeafe] transition-colors shrink-0"
+                                        >
+                                          <FolderOpen className="w-4 h-4" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  </td>
+                                );
+                              })}
+                              <td className="py-3.5 pl-2.5 pr-6 text-right align-middle">
+                                <span
+                                  className={`inline-flex items-center justify-center min-w-[54px] rounded-xl px-3.5 py-1.5 text-[22px] font-extrabold leading-none ${
+                                    row.total > 0
+                                      ? 'bg-[#eff6ff] text-[#243b70]'
+                                      : 'bg-[#f1f5f9] text-[#64748b]'
+                                  }`}
+                                >
+                                  {row.total}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
                   </tbody>
                 </table>
               </div>
@@ -1978,11 +2598,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="px-4 md:px-5 py-3.5 md:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <h3 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
-                Tổng hợp Doanh số, AOV & IPT Cá nhân
+                Tổng hợp Doanh số, AOV &amp; IPT Cá nhân
               </h3>
               <span className="hidden sm:inline-flex items-center gap-1 text-[11px] md:text-[13px] font-semibold text-[#64748b]">
-                <ExternalLink className="w-3 h-3" />
-                <span>Dữ liệu thực từ Google Sheets</span>
+                <Cloud className="w-3.5 h-3.5 text-[#243b70]" />
+                <span>Tự tính từ Dữ liệu tổng &amp; lưu đám mây</span>
               </span>
             </div>
 
@@ -2132,6 +2752,17 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </div>
         </section>
+      )}
+
+      {/* Admin-only Target & Weekly Date Range Configuration Modal */}
+      {isAdmin && onSaveReportUpdates && (
+        <SummaryTargetConfigModal
+          open={targetConfigOpen}
+          reportData={reportData}
+          isSaving={isSavingReport}
+          onClose={() => setTargetConfigOpen(false)}
+          onSave={handleSaveTargetConfig}
+        />
       )}
     </div>
   );

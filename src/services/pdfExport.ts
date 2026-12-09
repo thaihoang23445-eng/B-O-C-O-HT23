@@ -2,9 +2,15 @@ import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interface
 import type { OrderRecord } from '../types/order';
 import { formatVND, getTodayVN } from './sheetsApi';
 import { formatDecimalVN, formatPctVN, formatShortVND } from '../data/ht23ReportData';
-import { normalizeKpiChecklistRow, type HT23ReportData } from './reportApi';
+import {
+  formatMonthLabelVN,
+  normalizeKpiChecklistRow,
+  type HT23ReportData,
+} from './reportApi';
 import {
   computeTikTokPostCountsByStaff,
+  computeTikTokPostCountsForMonth,
+  resolveBonusMonthInfo,
   type LiveBonusData,
 } from './bonusApi';
 import {
@@ -18,6 +24,8 @@ export interface ExportCombinedReportPdfInput {
   bonusData: LiveBonusData;
   orders: OrderRecord[];
   exportedBy?: string;
+  monthId?: string;
+  bonusMonthOverride?: string | null;
 }
 
 const NAVY = '#243b70';
@@ -66,7 +74,14 @@ function formatNowVN(): string {
 }
 
 function normalizeName(name: string): string {
-  return name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 function getShortName(fullName: string): string {
@@ -244,23 +259,40 @@ function buildPendingByStaff(
   orders: OrderRecord[]
 ): { totalPending: number; byStaffName: Map<string, number> } {
   const byStaffName = new Map<string, number>();
-  const sheetTotal = reportData.staff.reduce((s, st) => s + (st.pendingOrdersValue || 0), 0);
+  const unreturned = orders.filter((o) => !o.traHang);
 
-  if (sheetTotal > 0) {
+  if (unreturned.length === 0) {
+    let fallbackTotal = 0;
     for (const st of reportData.staff) {
-      byStaffName.set(normalizeName(st.name), st.pendingOrdersValue || 0);
+      const v = st.pendingOrdersValue || 0;
+      byStaffName.set(normalizeName(st.name), v);
+      fallbackTotal += v;
     }
-    return { totalPending: sheetTotal, byStaffName };
+    return { totalPending: fallbackTotal, byStaffName };
   }
 
-  const unreturned = orders.filter((o) => !o.traHang);
-  let totalPending = 0;
   for (const st of reportData.staff) {
-    const val = unreturned
-      .filter((o) => normalizeName(o.nhanVien) === normalizeName(st.name))
-      .reduce((s, o) => s + o.tongTien, 0);
-    byStaffName.set(normalizeName(st.name), val);
+    byStaffName.set(normalizeName(st.name), 0);
+  }
+
+  let totalPending = 0;
+  for (const order of unreturned) {
+    const val = Number(order.tongTien) || 0;
     totalPending += val;
+    const orderStaffNorm = normalizeName(order.nhanVien || '');
+    const orderShortNorm = normalizeName(getShortName(order.nhanVien || ''));
+    const matched = reportData.staff.find((st) => {
+      const fullNorm = normalizeName(st.name);
+      const shortNorm = normalizeName(st.shortName || getShortName(st.name));
+      return (
+        (orderStaffNorm && fullNorm === orderStaffNorm) ||
+        (orderShortNorm && shortNorm === orderShortNorm)
+      );
+    });
+    if (matched) {
+      const key = normalizeName(matched.name);
+      byStaffName.set(key, (byStaffName.get(key) || 0) + val);
+    }
   }
   return { totalPending, byStaffName };
 }
@@ -270,8 +302,12 @@ function buildDocumentDefinition({
   bonusData,
   orders,
   exportedBy,
+  monthId,
+  bonusMonthOverride,
 }: ExportCombinedReportPdfInput): TDocumentDefinitions {
   const exportedAt = formatNowVN();
+  const targetMonthId = monthId || reportData.monthId || '';
+  const bonusMonthInfo = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
   const staffCount = reportData.staff.length || 5;
   const staffMonthlyTarget = Math.round(reportData.storeMonthTarget / staffCount);
   const pendingSummary = buildPendingByStaff(reportData, orders);
@@ -391,8 +427,13 @@ function buildDocumentDefinition({
     wkSumActual += wk.actual;
     wkSumProjected += wk.projected;
     const fill = idx % 2 === 1 ? ROW_ALT : undefined;
+    const mStr = String(reportData.month || 1).padStart(2, '0');
+    const rangeSuffix =
+      Number.isFinite(wk.startDay) && Number.isFinite(wk.endDay) && wk.startDay > 0
+        ? ` (${String(wk.startDay).padStart(2, '0')}–${String(wk.endDay).padStart(2, '0')}/${mStr})`
+        : '';
     weeklyBody.push([
-      { text: wk.label || `TUẦN ${idx + 1}`, bold: true, fontSize: 8, color: SLATE_900, fillColor: fill },
+      { text: `${wk.label || `TUẦN ${idx + 1}`}${rangeSuffix}`, bold: true, fontSize: 7.8, color: SLATE_900, fillColor: fill },
       { text: formatVND(wk.target), alignment: 'right', fontSize: 8, color: SLATE_700, fillColor: fill },
       { text: wk.actual > 0 ? formatVND(wk.actual) : '0 đ', alignment: 'right', bold: true, fontSize: 8, color: NAVY, fillColor: fill },
       {
@@ -417,7 +458,7 @@ function buildDocumentDefinition({
 
   const wkTotalMissing = wkSumTarget - wkSumActual;
   weeklyBody.push([
-    { text: 'TỔNG 4 TUẦN', bold: true, fontSize: 8, color: NAVY_DARK, fillColor: NAVY_SOFT },
+    { text: `TỔNG ${reportData.weeklyTargets.length} TUẦN`, bold: true, fontSize: 8, color: NAVY_DARK, fillColor: NAVY_SOFT },
     { text: formatVND(wkSumTarget), alignment: 'right', bold: true, fontSize: 8, color: NAVY_DARK, fillColor: NAVY_SOFT },
     { text: formatVND(wkSumActual), alignment: 'right', bold: true, fontSize: 8, color: NAVY_DARK, fillColor: NAVY_SOFT },
     {
@@ -447,7 +488,7 @@ function buildDocumentDefinition({
           headerRows: 1,
           dontBreakRows: true,
           keepWithHeaderRows: 1,
-          widths: [75, '*', '*', 75, '*', '*'],
+          widths: [115, '*', '*', 75, '*', '*'],
           body: weeklyBody,
         },
         layout: CLEAN_TABLE_LAYOUT,
@@ -722,7 +763,12 @@ function buildDocumentDefinition({
       const baseRow = normalizeKpiChecklistRow(rawRow);
       const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
       const liveTikTokCounts = isTikTokPostRow
-        ? computeTikTokPostCountsByStaff(bonusData, kpiNames)
+        ? computeTikTokPostCountsForMonth(
+            bonusData,
+            kpiNames,
+            targetMonthId,
+            bonusMonthOverride
+          )
         : null;
       const row = liveTikTokCounts
         ? {
@@ -794,8 +840,8 @@ function buildDocumentDefinition({
 
   // ==================== PART II: BÁO CÁO THƯỞNG ====================
   const part2Banner = makePartBanner(
-    'PHẦN II · BÁO CÁO THƯỞNG & GHI NHẬN HIỆU SUẤT',
-    'BÁO CÁO THƯỞNG CỬA HÀNG HT23',
+    `PHẦN II · BÁO CÁO THƯỞNG & GHI NHẬN HIỆU SUẤT (${formatMonthLabelVN(bonusMonthInfo.monthId).toUpperCase()})`,
+    `BÁO CÁO THƯỞNG CỬA HÀNG HT23 — ${formatMonthLabelVN(bonusMonthInfo.monthId).toUpperCase()}`,
     'Combo · Thưởng Bill · VNTT/TTP/LN · Voucher SN · Thu cũ mới',
     '#312e81',
     false
@@ -1340,7 +1386,7 @@ function buildDocumentDefinition({
           margin: [0, 4, 0, 0],
           columns: [
             {
-              text: 'Hệ thống quản lý cửa hàng HT23 · Dữ liệu đồng bộ từ Google Sheets',
+              text: 'Hệ thống quản lý cửa hàng HT23 · Lưu trữ & đồng bộ đám mây',
               fontSize: 7,
               color: SLATE_500,
             },
@@ -1356,7 +1402,7 @@ function buildDocumentDefinition({
       ],
     }),
     info: {
-      title: `Bao cao Tong hop & Thuong HT23 (${getTodayVN()})`,
+      title: `Bao cao Tong hop & Thuong HT23 (${reportData.monthId || getTodayVN()})`,
       author: exportedBy || 'HT23',
       subject: 'Báo cáo tổng hợp doanh số, KPI và Báo cáo thưởng HT23',
     },
@@ -1410,7 +1456,8 @@ export async function exportCombinedReportPdf(
   const pdfMake = await getPdfMakeRuntime();
   const docDefinition = buildDocumentDefinition(input);
   const dateStr = getTodayVN();
-  const fileName = `Bao_Cao_Tong_Hop_Thuong_HT23_${dateStr}.pdf`;
+  const periodTag = input.monthId || input.reportData.monthId || dateStr;
+  const fileName = `Bao_Cao_Tong_Hop_Thuong_HT23_${periodTag}.pdf`;
   await pdfMake.createPdf(docDefinition).download(fileName);
   return fileName;
 }

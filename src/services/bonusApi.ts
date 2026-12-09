@@ -1,4 +1,4 @@
-import { REPORT_API_URL } from './reportApi';
+import { REPORT_SHEET_IMPORT_URL as REPORT_API_URL } from './sheetImportApi';
 import {
   BONUS_KPI_SHORT_STAFF,
   BONUS_STAFF_LIST,
@@ -12,6 +12,7 @@ import {
 } from '../data/bonusReportData';
 
 const BONUS_LIVE_CACHE_KEY = 'ht23_bonus_live_cache_v1';
+const BONUS_MONTH_OVERRIDE_KEY = 'ht23_bonus_month_override_v1';
 
 export const BONUS_SHEET_NAMES = {
   combo: 'BÁO CÁO THƯỞNG COMBO',
@@ -51,6 +52,7 @@ export interface LiveBonusData {
   voucherStaffOptions: string[];
   thuCuMoi: ThuCuMoiRecord[];
   thuCuStaffOptions: string[];
+  monthId?: string; // YYYY-MM automatically detected from invoices/dates in Bonus sheets
   lastSyncedAt: string | null;
 }
 
@@ -90,6 +92,143 @@ function parseSheetDate(val: unknown): string {
   const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
   return s;
+}
+
+function getCurrentMonthIdLocalVN(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    if (y && m) return `${y}-${m}`;
+  } catch {
+    // fallback
+  }
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function isValidBonusMonthId(monthId: string | null | undefined): monthId is string {
+  return typeof monthId === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthId.trim());
+}
+
+/**
+ * Extracts a YYYY-MM month identifier from ISO dates (2026-12-05),
+ * HT23 invoice codes (261205-HT23-341821 -> 2026-12), or Vietnamese headers (Tháng 12/2026).
+ */
+export function extractMonthIdFromBonusText(raw: string): string | null {
+  const s = toText(raw);
+  if (!s) return null;
+
+  // 1. ISO date: YYYY-MM-DD
+  const iso = s.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])\b/);
+  if (iso) return `${iso[1]}-${iso[2]}`;
+
+  // 2. Invoice code prefix: YYMMDD- (e.g. 261205-HT23-341821)
+  const inv = s.match(/^(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=[-_A-Z])/i);
+  if (inv) {
+    const year = 2000 + Number(inv[1]);
+    if (year >= 2020 && year <= 2040) {
+      return `${year}-${inv[2]}`;
+    }
+  }
+
+  // 3. Explicit Vietnamese month header: "Tháng 12/2026", "T12/2026", "Tháng 12 - 2026"
+  const vnMonth = s.match(/(?:tháng|thang|t)\s*(0?[1-9]|1[0-2])\s*[/\-.\s]\s*(20\d{2})/i);
+  if (vnMonth) {
+    return `${vnMonth[2]}-${vnMonth[1].padStart(2, '0')}`;
+  }
+
+  return null;
+}
+
+export function detectBonusMonthId(
+  data: Pick<LiveBonusData, 'combo' | 'bill' | 'vntt' | 'voucherSn' | 'thuCuMoi'>,
+  extraHeaderTexts: string[] = []
+): string {
+  const counts = new Map<string, number>();
+  const bump = (m: string | null, weight = 1) => {
+    if (!m || !isValidBonusMonthId(m)) return;
+    counts.set(m, (counts.get(m) || 0) + weight);
+  };
+
+  // Explicit sheet title header (if any) gets strong tie-break weight
+  for (const text of extraHeaderTexts) {
+    bump(extractMonthIdFromBonusText(text), 3);
+  }
+
+  for (const r of data.combo) bump(extractMonthIdFromBonusText(r.hoaDon));
+  for (const r of data.bill) bump(extractMonthIdFromBonusText(r.hoaDon));
+  for (const r of data.vntt) bump(extractMonthIdFromBonusText(r.hoaDon));
+  for (const r of data.voucherSn) {
+    bump(extractMonthIdFromBonusText(r.ngay) || extractMonthIdFromBonusText(r.soHd));
+  }
+  for (const r of data.thuCuMoi) bump(extractMonthIdFromBonusText(r.hoaDonDoi));
+
+  if (counts.size === 0) {
+    return getCurrentMonthIdLocalVN();
+  }
+
+  let bestMonth = '';
+  let bestCount = -1;
+  counts.forEach((cnt, m) => {
+    if (cnt > bestCount || (cnt === bestCount && m > bestMonth)) {
+      bestMonth = m;
+      bestCount = cnt;
+    }
+  });
+  return bestMonth || getCurrentMonthIdLocalVN();
+}
+
+export function loadBonusMonthOverride(): string | null {
+  try {
+    const raw = localStorage.getItem(BONUS_MONTH_OVERRIDE_KEY);
+    return isValidBonusMonthId(raw) ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBonusMonthOverride(monthId: string | null): void {
+  try {
+    if (!monthId || !isValidBonusMonthId(monthId)) {
+      localStorage.removeItem(BONUS_MONTH_OVERRIDE_KEY);
+    } else {
+      localStorage.setItem(BONUS_MONTH_OVERRIDE_KEY, monthId.trim());
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveBonusMonthInfo(
+  bonusData?: LiveBonusData,
+  manualOverride?: string | null
+): { monthId: string; detectedMonthId: string; source: 'auto' | 'manual' } {
+  const detectedMonthId =
+    bonusData && isValidBonusMonthId(bonusData.monthId)
+      ? bonusData.monthId
+      : bonusData
+      ? detectBonusMonthId(bonusData)
+      : getCurrentMonthIdLocalVN();
+
+  const overrideVal =
+    manualOverride !== undefined ? manualOverride : loadBonusMonthOverride();
+  if (isValidBonusMonthId(overrideVal)) {
+    return {
+      monthId: overrideVal,
+      detectedMonthId,
+      source: 'manual',
+    };
+  }
+  return {
+    monthId: detectedMonthId,
+    detectedMonthId,
+    source: 'auto',
+  };
 }
 
 async function fetchSheetGrid(sheetName: string): Promise<unknown[][]> {
@@ -536,6 +675,25 @@ export function computeTikTokPostCountsByStaff(
   return result;
 }
 
+/**
+ * Returns live Video TikTok post counts ONLY when the Bonus Report's active month
+ * matches the target Summary Report month (YYYY-MM). Returns null for other months
+ * so past/future months display their own stored KPI counts instead of leaking another month's data.
+ */
+export function computeTikTokPostCountsForMonth(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (!bonusData || !isValidBonusMonthId(targetMonthId)) return null;
+  const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
+  if (bonusMonthId !== targetMonthId) {
+    return null;
+  }
+  return computeTikTokPostCountsByStaff(bonusData, targetShortNames);
+}
+
 function parseVoucherSnSheet(rows: unknown[][]): {
   records: VoucherSnRecord[];
   staffOptions: string[];
@@ -637,6 +795,22 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
   const voucherParsed = parseVoucherSnSheet(voucherRows);
   const thuCuParsed = parseThuCuMoiSheet(thuCuRows);
 
+  const kpiHeaderTexts = kpiRowsRaw
+    .slice(0, 2)
+    .flatMap((row) => (Array.isArray(row) ? row.map((c) => toText(c)) : []))
+    .filter(Boolean);
+
+  const detectedMonthId = detectBonusMonthId(
+    {
+      combo: comboParsed.records,
+      bill: billParsed.records,
+      vntt: vnttParsed,
+      voucherSn: voucherParsed.records,
+      thuCuMoi: thuCuParsed.records,
+    },
+    kpiHeaderTexts
+  );
+
   return {
     combo: comboParsed.records,
     comboStaffSummary: comboParsed.staffSummary,
@@ -649,6 +823,7 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     voucherStaffOptions: voucherParsed.staffOptions,
     thuCuMoi: thuCuParsed.records,
     thuCuStaffOptions: thuCuParsed.staffOptions,
+    monthId: detectedMonthId,
     lastSyncedAt: new Date().toISOString(),
   };
 }
@@ -814,6 +989,13 @@ export function buildInitialBonusFallback(): LiveBonusData {
       'Võ Hồng Thu',
       'Nguyễn Thị Hà Trang',
     ],
+    monthId: detectBonusMonthId({
+      combo: INITIAL_BONUS_STORE.combo,
+      bill: INITIAL_BONUS_STORE.bill,
+      vntt: INITIAL_BONUS_STORE.vntt,
+      voucherSn: INITIAL_BONUS_STORE.voucherSn,
+      thuCuMoi: INITIAL_BONUS_STORE.thuCuMoi,
+    }),
     lastSyncedAt: null,
   };
 }

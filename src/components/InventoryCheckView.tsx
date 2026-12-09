@@ -28,17 +28,20 @@ import type {
   ScanLogEntry,
 } from '../types/inventory';
 import {
+  clearAllInventoryStorage,
   exportInventoryToExcel,
+  extractScannedBarcode,
   fetchDefaultInventoryCsv,
   formatNowVN,
   getDiscrepancyDiff,
   getDiscrepancyType,
   loadInventoryCheckOverrides,
   loadInventoryExtraItems,
-  normalizeBarcode,
+  loadSavedInventoryDataset,
   parseInventoryUploadedFile,
   saveInventoryCheckOverrides,
   saveInventoryExtraItems,
+  saveSavedInventoryDataset,
 } from '../services/inventoryApi';
 import { formatVND } from '../services/sheetsApi';
 import { QrScannerModal } from './QrScannerModal';
@@ -106,12 +109,20 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     saveInventoryExtraItems(extraItems);
   }, [extraItems]);
 
-  // Load default HT23 stock list on first open
+  // Load previously uploaded inventory file if present; otherwise load default HT23 stock list
   useEffect(() => {
     let cancelled = false;
-    const loadDefault = async () => {
+    const loadInitial = async () => {
       setIsLoading(true);
       try {
+        const saved = loadSavedInventoryDataset();
+        if (saved && saved.items.length > 0) {
+          if (!cancelled) {
+            setBaseItems(saved.items);
+            setMeta(saved.meta);
+          }
+          return;
+        }
         const res = await fetchDefaultInventoryCsv();
         if (!cancelled) {
           setBaseItems(res.items);
@@ -128,7 +139,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         if (!cancelled) setIsLoading(false);
       }
     };
-    void loadDefault();
+    void loadInitial();
     return () => {
       cancelled = true;
     };
@@ -374,7 +385,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   // Core QR / Barcode scan handler
   const handleProcessScan = useCallback(
     (rawCode: string): ScanLogEntry | null => {
-      const code = normalizeBarcode(rawCode);
+      const { code } = extractScannedBarcode(rawCode);
       if (!code) return null;
 
       const nowStr = formatNowVN();
@@ -619,18 +630,24 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         );
         return;
       }
+      // Wipe all old inventory check data, extra items, and previous uploaded dataset first
+      clearAllInventoryStorage();
+      saveSavedInventoryDataset(parsed.items, parsed.meta);
+
       setBaseItems(parsed.items);
       setMeta(parsed.meta);
       setCheckOverrides({});
       setExtraItems([]);
       setRecentLogs([]);
+      setEditItemTarget(null);
       setSelectedLoai('all');
       setSelectedNhomGia('all');
       setSearchQuery('');
+      setPage(1);
       setActiveTab('scan');
       onNotify?.(
         'success',
-        `Đã nhập file "${file.name}" với ${parsed.items.length.toLocaleString('vi-VN')} sản phẩm. Bắt đầu quét mã kiểm kê!`
+        `Đã xóa toàn bộ dữ liệu kiểm kê cũ và nhập file "${file.name}" (${parsed.items.length.toLocaleString('vi-VN')} sản phẩm).`
       );
     } catch (err) {
       onNotify?.(

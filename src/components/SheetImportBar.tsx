@@ -13,6 +13,7 @@ import {
   parseSpreadsheetFile,
   replaceReportSheetData,
   SHEET_IMPORT_CONFIGS,
+  type CellPrimitive,
   type ParsedSpreadsheetResult,
   type SheetImportKind,
 } from '../services/sheetImportApi';
@@ -20,6 +21,7 @@ import {
 interface SheetImportBarProps {
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
+  onParsedTotalData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
   onAfterImport: () => Promise<void> | void;
 }
 
@@ -32,6 +34,7 @@ interface PendingImportState {
 export const SheetImportBar: React.FC<SheetImportBarProps> = ({
   onSuccess,
   onError,
+  onParsedTotalData,
   onAfterImport,
 }) => {
   const totalInputRef = useRef<HTMLInputElement | null>(null);
@@ -84,14 +87,40 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
     setIsUploading(true);
     setScriptNeededError(null);
     setProgressPct(5);
-    setProgressText(`Đang chuẩn bị xóa dữ liệu cũ trên sheet "${config.sheetName}"...`);
+    setProgressText(
+      pendingImport.kind === 'du_lieu'
+        ? 'Đang phân tích file Dữ liệu tổng & tính toán chỉ số Báo cáo tổng hợp...'
+        : `Đang chuẩn bị xóa dữ liệu cũ trên sheet "${config.sheetName}"...`
+    );
 
+    let cloudSummaryNote = '';
     try {
+      if (pendingImport.kind === 'du_lieu' && onParsedTotalData) {
+        try {
+          const note = await onParsedTotalData(
+            pendingImport.parsed.rows,
+            pendingImport.fileName
+          );
+          if (typeof note === 'string' && note) {
+            cloudSummaryNote = note;
+          }
+          setProgressPct(25);
+          setProgressText(`Đã cập nhật Báo cáo tổng hợp. Đang dán vào Google Sheet "${config.sheetName}"...`);
+        } catch (calcErr) {
+          const calcMsg =
+            calcErr instanceof Error
+              ? calcErr.message
+              : 'Không thể tự động tính chỉ số từ file Dữ liệu tổng.';
+          onError(calcMsg);
+        }
+      }
+
       const result = await replaceReportSheetData(
         config.sheetName,
         pendingImport.parsed.rows,
         (pct, text) => {
-          setProgressPct(pct);
+          const scaled = pendingImport.kind === 'du_lieu' ? 25 + Math.round(pct * 0.75) : pct;
+          setProgressPct(scaled);
           setProgressText(text);
         }
       );
@@ -99,7 +128,18 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
       if (result.synced) {
         setPendingImport(null);
         onSuccess(
-          `Đã xóa dữ liệu cũ và dán ${result.rowsWritten.toLocaleString('vi-VN')} dòng từ "${pendingImport.fileName}" vào sheet "${config.sheetName}".`
+          cloudSummaryNote
+            ? `${cloudSummaryNote} Đồng thời đã dán ${result.rowsWritten.toLocaleString('vi-VN')} dòng vào Google Sheet "${config.sheetName}".`
+            : `Đã xóa dữ liệu cũ và dán ${result.rowsWritten.toLocaleString('vi-VN')} dòng từ "${pendingImport.fileName}" vào sheet "${config.sheetName}".`
+        );
+        await onAfterImport();
+        return;
+      }
+
+      if (cloudSummaryNote) {
+        setPendingImport(null);
+        onSuccess(
+          `${cloudSummaryNote} (Lưu ý: chưa dán được lên Google Sheet "${config.sheetName}": ${result.error || 'lỗi kết nối'}).`
         );
         await onAfterImport();
         return;
@@ -147,11 +187,11 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
           </span>
           <div className="min-w-0">
             <p className="text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-[#0f172a] leading-tight truncate">
-              Cập nhật dữ liệu Google Sheet
-              <span className="hidden sm:inline"> (BÁO CÁO TỔNG HỢP HT23)</span>
+              Đính kèm file dữ liệu
+              <span className="hidden sm:inline"> (Tự tính Báo cáo tổng hợp &amp; dán Google Sheet)</span>
             </p>
             <p className="hidden sm:block text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
-              Đính kèm file Excel / CSV để tự động xóa dữ liệu cũ và dán mới vào sheet tương ứng
+              File Dữ liệu tổng tự cập nhật các chỉ số báo cáo lên đám mây, đồng thời dán mới vào Google Sheet như trước
             </p>
           </div>
         </div>

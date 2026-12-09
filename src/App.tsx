@@ -9,12 +9,15 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ClipboardList,
+  Cloud,
+  CloudOff,
   Coins,
   FileDown,
   FilePlus2,
   Gift,
   Home,
   Loader2,
+  LogOut,
   Pencil,
   Plus,
   Receipt,
@@ -30,29 +33,48 @@ import type {
   OrderRecord,
 } from './types/order';
 import {
-  deleteOrderFromSheet,
-  fetchOrdersFromSheet,
+  buildNewOrderRecord,
+  fetchOrdersFromCloud,
   getTodayVN,
-  parseVNDInput,
-  saveOrderToSheet,
-  updateOrderInSheet,
+  pruneReturnedOrdersFromPreviousMonths,
+  saveOrdersToCloud,
+  sortOrdersNewestFirst,
+  subscribeOrdersFromCloud,
   upsertPreReturnedNote,
 } from './services/sheetsApi';
 import {
   applyDriveKpiCountsToReport,
+  buildFreshMonthlyReport,
   buildInitialFallbackReport,
+  computeSummaryReportFromSalesRows,
   fetchDriveKpiCounts,
-  fetchHT23ReportFromSheet,
+  fetchSummaryMonthsIndexFromCloud,
+  fetchSummaryReportMonthFromCloud,
+  formatMonthLabelVN,
+  getCurrentMonthIdVN,
+  isMonthExpiredByOffset,
+  listLocalSummaryMonths,
   loadCachedDriveKpiCounts,
-  loadCachedHT23Report,
-  saveCachedHT23Report,
+  loadCachedSummaryReportForMonth,
+  loadLatestCachedSummaryTemplate,
+  pruneExpiredCloudSummaryReports,
+  pruneExpiredLocalSummaryReports,
+  recalculateSummaryReport,
+  saveCachedSummaryReportForMonth,
+  saveSummaryReportMonthToCloud,
+  subscribeSummaryReportMonth,
   type HT23ReportData,
   type LiveKpiChecklistRow,
 } from './services/reportApi';
+import type { CellPrimitive } from './services/sheetImportApi';
 import {
   buildInitialBonusFallback,
+  computeTikTokPostCountsByStaff,
   fetchAllBonusSheets,
+  loadBonusMonthOverride,
   loadCachedBonusData,
+  resolveBonusMonthInfo,
+  saveBonusMonthOverride,
   saveCachedBonusData,
   type LiveBonusData,
 } from './services/bonusApi';
@@ -61,6 +83,7 @@ import {
   DEFAULT_SCHEDULE_YEAR,
   loadScheduleLockedForMonth,
   loadWorkScheduleStore,
+  pruneExpiredLocalWorkSchedules,
   saveScheduleLockedForMonth,
   saveWorkScheduleStore,
   type WorkScheduleStore,
@@ -73,6 +96,7 @@ import {
 } from './firebase';
 import {
   ensureScheduleMembership,
+  pruneExpiredCloudWorkSchedules,
   saveWorkScheduleToCloud,
   subscribeWorkScheduleMonth,
 } from './services/scheduleApi';
@@ -81,7 +105,11 @@ import {
   saveBirthdayCustomers,
   type BirthdayCustomer,
 } from './data/customerCareData';
-import { fetchBirthdayCustomersFromSheet } from './services/customerCareApi';
+import {
+  fetchBirthdayCustomersFromCloud,
+  saveBirthdayCustomersToCloud,
+  subscribeBirthdayCustomersFromCloud,
+} from './services/customerCareApi';
 import type { SummarySubTab } from './data/ht23ReportData';
 import type { BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
@@ -89,6 +117,7 @@ import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
 import { OrderDataImportModal } from './components/OrderDataImportModal';
 import { SummaryReportView } from './components/SummaryReportView';
+import { MultiMonthPdfExportModal } from './components/MultiMonthPdfExportModal';
 import { SheetImportBar } from './components/SheetImportBar';
 import { BonusReportView } from './components/BonusReportView';
 import { WorkScheduleView } from './components/WorkScheduleView';
@@ -122,38 +151,11 @@ import { exportCombinedReportPdf } from './services/pdfExport';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
+const CLOUD_CLEANUP_SENTINEL_PREFIX = 'ht23_cloud_cleanup_v1_';
 
 interface ToastState {
   type: 'success' | 'error';
   message: string;
-}
-
-function loadOverrides(): Record<string, OrderLocalOverride> {
-  try {
-    const raw = localStorage.getItem(LOCAL_OVERRIDES_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveOverrides(map: Record<string, OrderLocalOverride>) {
-  try {
-    localStorage.setItem(LOCAL_OVERRIDES_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage quota issues
-  }
-}
-
-function loadCachedOrders(): OrderRecord[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_ORDERS_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function saveCachedOrders(orders: OrderRecord[]) {
@@ -161,6 +163,33 @@ function saveCachedOrders(orders: OrderRecord[]) {
     localStorage.setItem(LOCAL_ORDERS_CACHE_KEY, JSON.stringify(orders));
   } catch {
     // ignore storage quota issues
+  }
+}
+
+function loadInitialOrders(): OrderRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ORDERS_CACHE_KEY);
+    const base: OrderRecord[] = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(base)) return [];
+    const rawOverrides = localStorage.getItem(LOCAL_OVERRIDES_KEY);
+    let merged = base;
+    if (rawOverrides) {
+      const overridesMap = JSON.parse(rawOverrides) as Record<string, OrderLocalOverride>;
+      merged = base
+        .filter((o) => !overridesMap[o.id]?.deleted)
+        .map((o) => (overridesMap[o.id] ? { ...o, ...overridesMap[o.id] } : o));
+    }
+    const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+      merged,
+      getCurrentMonthIdVN()
+    );
+    const sorted = sortOrdersNewestFirst(keptOrders);
+    if (removedCount > 0) {
+      saveCachedOrders(sorted);
+    }
+    return sorted;
+  } catch {
+    return [];
   }
 }
 
@@ -176,6 +205,7 @@ export default function App() {
   const [accountManagerOpen, setAccountManagerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfExportModalOpen, setPdfExportModalOpen] = useState(false);
 
   const permissions = useMemo(
     () => getPermissionsForRole(currentUser?.role || 'staff'),
@@ -211,24 +241,42 @@ export default function App() {
   const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
   const [orderImportModalOpen, setOrderImportModalOpen] = useState(false);
 
-  // Hydrate immediately from localStorage cache so the UI renders instantly without blocking on loading
-  const [rawOrders, setRawOrders] = useState<OrderRecord[]>(() => loadCachedOrders());
-  const [overrides, setOverrides] = useState<Record<string, OrderLocalOverride>>(loadOverrides);
-  const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(
-    () => loadCachedOrders().length === 0
-  );
+  // Hydrate immediately from localStorage cache; cloud Firestore syncs automatically when Google is connected
+  const [orders, setOrders] = useState<OrderRecord[]>(() => loadInitialOrders());
+  const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(false);
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const [isTrackingEditMode, setIsTrackingEditMode] = useState(false);
+  const [isSavingTracking, setIsSavingTracking] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
-  // Hydrate Summary Report immediately from localStorage cache, falling back to snapshot until live sync finishes
-  const [reportData, setReportData] = useState<HT23ReportData>(() =>
-    applyDriveKpiCountsToReport(
-      loadCachedHT23Report() || buildInitialFallbackReport(),
-      loadCachedDriveKpiCounts()
+  // Multi-month Cloud Summary Report state (automatically rolls over to current VN calendar month)
+  const [summaryMonthId, setSummaryMonthId] = useState<string>(() => getCurrentMonthIdVN());
+  const summaryMonthIdRef = useRef<string>(summaryMonthId);
+  const lastKnownCalendarMonthRef = useRef<string>(getCurrentMonthIdVN());
+  const [availableSummaryMonths, setAvailableSummaryMonths] = useState<string[]>(() =>
+    Array.from(new Set([getCurrentMonthIdVN(), ...listLocalSummaryMonths()])).sort((a, b) =>
+      b.localeCompare(a)
     )
   );
+  const [reportData, setReportData] = useState<HT23ReportData>(() => {
+    const initialMonthId = getCurrentMonthIdVN();
+    const initialOrders = loadInitialOrders();
+    const cachedForCurrent = loadCachedSummaryReportForMonth(initialMonthId);
+    let base: HT23ReportData;
+    if (cachedForCurrent) {
+      base = cachedForCurrent;
+    } else {
+      const latestTemplate = loadLatestCachedSummaryTemplate();
+      base = latestTemplate
+        ? buildFreshMonthlyReport(initialMonthId, latestTemplate, initialOrders)
+        : buildInitialFallbackReport(initialOrders);
+    }
+    const hydrated = applyDriveKpiCountsToReport(base, loadCachedDriveKpiCounts());
+    return recalculateSummaryReport(hydrated, initialOrders);
+  });
   const [isSyncingReport, setIsSyncingReport] = useState(false);
+  const [isSavingReport, setIsSavingReport] = useState(false);
   const [isSyncingDriveKpi, setIsSyncingDriveKpi] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
@@ -236,8 +284,16 @@ export default function App() {
   const [bonusData, setBonusData] = useState<LiveBonusData>(
     () => loadCachedBonusData() || buildInitialBonusFallback()
   );
+  const [bonusMonthOverride, setBonusMonthOverride] = useState<string | null>(() =>
+    loadBonusMonthOverride()
+  );
   const [isSyncingBonus, setIsSyncingBonus] = useState(false);
   const [bonusError, setBonusError] = useState<string | null>(null);
+
+  const bonusMonthInfo = useMemo(
+    () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
+    [bonusData, bonusMonthOverride]
+  );
 
   // Multi-month Work Schedule state (defaults to Dec 2026)
   const [scheduleYear, setScheduleYear] = useState<number>(DEFAULT_SCHEDULE_YEAR);
@@ -273,18 +329,59 @@ export default function App() {
     });
   }, []);
 
-  // Hydrate Birthday Customer Care immediately from localStorage cache, then live-sync 623 rows from Google Sheets
+  // Hydrate Birthday Customer Care immediately from localStorage cache; syncs with Firebase Firestore when connected
   const [birthdayCustomers, setBirthdayCustomers] = useState<BirthdayCustomer[]>(() =>
     loadBirthdayCustomers()
   );
   const [isSyncingCustomerCare, setIsSyncingCustomerCare] = useState(false);
 
-  const hasDataRef = useRef(rawOrders.length > 0);
+  const ordersRef = useRef<OrderRecord[]>(orders);
   useEffect(() => {
-    hasDataRef.current = rawOrders.length > 0;
-  }, [rawOrders.length]);
+    ordersRef.current = orders;
+  }, [orders]);
 
-  const hasReportCacheRef = useRef(loadCachedHT23Report() !== null);
+  const isTrackingEditModeRef = useRef<boolean>(isTrackingEditMode);
+  useEffect(() => {
+    isTrackingEditModeRef.current = isTrackingEditMode;
+  }, [isTrackingEditMode]);
+
+  const birthdayCustomersRef = useRef<BirthdayCustomer[]>(birthdayCustomers);
+  useEffect(() => {
+    birthdayCustomersRef.current = birthdayCustomers;
+  }, [birthdayCustomers]);
+
+  const reportDataRef = useRef<HT23ReportData>(reportData);
+  useEffect(() => {
+    reportDataRef.current = reportData;
+  }, [reportData]);
+
+  // Guards to prevent duplicate Firestore cleanup writes or snapshot feedback loops
+  const lastPrunedCloudOrdersSigRef = useRef<string>('');
+  const cloudCleanupRanKeyRef = useRef<string>('');
+
+  // Prune expired local caches (Summary Report >= 2 months old, Work Schedule >= 2 months old) on startup
+  useEffect(() => {
+    const nowMonthId = getCurrentMonthIdVN();
+    const deletedLocalSummary = pruneExpiredLocalSummaryReports(nowMonthId, 2);
+    pruneExpiredLocalWorkSchedules(nowMonthId, 2);
+    if (deletedLocalSummary.length > 0) {
+      setAvailableSummaryMonths((prev) =>
+        Array.from(
+          new Set([
+            nowMonthId,
+            ...prev.filter((m) => !isMonthExpiredByOffset(m, nowMonthId, 2)),
+          ])
+        ).sort((a, b) => b.localeCompare(a))
+      );
+    }
+  }, []);
+
+  // Always link live "Theo dõi đặt hàng" unreturned orders into Summary Report projections
+  const liveReportData = useMemo(
+    () => recalculateSummaryReport(reportData, orders),
+    [reportData, orders]
+  );
+
   const hasBonusCacheRef = useRef(loadCachedBonusData() !== null);
 
   // Modals
@@ -305,30 +402,137 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const loadOrders = useCallback(async (options?: { background?: boolean }) => {
-    const isBackground = options?.background ?? hasDataRef.current;
-
-    if (!isBackground && !hasDataRef.current) {
-      setIsLoadingOrders(true);
-    }
-    setIsSyncingOrders(true);
-    setOrdersError(null);
-
-    try {
-      const { orders } = await fetchOrdersFromSheet();
-      setRawOrders(orders);
-      saveCachedOrders(orders);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể kết nối Google Sheets.';
-      if (!hasDataRef.current || !isBackground) {
-        setOrdersError(msg);
+  const handleChangeBonusMonthOverride = useCallback(
+    (nextMonthId: string | null) => {
+      setBonusMonthOverride(nextMonthId);
+      saveBonusMonthOverride(nextMonthId);
+      if (nextMonthId) {
+        showToast(
+          'success',
+          `Đã đặt kỳ Báo cáo thưởng sang ${formatMonthLabelVN(nextMonthId)}.`
+        );
+      } else {
+        showToast(
+          'success',
+          'Đã bật lại chế độ tự nhận diện kỳ Báo cáo thưởng từ ngày hoá đơn.'
+        );
       }
-    } finally {
-      setIsLoadingOrders(false);
-      setIsSyncingOrders(false);
+    },
+    [showToast]
+  );
+
+  // Archive live TikTok post counts into the matching month's Summary Report so history is preserved across month changes
+  useEffect(() => {
+    if (!bonusData || bonusData.kpiRows.length === 0) return;
+    const targetMonth = bonusMonthInfo.monthId;
+    const isViewingTargetMonth = summaryMonthIdRef.current === targetMonth;
+    const baseReport = isViewingTargetMonth
+      ? reportDataRef.current
+      : loadCachedSummaryReportForMonth(targetMonth);
+    if (
+      !baseReport ||
+      !Array.isArray(baseReport.kpiChecklist) ||
+      baseReport.kpiChecklist.length === 0
+    ) {
+      return;
     }
-  }, []);
+
+    const liveCounts = computeTikTokPostCountsByStaff(bonusData, baseReport.kpiShortNames);
+    let changed = false;
+    const nextChecklist = baseReport.kpiChecklist.map((row) => {
+      if (!/bài\s*đăng\s*tiktok|video\s*tiktok/i.test(row.title)) return row;
+      const sameLen = row.counts.length === liveCounts.length;
+      const sameVals = sameLen && row.counts.every((v, idx) => v === liveCounts[idx]);
+      if (sameVals) return row;
+      changed = true;
+      return {
+        ...row,
+        counts: liveCounts,
+        total: liveCounts.reduce((s, n) => s + n, 0),
+      };
+    });
+
+    if (!changed) return;
+    const updatedReport: HT23ReportData = {
+      ...baseReport,
+      kpiChecklist: nextChecklist,
+    };
+    saveCachedSummaryReportForMonth(targetMonth, updatedReport);
+    if (isViewingTargetMonth) {
+      setReportData(updatedReport);
+    }
+  }, [bonusData, bonusMonthInfo.monthId]);
+
+  const loadOrders = useCallback(
+    async (options?: { notifyIfOffline?: boolean }) => {
+      if (!firebaseUser) {
+        if (options?.notifyIfOffline) {
+          showToast(
+            'success',
+            'Đơn đặt hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+          );
+        }
+        return;
+      }
+
+      setIsSyncingOrders(true);
+      setOrdersError(null);
+      try {
+        await ensureScheduleMembership(firebaseUser, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        const cloudOrders = await fetchOrdersFromCloud();
+        if (cloudOrders !== null) {
+          const nowMonthId = getCurrentMonthIdVN();
+          const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+            cloudOrders,
+            nowMonthId
+          );
+          const sortedKept = sortOrdersNewestFirst(keptOrders);
+          setOrders(sortedKept);
+          saveCachedOrders(sortedKept);
+          if (removedCount > 0) {
+            const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
+            if (lastPrunedCloudOrdersSigRef.current !== sig) {
+              lastPrunedCloudOrdersSigRef.current = sig;
+              void saveOrdersToCloud(sortedKept, {
+                code: currentUser?.code,
+                name: currentUser?.name,
+              });
+            }
+          }
+          if (options?.notifyIfOffline) {
+            showToast(
+              'success',
+              removedCount > 0
+                ? `Đã đồng bộ đơn đặt hàng & tự động dọn ${removedCount} đơn đã trả của tháng trước.`
+                : 'Đã đồng bộ dữ liệu đặt hàng mới nhất từ đám mây.'
+            );
+          }
+        } else if (ordersRef.current.length > 0) {
+          const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
+            ordersRef.current,
+            getCurrentMonthIdVN()
+          );
+          await saveOrdersToCloud(keptOrders, {
+            code: currentUser?.code,
+            name: currentUser?.name,
+          });
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể đồng bộ đơn đặt hàng từ đám mây.';
+        setOrdersError(msg);
+      } finally {
+        setIsLoadingOrders(false);
+        setIsSyncingOrders(false);
+      }
+    },
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+  );
 
   const syncDriveKpiCounts = useCallback(
     async (
@@ -342,9 +546,10 @@ export default function App() {
           forceRefresh: options?.forceRefresh,
         });
         if (outcome.counts) {
+          const activeMonth = summaryMonthIdRef.current;
           setReportData((prev) => {
             const enriched = applyDriveKpiCountsToReport(prev, outcome.counts!);
-            saveCachedHT23Report(enriched);
+            saveCachedSummaryReportForMonth(activeMonth, enriched);
             return enriched;
           });
           if (options?.notify) {
@@ -364,37 +569,285 @@ export default function App() {
     [showToast]
   );
 
-  const loadSummaryReport = useCallback(async (options?: { background?: boolean }) => {
-    const isBackground = options?.background ?? true;
-    setIsSyncingReport(true);
+  const loadSummaryReport = useCallback(
+    async (options?: { background?: boolean }) => {
+      const isBackground = options?.background ?? true;
+      const targetMonthId = summaryMonthIdRef.current;
+
+      if (!firebaseUser) {
+        if (!isBackground) {
+          showToast(
+            'success',
+            'Báo cáo tổng hợp đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+          );
+        }
+        return;
+      }
+
+      setIsSyncingReport(true);
+      setReportError(null);
+
+      try {
+        await ensureScheduleMembership(firebaseUser, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        const [cloudMonths, cloudReport] = await Promise.all([
+          fetchSummaryMonthsIndexFromCloud(),
+          fetchSummaryReportMonthFromCloud(targetMonthId),
+        ]);
+
+        if (cloudMonths && cloudMonths.length > 0) {
+          setAvailableSummaryMonths((prev) =>
+            Array.from(
+              new Set([getCurrentMonthIdVN(), targetMonthId, ...prev, ...cloudMonths, ...listLocalSummaryMonths()])
+            ).sort((a, b) => b.localeCompare(a))
+          );
+        }
+
+        if (cloudReport && summaryMonthIdRef.current === targetMonthId) {
+          const hydrated =
+            targetMonthId === getCurrentMonthIdVN()
+              ? applyDriveKpiCountsToReport(cloudReport, loadCachedDriveKpiCounts())
+              : cloudReport;
+          setReportData(hydrated);
+          saveCachedSummaryReportForMonth(targetMonthId, hydrated);
+
+          if (targetMonthId === getCurrentMonthIdVN()) {
+            void syncDriveKpiCounts(hydrated.kpiChecklist, {
+              forceRefresh: !isBackground,
+            });
+          }
+          if (!isBackground) {
+            showToast(
+              'success',
+              `Đã đồng bộ Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} từ đám mây.`
+            );
+          }
+        } else if (summaryMonthIdRef.current === targetMonthId) {
+          const currentLocal = reportDataRef.current;
+          if (currentLocal && currentLocal.monthId === targetMonthId) {
+            await saveSummaryReportMonthToCloud(targetMonthId, currentLocal, {
+              code: currentUser?.code,
+              name: currentUser?.name,
+            });
+          }
+          if (!isBackground) {
+            showToast(
+              'success',
+              `Đã sao lưu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} lên đám mây.`
+            );
+          }
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể đồng bộ Báo cáo tổng hợp từ đám mây.';
+        if (!isBackground) {
+          setReportError(msg);
+        }
+      } finally {
+        setIsSyncingReport(false);
+      }
+    },
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast, syncDriveKpiCounts]
+  );
+
+  const handleChangeSummaryMonth = useCallback((nextMonthId: string) => {
+    if (!nextMonthId || nextMonthId === summaryMonthIdRef.current) return;
+    summaryMonthIdRef.current = nextMonthId;
+    setSummaryMonthId(nextMonthId);
     setReportError(null);
 
-    try {
-      const rawReport = await fetchHT23ReportFromSheet();
-      const hydratedReport = applyDriveKpiCountsToReport(
-        rawReport,
-        loadCachedDriveKpiCounts()
-      );
-      setReportData(hydratedReport);
-      saveCachedHT23Report(hydratedReport);
-      hasReportCacheRef.current = true;
+    const cached = loadCachedSummaryReportForMonth(nextMonthId);
+    const nextReport = cached
+      ? cached
+      : buildFreshMonthlyReport(
+          nextMonthId,
+          loadLatestCachedSummaryTemplate() || reportDataRef.current,
+          ordersRef.current
+        );
+    const hydrated =
+      nextMonthId === getCurrentMonthIdVN()
+        ? applyDriveKpiCountsToReport(nextReport, loadCachedDriveKpiCounts())
+        : nextReport;
+    setReportData(hydrated);
+    setAvailableSummaryMonths((prev) =>
+      Array.from(new Set([getCurrentMonthIdVN(), nextMonthId, ...prev])).sort((a, b) =>
+        b.localeCompare(a)
+      )
+    );
+  }, []);
 
-      // Refresh live Google Drive image/subfolder counts without blocking initial render
-      void syncDriveKpiCounts(rawReport.kpiChecklist, {
-        forceRefresh: !isBackground,
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Không thể đồng bộ Báo cáo tổng hợp từ Google Sheets.';
-      if (!isBackground || !hasReportCacheRef.current) {
-        setReportError(msg);
+  const handleSaveSummaryReport = useCallback(
+    async (updatedReport: HT23ReportData, successMessage: string) => {
+      const targetMonthId = updatedReport.monthId || summaryMonthIdRef.current;
+      const recalculated = recalculateSummaryReport(updatedReport, ordersRef.current);
+      setReportData(recalculated);
+      saveCachedSummaryReportForMonth(targetMonthId, recalculated);
+      setAvailableSummaryMonths((prev) =>
+        Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
+          b.localeCompare(a)
+        )
+      );
+
+      if (!firebaseUser) {
+        showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
+        return;
       }
-    } finally {
-      setIsSyncingReport(false);
-    }
-  }, [syncDriveKpiCounts]);
+
+      setIsSavingReport(true);
+      const res = await saveSummaryReportMonthToCloud(targetMonthId, recalculated, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+      setIsSavingReport(false);
+
+      if (res.synced) {
+        showToast('success', `${successMessage} (Đã đồng bộ đám mây)`);
+      } else if (res.reason === 'permission-denied') {
+        showToast(
+          'error',
+          res.errorMessage || 'Tài khoản Google chưa có quyền lưu Báo cáo tổng hợp lên đám mây.'
+        );
+      } else {
+        showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
+      }
+    },
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+  );
+
+  const handleParsedTotalData = useCallback(
+    async (rows: CellPrimitive[][], fileName: string): Promise<string> => {
+      const initialResult = computeSummaryReportFromSalesRows(
+        rows,
+        reportDataRef.current,
+        ordersRef.current,
+        summaryMonthIdRef.current
+      );
+      const targetMonthId = initialResult.detectedMonthId;
+
+      // If the uploaded file belongs to another month that already has saved targets/KPI, preserve that month's config
+      let finalResult = initialResult;
+      if (targetMonthId !== summaryMonthIdRef.current) {
+        const cachedTargetMonth = loadCachedSummaryReportForMonth(targetMonthId);
+        if (cachedTargetMonth) {
+          finalResult = computeSummaryReportFromSalesRows(
+            rows,
+            cachedTargetMonth,
+            ordersRef.current,
+            targetMonthId
+          );
+        }
+      }
+
+      const finalReport =
+        targetMonthId === getCurrentMonthIdVN()
+          ? applyDriveKpiCountsToReport(finalResult.report, loadCachedDriveKpiCounts())
+          : finalResult.report;
+
+      summaryMonthIdRef.current = targetMonthId;
+      setSummaryMonthId(targetMonthId);
+      setReportData(finalReport);
+      saveCachedSummaryReportForMonth(targetMonthId, finalReport);
+      setAvailableSummaryMonths((prev) =>
+        Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
+          b.localeCompare(a)
+        )
+      );
+
+      if (firebaseUser) {
+        await saveSummaryReportMonthToCloud(targetMonthId, finalReport, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+      }
+
+      return `Đã tự tính Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} từ "${fileName}" (${finalResult.matchedRows} dòng, ${finalResult.billCount} bill).`;
+    },
+    [firebaseUser, currentUser?.code, currentUser?.name]
+  );
+
+  const handleExportPdfForMonth = useCallback(
+    async (targetMonthId: string) => {
+      if (!permissions.canExportSummaryPdf || isExportingPdf) return;
+      setIsExportingPdf(true);
+      try {
+        let targetReport: HT23ReportData | null = null;
+        if (targetMonthId === summaryMonthIdRef.current) {
+          targetReport = reportDataRef.current;
+        } else {
+          if (firebaseUser) {
+            try {
+              targetReport = await fetchSummaryReportMonthFromCloud(targetMonthId);
+            } catch {
+              // Fall back to local cache
+            }
+          }
+          if (!targetReport) {
+            targetReport = loadCachedSummaryReportForMonth(targetMonthId);
+          }
+          if (!targetReport) {
+            targetReport = buildFreshMonthlyReport(
+              targetMonthId,
+              loadLatestCachedSummaryTemplate() || reportDataRef.current,
+              ordersRef.current
+            );
+          }
+        }
+
+        const recalculatedTarget = recalculateSummaryReport(
+          targetReport,
+          ordersRef.current
+        );
+
+        let latestBonus = bonusData;
+        if (!latestBonus.lastSyncedAt) {
+          try {
+            const freshBonus = await fetchAllBonusSheets();
+            latestBonus = freshBonus;
+            setBonusData(freshBonus);
+            saveCachedBonusData(freshBonus);
+            hasBonusCacheRef.current = true;
+          } catch {
+            // Fall back cleanly to currently loaded bonus data if offline
+          }
+        }
+
+        await exportCombinedReportPdf({
+          reportData: recalculatedTarget,
+          bonusData: latestBonus,
+          orders: ordersRef.current,
+          exportedBy: currentUser?.name,
+          monthId: targetMonthId,
+          bonusMonthOverride,
+        });
+        setPdfExportModalOpen(false);
+        showToast(
+          'success',
+          `Đã xuất file PDF Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} & Báo cáo thưởng thành công.`
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể xuất file PDF. Vui lòng thử lại.';
+        showToast('error', msg);
+      } finally {
+        setIsExportingPdf(false);
+      }
+    },
+    [
+      permissions.canExportSummaryPdf,
+      isExportingPdf,
+      firebaseUser,
+      bonusData,
+      bonusMonthOverride,
+      currentUser?.name,
+      showToast,
+    ]
+  );
 
   const loadBonusData = useCallback(async (options?: { background?: boolean }) => {
     const isBackground = options?.background ?? true;
@@ -488,6 +941,326 @@ export default function App() {
     };
   }, [firebaseUser, scheduleYear, scheduleMonth, currentUser?.code, currentUser?.name]);
 
+  // Subscribe to real-time Firestore updates for Orders & Customer Care when Google cloud sync is connected
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let cancelled = false;
+    let unsubOrders: (() => void) | null = null;
+    let unsubCustomers: (() => void) | null = null;
+    let seededOrders = false;
+    let seededCustomers = false;
+
+    const startCloudSync = async () => {
+      try {
+        await ensureScheduleMembership(firebaseUser, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        if (cancelled) return;
+
+        unsubOrders = subscribeOrdersFromCloud((cloudOrders) => {
+          if (cancelled) return;
+          const nowMonthId = getCurrentMonthIdVN();
+          if (cloudOrders !== null) {
+            const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+              cloudOrders,
+              nowMonthId
+            );
+            const sortedKept = sortOrdersNewestFirst(keptOrders);
+            if (!isTrackingEditModeRef.current) {
+              setOrders(sortedKept);
+              saveCachedOrders(sortedKept);
+            }
+            if (removedCount > 0) {
+              const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
+              if (lastPrunedCloudOrdersSigRef.current !== sig) {
+                lastPrunedCloudOrdersSigRef.current = sig;
+                void saveOrdersToCloud(sortedKept, {
+                  code: currentUser?.code,
+                  name: currentUser?.name,
+                });
+              }
+            }
+          } else if (!seededOrders && ordersRef.current.length > 0) {
+            seededOrders = true;
+            const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
+              ordersRef.current,
+              nowMonthId
+            );
+            void saveOrdersToCloud(keptOrders, {
+              code: currentUser?.code,
+              name: currentUser?.name,
+            });
+          }
+        });
+
+        unsubCustomers = subscribeBirthdayCustomersFromCloud((cloudCustomers) => {
+          if (cancelled) return;
+          if (cloudCustomers !== null) {
+            setBirthdayCustomers(cloudCustomers);
+            saveBirthdayCustomers(cloudCustomers);
+          } else if (!seededCustomers && birthdayCustomersRef.current.length > 0) {
+            seededCustomers = true;
+            void saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
+              code: currentUser?.code,
+              name: currentUser?.name,
+            });
+          }
+        });
+      } catch {
+        // Keep local cache safely if offline or temporarily unreachable
+      }
+    };
+
+    void startCloudSync();
+    return () => {
+      cancelled = true;
+      unsubOrders?.();
+      unsubCustomers?.();
+    };
+  }, [firebaseUser, currentUser?.code, currentUser?.name]);
+
+  // Subscribe to real-time Firestore updates for active Summary Report month when Google cloud sync is connected
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    let seededReport = false;
+    const targetMonthId = summaryMonthId;
+
+    const startSummarySync = async () => {
+      try {
+        await ensureScheduleMembership(firebaseUser, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        if (cancelled) return;
+
+        unsubscribe = subscribeSummaryReportMonth(
+          targetMonthId,
+          (cloudReport) => {
+            if (cancelled || summaryMonthIdRef.current !== targetMonthId) return;
+            if (cloudReport) {
+              const hydrated =
+                targetMonthId === getCurrentMonthIdVN()
+                  ? applyDriveKpiCountsToReport(cloudReport, loadCachedDriveKpiCounts())
+                  : cloudReport;
+              setReportData(hydrated);
+              saveCachedSummaryReportForMonth(targetMonthId, hydrated);
+              setAvailableSummaryMonths((prev) =>
+                Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
+                  b.localeCompare(a)
+                )
+              );
+            } else if (
+              !seededReport &&
+              reportDataRef.current &&
+              reportDataRef.current.monthId === targetMonthId
+            ) {
+              seededReport = true;
+              void saveSummaryReportMonthToCloud(targetMonthId, reportDataRef.current, {
+                code: currentUser?.code,
+                name: currentUser?.name,
+              });
+            }
+          },
+          (cloudMonths) => {
+            if (cancelled) return;
+            setAvailableSummaryMonths((prev) =>
+              Array.from(
+                new Set([
+                  getCurrentMonthIdVN(),
+                  summaryMonthIdRef.current,
+                  ...prev,
+                  ...cloudMonths,
+                  ...listLocalSummaryMonths(),
+                ])
+              ).sort((a, b) => b.localeCompare(a))
+            );
+          }
+        );
+      } catch {
+        // Keep local cache safely if offline or temporarily unreachable
+      }
+    };
+
+    void startSummarySync();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [firebaseUser, summaryMonthId, currentUser?.code, currentUser?.name]);
+
+  // Guarded automatic cloud retention cleanup (runs at most once per month per signed-in Google user & on month rollover):
+  // 1) Delete Summary Reports >= 2 months older than current month
+  // 2) Delete Work Schedules >= 2 months older than current month
+  // 3) Delete returned orders (traHang === true) created in previous months
+  const runMonthlyCloudCleanup = useCallback(
+    async (targetMonthId: string, options?: { force?: boolean }) => {
+      if (!firebaseUser) return;
+      const runKey = `${firebaseUser.uid}:${targetMonthId}`;
+      const sentinelStorageKey = `${CLOUD_CLEANUP_SENTINEL_PREFIX}${firebaseUser.uid}`;
+
+      if (!options?.force) {
+        if (cloudCleanupRanKeyRef.current === runKey) return;
+        try {
+          if (localStorage.getItem(sentinelStorageKey) === targetMonthId) {
+            cloudCleanupRanKeyRef.current = runKey;
+            return;
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      cloudCleanupRanKeyRef.current = runKey;
+
+      const actor = { code: currentUser?.code, name: currentUser?.name };
+
+      const [summaryRes, scheduleRes] = await Promise.all([
+        pruneExpiredCloudSummaryReports(targetMonthId, actor, 2),
+        pruneExpiredCloudWorkSchedules(targetMonthId, 2),
+      ]);
+
+      setAvailableSummaryMonths((prev) =>
+        Array.from(
+          new Set([
+            targetMonthId,
+            ...summaryRes.remainingMonths,
+            ...prev.filter((m) => !isMonthExpiredByOffset(m, targetMonthId, 2)),
+          ])
+        ).sort((a, b) => b.localeCompare(a))
+      );
+
+      if (isMonthExpiredByOffset(summaryMonthIdRef.current, targetMonthId, 2)) {
+        summaryMonthIdRef.current = targetMonthId;
+        setSummaryMonthId(targetMonthId);
+        const currentCached = loadCachedSummaryReportForMonth(targetMonthId);
+        if (currentCached) {
+          setReportData(currentCached);
+        }
+      }
+
+      let removedReturnedOrders = 0;
+      if (!isTrackingEditModeRef.current && ordersRef.current.length > 0) {
+        const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+          ordersRef.current,
+          targetMonthId
+        );
+        if (removedCount > 0) {
+          const sortedKept = sortOrdersNewestFirst(keptOrders);
+          const sig = `${targetMonthId}:${ordersRef.current.length}:${removedCount}`;
+          setOrders(sortedKept);
+          saveCachedOrders(sortedKept);
+          if (lastPrunedCloudOrdersSigRef.current !== sig) {
+            lastPrunedCloudOrdersSigRef.current = sig;
+            const saveRes = await saveOrdersToCloud(sortedKept, actor);
+            if (saveRes.synced) {
+              removedReturnedOrders = removedCount;
+            }
+          }
+        }
+      }
+
+      try {
+        localStorage.setItem(sentinelStorageKey, targetMonthId);
+      } catch {
+        // ignore storage errors
+      }
+
+      const summaryParts: string[] = [];
+      if (summaryRes.deletedCloudMonths.length > 0) {
+        summaryParts.push(`${summaryRes.deletedCloudMonths.length} tháng báo cáo tổng hợp cũ`);
+      }
+      if (scheduleRes.deletedCloudMonths.length > 0) {
+        summaryParts.push(`${scheduleRes.deletedCloudMonths.length} tháng lịch làm việc cũ`);
+      }
+      if (removedReturnedOrders > 0) {
+        summaryParts.push(`${removedReturnedOrders} đơn đã trả tháng trước`);
+      }
+      if (summaryParts.length > 0) {
+        showToast('success', `Đã tự động dọn dữ liệu đám mây: ${summaryParts.join(', ')}.`);
+      }
+    },
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+  );
+
+  // Trigger guarded monthly cloud cleanup when Google cloud sync connects
+  useEffect(() => {
+    if (!firebaseUser) return;
+    void runMonthlyCloudCleanup(getCurrentMonthIdVN());
+  }, [firebaseUser, runMonthlyCloudCleanup]);
+
+  // Automatic Month Rollover: switches Summary Report to the new month & triggers retention cleanup
+  useEffect(() => {
+    const checkMonthRollover = () => {
+      const nowMonthId = getCurrentMonthIdVN();
+      if (nowMonthId === lastKnownCalendarMonthRef.current) return;
+      lastKnownCalendarMonthRef.current = nowMonthId;
+
+      // Immediately prune expired local data (Summary >= 2 months, Schedule >= 2 months, returned orders < nowMonthId)
+      pruneExpiredLocalSummaryReports(nowMonthId, 2);
+      pruneExpiredLocalWorkSchedules(nowMonthId, 2);
+      let nextOrders = ordersRef.current;
+      if (!isTrackingEditModeRef.current && nextOrders.length > 0) {
+        const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+          nextOrders,
+          nowMonthId
+        );
+        if (removedCount > 0) {
+          nextOrders = sortOrdersNewestFirst(keptOrders);
+          setOrders(nextOrders);
+          saveCachedOrders(nextOrders);
+        }
+      }
+
+      summaryMonthIdRef.current = nowMonthId;
+      setSummaryMonthId(nowMonthId);
+
+      const existing = loadCachedSummaryReportForMonth(nowMonthId);
+      const nextReport = existing
+        ? existing
+        : buildFreshMonthlyReport(
+            nowMonthId,
+            reportDataRef.current,
+            nextOrders
+          );
+      setReportData(nextReport);
+      saveCachedSummaryReportForMonth(nowMonthId, nextReport);
+      setAvailableSummaryMonths((prev) =>
+        Array.from(
+          new Set([
+            nowMonthId,
+            ...prev.filter((m) => !isMonthExpiredByOffset(m, nowMonthId, 2)),
+          ])
+        ).sort((a, b) => b.localeCompare(a))
+      );
+
+      if (firebaseUser) {
+        void saveSummaryReportMonthToCloud(nowMonthId, nextReport, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        void runMonthlyCloudCleanup(nowMonthId, { force: true });
+      }
+      showToast(
+        'success',
+        `Đã tự động chuyển sang Báo cáo tổng hợp ${formatMonthLabelVN(nowMonthId)}.`
+      );
+    };
+
+    checkMonthRollover();
+    const intervalId = window.setInterval(checkMonthRollover, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkMonthRollover();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [firebaseUser, currentUser?.code, currentUser?.name, showToast, runMonthlyCloudCleanup]);
+
   const handleConnectScheduleCloud = useCallback(async () => {
     if (isCloudAuthBusy) return;
     setIsCloudAuthBusy(true);
@@ -499,7 +1272,7 @@ export default function App() {
       });
       showToast(
         'success',
-        `Đã kết nối đồng bộ đám mây (${user.email || 'Google'}) cho Lịch phân ca.`
+        `Đã kết nối đồng bộ đám mây (${user.email || 'Google'}) cho Báo cáo tổng hợp, Lịch phân ca, Đặt hàng & CSKH.`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -521,7 +1294,7 @@ export default function App() {
       await signOutGoogleForSchedule();
       showToast(
         'success',
-        'Đã ngắt kết nối tài khoản Google. Lịch phân ca vẫn được lưu trên thiết bị.'
+        'Đã ngắt kết nối tài khoản Google. Dữ liệu vẫn được lưu an toàn trên thiết bị.'
       );
     } catch {
       showToast('error', 'Không thể đăng xuất tài khoản Google lúc này.');
@@ -641,63 +1414,106 @@ export default function App() {
     []
   );
 
-  const handleUpdateBirthdayCustomers = useCallback(
-    (updater: (prev: BirthdayCustomer[]) => BirthdayCustomer[]) => {
-      setBirthdayCustomers((prev) => {
-        const next = updater(prev);
-        saveBirthdayCustomers(next);
-        return next;
+  const handleCommitBirthdayCustomers = useCallback(
+    async (nextCustomers: BirthdayCustomer[], successMessage?: string): Promise<boolean> => {
+      setBirthdayCustomers(nextCustomers);
+      saveBirthdayCustomers(nextCustomers);
+
+      if (!firebaseUser) {
+        if (successMessage) {
+          showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
+        }
+        return true;
+      }
+
+      setIsSyncingCustomerCare(true);
+      const res = await saveBirthdayCustomersToCloud(nextCustomers, {
+        code: currentUser?.code,
+        name: currentUser?.name,
       });
+      setIsSyncingCustomerCare(false);
+
+      if (res.synced) {
+        if (successMessage) {
+          showToast('success', `${successMessage} (Đã đồng bộ đám mây)`);
+        }
+        return true;
+      }
+
+      if (res.reason === 'permission-denied') {
+        showToast(
+          'error',
+          res.errorMessage || 'Tài khoản Google chưa có quyền đồng bộ đám mây.'
+        );
+        return false;
+      }
+
+      if (successMessage) {
+        showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
+      }
+      return true;
     },
-    []
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
   const loadCustomerCareData = useCallback(
     async (options?: { notifyOnError?: boolean }) => {
+      if (!firebaseUser) {
+        if (options?.notifyOnError) {
+          showToast(
+            'success',
+            'Danh sách khách hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
+          );
+        }
+        return;
+      }
+
       setIsSyncingCustomerCare(true);
       try {
-        const fresh = await fetchBirthdayCustomersFromSheet();
-        if (fresh.length > 0) {
+        await ensureScheduleMembership(firebaseUser, {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        });
+        const fresh = await fetchBirthdayCustomersFromCloud();
+        if (fresh !== null) {
           setBirthdayCustomers(fresh);
           saveBirthdayCustomers(fresh);
+          if (options?.notifyOnError) {
+            showToast('success', 'Đã đồng bộ danh sách khách hàng mới nhất từ đám mây.');
+          }
+        } else if (birthdayCustomersRef.current.length > 0) {
+          await saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
+            code: currentUser?.code,
+            name: currentUser?.name,
+          });
+          if (options?.notifyOnError) {
+            showToast('success', 'Đã sao lưu danh sách khách hàng lên đám mây.');
+          }
         }
       } catch (err) {
         if (options?.notifyOnError) {
           const msg =
             err instanceof Error
               ? err.message
-              : 'Không thể đồng bộ danh sách Chăm sóc khách hàng từ Google Sheets.';
+              : 'Không thể đồng bộ danh sách Chăm sóc khách hàng từ đám mây.';
           showToast('error', msg);
         }
       } finally {
         setIsSyncingCustomerCare(false);
       }
     },
-    [showToast]
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
   );
 
-  // Silently sync latest Orders, Summary Report, Bonus Report & Customer Care on app open
+  // Silently sync Bonus Report & Drive KPI counts on app open (Summary Report, Orders & CSKH sync via Firebase)
   useEffect(() => {
-    loadOrders({ background: hasDataRef.current });
-    loadSummaryReport({ background: true });
     loadBonusData({ background: true });
-    loadCustomerCareData();
-  }, [
-    loadOrders,
-    loadSummaryReport,
-    loadBonusData,
-    loadCustomerCareData,
-  ]);
-
-  // Merge Google Sheets rows with any local status toggles / edits / deletions
-  const orders = useMemo(() => {
-    return rawOrders
-      .filter((o) => !overrides[o.id]?.deleted)
-      .map((o) => {
-        const patch = overrides[o.id];
-        return patch ? { ...o, ...patch } : o;
+    if (summaryMonthIdRef.current === getCurrentMonthIdVN()) {
+      void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+        forceRefresh: false,
       });
-  }, [rawOrders, overrides]);
+    }
+  }, [loadBonusData, syncDriveKpiCounts]);
 
   const staffList = useMemo(() => {
     const set = new Set<string>();
@@ -712,77 +1528,74 @@ export default function App() {
     [orders]
   );
 
-  const applyOverride = useCallback(
-    (orderId: string, patch: Partial<OrderLocalOverride>) => {
-      setOverrides((prev) => {
-        const next = {
-          ...prev,
-          [orderId]: {
-            ...(prev[orderId] || {}),
-            ...patch,
-          },
-        };
-        saveOverrides(next);
-        return next;
-      });
-    },
-    []
-  );
+  const persistOrders = useCallback(
+    async (
+      nextOrders: OrderRecord[],
+      options?: { syncCloud?: boolean; successMessage?: string }
+    ): Promise<boolean> => {
+      const sorted = sortOrdersNewestFirst(nextOrders);
+      setOrders(sorted);
+      saveCachedOrders(sorted);
 
-  const clearOverride = useCallback((orderId: string) => {
-    setOverrides((prev) => {
-      if (!(orderId in prev)) return prev;
-      const next = { ...prev };
-      delete next[orderId];
-      saveOverrides(next);
-      return next;
-    });
-  }, []);
+      if (options?.syncCloud === false) {
+        if (options?.successMessage) {
+          showToast('success', options.successMessage);
+        }
+        return true;
+      }
+
+      if (!firebaseUser) {
+        if (options?.successMessage) {
+          showToast('success', `${options.successMessage} (Đã lưu trên thiết bị)`);
+        }
+        return true;
+      }
+
+      setIsSyncingOrders(true);
+      const res = await saveOrdersToCloud(sorted, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+      setIsSyncingOrders(false);
+
+      if (res.synced) {
+        if (options?.successMessage) {
+          showToast('success', `${options.successMessage} (Đã đồng bộ đám mây)`);
+        }
+        return true;
+      }
+
+      if (res.reason === 'permission-denied') {
+        showToast(
+          'error',
+          res.errorMessage || 'Tài khoản Google chưa có quyền đồng bộ đám mây.'
+        );
+        return false;
+      }
+
+      if (options?.successMessage) {
+        showToast('success', `${options.successMessage} (Đã lưu trên thiết bị)`);
+      }
+      return true;
+    },
+    [firebaseUser, currentUser?.code, currentUser?.name, showToast]
+  );
 
   const handleSaveOrder = async (values: OrderFormValues): Promise<boolean> => {
     setIsSavingOrder(true);
     try {
-      const nextStt = orders.reduce((max, o) => (o.stt > max ? o.stt : max), 0) + 1;
-      await saveOrderToSheet(values, nextStt);
-
-      const nextRowNumber =
-        rawOrders.reduce((max, o) => (o.rowNumber > max ? o.rowNumber : max), 2) + 1;
-      const optimisticOrder: OrderRecord = {
-        id: `row-${nextRowNumber}-${Date.now()}`,
-        rowNumber: nextRowNumber,
-        stt: nextStt,
-        ngayLap: values.ngayLap || getTodayVN(),
-        nhanVien: values.nhanVien.trim(),
-        khachHang: values.khachHang.trim(),
-        maDon: values.maDon.trim(),
-        loaiDon: values.loaiDon || 'Đặt mới',
-        maHang: values.maHang.trim(),
-        soLuong: Number(values.soLuong) || 0,
-        tongTien: parseVNDInput(values.tongTien),
-        ngayHen: values.ngayHen || '',
-        daCoHang: false,
-        ngayNhanHang: '',
-        traHang: false,
-        ngayTra: '',
-        ghiChu: values.ghiChu.trim(),
-      };
-
-      setRawOrders((prev) => {
-        const next = [optimisticOrder, ...prev];
-        saveCachedOrders(next);
-        return next;
+      const newOrder = buildNewOrderRecord(values, ordersRef.current);
+      const nextOrders = [newOrder, ...ordersRef.current];
+      await persistOrders(nextOrders, {
+        syncCloud: true,
+        successMessage: `Đã lưu đơn ${values.maDon.trim() || values.khachHang.trim()}.`,
       });
-      showToast(
-        'success',
-        `Đã lưu đơn ${values.maDon.trim() || values.khachHang.trim()} vào Google Sheets.`
-      );
-      void loadOrders({ background: true });
       return true;
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Không thể lưu đơn hàng lên Google Sheets. Vui lòng thử lại.';
+          : 'Không thể lưu đơn hàng. Vui lòng thử lại.';
       showToast('error', msg);
       return false;
     } finally {
@@ -790,59 +1603,103 @@ export default function App() {
     }
   };
 
-  const syncOrderUpdate = async (
+  const handleCommitImportedOrders = async (
+    nextOrders: OrderRecord[],
+    summary: { insertedCount: number; updatedCount: number }
+  ): Promise<void> => {
+    const parts: string[] = [];
+    if (summary.insertedCount > 0) {
+      parts.push(`đã thêm mới ${summary.insertedCount} đơn`);
+    }
+    if (summary.updatedCount > 0) {
+      parts.push(`đã cập nhật ${summary.updatedCount} đơn`);
+    }
+    const baseMsg = parts.join(' & ') || 'Đã nhập dữ liệu đơn hàng thành công';
+    const message = baseMsg.charAt(0).toUpperCase() + baseMsg.slice(1) + '.';
+    await persistOrders(nextOrders, { syncCloud: true, successMessage: message });
+  };
+
+  const handleStartEditTracking = () => {
+    setIsTrackingEditMode(true);
+  };
+
+  const handleSaveTracking = async () => {
+    if (!isTrackingEditMode || isSavingTracking) return;
+    setIsSavingTracking(true);
+    try {
+      saveCachedOrders(ordersRef.current);
+      if (!firebaseUser) {
+        setIsTrackingEditMode(false);
+        showToast(
+          'success',
+          'Đã lưu thay đổi theo dõi đặt hàng trên thiết bị và khóa chỉnh sửa.'
+        );
+        return;
+      }
+
+      const res = await saveOrdersToCloud(ordersRef.current, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+
+      if (res.synced) {
+        setIsTrackingEditMode(false);
+        showToast(
+          'success',
+          'Đã lưu thay đổi theo dõi đặt hàng lên đám mây và khóa chỉnh sửa.'
+        );
+      } else if (res.reason === 'permission-denied') {
+        showToast(
+          'error',
+          res.errorMessage || 'Tài khoản Google này chưa có quyền lưu lên đám mây.'
+        );
+      } else {
+        setIsTrackingEditMode(false);
+        showToast(
+          'success',
+          'Đã lưu thay đổi theo dõi đặt hàng trên thiết bị và khóa chỉnh sửa.'
+        );
+      }
+    } finally {
+      setIsSavingTracking(false);
+    }
+  };
+
+  const applyOrderChange = (
     originalOrder: OrderRecord,
     patch: Partial<OrderRecord>,
     successMsg: string
   ) => {
     const updatedOrder: OrderRecord = { ...originalOrder, ...patch };
-    // Optimistically update UI & cache immediately
-    setRawOrders((prev) => {
-      const next = prev.map((o) => (o.id === originalOrder.id ? updatedOrder : o));
-      saveCachedOrders(next);
-      return next;
+    const nextOrders = ordersRef.current.map((o) =>
+      o.id === originalOrder.id ? updatedOrder : o
+    );
+    // Inside Tracking tab edit mode, save locally immediately and flush to cloud when clicking "Lưu"
+    const shouldSyncImmediately = activeTab !== 'tracking';
+    void persistOrders(nextOrders, {
+      syncCloud: shouldSyncImmediately,
+      successMessage: successMsg,
     });
-    clearOverride(originalOrder.id);
-
-    const res = await updateOrderInSheet(updatedOrder, originalOrder);
-    if (!res.synced) {
-      // Revert to original state if Google Sheets rejected or doesn't support update yet
-      setRawOrders((prev) => {
-        const next = prev.map((o) => (o.id === originalOrder.id ? originalOrder : o));
-        saveCachedOrders(next);
-        return next;
-      });
-      showToast(
-        'error',
-        res.unsupported
-          ? 'Chưa cập nhật được lên Google Sheets: vui lòng cập nhật script cho file Đặt hàng.'
-          : 'Không thể cập nhật đơn hàng lên Google Sheets. Vui lòng thử lại.'
-      );
-      return;
-    }
-
-    showToast('success', successMsg);
-    void loadOrders({ background: true });
   };
 
-  // Status toggles on tracking view
+  // Status toggles on tracking view (only enabled when isTrackingEditMode === true)
   const handleToggleHasGoods = (order: OrderRecord) => {
-    if (!permissions.canUpdateOrderStatus) return;
+    if (!permissions.canUpdateOrderStatus || !isTrackingEditMode) return;
     const nextVal = !order.daCoHang;
-    void syncOrderUpdate(
+    applyOrderChange(
       order,
       {
         daCoHang: nextVal,
         ngayNhanHang: nextVal ? getTodayVN() : '',
       },
       nextVal
-        ? `Đã chuyển đơn ${order.maDon || order.khachHang} sang "Đã có hàng" trên Google Sheets.`
-        : `Đã chuyển đơn ${order.maDon || order.khachHang} về trạng thái "Chờ" trên Google Sheets.`
+        ? `Đã chuyển đơn ${order.maDon || order.khachHang} sang "Đã có hàng". Bấm Lưu để chốt.`
+        : `Đã chuyển đơn ${order.maDon || order.khachHang} về "Chờ". Bấm Lưu để chốt.`
     );
   };
 
   const handleToggleReturned = (order: OrderRecord) => {
-    if (!permissions.canUpdateOrderStatus) return;
+    if (!permissions.canUpdateOrderStatus || !isTrackingEditMode) return;
     const nextVal = !order.traHang;
     const patch: Partial<OrderRecord> = {
       traHang: nextVal,
@@ -852,14 +1709,12 @@ export default function App() {
       patch.daCoHang = true;
       patch.ngayNhanHang = order.ngayNhanHang || getTodayVN();
     }
-    void syncOrderUpdate(
+    applyOrderChange(
       order,
       patch,
       nextVal
-        ? !order.daCoHang
-          ? `Đã xác nhận trả hàng và tự động chuyển sang "Đã có hàng" cho ${order.khachHang} trên Google Sheets.`
-          : `Đã xác nhận trả hàng cho ${order.khachHang} trên Google Sheets.`
-        : `Đã hoàn tác trạng thái trả hàng cho ${order.khachHang} trên Google Sheets.`
+        ? `Đã đánh dấu trả hàng cho ${order.khachHang}. Bấm Lưu để chốt.`
+        : `Đã hoàn tác trả hàng cho ${order.khachHang}. Bấm Lưu để chốt.`
     );
   };
 
@@ -868,56 +1723,44 @@ export default function App() {
     nextMaHang: string,
     preReturnedCode: string
   ) => {
-    if (!permissions.canUpdateOrderStatus) return;
+    if (!permissions.canUpdateOrderStatus || !isTrackingEditMode) return;
     const nextNote = upsertPreReturnedNote(order.ghiChu, preReturnedCode);
     setPartialReturnTarget(null);
-    void syncOrderUpdate(
+    applyOrderChange(
       order,
       {
         maHang: nextMaHang,
         ghiChu: nextNote,
       },
       preReturnedCode
-        ? `Đã chuyển mã ${preReturnedCode} sang Trả trước cho ${order.khachHang} trên Google Sheets.`
-        : `Đã cập nhật lại thông tin trả trước cho ${order.khachHang} trên Google Sheets.`
+        ? `Đã chuyển mã ${preReturnedCode} sang Trả trước cho ${order.khachHang}. Bấm Lưu để chốt.`
+        : `Đã cập nhật thông tin trả trước cho ${order.khachHang}. Bấm Lưu để chốt.`
     );
   };
 
   const handleSaveEditOrder = (order: OrderRecord, updates: OrderLocalOverride) => {
     if (!permissions.canEditOrder) return;
     setEditTarget(null);
-    void syncOrderUpdate(
+    applyOrderChange(
       order,
       updates,
-      `Đã cập nhật thông tin đơn ${updates.maDon || updates.khachHang || order.khachHang} lên Google Sheets.`
+      activeTab === 'tracking'
+        ? `Đã sửa đơn ${updates.maDon || updates.khachHang || order.khachHang}. Bấm Lưu để chốt.`
+        : `Đã cập nhật thông tin đơn ${updates.maDon || updates.khachHang || order.khachHang}.`
     );
   };
 
   const handleConfirmDeleteOrder = async (order: OrderRecord) => {
     setDeleteTarget(null);
-    const res = await deleteOrderFromSheet(order);
-    if (!res.synced) {
-      showToast(
-        'error',
-        res.unsupported
-          ? 'Chưa xóa được trên Google Sheets: vui lòng cập nhật script cho file Đặt hàng.'
-          : 'Không thể xóa đơn hàng trên Google Sheets. Vui lòng thử lại.'
-      );
-      return;
-    }
-
-    clearOverride(order.id);
-    setRawOrders((prev) => {
-      const next = prev
-        .filter((o) => o.id !== order.id)
-        .map((o) =>
-          o.rowNumber > order.rowNumber ? { ...o, rowNumber: o.rowNumber - 1 } : o
-        );
-      saveCachedOrders(next);
-      return next;
+    const nextOrders = ordersRef.current.filter((o) => o.id !== order.id);
+    const shouldSyncImmediately = activeTab !== 'tracking';
+    await persistOrders(nextOrders, {
+      syncCloud: shouldSyncImmediately,
+      successMessage:
+        activeTab === 'tracking'
+          ? `Đã xóa đơn ${order.maDon || order.khachHang}. Bấm Lưu để chốt.`
+          : `Đã xóa đơn ${order.maDon || order.khachHang}.`,
     });
-    showToast('success', `Đã xóa đơn ${order.maDon || order.khachHang} trên Google Sheets.`);
-    void loadOrders({ background: true });
   };
 
   const bonusTotalReward = useMemo(() => {
@@ -981,7 +1824,7 @@ export default function App() {
           currentUser={currentUser}
           orders={orders}
           staffList={scheduleStore.staff.map((s) => s.name)}
-          reportData={reportData}
+          reportData={liveReportData}
           bonusTotalReward={bonusTotalReward}
           isSyncing={
             isSyncingOrders ||
@@ -991,21 +1834,23 @@ export default function App() {
           }
           onSelectModule={(mod) => {
             setActiveModule(mod);
-            if (mod === 'summary') {
+            if (mod === 'orders') {
+              setIsTrackingEditMode(false);
+            } else if (mod === 'summary') {
               loadSummaryReport({ background: true });
               loadBonusData({ background: true });
             } else if (mod === 'bonus') {
               loadBonusData({ background: true });
             } else if (mod === 'customer_care') {
-              loadCustomerCareData();
+              void loadCustomerCareData();
             }
             window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
           }}
           onRefresh={() => {
-            loadOrders({ background: false });
+            void loadOrders();
             loadSummaryReport({ background: false });
             loadBonusData({ background: false });
-            loadCustomerCareData();
+            void loadCustomerCareData();
           }}
           onOpenAccountManager={() => setAccountManagerOpen(true)}
           onOpenChangePassword={() => setChangePasswordOpen(true)}
@@ -1058,8 +1903,12 @@ export default function App() {
           customers={birthdayCustomers}
           isSyncing={isSyncingCustomerCare}
           isAdmin={permissions.canManageCustomerCare}
-          onUpdateCustomers={handleUpdateBirthdayCustomers}
-          onRefresh={() => loadCustomerCareData({ notifyOnError: true })}
+          cloudUserEmail={firebaseUser?.email ?? null}
+          isCloudAuthBusy={isCloudAuthBusy}
+          onConnectCloud={() => void handleConnectScheduleCloud()}
+          onDisconnectCloud={() => void handleDisconnectScheduleCloud()}
+          onCommitCustomers={handleCommitBirthdayCustomers}
+          onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
           onBackHome={() => {
             setActiveModule('home');
             window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -1175,11 +2024,11 @@ export default function App() {
           : 'Theo dõi trạng thái đơn hàng',
     },
     summary: {
-      eyebrow: `HT23 RETAIL ANALYTICS · ${reportData.todayTargetLabel}`,
-      title: reportData.title,
+      eyebrow: `HT23 RETAIL ANALYTICS · ${liveReportData.todayTargetLabel}`,
+      title: liveReportData.title,
     },
     bonus: {
-      eyebrow: 'TỔNG HỢP DOANH SỐ & THƯỞNG NHÂN VIÊN',
+      eyebrow: `BÁO CÁO THƯỞNG · KỲ ${formatMonthLabelVN(bonusMonthInfo.monthId).toUpperCase()}`,
       title: activeBonusTabMeta.titlePrefix,
       titleAccent: activeBonusTabMeta.titleAccent,
     },
@@ -1241,44 +2090,9 @@ export default function App() {
             {activeModule === 'summary' && permissions.canExportSummaryPdf && (
               <button
                 type="button"
-                onClick={async () => {
-                  if (!permissions.canExportSummaryPdf || isExportingPdf) return;
-                  setIsExportingPdf(true);
-                  try {
-                    let latestBonus = bonusData;
-                    if (!latestBonus.lastSyncedAt) {
-                      try {
-                        const freshBonus = await fetchAllBonusSheets();
-                        latestBonus = freshBonus;
-                        setBonusData(freshBonus);
-                        saveCachedBonusData(freshBonus);
-                        hasBonusCacheRef.current = true;
-                      } catch {
-                        // Fall back cleanly to currently loaded bonus data if offline
-                      }
-                    }
-                    await exportCombinedReportPdf({
-                      reportData,
-                      bonusData: latestBonus,
-                      orders,
-                      exportedBy: currentUser?.name,
-                    });
-                    showToast(
-                      'success',
-                      'Đã xuất file PDF Báo cáo tổng hợp & Báo cáo thưởng thành công.'
-                    );
-                  } catch (err) {
-                    const msg =
-                      err instanceof Error
-                        ? err.message
-                        : 'Không thể xuất file PDF. Vui lòng thử lại.';
-                    showToast('error', msg);
-                  } finally {
-                    setIsExportingPdf(false);
-                  }
-                }}
+                onClick={() => setPdfExportModalOpen(true)}
                 disabled={isExportingPdf}
-                title="Xuất file PDF gồm Báo cáo tổng hợp và Báo cáo thưởng"
+                title="Chọn tháng hiện tại hoặc các tháng trước đó để xuất PDF"
                 className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-3 sm:px-3.5 py-2 text-[12px] md:text-[13.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 {isExportingPdf ? (
@@ -1297,15 +2111,19 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   if (activeModule === 'summary') {
-                    loadSummaryReport({ background: false });
-                    loadOrders({ background: true });
+                    void loadSummaryReport({ background: false });
+                    void loadOrders();
                   } else {
-                    loadOrders({ background: false });
+                    void loadOrders({ notifyIfOffline: true });
                   }
                 }}
                 disabled={activeModule === 'summary' ? isSyncingReport : isSyncingOrders}
                 aria-label="Tải lại dữ liệu"
-                title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
+                title={
+                  activeModule === 'summary'
+                    ? 'Đồng bộ Báo cáo tổng hợp từ đám mây'
+                    : 'Đồng bộ đơn đặt hàng từ đám mây'
+                }
                 className="min-h-[36px] sm:min-h-[40px] min-w-[36px] sm:min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
               >
                 <RefreshCw
@@ -1696,13 +2514,65 @@ export default function App() {
                   ? loadSummaryReport({ background: false })
                   : activeModule === 'bonus'
                   ? loadBonusData({ background: false })
-                  : loadOrders({ background: false })
+                  : void loadOrders({ notifyIfOffline: true })
               }
               className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#fecdd3] px-3 py-1.5 text-[12px] md:text-[14px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Tải lại</span>
             </button>
+          </div>
+        )}
+
+        {/* Cloud Sync Bar for Theo dõi đặt hàng */}
+        {activeModule === 'orders' && (
+          <div className="mb-3 sm:mb-4 rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {firebaseUser?.email ? (
+                <Cloud className="w-4 h-4 text-[#15803d] shrink-0" />
+              ) : (
+                <CloudOff className="w-4 h-4 text-[#64748b] shrink-0" />
+              )}
+              {firebaseUser?.email ? (
+                <span className="text-[12px] sm:text-[13px] font-semibold text-[#15803d] truncate">
+                  Đang lưu &amp; đồng bộ đám mây ({firebaseUser.email})
+                </span>
+              ) : (
+                <span className="text-[12px] sm:text-[13px] font-medium text-[#475569]">
+                  Đăng nhập Google để lưu và đồng bộ đơn đặt hàng giữa các thiết bị
+                </span>
+              )}
+            </div>
+
+            {firebaseUser?.email ? (
+              <button
+                type="button"
+                disabled={isCloudAuthBusy}
+                onClick={() => void handleDisconnectScheduleCloud()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#475569] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {isCloudAuthBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="w-3.5 h-3.5" />
+                )}
+                <span>Ngắt kết nối</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isCloudAuthBusy}
+                onClick={() => void handleConnectScheduleCloud()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {isCloudAuthBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5" />
+                )}
+                <span>Kết nối Google</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1716,7 +2586,7 @@ export default function App() {
               isSaving={isSavingOrder}
               canEditOrder={permissions.canEditOrder}
               onSaveOrder={handleSaveOrder}
-              onRefresh={() => loadOrders({ background: false })}
+              onRefresh={() => void loadOrders({ notifyIfOffline: true })}
               onEditOrder={(order) => {
                 if (permissions.canEditOrder) setEditTarget(order);
               }}
@@ -1732,15 +2602,25 @@ export default function App() {
               isLoading={isLoadingOrders}
               canEditOrder={permissions.canEditOrder}
               canUpdateOrderStatus={permissions.canUpdateOrderStatus}
+              isEditMode={isTrackingEditMode}
+              isSavingTracking={isSavingTracking}
+              onStartEditTracking={handleStartEditTracking}
+              onSaveTracking={() => void handleSaveTracking()}
               onToggleHasGoods={handleToggleHasGoods}
               onToggleReturned={handleToggleReturned}
               onPartialReturn={(order) => {
-                if (permissions.canUpdateOrderStatus) setPartialReturnTarget(order);
+                if (permissions.canUpdateOrderStatus && isTrackingEditMode) {
+                  setPartialReturnTarget(order);
+                }
               }}
               onEditOrder={(order) => {
-                if (permissions.canEditOrder) setEditTarget(order);
+                if (permissions.canEditOrder && isTrackingEditMode) {
+                  setEditTarget(order);
+                }
               }}
-              onDeleteOrder={(order) => setDeleteTarget(order)}
+              onDeleteOrder={(order) => {
+                if (isTrackingEditMode) setDeleteTarget(order);
+              }}
             />
           )}
 
@@ -1750,22 +2630,31 @@ export default function App() {
                 <SheetImportBar
                   onSuccess={(msg) => showToast('success', msg)}
                   onError={(msg) => showToast('error', msg)}
+                  onParsedTotalData={handleParsedTotalData}
                   onAfterImport={async () => {
-                    await Promise.all([
-                      loadSummaryReport({ background: false }),
-                      loadBonusData({ background: true }),
-                    ]);
+                    await loadBonusData({ background: true });
                   }}
                 />
               )}
               <SummaryReportView
-                reportData={reportData}
+                reportData={liveReportData}
                 orders={orders}
                 activeSubTab={summarySubTab}
                 bonusData={bonusData}
+                bonusMonthOverride={bonusMonthOverride}
+                isAdmin={permissions.canEditSummaryConfig}
+                activeMonthId={summaryMonthId}
+                availableMonths={availableSummaryMonths}
+                onChangeMonth={handleChangeSummaryMonth}
+                onSaveReportUpdates={handleSaveSummaryReport}
+                isSavingReport={isSavingReport}
+                cloudUserEmail={firebaseUser?.email ?? null}
+                isCloudAuthBusy={isCloudAuthBusy}
+                onConnectCloud={() => void handleConnectScheduleCloud()}
+                onDisconnectCloud={() => void handleDisconnectScheduleCloud()}
                 isSyncingDriveKpi={isSyncingDriveKpi}
                 onRefreshDriveKpi={() =>
-                  void syncDriveKpiCounts(reportData.kpiChecklist, {
+                  void syncDriveKpiCounts(liveReportData.kpiChecklist, {
                     forceRefresh: true,
                     notify: true,
                   })
@@ -1778,6 +2667,8 @@ export default function App() {
             <BonusReportView
               activeSubTab={bonusSubTab}
               bonusData={bonusData}
+              bonusMonthOverride={bonusMonthOverride}
+              onChangeBonusMonthOverride={handleChangeBonusMonthOverride}
               isAdmin={permissions.isAdmin}
               onUpdateBonusData={handleUpdateBonusData}
               onRefreshBonus={() => loadBonusData({ background: true })}
@@ -1893,11 +2784,8 @@ export default function App() {
         existingOrders={orders}
         staffList={staffList}
         onClose={() => setOrderImportModalOpen(false)}
-        onSuccess={(msg) => showToast('success', msg)}
         onError={(msg) => showToast('error', msg)}
-        onAfterImport={async () => {
-          await loadOrders({ background: false });
-        }}
+        onCommitOrders={handleCommitImportedOrders}
       />
 
       <PartialReturnModal
@@ -1917,6 +2805,15 @@ export default function App() {
         order={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDeleteOrder}
+      />
+
+      <MultiMonthPdfExportModal
+        open={pdfExportModalOpen}
+        activeMonthId={summaryMonthId}
+        availableMonths={availableSummaryMonths}
+        isExporting={isExportingPdf}
+        onClose={() => setPdfExportModalOpen(false)}
+        onConfirmExport={handleExportPdfForMonth}
       />
 
       {/* Floating Toast Notification */}

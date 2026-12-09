@@ -1,9 +1,23 @@
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { OrderFormValues, OrderRecord } from '../types/order';
+import { ensureScheduleMembership } from './scheduleApi';
 
-export const APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbwF9a8Zj35o8SYJuq0iBpAu82moPCSRkuW2PPck-DVWQ9OujRxtx4t9oZTPm6jMbgti/exec';
+const ORDERS_STORE_ID = 'ht23';
+const ORDERS_CHUNK_SIZE = 250;
+const ORDERS_MAX_CHUNKS = 40;
 
-export const SHEET_ORDERS = 'ĐẶT HÀNG';
+export interface SaveOrdersCloudResult {
+  synced: boolean;
+  reason?: 'not-signed-in' | 'permission-denied' | 'error';
+  errorMessage?: string;
+}
 
 /**
  * Returns today's date string in YYYY-MM-DD using Vietnam timezone (UTC+7).
@@ -15,13 +29,13 @@ export function getTodayVN(): string {
 }
 
 /**
- * Parses Google Sheets dates (ISO UTC strings from UTC+7 sheet, Excel/Sheets serial numbers,
+ * Parses spreadsheet dates (ISO UTC strings, Excel serial numbers,
  * YYYY-MM-DD, or DD/MM/YYYY) into normalized YYYY-MM-DD strings.
  */
 export function parseSheetDate(value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
 
-  // Excel / Google Sheets serial date number (e.g. 46362 -> 2026-12-06)
+  // Excel / spreadsheet serial date number (e.g. 46362 -> 2026-12-06)
   if (typeof value === 'number' && value > 20000 && value < 80000) {
     const utcMs = Date.UTC(1899, 11, 30) + Math.round(value) * 86400000;
     return new Date(utcMs).toISOString().slice(0, 10);
@@ -49,7 +63,9 @@ export function parseSheetDate(value: unknown): string {
   }
 
   // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (with optional trailing time "HH:MM(:SS)")
-  const dmyMatch = raw.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
+  const dmyMatch = raw.match(
+    /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/
+  );
   if (dmyMatch) {
     let p1 = Number(dmyMatch[1]);
     let p2 = Number(dmyMatch[2]);
@@ -70,7 +86,7 @@ export function parseSheetDate(value: unknown): string {
     }
   }
 
-  // ISO timestamp from Apps Script (e.g. "2026-10-07T17:00:00.000Z" in VN UTC+7 -> "2026-10-08")
+  // ISO timestamp -> VN UTC+7 date
   const parsed = new Date(raw);
   if (!Number.isNaN(parsed.getTime())) {
     const vnDate = new Date(parsed.getTime() + 7 * 60 * 60 * 1000);
@@ -81,9 +97,7 @@ export function parseSheetDate(value: unknown): string {
 }
 
 /**
- * Converts a YYYY-MM-DD (or DD/MM/YYYY) date into Vietnamese DD/MM/YYYY format
- * matching the vi_VN Google Sheet THEO DÕI ĐẶT HÀNG (parses directly as a native Date
- * and displays identically to existing rows like 07/12/2026 without formula errors).
+ * Converts a YYYY-MM-DD (or DD/MM/YYYY) date into Vietnamese DD/MM/YYYY format.
  */
 export function toSheetDateValue(dateInput: string): string {
   const iso = parseSheetDate(dateInput);
@@ -133,7 +147,7 @@ function readEnteredAtMap(): Record<string, number> {
 }
 
 /**
- * Records the exact epoch ms timestamp when an order is entered/imported into ĐẶT HÀNG.
+ * Records the exact epoch ms timestamp when an order is entered/imported.
  */
 export function recordOrderEnteredAt(
   maDon: string,
@@ -245,15 +259,6 @@ export function parseVNDInput(raw: string): number {
 }
 
 /**
- * Parses boolean cell values coming from Google Sheets.
- */
-function parseSheetBool(value: unknown): boolean {
-  if (typeof value === 'boolean') return value;
-  const s = String(value ?? '').trim().toLowerCase();
-  return s === 'true' || s === '1' || s === 'yes' || s === 'x' || s === 'có';
-}
-
-/**
  * Extracts partial return product code from notes like "[Trả trước: BTAM66]".
  */
 export function extractPreReturnedCode(ghiChu: string): string {
@@ -292,285 +297,354 @@ export function formatProductCodes(raw: string): string {
   return parts.length > 0 ? parts.join(', ') : '—';
 }
 
-/**
- * Fetches all valid orders from Google Sheets (?sheet=ĐẶT HÀNG).
- * Row 1 is column headers:
- * ["STT","NGÀY LẬP","NHÂN VIÊN","KHÁCH HÀNG","MÃ ĐƠN","LOẠI ĐƠN","MÃ HÀNG",
- *  "SỐ LƯỢNG","TỔNG TIỀN (SAU GIẢM)","NGÀY HẸN","ĐÃ CÓ HÀNG","NGÀY NHẬN HÀNG",
- *  "GHI CHÚ","TRẢ HÀNG","NGÀY TRẢ"]
- */
-export async function fetchOrdersFromSheet(): Promise<{
-  headers: string[];
-  orders: OrderRecord[];
-}> {
-  const url = `${APPS_SCRIPT_URL}?sheet=${encodeURIComponent(SHEET_ORDERS)}`;
-  const response = await fetch(url, {
-    method: 'GET',
-    redirect: 'follow',
-  });
+// ==================== FIREBASE CLOUD STORAGE FOR ORDERS ====================
 
-  if (!response.ok) {
-    throw new Error(`Không thể tải dữ liệu đặt hàng (HTTP ${response.status})`);
-  }
+function sanitizeStaffCode(raw?: string | null): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  return cleaned || 'HT23';
+}
 
-  const rawData: unknown[][] = await response.json();
-  if (!Array.isArray(rawData) || rawData.length === 0) {
-    return { headers: [], orders: [] };
-  }
+function clampInt(value: unknown, min: number, max: number): number {
+  const num = Math.round(Number(value));
+  if (!Number.isFinite(num)) return min;
+  return Math.min(max, Math.max(min, num));
+}
 
-  const headers = (rawData[0] || []).map((cell) => String(cell ?? '').trim());
-  const orders: OrderRecord[] = [];
+function clampNumber(value: unknown, min: number, max: number): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return min;
+  return Math.min(max, Math.max(min, num));
+}
 
-  for (let i = 1; i < rawData.length; i++) {
-    const row = rawData[i];
-    if (!Array.isArray(row)) continue;
+export function sanitizeOrderRecord(
+  raw: Partial<OrderRecord>,
+  fallbackIndex = 0
+): OrderRecord {
+  const rawId = String(raw.id ?? '').trim().slice(0, 128);
+  const safeId = rawId || `ord-${Date.now()}-${fallbackIndex}`;
 
-    const khachHang = String(row[3] ?? '').trim();
-    const maDon = String(row[4] ?? '').trim();
-    const maHang = String(row[6] ?? '').trim();
+  return {
+    id: safeId,
+    rowNumber: clampInt(raw.rowNumber ?? fallbackIndex + 1, 0, 100000),
+    stt: clampInt(raw.stt ?? fallbackIndex + 1, 0, 100000),
+    ngayLap: String(raw.ngayLap ?? '').trim().slice(0, 32),
+    nhanVien: String(raw.nhanVien ?? '').trim().slice(0, 100),
+    khachHang: String(raw.khachHang ?? '').trim().slice(0, 200),
+    maDon: String(raw.maDon ?? '').trim().slice(0, 80),
+    loaiDon: (String(raw.loaiDon ?? 'Đặt mới').trim() || 'Đặt mới').slice(0, 60),
+    maHang: String(raw.maHang ?? '').trim().slice(0, 500),
+    soLuong: clampNumber(raw.soLuong ?? 0, 0, 100000),
+    tongTien: clampNumber(raw.tongTien ?? 0, 0, 100000000000),
+    ngayHen: String(raw.ngayHen ?? '').trim().slice(0, 32),
+    daCoHang: Boolean(raw.daCoHang),
+    ngayNhanHang: String(raw.ngayNhanHang ?? '').trim().slice(0, 32),
+    traHang: Boolean(raw.traHang),
+    ngayTra: String(raw.ngayTra ?? '').trim().slice(0, 32),
+    ghiChu: String(raw.ghiChu ?? '').trim().slice(0, 1000),
+  };
+}
 
-    // Skip empty template rows (Google Sheets may have thousands of blank rows with checkbox defaults)
-    if (!khachHang && !maDon && !maHang) continue;
-
-    const sttNum = Number(row[0]);
-    const stt = Number.isFinite(sttNum) && sttNum > 0 ? sttNum : orders.length + 1;
-    const tongTienRaw = row[8];
-    const tongTien =
-      typeof tongTienRaw === 'number'
-        ? tongTienRaw
-        : parseVNDInput(String(tongTienRaw ?? '0'));
-
-    const slRaw = Number(row[7]);
-    const soLuong = Number.isFinite(slRaw) ? slRaw : 0;
-
-    orders.push({
-      id: `row-${i + 1}-${maDon || khachHang}`,
-      rowNumber: i + 1,
-      stt,
-      ngayLap: parseSheetDate(row[1]),
-      nhanVien: String(row[2] ?? '').trim(),
-      khachHang,
-      maDon,
-      loaiDon: String(row[5] ?? 'Đặt mới').trim() || 'Đặt mới',
-      maHang,
-      soLuong,
-      tongTien,
-      ngayHen: parseSheetDate(row[9]),
-      daCoHang: parseSheetBool(row[10]),
-      ngayNhanHang: parseSheetDate(row[11]),
-      ghiChu: String(row[12] ?? '').trim(),
-      traHang: parseSheetBool(row[13]),
-      ngayTra: parseSheetDate(row[14]),
-    });
-  }
-
-  // Sort newest first by NGÀY LẬP, then by rowNumber descending (matches reference screenshot)
-  orders.sort((a, b) => {
+export function sortOrdersNewestFirst(orders: OrderRecord[]): OrderRecord[] {
+  return [...orders].sort((a, b) => {
     const dateCompare = (b.ngayLap || '').localeCompare(a.ngayLap || '');
     if (dateCompare !== 0) return dateCompare;
+    if (b.stt !== a.stt) return b.stt - a.stt;
     return b.rowNumber - a.rowNumber;
   });
-
-  return { headers, orders };
 }
 
-export interface OrderMatchKey {
-  col: number;
-  value: string;
-  col2?: number;
-  value2?: string;
-}
+export function buildNewOrderRecord(
+  values: OrderFormValues,
+  existingOrders: OrderRecord[]
+): OrderRecord {
+  const nextStt = existingOrders.reduce((max, o) => (o.stt > max ? o.stt : max), 0) + 1;
+  const nextRowNumber =
+    existingOrders.reduce((max, o) => (o.rowNumber > max ? o.rowNumber : max), 0) + 1;
+  const ngayLap = values.ngayLap || getTodayVN();
 
-function buildOrderMatchKey(order: OrderRecord): OrderMatchKey {
-  if (order.maDon.trim()) {
-    return {
-      col: 4,
-      value: order.maDon.trim(),
-      col2: 3,
-      value2: order.khachHang.trim(),
-    };
-  }
-  return {
-    col: 3,
-    value: order.khachHang.trim(),
-    col2: 6,
-    value2: order.maHang.trim(),
-  };
-}
+  recordOrderEnteredAt(
+    values.maDon,
+    values.khachHang,
+    values.maHang,
+    ngayLap,
+    Date.now()
+  );
 
-function orderToSheetRow(order: OrderRecord): Array<string | number | boolean> {
-  return [
-    order.stt,
-    toSheetDateValue(order.ngayLap),
-    order.nhanVien.trim(),
-    order.khachHang.trim(),
-    order.maDon.trim(),
-    order.loaiDon || 'Đặt mới',
-    order.maHang.trim(),
-    Number(order.soLuong) || 0,
-    Number(order.tongTien) || 0,
-    toSheetDateValue(order.ngayHen),
-    Boolean(order.daCoHang),
-    toSheetDateValue(order.ngayNhanHang),
-    order.ghiChu.trim(),
-    Boolean(order.traHang),
-    toSheetDateValue(order.ngayTra),
-  ];
-}
-
-/**
- * Appends a new order row to Google Sheets using POST with text/plain;charset=utf-8 to avoid CORS preflight.
- * Exact column order:
- * [STT, NGÀY LẬP, NHÂN VIÊN, KHÁCH HÀNG, MÃ ĐƠN, LOẠI ĐƠN, MÃ HÀNG, SỐ LƯỢNG,
- *  TỔNG TIỀN (SAU GIẢM), NGÀY HẸN, ĐÃ CÓ HÀNG, NGÀY NHẬN HÀNG, GHI CHÚ, TRẢ HÀNG, NGÀY TRẢ]
- */
-export async function saveOrderToSheet(
-  form: OrderFormValues,
-  nextStt: number
-): Promise<void> {
-  const payload = {
-    action: 'add',
-    sheet: SHEET_ORDERS,
-    data: [
-      nextStt,
-      toSheetDateValue(form.ngayLap || getTodayVN()),
-      form.nhanVien.trim(),
-      form.khachHang.trim(),
-      form.maDon.trim(),
-      form.loaiDon || 'Đặt mới',
-      form.maHang.trim(),
-      Number(form.soLuong) || 0,
-      parseVNDInput(form.tongTien),
-      toSheetDateValue(form.ngayHen || ''),
-      false,
-      '',
-      form.ghiChu.trim(),
-      false,
-      '',
-    ],
-  };
-
-  const response = await fetch(APPS_SCRIPT_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
+  return sanitizeOrderRecord(
+    {
+      id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      rowNumber: nextRowNumber,
+      stt: nextStt,
+      ngayLap,
+      nhanVien: values.nhanVien.trim(),
+      khachHang: values.khachHang.trim(),
+      maDon: values.maDon.trim(),
+      loaiDon: values.loaiDon || 'Đặt mới',
+      maHang: values.maHang.trim(),
+      soLuong: Number(values.soLuong) || 0,
+      tongTien: parseVNDInput(values.tongTien),
+      ngayHen: values.ngayHen || '',
+      daCoHang: false,
+      ngayNhanHang: '',
+      traHang: false,
+      ngayTra: '',
+      ghiChu: values.ghiChu.trim(),
     },
-    body: JSON.stringify(payload),
-    redirect: 'follow',
-  });
+    nextRowNumber
+  );
+}
 
-  if (!response.ok) {
-    throw new Error(`Lưu đơn hàng thất bại (HTTP ${response.status})`);
-  }
+async function readOrderChunks(chunkCount: number): Promise<OrderRecord[]> {
+  const safeCount = clampInt(chunkCount, 0, ORDERS_MAX_CHUNKS);
+  if (safeCount === 0) return [];
 
-  const txt = await response.text();
-  if (txt && (txt.trim().startsWith('<!') || txt.trim().startsWith('<html'))) {
-    throw new Error('Google Apps Script trả về trang lỗi khi thêm đơn vào sheet "ĐẶT HÀNG".');
-  }
-  if (txt) {
-    try {
-      const json = JSON.parse(txt) as Record<string, unknown>;
-      if (typeof json.error === 'string' && json.error) {
-        throw new Error(`Lỗi khi ghi vào sheet "ĐẶT HÀNG": ${json.error}`);
-      }
-    } catch (e) {
-      if (e instanceof Error && e.message.startsWith('Lỗi khi ghi')) {
-        throw e;
+  const snaps = await Promise.all(
+    Array.from({ length: safeCount }, (_, idx) =>
+      getDoc(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${idx}`))
+    )
+  );
+
+  const merged: OrderRecord[] = [];
+  for (const snap of snaps) {
+    if (!snap.exists()) continue;
+    const data = snap.data() as Record<string, unknown>;
+    const rawItems = Array.isArray(data.items) ? data.items : [];
+    for (let i = 0; i < rawItems.length; i++) {
+      const item = rawItems[i];
+      if (item && typeof item === 'object') {
+        merged.push(sanitizeOrderRecord(item as Partial<OrderRecord>, merged.length));
       }
     }
   }
+  return sortOrdersNewestFirst(merged);
+}
 
-  recordOrderEnteredAt(
-    form.maDon,
-    form.khachHang,
-    form.maHang,
-    form.ngayLap || getTodayVN(),
-    Date.now()
+/**
+ * Fetches all orders from Firebase Firestore cloud storage.
+ * Returns null if the cloud store has not been initialized yet.
+ */
+export async function fetchOrdersFromCloud(): Promise<OrderRecord[] | null> {
+  if (!auth.currentUser) return null;
+  const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
+  try {
+    const metaSnap = await getDoc(doc(db, 'store_orders_meta', ORDERS_STORE_ID));
+    if (!metaSnap.exists()) return null;
+    const meta = metaSnap.data() as Record<string, unknown>;
+    const chunkCount = clampInt(meta.chunkCount ?? 0, 0, ORDERS_MAX_CHUNKS);
+    return await readOrderChunks(chunkCount);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, metaPath);
+  }
+}
+
+/**
+ * Subscribes to real-time order updates from Firebase Firestore.
+ * Calls onData(null) when cloud has no orders document yet, or onData(orders) when synced.
+ */
+export function subscribeOrdersFromCloud(
+  onData: (orders: OrderRecord[] | null) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
+  const metaRef = doc(db, 'store_orders_meta', ORDERS_STORE_ID);
+  let activeFetchId = 0;
+
+  return onSnapshot(
+    metaRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const meta = snap.data() as Record<string, unknown>;
+      const chunkCount = clampInt(meta.chunkCount ?? 0, 0, ORDERS_MAX_CHUNKS);
+      const fetchId = ++activeFetchId;
+
+      void readOrderChunks(chunkCount)
+        .then((orders) => {
+          if (fetchId === activeFetchId) {
+            onData(orders);
+          }
+        })
+        .catch((error) => {
+          try {
+            handleFirestoreError(error, OperationType.GET, metaPath);
+          } catch (wrapped) {
+            onError?.(wrapped);
+          }
+        });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, metaPath);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
   );
 }
 
 /**
- * Updates an existing order row in Google Sheets (supports status toggles, partial return notes, and full edits).
+ * Saves the complete orders list atomically into Firebase Firestore chunked storage.
  */
-export async function updateOrderInSheet(
-  updatedOrder: OrderRecord,
-  originalOrder?: OrderRecord
-): Promise<{ synced: boolean; unsupported?: boolean }> {
-  try {
-    const refOrder = originalOrder || updatedOrder;
-    const response = await fetch(APPS_SCRIPT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
-      body: JSON.stringify({
-        action: 'update',
-        sheet: SHEET_ORDERS,
-        rowIndex: refOrder.rowNumber || 0,
-        data: orderToSheetRow(updatedOrder),
-        matchKey: buildOrderMatchKey(refOrder),
-      }),
-      redirect: 'follow',
-    });
+export async function saveOrdersToCloud(
+  orders: OrderRecord[],
+  userInfo?: { code?: string; name?: string }
+): Promise<SaveOrdersCloudResult> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { synced: false, reason: 'not-signed-in' };
+  }
 
-    if (!response.ok) return { synced: false };
-    const txt = await response.text();
-    if (!txt || txt.includes('<!DOCTYPE')) {
-      return { synced: false, unsupported: true };
+  const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
+  const metaRef = doc(db, 'store_orders_meta', ORDERS_STORE_ID);
+
+  try {
+    await ensureScheduleMembership(user, userInfo);
+
+    const maxItems = ORDERS_CHUNK_SIZE * ORDERS_MAX_CHUNKS;
+    const sanitized = sortOrdersNewestFirst(
+      orders.slice(0, maxItems).map((o, idx) => sanitizeOrderRecord(o, idx))
+    );
+
+    const chunks: OrderRecord[][] = [];
+    for (let i = 0; i < sanitized.length; i += ORDERS_CHUNK_SIZE) {
+      chunks.push(sanitized.slice(i, i + ORDERS_CHUNK_SIZE));
     }
-    try {
-      const json = JSON.parse(txt) as Record<string, unknown>;
-      if (json.error) return { synced: false };
-      if (json.updated === true || json.action === 'update') {
-        return { synced: true };
+
+    const metaSnap = await getDoc(metaRef);
+    const prevMeta = metaSnap.exists()
+      ? (metaSnap.data() as Record<string, unknown>)
+      : null;
+    const prevChunkCount = prevMeta
+      ? clampInt(prevMeta.chunkCount ?? 0, 0, ORDERS_MAX_CHUNKS)
+      : 0;
+    const prevRevision = prevMeta ? clampInt(prevMeta.revision ?? 0, 0, 100000000) : 0;
+
+    // Inspect existing chunk docs so we accurately use update vs set (preserving createdAt immutability)
+    const maxCheck = Math.max(chunks.length, prevChunkCount);
+    const existingChunkSnaps = await Promise.all(
+      Array.from({ length: maxCheck }, (_, idx) =>
+        getDoc(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${idx}`))
+      )
+    );
+
+    const batch = writeBatch(db);
+    const updatedByCode = sanitizeStaffCode(userInfo?.code || user.email?.split('@')[0]);
+
+    if (!metaSnap.exists()) {
+      batch.set(metaRef, {
+        storeId: ORDERS_STORE_ID,
+        chunkCount: chunks.length,
+        totalCount: sanitized.length,
+        revision: 1,
+        updatedByCode,
+        updatedByUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(metaRef, {
+        chunkCount: chunks.length,
+        totalCount: sanitized.length,
+        revision: prevRevision + 1,
+        updatedByCode,
+        updatedByUid: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (let i = 0; i < chunks.length; i++) {
+      const chunkId = `${ORDERS_STORE_ID}_${i}`;
+      const chunkRef = doc(db, 'store_orders_chunks', chunkId);
+      if (existingChunkSnaps[i]?.exists()) {
+        batch.update(chunkRef, {
+          items: chunks[i],
+          updatedByUid: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(chunkRef, {
+          chunkId,
+          storeId: ORDERS_STORE_ID,
+          chunkIndex: i,
+          items: chunks[i],
+          updatedByUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       }
-      return { synced: false, unsupported: true };
-    } catch {
-      return { synced: false, unsupported: true };
     }
-  } catch {
-    return { synced: false };
+
+    // Delete any stale trailing chunks when total orders shrank
+    for (let i = chunks.length; i < prevChunkCount; i++) {
+      if (existingChunkSnaps[i]?.exists()) {
+        batch.delete(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`));
+      }
+    }
+
+    await batch.commit();
+    return { synced: true };
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    try {
+      handleFirestoreError(error, OperationType.WRITE, metaPath);
+    } catch {
+      // Structured Firestore error logged above
+    }
+
+    if (
+      rawMsg.toLowerCase().includes('permission') ||
+      rawMsg.toLowerCase().includes('missing or insufficient permissions')
+    ) {
+      return {
+        synced: false,
+        reason: 'permission-denied',
+        errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.',
+      };
+    }
+
+    return {
+      synced: false,
+      reason: 'error',
+      errorMessage: 'Không thể đồng bộ đơn đặt hàng lên đám mây lúc này, dữ liệu đã lưu trên thiết bị.',
+    };
   }
 }
 
 /**
- * Deletes an existing order row from Google Sheets.
+ * Removes orders that have already been returned (`traHang === true`) AND whose
+ * creation date (`ngayLap`) belongs to a calendar month strictly before `currentMonthId` (VN time).
+ * Unreturned orders (`!traHang`) are ALWAYS kept regardless of age, and returned orders
+ * created in the current month are kept until the month rolls over.
  */
-export async function deleteOrderFromSheet(
-  order: OrderRecord
-): Promise<{ synced: boolean; unsupported?: boolean }> {
-  try {
-    const response = await fetch(APPS_SCRIPT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
-      body: JSON.stringify({
-        action: 'delete',
-        sheet: SHEET_ORDERS,
-        rowIndex: order.rowNumber || 0,
-        colCount: 15,
-        matchKey: buildOrderMatchKey(order),
-      }),
-      redirect: 'follow',
-    });
-
-    if (!response.ok) return { synced: false };
-    const txt = await response.text();
-    if (!txt || txt.includes('<!DOCTYPE')) {
-      return { synced: false, unsupported: true };
-    }
-    try {
-      const json = JSON.parse(txt) as Record<string, unknown>;
-      if (json.error) return { synced: false };
-      if (json.deleted === true || json.action === 'delete') {
-        return { synced: true };
-      }
-      return { synced: false, unsupported: true };
-    } catch {
-      return { synced: false, unsupported: true };
-    }
-  } catch {
-    return { synced: false };
+export function pruneReturnedOrdersFromPreviousMonths(
+  orders: OrderRecord[],
+  currentMonthId: string = getTodayVN().slice(0, 7)
+): { keptOrders: OrderRecord[]; removedCount: number } {
+  if (!Array.isArray(orders) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(currentMonthId)) {
+    return { keptOrders: Array.isArray(orders) ? orders : [], removedCount: 0 };
   }
+
+  const keptOrders: OrderRecord[] = [];
+  let removedCount = 0;
+
+  for (const order of orders) {
+    if (order.traHang === true) {
+      const isoDate = parseSheetDate(order.ngayLap);
+      const orderMonthId =
+        isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate.slice(0, 7) : '';
+      if (orderMonthId && orderMonthId < currentMonthId) {
+        removedCount += 1;
+        continue;
+      }
+    }
+    keptOrders.push(order);
+  }
+
+  return { keptOrders, removedCount };
 }

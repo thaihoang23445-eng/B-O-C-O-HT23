@@ -4,7 +4,10 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Loader2,
+  Lock,
   Pencil,
+  Save,
   Search,
   Trash2,
   X,
@@ -28,6 +31,10 @@ interface OrderTrackingViewProps {
   isLoading: boolean;
   canEditOrder?: boolean;
   canUpdateOrderStatus?: boolean;
+  isEditMode: boolean;
+  isSavingTracking?: boolean;
+  onStartEditTracking: () => void;
+  onSaveTracking: () => void;
   onToggleHasGoods: (order: OrderRecord) => void;
   onToggleReturned: (order: OrderRecord) => void;
   onPartialReturn: (order: OrderRecord) => void;
@@ -41,12 +48,20 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   isLoading,
   canEditOrder = true,
   canUpdateOrderStatus = true,
+  isEditMode,
+  isSavingTracking = false,
+  onStartEditTracking,
+  onSaveTracking,
   onToggleHasGoods,
   onToggleReturned,
   onPartialReturn,
   onEditOrder,
   onDeleteOrder,
 }) => {
+  const effectiveCanEdit = canEditOrder && isEditMode;
+  const effectiveCanUpdateStatus = canUpdateOrderStatus && isEditMode;
+  const effectiveCanDelete = isEditMode;
+  const lockedTooltip = 'Bấm nút Sửa ở trên để mở khóa chỉnh sửa';
   const [searchQuery, setSearchQuery] = useState('');
   const [staffFilter, setStaffFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
@@ -355,6 +370,43 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 {filteredOrders.length}
               </span>
             </div>
+
+            {/* Edit / Save Lock Controls */}
+            {(canEditOrder || canUpdateOrderStatus) && (
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  disabled={isEditMode || isSavingTracking}
+                  onClick={onStartEditTracking}
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    isEditMode
+                      ? 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'bg-[#d97706] hover:bg-[#b45309] active:scale-[0.98] text-white cursor-pointer'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sửa</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isEditMode || isSavingTracking}
+                  onClick={onSaveTracking}
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    !isEditMode
+                      ? 'bg-[#15803d]/50 text-white/90 opacity-55 cursor-not-allowed'
+                      : 'bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] text-white disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  {isSavingTracking ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{isSavingTracking ? 'Đang lưu...' : 'Lưu'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2.5">
@@ -396,6 +448,32 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               <option value="returned">Đã trả hàng</option>
             </select>
           </div>
+        </div>
+
+        {/* Subtle Edit Mode Status Strip */}
+        <div
+          className={`px-3 sm:px-5 py-2 border-t text-[11.5px] sm:text-[12.5px] font-medium flex items-center gap-2 ${
+            isEditMode
+              ? 'bg-[#fffbeb] border-[#fde68a] text-[#92400e]'
+              : 'bg-[#f8fafc] border-[#eef2f6] text-[#64748b]'
+          }`}
+        >
+          {isEditMode ? (
+            <>
+              <Pencil className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
+              <span>
+                Đang ở chế độ chỉnh sửa — Cập nhật các dòng bên dưới rồi bấm{' '}
+                <strong className="text-[#15803d]">Lưu</strong> để lưu và khóa lại.
+              </span>
+            </>
+          ) : (
+            <>
+              <Lock className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+              <span>
+                Bảng đang khóa chỉnh sửa — Bấm nút <strong className="text-[#b45309]">Sửa</strong> ở trên để chỉnh sửa các dòng bên dưới.
+              </span>
+            </>
+          )}
         </div>
 
         {/* Mobile & Tablet Touch Card View (< xl) */}
@@ -503,18 +581,30 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         {canEditOrder && (
                           <button
                             type="button"
-                            onClick={() => onEditOrder(order)}
+                            disabled={!effectiveCanEdit}
+                            onClick={() => effectiveCanEdit && onEditOrder(order)}
+                            title={effectiveCanEdit ? 'Chỉnh sửa đơn hàng' : lockedTooltip}
                             aria-label="Chỉnh sửa đơn hàng"
-                            className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer"
+                            className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
+                              effectiveCanEdit
+                                ? 'text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer'
+                                : 'text-[#cbd5e1] cursor-not-allowed'
+                            }`}
                           >
                             <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => onDeleteOrder(order)}
+                          disabled={!effectiveCanDelete}
+                          onClick={() => effectiveCanDelete && onDeleteOrder(order)}
+                          title={effectiveCanDelete ? 'Xóa đơn hàng' : lockedTooltip}
                           aria-label="Xóa đơn hàng"
-                          className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer"
+                          className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
+                            effectiveCanDelete
+                              ? 'text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer'
+                              : 'text-[#cbd5e1] cursor-not-allowed'
+                          }`}
                         >
                           <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                         </button>
@@ -579,12 +669,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                     <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5 sm:pt-1">
                       <button
                         type="button"
-                        disabled={!canUpdateOrderStatus}
-                        onClick={() => canUpdateOrderStatus && onToggleHasGoods(order)}
+                        disabled={!effectiveCanUpdateStatus}
+                        onClick={() => effectiveCanUpdateStatus && onToggleHasGoods(order)}
+                        title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
                         className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold transition-all ${
-                          canUpdateOrderStatus
+                          effectiveCanUpdateStatus
                             ? 'active:scale-[0.98] cursor-pointer'
-                            : 'cursor-default opacity-90'
+                            : 'cursor-not-allowed opacity-75'
                         } ${
                           order.daCoHang
                             ? 'bg-[#10b981] text-white shadow-xs'
@@ -607,12 +698,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       {order.traHang ? (
                         <button
                           type="button"
-                          disabled={!canUpdateOrderStatus}
-                          onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                          disabled={!effectiveCanUpdateStatus}
+                          onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
+                          title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
                           className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] bg-[#e11d48] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold text-white shadow-xs transition-all ${
-                            canUpdateOrderStatus
+                            effectiveCanUpdateStatus
                               ? 'active:scale-[0.98] cursor-pointer'
-                              : 'cursor-default opacity-90'
+                              : 'cursor-not-allowed opacity-75'
                           }`}
                         >
                           <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={2.5} />
@@ -622,12 +714,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         <>
                           <button
                             type="button"
-                            disabled={!canUpdateOrderStatus}
-                            onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                            disabled={!effectiveCanUpdateStatus}
+                            onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
+                            title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
                             className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[9px] sm:rounded-[10px] border border-[#e2e8f0] bg-white px-2 sm:px-2.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#475569] transition-colors whitespace-nowrap ${
-                              canUpdateOrderStatus
+                              effectiveCanUpdateStatus
                                 ? 'active:bg-[#f1f5f9] cursor-pointer'
-                                : 'cursor-default opacity-90'
+                                : 'cursor-not-allowed opacity-75'
                             }`}
                           >
                             <X className="w-3.5 h-3.5 shrink-0" />
@@ -636,8 +729,14 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           {canUpdateOrderStatus && (
                             <button
                               type="button"
-                              onClick={() => onPartialReturn(order)}
-                              className="min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center rounded-[9px] sm:rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#c2410c] active:bg-[#ffedd5] transition-colors cursor-pointer whitespace-nowrap"
+                              disabled={!effectiveCanUpdateStatus}
+                              onClick={() => effectiveCanUpdateStatus && onPartialReturn(order)}
+                              title={effectiveCanUpdateStatus ? 'Trả 1 phần sản phẩm' : lockedTooltip}
+                              className={`min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center rounded-[9px] sm:rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#c2410c] transition-colors whitespace-nowrap ${
+                                effectiveCanUpdateStatus
+                                  ? 'active:bg-[#ffedd5] cursor-pointer'
+                                  : 'opacity-45 cursor-not-allowed'
+                              }`}
                             >
                               Trả 1 phần
                             </button>
@@ -773,16 +872,21 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       <td className="py-3 px-2.5 text-center whitespace-nowrap">
                         <button
                           type="button"
-                          disabled={!canUpdateOrderStatus}
-                          onClick={() => canUpdateOrderStatus && onToggleHasGoods(order)}
+                          disabled={!effectiveCanUpdateStatus}
+                          onClick={() => effectiveCanUpdateStatus && onToggleHasGoods(order)}
+                          title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
                           className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold transition-all ${
-                            canUpdateOrderStatus
+                            effectiveCanUpdateStatus
                               ? 'cursor-pointer'
-                              : 'cursor-default opacity-90'
+                              : 'cursor-not-allowed opacity-75'
                           } ${
                             order.daCoHang
-                              ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
-                              : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
+                              ? effectiveCanUpdateStatus
+                                ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
+                                : 'bg-[#10b981] text-white shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
+                              : effectiveCanUpdateStatus
+                              ? 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
+                              : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
                           }`}
                         >
                           {order.daCoHang ? (
@@ -805,12 +909,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         {order.traHang ? (
                           <button
                             type="button"
-                            disabled={!canUpdateOrderStatus}
-                            onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                            disabled={!effectiveCanUpdateStatus}
+                            onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
+                            title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
                             className={`inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all ${
-                              canUpdateOrderStatus
+                              effectiveCanUpdateStatus
                                 ? 'hover:bg-[#be123c] cursor-pointer'
-                                : 'cursor-default opacity-90'
+                                : 'cursor-not-allowed opacity-75'
                             }`}
                           >
                             <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
@@ -820,12 +925,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={!canUpdateOrderStatus}
-                              onClick={() => canUpdateOrderStatus && onToggleReturned(order)}
+                              disabled={!effectiveCanUpdateStatus}
+                              onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
+                              title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
                               className={`inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#475569] transition-colors ${
-                                canUpdateOrderStatus
+                                effectiveCanUpdateStatus
                                   ? 'hover:bg-[#e2e8f0]/70 cursor-pointer'
-                                  : 'cursor-default opacity-90'
+                                  : 'cursor-not-allowed opacity-75'
                               }`}
                             >
                               <X className="w-3 h-3 shrink-0" />
@@ -834,8 +940,14 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             {canUpdateOrderStatus && (
                               <button
                                 type="button"
-                                onClick={() => onPartialReturn(order)}
-                                className="inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] hover:bg-[#ffedd5] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors cursor-pointer"
+                                disabled={!effectiveCanUpdateStatus}
+                                onClick={() => effectiveCanUpdateStatus && onPartialReturn(order)}
+                                title={effectiveCanUpdateStatus ? 'Trả 1 phần sản phẩm' : lockedTooltip}
+                                className={`inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors ${
+                                  effectiveCanUpdateStatus
+                                    ? 'hover:bg-[#ffedd5] cursor-pointer'
+                                    : 'opacity-45 cursor-not-allowed'
+                                }`}
                               >
                                 Trả 1 phần
                               </button>
@@ -866,18 +978,28 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           {canEditOrder && (
                             <button
                               type="button"
-                              onClick={() => onEditOrder(order)}
-                              title="Chỉnh sửa đơn hàng"
-                              className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+                              disabled={!effectiveCanEdit}
+                              onClick={() => effectiveCanEdit && onEditOrder(order)}
+                              title={effectiveCanEdit ? 'Chỉnh sửa đơn hàng' : lockedTooltip}
+                              className={`p-1.5 rounded-lg transition-colors ${
+                                effectiveCanEdit
+                                  ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
+                                  : 'text-[#cbd5e1] cursor-not-allowed'
+                              }`}
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                           )}
                           <button
                             type="button"
-                            onClick={() => onDeleteOrder(order)}
-                            title="Xóa đơn hàng"
-                            className="p-1.5 rounded-lg transition-colors text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
+                            disabled={!effectiveCanDelete}
+                            onClick={() => effectiveCanDelete && onDeleteOrder(order)}
+                            title={effectiveCanDelete ? 'Xóa đơn hàng' : lockedTooltip}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              effectiveCanDelete
+                                ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
+                                : 'text-[#cbd5e1] cursor-not-allowed'
+                            }`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

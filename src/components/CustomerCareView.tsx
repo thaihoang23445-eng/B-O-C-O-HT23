@@ -6,10 +6,16 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Copy,
+  FileSpreadsheet,
   Gift,
+  Loader2,
+  LogOut,
   MapPin,
   MessageSquare,
+  Paperclip,
   Pencil,
   Phone,
   Plus,
@@ -19,6 +25,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -35,10 +42,9 @@ import {
   type CustomerTier,
 } from '../data/customerCareData';
 import {
-  addBirthdayCustomerToSheet,
-  deleteBirthdayCustomerFromSheet,
-  toggleBirthdayCustomerCaredInSheet,
-  updateBirthdayCustomerInSheet,
+  mergeImportedBirthdayCustomers,
+  parseBirthdayCustomersFromFile,
+  type ParsedCustomerImportResult,
 } from '../services/customerCareApi';
 import { getTodayVN } from '../services/sheetsApi';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -47,9 +53,14 @@ interface CustomerCareViewProps {
   customers: BirthdayCustomer[];
   isSyncing: boolean;
   isAdmin: boolean;
-  onUpdateCustomers: (
-    updater: (prev: BirthdayCustomer[]) => BirthdayCustomer[]
-  ) => void;
+  cloudUserEmail?: string | null;
+  isCloudAuthBusy?: boolean;
+  onConnectCloud?: () => void;
+  onDisconnectCloud?: () => void;
+  onCommitCustomers: (
+    nextCustomers: BirthdayCustomer[],
+    successMessage?: string
+  ) => Promise<boolean>;
   onRefresh: () => void;
   onBackHome: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
@@ -175,7 +186,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   customers,
   isSyncing,
   isAdmin,
-  onUpdateCustomers,
+  cloudUserEmail = null,
+  isCloudAuthBusy = false,
+  onConnectCloud,
+  onDisconnectCloud,
+  onCommitCustomers,
   onRefresh,
   onBackHome,
   onNotify,
@@ -207,6 +222,13 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   const [editingCustomer, setEditingCustomer] = useState<BirthdayCustomer | null>(null);
   const [formState, setFormState] = useState<CustomerFormState>(EMPTY_FORM);
   const [deleteTarget, setDeleteTarget] = useState<BirthdayCustomer | null>(null);
+
+  // Attachment / Excel Upload modal (uploading a new file always deletes and replaces old data)
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importParsing, setImportParsing] = useState(false);
+  const [importResult, setImportResult] = useState<ParsedCustomerImportResult | null>(null);
+  const [importUploading, setImportUploading] = useState(false);
 
   // Filtered customers across search + tier (diacritic-insensitive)
   const filteredCustomers = useMemo(() => {
@@ -284,11 +306,10 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
   const handleToggleCared = async (customer: BirthdayCustomer) => {
     const nextVal = !customer.daChamSoc;
-    const prevCaredDate = caredTodayMap[customer.id];
-
-    onUpdateCustomers((prev) =>
-      prev.map((c) => (c.id === customer.id ? { ...c, daChamSoc: nextVal } : c))
+    const nextList = customers.map((c) =>
+      c.id === customer.id ? { ...c, daChamSoc: nextVal } : c
     );
+
     setCaredTodayMap((prev) => {
       const next = { ...prev };
       if (nextVal) {
@@ -303,37 +324,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
       setPreviewCustomerModal((prev) => (prev ? { ...prev, daChamSoc: nextVal } : null));
     }
 
-    const res = await toggleBirthdayCustomerCaredInSheet(customer, nextVal);
-    if (!res.synced) {
-      onUpdateCustomers((prev) =>
-        prev.map((c) =>
-          c.id === customer.id ? { ...c, daChamSoc: customer.daChamSoc } : c
-        )
-      );
-      setCaredTodayMap((prev) => {
-        const next = { ...prev };
-        if (prevCaredDate) {
-          next[customer.id] = prevCaredDate;
-        } else {
-          delete next[customer.id];
-        }
-        saveCaredTodayMap(next);
-        return next;
-      });
-      if (previewCustomerModal?.id === customer.id) {
-        setPreviewCustomerModal((prev) =>
-          prev ? { ...prev, daChamSoc: customer.daChamSoc } : null
-        );
-      }
-      onNotify(
-        'error',
-        res.error || 'Không thể lưu trạng thái chăm sóc lên Google Sheets.'
-      );
-      return;
-    }
-
-    onNotify(
-      'success',
+    await onCommitCustomers(
+      nextList,
       nextVal
         ? `Đã chăm sóc ${customer.tenKh} — chuyển sang mục Đã chăm sóc hôm nay.`
         : `Đã hoàn tác trạng thái chăm sóc cho ${customer.tenKh}.`
@@ -514,24 +506,12 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           cap: formState.cap,
           ghiChu: formState.ghiChu.trim(),
         };
-        const res = await updateBirthdayCustomerInSheet(
-          updatedRecord,
-          editingCustomer
+        const nextList = customers.map((c) =>
+          c.id === editingCustomer.id ? updatedRecord : c
         );
-        if (!res.synced) {
-          onNotify(
-            'error',
-            res.error || 'Không thể cập nhật khách hàng lên Google Sheets.'
-          );
-          return;
-        }
-        onUpdateCustomers((prev) =>
-          prev.map((c) => (c.id === editingCustomer.id ? updatedRecord : c))
-        );
+        await onCommitCustomers(nextList, `Đã cập nhật khách hàng ${tenKh}.`);
         setFormModalOpen(false);
         setEditingCustomer(null);
-        onNotify('success', `Đã cập nhật khách hàng ${tenKh} lên Google Sheets.`);
-        onRefresh();
       } else {
         const newRecord: BirthdayCustomer = {
           id: `${maKh}-${Date.now()}`,
@@ -545,24 +525,10 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           daChamSoc: false,
           ghiChu: formState.ghiChu.trim(),
         };
-        const res = await addBirthdayCustomerToSheet(newRecord);
-        if (!res.synced) {
-          onNotify(
-            'error',
-            res.error || 'Không thể thêm khách hàng lên Google Sheets.'
-          );
-          return;
-        }
-        const savedRecord: BirthdayCustomer = {
-          ...newRecord,
-          rowNumber: res.rowNumber,
-          id: res.rowNumber ? `${maKh}-${res.rowNumber}` : newRecord.id,
-        };
-        onUpdateCustomers((prev) => [savedRecord, ...prev]);
+        const nextList = [newRecord, ...customers];
+        await onCommitCustomers(nextList, `Đã thêm khách hàng ${tenKh}.`);
         setFormModalOpen(false);
         setEditingCustomer(null);
-        onNotify('success', `Đã thêm khách hàng ${tenKh} lên Google Sheets.`);
-        onRefresh();
       }
     } finally {
       setIsSaving(false);
@@ -574,31 +540,65 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     const target = deleteTarget;
     setIsSaving(true);
     try {
-      const res = await deleteBirthdayCustomerFromSheet(target);
-      if (!res.synced) {
-        onNotify(
-          'error',
-          res.error || 'Không thể xóa khách hàng trên Google Sheets.'
-        );
-        return;
-      }
-      onUpdateCustomers((prev) =>
-        prev
-          .filter((c) => c.id !== target.id)
-          .map((c) =>
-            target.rowNumber && c.rowNumber && c.rowNumber > target.rowNumber
-              ? { ...c, rowNumber: c.rowNumber - 1 }
-              : c
-          )
-      );
+      const nextList = customers.filter((c) => c.id !== target.id);
+      await onCommitCustomers(nextList, `Đã xóa khách hàng ${target.tenKh}.`);
       if (selectedMessageCustomerId === target.id) {
         setSelectedMessageCustomerId(null);
       }
       setDeleteTarget(null);
-      onNotify('success', `Đã xóa khách hàng ${target.tenKh} trên Google Sheets.`);
-      onRefresh();
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleAttachmentFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setImportParsing(true);
+    try {
+      const parsed = await parseBirthdayCustomersFromFile(file);
+      if (parsed.customers.length === 0) {
+        onNotify(
+          'error',
+          'Không tìm thấy dòng khách hàng hợp lệ trong file đính kèm. Vui lòng kiểm tra cột Tên KH / SĐT / Ngày sinh.'
+        );
+        return;
+      }
+      setImportResult(parsed);
+      setImportModalOpen(true);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể đọc file đính kèm. Vui lòng chọn file Excel (.xlsx, .xls) hoặc CSV hợp lệ.';
+      onNotify('error', msg);
+    } finally {
+      setImportParsing(false);
+    }
+  };
+
+  const handleConfirmImportCustomers = async () => {
+    if (!importResult || importResult.customers.length === 0 || importUploading) return;
+    setImportUploading(true);
+    try {
+      const { nextCustomers, addedCount } = mergeImportedBirthdayCustomers(
+        customers,
+        importResult.customers,
+        'replace'
+      );
+
+      const summaryMsg = `Đã xóa toàn bộ dữ liệu cũ và thay thế bằng ${addedCount} khách hàng từ file "${importResult.fileName}".`;
+
+      await onCommitCustomers(nextCustomers, summaryMsg);
+      setSelectedMessageCustomerId(null);
+      setImportModalOpen(false);
+      setImportResult(null);
+    } finally {
+      setImportUploading(false);
     }
   };
 
@@ -633,14 +633,32 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
             </div>
 
-            {/* Mobile compact refresh + add buttons inline with title */}
+            {/* Mobile compact attachment + refresh + add buttons inline with title */}
             <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setImportResult(null);
+                  setImportModalOpen(true);
+                }}
+                disabled={importParsing}
+                title="Đính kèm file dữ liệu khách hàng (Excel / CSV)"
+                aria-label="Đính kèm file khách hàng"
+                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-2.5 text-[11.5px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                {importParsing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>Đính kèm</span>
+              </button>
               <button
                 type="button"
                 onClick={onRefresh}
                 disabled={isSyncing}
-                title="Đồng bộ danh sách từ Google Sheets"
-                aria-label="Đồng bộ từ Google Sheets"
+                title="Tải lại dữ liệu từ đám mây"
+                aria-label="Tải lại dữ liệu từ đám mây"
                 className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white active:bg-[#f3ece2] text-[#5b4b3c] cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -659,7 +677,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             </div>
           </div>
 
-          {/* Right Action Controls: 3-Tab Switcher + Desktop Refresh/Add */}
+          {/* Right Action Controls: 3-Tab Switcher + Desktop Attachment/Refresh/Add */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="hidden sm:block">
               <PWAInstallButton />
@@ -711,10 +729,28 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                setImportResult(null);
+                setImportModalOpen(true);
+              }}
+              disabled={importParsing}
+              title="Đính kèm file Excel / CSV để tải dữ liệu khách hàng lên đám mây"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] hover:bg-[#eadfcf] active:scale-[0.98] px-3.5 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-bold text-[#6b3f1a] shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {importParsing ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <Paperclip className="w-4 h-4 shrink-0" />
+              )}
+              <span>Đính kèm</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onRefresh}
               disabled={isSyncing}
-              title="Đồng bộ danh sách từ Google Sheets"
-              aria-label="Đồng bộ từ Google Sheets"
+              title="Tải lại danh sách khách hàng từ đám mây"
+              aria-label="Tải lại dữ liệu từ đám mây"
               className="hidden lg:inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[#5b4b3c] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -732,6 +768,58 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             )}
           </div>
         </header>
+
+        {/* Cloud Sync Bar */}
+        {onConnectCloud && (
+          <div className="mb-3 sm:mb-4 rounded-xl border border-[#e6dcd0] bg-white px-3 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(28,20,13,0.03)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {cloudUserEmail ? (
+                <Cloud className="w-4 h-4 text-[#15803d] shrink-0" />
+              ) : (
+                <CloudOff className="w-4 h-4 text-[#8a7c6d] shrink-0" />
+              )}
+              {cloudUserEmail ? (
+                <span className="text-[12px] sm:text-[13px] font-semibold text-[#15803d] truncate">
+                  Đang lưu &amp; đồng bộ đám mây ({cloudUserEmail})
+                </span>
+              ) : (
+                <span className="text-[12px] sm:text-[13px] font-medium text-[#5b4b3c]">
+                  Đăng nhập Google để lưu và đồng bộ danh sách khách hàng trên đám mây
+                </span>
+              )}
+            </div>
+
+            {cloudUserEmail ? (
+              <button
+                type="button"
+                disabled={isCloudAuthBusy}
+                onClick={onDisconnectCloud}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5dacb] bg-[#faf7f2] hover:bg-[#f3ece2] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {isCloudAuthBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="w-3.5 h-3.5" />
+                )}
+                <span>Ngắt kết nối</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isCloudAuthBusy}
+                onClick={onConnectCloud}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#6b3f1a] hover:bg-[#573214] px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {isCloudAuthBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5" />
+                )}
+                <span>Kết nối Google</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Search & Tier Filter Bar */}
         <section
@@ -1892,6 +1980,194 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Attachment / Excel Customer Upload Modal */}
+      {importModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1c140d]/50 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+          onClick={() => !importUploading && setImportModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-[#faf7f2] border border-[#e5dacb] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#e5dacb] bg-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#6b3f1a] text-white shrink-0">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-[16px] md:text-[18px] font-extrabold text-[#1c140d] leading-tight">
+                    Đính kèm dữ liệu khách hàng
+                  </h3>
+                  <p className="text-[12px] text-[#685a4d] truncate">
+                    Tải file Excel (.xlsx, .xls) hoặc CSV để cập nhật danh sách chăm sóc lên đám mây
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={importUploading}
+                onClick={() => setImportModalOpen(false)}
+                aria-label="Đóng"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#685a4d] hover:bg-[#f3ece2] hover:text-[#1c140d] disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv,.ods"
+                className="hidden"
+                onChange={(e) => void handleAttachmentFileChange(e)}
+              />
+
+              {/* File Dropzone */}
+              <div className="rounded-2xl border-2 border-dashed border-[#d6c2a8] bg-white p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-[#f6efe4] border border-[#e5dacb] text-[#6b3f1a] shrink-0">
+                    {importParsing ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Paperclip className="w-5 h-5" />
+                    )}
+                  </span>
+                  <div className="min-w-0 text-center sm:text-left">
+                    <p className="text-[13.5px] md:text-[15px] font-bold text-[#1c140d] truncate">
+                      {importResult
+                        ? `Đã chọn: ${importResult.fileName}`
+                        : 'Chọn file danh sách khách hàng (Excel / CSV)'}
+                    </p>
+                    <p className="text-[12px] text-[#685a4d] mt-0.5">
+                      {importResult
+                        ? `Nhận diện ${importResult.customers.length.toLocaleString('vi-VN')} khách hàng hợp lệ${
+                            importResult.skippedRows > 0
+                              ? ` · bỏ qua ${importResult.skippedRows} dòng trống/tiêu đề`
+                              : ''
+                          }`
+                        : 'Tự động nhận diện cột: Mã KH, Tên KH, SĐT, Ngày sinh, Địa chỉ, DS tích lũy, Hạng thẻ'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={importParsing || importUploading}
+                  onClick={() => importFileInputRef.current?.click()}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] active:scale-[0.98] disabled:opacity-60 px-4 py-2 text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{importResult ? 'Chọn file khác' : 'Chọn file'}</span>
+                </button>
+              </div>
+
+              {importResult && importResult.customers.length > 0 && (
+                <>
+                  {/* Auto-Replace Notice */}
+                  <div className="rounded-xl border border-[#fecaca] bg-[#fef2f2] p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-[#991b1b]">
+                          Tự động xóa dữ liệu cũ &amp; thay thế bằng file mới
+                        </p>
+                        <p className="mt-1 text-[12px] text-[#7f1d1d] leading-relaxed">
+                          Khi xác nhận tải lên, toàn bộ{' '}
+                          <span className="font-bold">{customers.length}</span> khách hàng cũ (trên thiết bị và đám mây) sẽ bị xóa và thay thế hoàn toàn bằng{' '}
+                          <span className="font-bold">{importResult.customers.length}</span> khách hàng từ file mới.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Preview Sample Table */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[12px] text-[#685a4d]">
+                      <span className="font-bold text-[#1c140d]">
+                        Xem trước dữ liệu ({Math.min(8, importResult.customers.length)}/{importResult.customers.length} khách hàng)
+                      </span>
+                      <span>Lưu trực tiếp trên thiết bị &amp; đám mây</span>
+                    </div>
+                    <div className="rounded-xl border border-[#e5dacb] bg-white overflow-x-auto">
+                      <table className="w-full min-w-[620px] text-left border-collapse text-[12px]">
+                        <thead>
+                          <tr className="bg-[#f6f1ea] border-b border-[#e5dacb] text-[10.5px] font-bold uppercase text-[#5b4b3c]">
+                            <th className="py-2 px-2.5">Mã KH</th>
+                            <th className="py-2 px-2.5">Tên khách hàng</th>
+                            <th className="py-2 px-2.5">SĐT</th>
+                            <th className="py-2 px-2.5">Ngày sinh</th>
+                            <th className="py-2 px-2.5">Hạng thẻ</th>
+                            <th className="py-2 px-2.5 text-right">DS tích lũy</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#f1e9de]">
+                          {importResult.customers.slice(0, 8).map((c) => (
+                            <tr key={c.id}>
+                              <td className="py-2 px-2.5 font-mono-code text-[#685a4d] whitespace-nowrap">
+                                {c.maKh || '—'}
+                              </td>
+                              <td className="py-2 px-2.5 font-semibold text-[#1c140d]">
+                                {c.tenKh}
+                              </td>
+                              <td className="py-2 px-2.5 tabular-nums text-[#3f342b] whitespace-nowrap">
+                                {c.sdt || '—'}
+                              </td>
+                              <td className="py-2 px-2.5 tabular-nums text-[#3f342b] whitespace-nowrap">
+                                {c.ngaySinh || '—'}
+                              </td>
+                              <td className="py-2 px-2.5 whitespace-nowrap text-[#5b4b3c]">
+                                {c.cap || '—'}
+                              </td>
+                              <td className="py-2 px-2.5 text-right tabular-nums font-semibold text-[#6b3f1a] whitespace-nowrap">
+                                {formatCurrencyVND(c.dsTichLuy)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[#e5dacb] bg-white flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={importUploading}
+                onClick={() => setImportModalOpen(false)}
+                className="min-h-[38px] rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] disabled:opacity-50 px-4 py-2 text-[13px] font-semibold text-[#5b4b3c] cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={!importResult || importResult.customers.length === 0 || importUploading}
+                onClick={() => void handleConfirmImportCustomers()}
+                className="min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#6b3f1a] hover:bg-[#573214] disabled:opacity-50 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
+              >
+                {importUploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Đang tải lên...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {importResult
+                        ? `Tải lên ${importResult.customers.length} khách hàng`
+                        : 'Chọn file trước'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

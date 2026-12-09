@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
   Flashlight,
+  ImagePlus,
   Keyboard,
+  Link2,
+  Loader2,
   QrCode,
   RefreshCw,
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type { ScanLogEntry } from '../types/inventory';
+import { extractScannedBarcode } from '../services/inventoryApi';
 
 interface QrScannerModalProps {
   isOpen: boolean;
@@ -23,7 +29,28 @@ interface QrScannerModalProps {
   totalCount: number;
 }
 
-const SUPPORTED_FORMATS: Html5QrcodeSupportedFormats[] = [
+interface NativeBarcodeDetector {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+}
+
+type NativeBarcodeDetectorCtor = new (options?: {
+  formats?: string[];
+}) => NativeBarcodeDetector;
+
+const NATIVE_FORMATS = [
+  'qr_code',
+  'code_128',
+  'code_39',
+  'ean_13',
+  'ean_8',
+  'code_93',
+  'itf',
+  'upc_a',
+  'upc_e',
+  'data_matrix',
+];
+
+const HTML5_FORMATS: Html5QrcodeSupportedFormats[] = [
   Html5QrcodeSupportedFormats.QR_CODE,
   Html5QrcodeSupportedFormats.CODE_128,
   Html5QrcodeSupportedFormats.CODE_39,
@@ -79,6 +106,74 @@ function playBeep(kind: 'success' | 'duplicate' | 'warning') {
   }
 }
 
+/**
+ * Enhances contrast & stretches luminance on glossy jewelry tags so small Version-1 QR codes
+ * with narrow quiet zones decode reliably under uneven showcase lighting.
+ */
+function buildHighContrastImageData(source: ImageData): ImageData {
+  const src = source.data;
+  const out = new Uint8ClampedArray(src.length);
+  let minL = 255;
+  let maxL = 0;
+
+  // Sample luminance bounds quickly
+  for (let i = 0; i < src.length; i += 16) {
+    const lum = (src[i] * 77 + src[i + 1] * 150 + src[i + 2] * 29) >> 8;
+    if (lum < minL) minL = lum;
+    if (lum > maxL) maxL = lum;
+  }
+
+  const range = Math.max(24, maxL - minL);
+  const mid = minL + range * 0.5;
+
+  for (let i = 0; i < src.length; i += 4) {
+    const lum = (src[i] * 77 + src[i + 1] * 150 + src[i + 2] * 29) >> 8;
+    // Strong S-curve contrast around local midpoint
+    const norm = (lum - mid) / (range * 0.38);
+    const val = norm <= -1 ? 0 : norm >= 1 ? 255 : Math.round((norm + 1) * 127.5);
+    out[i] = val;
+    out[i + 1] = val;
+    out[i + 2] = val;
+    out[i + 3] = 255;
+  }
+
+  return new ImageData(out, source.width, source.height);
+}
+
+/**
+ * Runs multi-pass jsQR decoding (normal + high-contrast + padded white quiet zone)
+ * on a canvas region. Padding adds a crisp white quiet zone for tiny jewelry tags
+ * whose printed text sits right against the QR border.
+ */
+function tryDecodeCanvasWithJsQR(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  includeHighContrast: boolean
+): string | null {
+  const { width, height } = canvas;
+  if (width < 24 || height < 24) return null;
+
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const direct = jsQR(imgData.data, width, height, {
+    inversionAttempts: 'attemptBoth',
+  });
+  if (direct?.data?.trim()) {
+    return direct.data.trim();
+  }
+
+  if (includeHighContrast) {
+    const boosted = buildHighContrastImageData(imgData);
+    const enhanced = jsQR(boosted.data, width, height, {
+      inversionAttempts: 'attemptBoth',
+    });
+    if (enhanced?.data?.trim()) {
+      return enhanced.data.trim();
+    }
+  }
+
+  return null;
+}
+
 export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   isOpen,
   onClose,
@@ -87,14 +182,26 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   checkedCount,
   totalCount,
 }) => {
-  const scannerRegionId = 'ht23-qr-scanner-region';
-  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+  const workCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cropCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const nativeDetectorRef = useRef<NativeBarcodeDetector | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const hiddenFileRegionId = 'ht23-qr-file-fallback-region';
+
+  const scanTimerRef = useRef<number | null>(null);
+  const isDecodingFrameRef = useRef(false);
+  const frameCounterRef = useRef(0);
   const lastScannedRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
   const onScanCodeRef = useRef(onScanCode);
   onScanCodeRef.current = onScanCode;
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
+  const [isScanningPhoto, setIsScanningPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(soundEnabled);
@@ -102,45 +209,72 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
-  const [manualInput, setManualInput] = useState('');
-  const [lastResult, setLastResult] = useState<ScanLogEntry | null>(null);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
+  const [digitalZoom, setDigitalZoom] = useState<number>(1);
+  const [focusPulse, setFocusPulse] = useState(false);
 
-  const stopScanner = useCallback(async () => {
-    const inst = scannerRef.current;
-    scannerRef.current = null;
+  const [manualInput, setManualInput] = useState('');
+  const [lastResult, setLastResult] = useState<{
+    entry: ScanLogEntry;
+    fromUrl: boolean;
+    rawText: string;
+  } | null>(null);
+
+  const stopCamera = useCallback(() => {
+    if (scanTimerRef.current !== null) {
+      window.clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    isDecodingFrameRef.current = false;
+
+    const stream = streamRef.current;
+    streamRef.current = null;
+    trackRef.current = null;
+
+    if (stream) {
+      stream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+    }
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setTorchOn(false);
     setTorchSupported(false);
-    if (!inst) return;
-    try {
-      if (inst.isScanning) {
-        await inst.stop();
-      }
-    } catch {
-      // Ignore stop errors
-    }
-    try {
-      inst.clear();
-    } catch {
-      // Ignore clear errors
-    }
+    setZoomRange(null);
+    setZoomLevel(1);
+    setDigitalZoom(1);
   }, []);
 
   const handleDecoded = useCallback((rawText: string) => {
-    const code = rawText.trim().toUpperCase();
-    if (!code) return;
+    const extracted = extractScannedBarcode(rawText);
+    if (!extracted.code) return;
+
     const now = Date.now();
     // Debounce identical rapid frames (1.8 seconds cooldown for the same tag)
     if (
-      lastScannedRef.current.code === code &&
+      lastScannedRef.current.code === extracted.code &&
       now - lastScannedRef.current.time < 1800
     ) {
       return;
     }
-    lastScannedRef.current = { code, time: now };
+    lastScannedRef.current = { code: extracted.code, time: now };
 
-    const entry = onScanCodeRef.current(code);
+    const entry = onScanCodeRef.current(extracted.rawText);
     if (!entry) return;
-    setLastResult(entry);
+
+    setPhotoError(null);
+    setLastResult({
+      entry,
+      fromUrl: extracted.fromUrl,
+      rawText: extracted.rawText,
+    });
 
     if (soundEnabledRef.current) {
       if (entry.result === 'checked' || entry.result === 'incremented') playBeep('success');
@@ -159,101 +293,420 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     }
   }, []);
 
-  const startScanner = useCallback(
+  const applyHardwareZoom = useCallback(async (targetZoom: number) => {
+    const track = trackRef.current;
+    if (track && zoomRange) {
+      const clamped = Math.max(zoomRange.min, Math.min(zoomRange.max, targetZoom));
+      try {
+        await track.applyConstraints({
+          advanced: [{ zoom: clamped } as MediaTrackConstraintSet],
+        });
+        setZoomLevel(clamped);
+        setDigitalZoom(1);
+        return;
+      } catch {
+        // Fallback to digital zoom if hardware constraint fails
+      }
+    }
+    setZoomLevel(targetZoom);
+    setDigitalZoom(targetZoom);
+  }, [zoomRange]);
+
+  const handleTapFocus = useCallback(async () => {
+    setFocusPulse(true);
+    window.setTimeout(() => setFocusPulse(false), 650);
+    const track = trackRef.current;
+    if (!track) return;
+    try {
+      await track.applyConstraints({
+        advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+      });
+    } catch {
+      // Ignore focus mode errors on unsupported cameras
+    }
+  }, []);
+
+  const decodeLiveFrame = useCallback(async () => {
+    if (isDecodingFrameRef.current) return;
+    const video = videoRef.current;
+    if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+      return;
+    }
+
+    isDecodingFrameRef.current = true;
+    frameCounterRef.current += 1;
+    const tick = frameCounterRef.current;
+
+    try {
+      if (!workCanvasRef.current) {
+        workCanvasRef.current = document.createElement('canvas');
+      }
+      if (!cropCanvasRef.current) {
+        cropCanvasRef.current = document.createElement('canvas');
+      }
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+
+      // 1. Center Macro Crop (ideal for tiny 8mm jewelry QR tags — preserves native full-HD pixels!)
+      const minEdge = Math.min(vw, vh);
+      const cropFraction = tick % 3 === 0 ? 0.38 : 0.56;
+      const cropSize = Math.max(160, Math.round(minEdge * cropFraction));
+      const sx = Math.max(0, Math.round((vw - cropSize) / 2));
+      const sy = Math.max(0, Math.round((vh - cropSize) / 2));
+
+      const cropCanvas = cropCanvasRef.current;
+      // Add subtle white quiet-zone padding around crop so tight jewelry tags decode reliably
+      const targetCropDim = Math.min(640, cropSize);
+      const pad = 20;
+      cropCanvas.width = targetCropDim + pad * 2;
+      cropCanvas.height = targetCropDim + pad * 2;
+      const cropCtx = cropCanvas.getContext('2d', { willReadFrequently: true });
+
+      if (cropCtx) {
+        cropCtx.fillStyle = '#ffffff';
+        cropCtx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+        cropCtx.drawImage(
+          video,
+          sx,
+          sy,
+          cropSize,
+          cropSize,
+          pad,
+          pad,
+          targetCropDim,
+          targetCropDim
+        );
+
+        // Tier 1A: Native hardware BarcodeDetector on zoomed center crop
+        if (nativeDetectorRef.current) {
+          try {
+            const barcodes = await nativeDetectorRef.current.detect(cropCanvas);
+            const first = barcodes.find((b) => b.rawValue && b.rawValue.trim());
+            if (first?.rawValue) {
+              handleDecoded(first.rawValue);
+              return;
+            }
+          } catch {
+            // ignore detector transient error
+          }
+        }
+
+        // Tier 2A: jsQR on zoomed center crop (+ high-contrast pass every alternating frame)
+        const qrCropHit = tryDecodeCanvasWithJsQR(cropCanvas, cropCtx, tick % 2 === 0);
+        if (qrCropHit) {
+          handleDecoded(qrCropHit);
+          return;
+        }
+      }
+
+      // 2. Full Frame pass (every 2nd tick) for wide 1D barcodes & off-center QR codes
+      if (tick % 2 === 0) {
+        const scale = Math.min(1, 960 / Math.max(vw, vh));
+        const fw = Math.max(320, Math.round(vw * scale));
+        const fh = Math.max(240, Math.round(vh * scale));
+
+        const workCanvas = workCanvasRef.current;
+        workCanvas.width = fw;
+        workCanvas.height = fh;
+        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+
+        if (workCtx) {
+          workCtx.drawImage(video, 0, 0, fw, fh);
+
+          if (nativeDetectorRef.current) {
+            try {
+              const fullBarcodes = await nativeDetectorRef.current.detect(workCanvas);
+              const first = fullBarcodes.find((b) => b.rawValue && b.rawValue.trim());
+              if (first?.rawValue) {
+                handleDecoded(first.rawValue);
+                return;
+              }
+            } catch {
+              // ignore
+            }
+          }
+
+          const qrFullHit = tryDecodeCanvasWithJsQR(workCanvas, workCtx, tick % 4 === 0);
+          if (qrFullHit) {
+            handleDecoded(qrFullHit);
+            return;
+          }
+        }
+      }
+    } finally {
+      isDecodingFrameRef.current = false;
+    }
+  }, [handleDecoded]);
+
+  const startCamera = useCallback(
     async (mode: 'environment' | 'user') => {
-      await stopScanner();
+      stopCamera();
       setCameraError(null);
+      setPhotoError(null);
       setIsStarting(true);
 
-      // Wait a tick for DOM container to be ready
-      await new Promise((r) => window.setTimeout(r, 80));
-      const el = document.getElementById(scannerRegionId);
-      if (!el) {
-        setIsStarting(false);
-        return;
+      // Initialize native BarcodeDetector once if supported (Android Chrome / Edge / Safari 17+)
+      if (!nativeDetectorRef.current && typeof window !== 'undefined') {
+        const DetectorCtor = (
+          window as unknown as { BarcodeDetector?: NativeBarcodeDetectorCtor }
+        ).BarcodeDetector;
+        if (DetectorCtor) {
+          try {
+            nativeDetectorRef.current = new DetectorCtor({ formats: NATIVE_FORMATS });
+          } catch {
+            try {
+              nativeDetectorRef.current = new DetectorCtor();
+            } catch {
+              nativeDetectorRef.current = null;
+            }
+          }
+        }
       }
 
       try {
-        const html5Qr = new Html5Qrcode(scannerRegionId, {
-          formatsToSupport: SUPPORTED_FORMATS,
-          verbose: false,
-        });
-        scannerRef.current = html5Qr;
-
-        await html5Qr.start(
-          { facingMode: mode },
-          {
-            fps: 12,
-            qrbox: (viewfinderWidth, viewfinderHeight) => {
-              const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-              const size = Math.max(180, Math.min(280, Math.round(minEdge * 0.72)));
-              return { width: size, height: Math.round(size * 0.72) };
-            },
-            aspectRatio: 1.333,
-          },
-          (decodedText) => {
-            handleDecoded(decodedText);
-          },
-          () => {
-            // Frame had no QR/barcode; ignore silently
-          }
-        );
-
-        // Check torch/flashlight capability
-        try {
-          const caps = html5Qr.getRunningTrackCameraCapabilities();
-          const torchFeature = caps?.torchFeature?.();
-          if (torchFeature && torchFeature.isSupported()) {
-            setTorchSupported(true);
-          }
-        } catch {
-          setTorchSupported(false);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('NO_CAMERA_API');
         }
+
+        // Request Full HD so small 8mm jewelry QR tags stay crystal-sharp
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 1920, min: 1280 },
+              height: { ideal: 1080, min: 720 },
+            },
+          });
+        } catch {
+          // Graceful fallback for lower-resolution cameras
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: mode },
+          });
+        }
+
+        streamRef.current = stream;
+        const track = stream.getVideoTracks()[0] || null;
+        trackRef.current = track;
+
+        if (track && typeof track.getCapabilities === 'function') {
+          try {
+            const caps = track.getCapabilities() as MediaTrackCapabilities & {
+              torch?: boolean;
+              zoom?: { min?: number; max?: number; step?: number };
+              focusMode?: string[];
+            };
+
+            if (caps.torch) {
+              setTorchSupported(true);
+            }
+
+            const adv: Record<string, unknown> = {};
+            if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+              adv.focusMode = 'continuous';
+            }
+
+            if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number' && caps.zoom.max > caps.zoom.min) {
+              const minZ = caps.zoom.min;
+              const maxZ = Math.min(caps.zoom.max, 5);
+              setZoomRange({ min: minZ, max: maxZ });
+              // Automatically start at 1.8x macro-friendly zoom on rear camera if supported
+              const initialZ = mode === 'environment' && maxZ >= 1.8 ? Math.min(2, maxZ) : minZ;
+              adv.zoom = initialZ;
+              setZoomLevel(initialZ);
+            } else {
+              setZoomRange(null);
+              setZoomLevel(1);
+            }
+
+            if (Object.keys(adv).length > 0) {
+              await track.applyConstraints({
+                advanced: [adv as MediaTrackConstraintSet],
+              });
+            }
+          } catch {
+            // Non-critical camera capability errors
+          }
+        }
+
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          video.setAttribute('playsinline', 'true');
+          await video.play();
+        }
+
+        frameCounterRef.current = 0;
+        scanTimerRef.current = window.setInterval(() => {
+          void decodeLiveFrame();
+        }, 90);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('notallowed')) {
           setCameraError(
-            'Trình duyệt chưa được cấp quyền Camera. Hãy bấm "Cho phép" quyền Camera trong cài đặt trình duyệt rồi thử lại.'
+            'Trình duyệt chưa được cấp quyền Camera. Hãy bấm "Cho phép" quyền Camera hoặc dùng nút "Chụp / Chọn ảnh mã" bên dưới.'
           );
-        } else if (msg.toLowerCase().includes('notfound') || msg.toLowerCase().includes('no camera')) {
+        } else if (
+          msg === 'NO_CAMERA_API' ||
+          msg.toLowerCase().includes('notfound') ||
+          msg.toLowerCase().includes('no camera')
+        ) {
           setCameraError(
-            'Thiết bị này không tìm thấy camera. Bạn có thể nhập mã Barcode trực tiếp ở ô bên dưới.'
+            'Không tìm thấy camera trực tiếp. Bạn có thể bấm "Chụp / Chọn ảnh mã" hoặc nhập mã Barcode bên dưới.'
           );
         } else {
           setCameraError(
-            'Không thể mở camera (yêu cầu HTTPS trên điện thoại). Bạn vẫn có thể nhập hoặc dùng máy quét cầm tay ở ô bên dưới.'
+            'Không thể mở camera trực tiếp (yêu cầu HTTPS trên điện thoại). Bạn có thể bấm "Chụp / Chọn ảnh mã" hoặc nhập mã bên dưới.'
           );
         }
       } finally {
         setIsStarting(false);
       }
     },
-    [handleDecoded, stopScanner]
+    [decodeLiveFrame, stopCamera]
   );
 
   useEffect(() => {
     if (!isOpen) {
-      void stopScanner();
+      stopCamera();
       return;
     }
     setLastResult(null);
-    void startScanner(facingMode);
+    setPhotoError(null);
+    void startCamera(facingMode);
     return () => {
-      void stopScanner();
+      stopCamera();
     };
-  }, [isOpen, facingMode, startScanner, stopScanner]);
+  }, [isOpen, facingMode, startCamera, stopCamera]);
 
   const handleToggleTorch = async () => {
-    const inst = scannerRef.current;
-    if (!inst || !torchSupported) return;
+    const track = trackRef.current;
+    if (!track || !torchSupported) return;
     try {
-      const caps = inst.getRunningTrackCameraCapabilities();
-      const torchFeature = caps.torchFeature();
       const next = !torchOn;
-      await torchFeature.apply(next);
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
       setTorchOn(next);
     } catch {
       // ignore unsupported torch errors
+    }
+  };
+
+  /**
+   * High-accuracy multi-pass decoder for uploaded/captured still photos of tiny jewelry tags.
+   * Scans full image, zoomed crops across the tag, high-contrast binarized passes, native BarcodeDetector,
+   * and Html5Qrcode fallback so even rotated/glossy/small tags decode accurately.
+   */
+  const handleScanImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsScanningPhoto(true);
+    setPhotoError(null);
+
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      let decodedText: string | null = null;
+
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Không thể đọc file ảnh.'));
+          el.src = bitmapUrl;
+        });
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        if (ctx) {
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+
+          // Try multiple crops & resolutions (full image + center + 3x3 sliding macro tiles)
+          const regions: Array<{ sx: number; sy: number; sw: number; sh: number; maxDim: number }> = [
+            { sx: 0, sy: 0, sw: iw, sh: ih, maxDim: 1400 },
+            { sx: iw * 0.15, sy: ih * 0.15, sw: iw * 0.7, sh: ih * 0.7, maxDim: 1100 },
+            { sx: iw * 0.25, sy: ih * 0.25, sw: iw * 0.5, sh: ih * 0.5, maxDim: 900 },
+            { sx: iw * 0.15, sy: ih * 0.15, sw: iw * 0.45, sh: ih * 0.55, maxDim: 800 },
+            { sx: iw * 0.35, sy: ih * 0.2, sw: iw * 0.45, sh: ih * 0.55, maxDim: 800 },
+            { sx: 0, sy: 0, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+            { sx: iw * 0.4, sy: 0, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+            { sx: 0, sy: ih * 0.4, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+            { sx: iw * 0.4, sy: ih * 0.4, sw: iw * 0.6, sh: ih * 0.6, maxDim: 800 },
+          ];
+
+          for (const reg of regions) {
+            const scale = Math.min(1, reg.maxDim / Math.max(reg.sw, reg.sh));
+            const dw = Math.max(64, Math.round(reg.sw * scale));
+            const dh = Math.max(64, Math.round(reg.sh * scale));
+            const pad = 24;
+            canvas.width = dw + pad * 2;
+            canvas.height = dh + pad * 2;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, reg.sx, reg.sy, reg.sw, reg.sh, pad, pad, dw, dh);
+
+            if (nativeDetectorRef.current) {
+              try {
+                const found = await nativeDetectorRef.current.detect(canvas);
+                const hit = found.find((b) => b.rawValue && b.rawValue.trim());
+                if (hit?.rawValue) {
+                  decodedText = hit.rawValue.trim();
+                  break;
+                }
+              } catch {
+                // continue to jsQR
+              }
+            }
+
+            const jsQrHit = tryDecodeCanvasWithJsQR(canvas, ctx, true);
+            if (jsQrHit) {
+              decodedText = jsQrHit;
+              break;
+            }
+          }
+        }
+      } finally {
+        URL.revokeObjectURL(bitmapUrl);
+      }
+
+      // Fallback to Html5Qrcode.scanFile (ZXing) for 1D linear barcodes in still photos
+      if (!decodedText) {
+        try {
+          const fallbackScanner = new Html5Qrcode(hiddenFileRegionId, {
+            formatsToSupport: HTML5_FORMATS,
+            verbose: false,
+          });
+          decodedText = await fallbackScanner.scanFile(file, false);
+          try {
+            fallbackScanner.clear();
+          } catch {
+            // ignore
+          }
+        } catch {
+          decodedText = null;
+        }
+      }
+
+      if (decodedText) {
+        // Bypass debounce for explicit photo scan
+        lastScannedRef.current = { code: '', time: 0 };
+        handleDecoded(decodedText);
+      } else {
+        setPhotoError(
+          'Không nhận diện được mã QR/Barcode trong ảnh. Hãy chụp rõ nét mã QR vào giữa khung hình hoặc nhập tay mã bên dưới.'
+        );
+      }
+    } catch {
+      setPhotoError('Không thể xử lý ảnh vừa chọn. Vui lòng thử lại.');
+    } finally {
+      setIsScanningPhoto(false);
     }
   };
 
@@ -261,7 +714,6 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     e.preventDefault();
     const cleaned = manualInput.trim();
     if (!cleaned) return;
-    // Allow immediate manual re-check even if same code
     lastScannedRef.current = { code: '', time: 0 };
     handleDecoded(cleaned);
     setManualInput('');
@@ -269,11 +721,18 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   if (!isOpen) return null;
 
+  const zoomOptions = zoomRange
+    ? [1, 2, 3].filter((z) => z >= zoomRange.min && z <= zoomRange.max)
+    : [1, 1.5, 2];
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs sm:p-4"
       onClick={onClose}
     >
+      {/* Hidden container for Html5Qrcode still-image fallback */}
+      <div id={hiddenFileRegionId} className="hidden" />
+
       <div
         className="w-full sm:max-w-lg max-h-[94vh] flex flex-col bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#e2e8f0] overflow-hidden pb-[env(safe-area-inset-bottom)]"
         onClick={(e) => e.stopPropagation()}
@@ -289,8 +748,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 Quét mã QR / Barcode kiểm hàng
               </h3>
               <p className="text-[11px] text-slate-300 tabular-nums">
-                Đã kiểm: <strong className="text-emerald-300">{checkedCount.toLocaleString('vi-VN')}</strong> /{' '}
-                {totalCount.toLocaleString('vi-VN')} món
+                Đã kiểm:{' '}
+                <strong className="text-emerald-300">
+                  {checkedCount.toLocaleString('vi-VN')}
+                </strong>{' '}
+                / {totalCount.toLocaleString('vi-VN')} món
               </p>
             </div>
           </div>
@@ -340,14 +802,67 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </div>
         </div>
 
-        {/* Camera Viewport */}
-        <div className="relative bg-slate-950 w-full min-h-[250px] sm:min-h-[290px] flex items-center justify-center overflow-hidden shrink-0">
-          <div id={scannerRegionId} className="w-full" />
+        {/* High-Res Macro Camera Viewport */}
+        <div
+          onClick={() => void handleTapFocus()}
+          className="relative bg-slate-950 w-full h-[270px] sm:h-[310px] flex items-center justify-center overflow-hidden shrink-0 select-none"
+        >
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            autoPlay
+            className="w-full h-full object-cover transition-transform duration-150"
+            style={digitalZoom > 1 ? { transform: `scale(${digitalZoom})` } : undefined}
+          />
+
+          {/* Crisp Square Viewfinder Overlay tailored for tiny jewelry QR tags */}
+          {!cameraError && !isStarting && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <div
+                className={`relative w-[205px] h-[205px] sm:w-[225px] sm:h-[225px] rounded-2xl border-2 transition-colors ${
+                  focusPulse ? 'border-amber-300' : 'border-cyan-400/85'
+                } shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]`}
+              >
+                <span className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-cyan-300 rounded-tl-xl" />
+                <span className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-cyan-300 rounded-tr-xl" />
+                <span className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-cyan-300 rounded-bl-xl" />
+                <span className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-cyan-300 rounded-br-xl" />
+              </div>
+
+              {/* Zoom Preset Buttons (1x / 2x / 3x) for sharp macro scanning of tiny jewelry tags */}
+              {zoomOptions.length > 1 && (
+                <div
+                  className="pointer-events-auto absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-slate-950/75 border border-white/15 px-2 py-1 backdrop-blur-xs"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <ZoomIn className="w-3.5 h-3.5 text-cyan-300 ml-1 mr-0.5" />
+                  {zoomOptions.map((z) => {
+                    const active = Math.abs(zoomLevel - z) < 0.25;
+                    return (
+                      <button
+                        key={z}
+                        type="button"
+                        onClick={() => void applyHardwareZoom(z)}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-cyan-400 text-slate-950'
+                            : 'text-white/85 hover:bg-white/15'
+                        }`}
+                      >
+                        {z}x
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {isStarting && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/85 text-white">
               <Camera className="w-7 h-7 animate-pulse text-cyan-400" />
-              <span className="text-[13px] font-semibold">Đang mở camera...</span>
+              <span className="text-[13px] font-semibold">Đang mở camera độ nét cao...</span>
             </div>
           )}
 
@@ -359,7 +874,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => void startScanner(facingMode)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void startCamera(facingMode);
+                }}
                 className="mt-1 px-4 py-2 rounded-xl bg-[#0e7490] hover:bg-[#0c637b] text-[12.5px] font-bold text-white cursor-pointer"
               >
                 Thử mở lại camera
@@ -369,52 +887,100 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         </div>
 
         {/* Live Scan Feedback Banner */}
-        <div className="px-4 py-3 border-b border-[#e2e8f0] bg-[#f8fafc] shrink-0">
+        <div className="px-4 py-2.5 border-b border-[#e2e8f0] bg-[#f8fafc] shrink-0 space-y-1.5">
           {lastResult ? (
             <div
               className={`rounded-xl border px-3 py-2 flex items-start gap-2.5 ${
-                lastResult.result === 'checked' || lastResult.result === 'incremented'
+                lastResult.entry.result === 'checked' ||
+                lastResult.entry.result === 'incremented'
                   ? 'bg-[#ecfdf5] border-[#6ee7b7] text-[#065f46]'
-                  : lastResult.result === 'overage'
+                  : lastResult.entry.result === 'overage'
                   ? 'bg-[#fffbeb] border-[#fcd34d] text-[#92400e]'
                   : 'bg-[#fff1f2] border-[#fda4af] text-[#9f1239]'
               }`}
             >
-              {lastResult.result === 'checked' || lastResult.result === 'incremented' ? (
+              {lastResult.entry.result === 'checked' ||
+              lastResult.entry.result === 'incremented' ? (
                 <CheckCircle2 className="w-5 h-5 text-[#059669] shrink-0 mt-0.5" />
               ) : (
                 <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-code text-[13.5px] font-extrabold truncate">
-                    {lastResult.code}
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono-code text-[13.5px] font-extrabold truncate">
+                      {lastResult.entry.code}
+                    </span>
+                    {lastResult.fromUrl && (
+                      <span
+                        title={`Trích từ link: ${lastResult.rawText}`}
+                        className="inline-flex items-center gap-0.5 rounded bg-white/80 border border-current/20 px-1.5 py-0.5 text-[10px] font-bold shrink-0"
+                      >
+                        <Link2 className="w-2.5 h-2.5" />
+                        Từ link
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[11px] font-bold uppercase whitespace-nowrap tabular-nums">
-                    {lastResult.result === 'checked'
-                      ? `Khớp đủ (${lastResult.slKiem}/${lastResult.soLuong})`
-                      : lastResult.result === 'incremented'
-                      ? `Đã scan ${lastResult.slKiem}/${lastResult.soLuong}`
-                      : lastResult.result === 'overage'
-                      ? `Lệch thừa (+${lastResult.slKiem - lastResult.soLuong})`
-                      : `Ngoài file Excel (SL: ${lastResult.slKiem})`}
+                    {lastResult.entry.result === 'checked'
+                      ? `Khớp đủ (${lastResult.entry.slKiem}/${lastResult.entry.soLuong})`
+                      : lastResult.entry.result === 'incremented'
+                      ? `Đã scan ${lastResult.entry.slKiem}/${lastResult.entry.soLuong}`
+                      : lastResult.entry.result === 'overage'
+                      ? `Lệch thừa (+${lastResult.entry.slKiem - lastResult.entry.soLuong})`
+                      : `Ngoài file Excel (SL: ${lastResult.entry.slKiem})`}
                   </span>
                 </div>
                 <p className="text-[12px] truncate mt-0.5 opacity-90">
-                  {lastResult.maHang ? `${lastResult.maHang} · ` : ''}
-                  {lastResult.itemName || 'Mã không có trong file Excel tồn kho'}
+                  {lastResult.entry.maHang ? `${lastResult.entry.maHang} · ` : ''}
+                  {lastResult.entry.itemName || 'Mã không có trong file Excel tồn kho'}
                 </p>
               </div>
             </div>
           ) : (
-            <p className="text-[12.5px] text-[#64748b] text-center">
-              Đưa mã QR hoặc mã vạch trên tem sản phẩm vào khung camera để quét liên tục.
+            <p className="text-[12px] text-[#64748b] text-center leading-snug">
+              Giữ điện thoại cách tem ~12cm (nên chọn mức <strong>2x</strong> cho tem nhỏ). QR dạng link tự động tách mã sau dấu <strong>/</strong> cuối cùng.
             </p>
+          )}
+
+          {photoError && (
+            <div className="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-2.5 py-1.5 text-[11.5px] font-medium text-[#be123c]">
+              {photoError}
+            </div>
           )}
         </div>
 
-        {/* Quick Manual Barcode Fallback + Recent Scans */}
-        <div className="p-4 space-y-3 overflow-y-auto flex-1">
+        {/* Photo Scan Fallback + Manual Barcode Input + Recent Scans */}
+        <div className="p-3.5 sm:p-4 space-y-2.5 overflow-y-auto flex-1">
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => void handleScanImageFile(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={isScanningPhoto}
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] hover:bg-[#e0f2fe] disabled:opacity-60 px-3 py-1.5 text-[12.5px] font-bold text-[#0369a1] transition-colors cursor-pointer"
+            >
+              {isScanningPhoto ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>Đang đọc mã từ ảnh...</span>
+                </>
+              ) : (
+                <>
+                  <ImagePlus className="w-4 h-4 shrink-0" />
+                  <span>Chụp / Chọn ảnh tem mã QR (hỗ trợ tem rất nhỏ)</span>
+                </>
+              )}
+            </button>
+          </div>
+
           <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
               <Keyboard className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -422,8 +988,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 type="text"
                 value={manualInput}
                 onChange={(e) => setManualInput(e.target.value)}
-                placeholder="Nhập tay mã Barcode (vd: KL2602940)..."
-                className="w-full h-[40px] rounded-xl border border-[#cbd5e1] bg-white pl-9 pr-3 text-[13.5px] font-mono-code uppercase text-[#0f172a] placeholder:font-sans placeholder:normal-case placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none"
+                placeholder="Nhập tay mã hoặc dán link QR (vd: EN2601963)..."
+                className="w-full h-[40px] rounded-xl border border-[#cbd5e1] bg-white pl-9 pr-3 text-[13px] font-mono-code text-[#0f172a] placeholder:font-sans placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none"
               />
             </div>
             <button
@@ -439,7 +1005,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b] mb-1.5">
                 Vừa quét gần nhất ({recentLogs.length})
               </p>
-              <div className="space-y-1 max-h-[120px] overflow-y-auto">
+              <div className="space-y-1 max-h-[110px] overflow-y-auto">
                 {recentLogs.slice(0, 6).map((log) => (
                   <div
                     key={log.id}

@@ -1,5 +1,6 @@
 import type { User } from 'firebase/auth';
 import {
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -11,6 +12,7 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   DEFAULT_SCHEDULE_MONTH,
   DEFAULT_SCHEDULE_YEAR,
+  pruneExpiredLocalWorkSchedules,
   type ScheduleStaffMember,
   type ShiftCode,
   type WorkScheduleStore,
@@ -296,4 +298,67 @@ export async function saveWorkScheduleToCloud(params: {
       errorMessage: 'Không thể đồng bộ lên đám mây lúc này, dữ liệu đã lưu trên thiết bị.',
     };
   }
+}
+
+/**
+ * Automatically deletes Work Schedule documents in Firestore (`work_schedules/{monthId}`)
+ * and local cache that are at least `minMonthsAgo` calendar months older than `currentMonthId` (default: 2 months).
+ * Checks a bounded 12-month lookback window so Firestore read usage stays minimal.
+ */
+export async function pruneExpiredCloudWorkSchedules(
+  currentMonthId: string,
+  minMonthsAgo = 2
+): Promise<{ deletedCloudMonths: string[]; deletedLocalMonths: string[] }> {
+  const deletedLocalMonths = pruneExpiredLocalWorkSchedules(currentMonthId, minMonthsAgo);
+  const user = auth.currentUser;
+  const match = currentMonthId.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!user || !match) {
+    return { deletedCloudMonths: [], deletedLocalMonths };
+  }
+
+  const curSerial = Number(match[1]) * 12 + (Number(match[2]) - 1);
+  const candidateMonthIds: string[] = [];
+  for (let offset = minMonthsAgo; offset < minMonthsAgo + 12; offset++) {
+    const serial = curSerial - offset;
+    const y = Math.floor(serial / 12);
+    const m = (serial % 12) + 1;
+    if (y < 2024) break;
+    candidateMonthIds.push(formatScheduleMonthId(y, m));
+  }
+
+  const deletedCloudMonths: string[] = [];
+  try {
+    const snaps = await Promise.all(
+      candidateMonthIds.map(async (monthId) => {
+        try {
+          const ref = doc(db, 'work_schedules', monthId);
+          const snap = await getDoc(ref);
+          return snap.exists() ? { monthId, ref } : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    for (const item of snaps) {
+      if (!item) continue;
+      try {
+        await deleteDoc(item.ref);
+        deletedCloudMonths.push(item.monthId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('permission')) {
+          // Non-admin Google account cannot delete cloud schedule docs; abort cleanly
+          break;
+        }
+      }
+    }
+  } catch {
+    // Preserve local state safely if offline or temporarily unreachable
+  }
+
+  return {
+    deletedCloudMonths: deletedCloudMonths.sort((a, b) => b.localeCompare(a)),
+    deletedLocalMonths,
+  };
 }

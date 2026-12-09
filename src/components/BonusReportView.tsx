@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Calendar,
   Check,
   ClipboardCheck,
   ExternalLink,
@@ -8,6 +9,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -31,14 +33,19 @@ import {
 import {
   BONUS_SHEET_NAMES,
   deleteBonusRowFromSheet,
+  isValidBonusMonthId,
   postBonusRowToSheet,
+  resolveBonusMonthInfo,
   updateBonusRowInSheet,
   type LiveBonusData,
 } from '../services/bonusApi';
+import { formatMonthLabelVN } from '../services/reportApi';
 
 interface BonusReportViewProps {
   activeSubTab: BonusSubTab;
   bonusData: LiveBonusData;
+  bonusMonthOverride?: string | null;
+  onChangeBonusMonthOverride?: (monthId: string | null) => void;
   isAdmin: boolean;
   onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
   onRefreshBonus: () => void;
@@ -59,12 +66,19 @@ function formatVndInput(val: string): string {
 export const BonusReportView: React.FC<BonusReportViewProps> = ({
   activeSubTab,
   bonusData,
+  bonusMonthOverride,
+  onChangeBonusMonthOverride,
   isAdmin,
   onUpdateBonusData,
   onRefreshBonus,
   addModalTrigger,
   onNotify,
 }) => {
+  const bonusMonthInfo = useMemo(
+    () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
+    [bonusData, bonusMonthOverride]
+  );
+  const bonusMonthLabel = formatMonthLabelVN(bonusMonthInfo.monthId);
   // Per-tab search & staff filter
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
@@ -822,6 +836,74 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   return (
     <div className="space-y-2.5 sm:space-y-4">
+      {/* Period Indicator Bar: clearly displays which month the Bonus Report & TikTok KPI data belongs to */}
+      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-3 sm:px-4 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#243b70] shrink-0">
+            <Calendar className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="text-[12.5px] sm:text-[14px] font-extrabold text-[#0f172a]">
+                Kỳ Báo cáo thưởng: <span className="text-[#243b70]">{bonusMonthLabel}</span>
+              </span>
+              <span
+                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold ${
+                  bonusMonthInfo.source === 'manual'
+                    ? 'bg-[#fef3c7] text-[#92400e]'
+                    : 'bg-[#dcfce7] text-[#15803d]'
+                }`}
+              >
+                {bonusMonthInfo.source === 'manual'
+                  ? 'Admin chọn thủ công'
+                  : 'Tự nhận diện từ ngày hoá đơn'}
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-[12px] text-[#64748b] leading-snug mt-0.5">
+              Dữ liệu Bài đăng TikTok ở tab BC KPI sẽ tự động hiển thị đúng vào Bảng Chỉ tiêu KPI của{' '}
+              <strong className="text-[#334155]">{bonusMonthLabel}</strong>.
+            </p>
+          </div>
+        </div>
+
+        {isAdmin && onChangeBonusMonthOverride && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <label
+              htmlFor="bonus-period-month"
+              className="hidden sm:inline text-[11.5px] font-semibold text-[#64748b]"
+            >
+              Đổi kỳ tháng:
+            </label>
+            <input
+              id="bonus-period-month"
+              type="month"
+              min="2024-01"
+              max="2035-12"
+              value={bonusMonthInfo.monthId}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!isValidBonusMonthId(val)) return;
+                onChangeBonusMonthOverride(
+                  val === bonusMonthInfo.detectedMonthId ? null : val
+                );
+              }}
+              className="h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-2 text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none"
+            />
+            {bonusMonthInfo.source === 'manual' && (
+              <button
+                type="button"
+                onClick={() => onChangeBonusMonthOverride(null)}
+                title={`Trả về tự nhận diện (${formatMonthLabelVN(bonusMonthInfo.detectedMonthId)})`}
+                className="h-8 inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2 text-[11.5px] font-bold text-[#475569] cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Tự động</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* ==================== TAB 1: BC THƯỞNG COMBO ==================== */}
       {activeSubTab === 'combo' && (
         <>

@@ -27,6 +27,14 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidStoreId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 32 && id.matches('^[a-zA-Z0-9\\-]+$');
+    }
+
+    function isValidChunkId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 40 && id.matches('^[a-zA-Z0-9\\-]+_[0-9]{1,2}$');
+    }
+
     function isValidMonthId(id) {
       return id is string && id.size() == 7 && id.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
     }
@@ -138,6 +146,495 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidStoreMeta(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'chunkCount',
+          'totalCount',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'chunkCount',
+          'totalCount',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.chunkCount is int &&
+        data.chunkCount >= 0 &&
+        data.chunkCount <= 40 &&
+        data.totalCount is int &&
+        data.totalCount >= 0 &&
+        data.totalCount <= 10000 &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.updatedByCode is string &&
+        data.updatedByCode.size() >= 1 &&
+        data.updatedByCode.size() <= 32 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidOrderItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'rowNumber',
+          'stt',
+          'ngayLap',
+          'nhanVien',
+          'khachHang',
+          'maDon',
+          'loaiDon',
+          'maHang',
+          'soLuong',
+          'tongTien',
+          'ngayHen',
+          'daCoHang',
+          'ngayNhanHang',
+          'traHang',
+          'ngayTra',
+          'ghiChu'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'rowNumber',
+          'stt',
+          'ngayLap',
+          'nhanVien',
+          'khachHang',
+          'maDon',
+          'loaiDon',
+          'maHang',
+          'soLuong',
+          'tongTien',
+          'ngayHen',
+          'daCoHang',
+          'ngayNhanHang',
+          'traHang',
+          'ngayTra',
+          'ghiChu'
+        ]) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 128 &&
+        item.rowNumber is int && item.rowNumber >= 0 && item.rowNumber <= 100000 &&
+        item.stt is int && item.stt >= 0 && item.stt <= 100000 &&
+        item.ngayLap is string && item.ngayLap.size() <= 32 &&
+        item.nhanVien is string && item.nhanVien.size() <= 100 &&
+        item.khachHang is string && item.khachHang.size() <= 200 &&
+        item.maDon is string && item.maDon.size() <= 80 &&
+        item.loaiDon is string && item.loaiDon.size() <= 60 &&
+        item.maHang is string && item.maHang.size() <= 500 &&
+        item.soLuong is number && item.soLuong >= 0 && item.soLuong <= 100000 &&
+        item.tongTien is number && item.tongTien >= 0 && item.tongTien <= 100000000000 &&
+        item.ngayHen is string && item.ngayHen.size() <= 32 &&
+        item.daCoHang is bool &&
+        item.ngayNhanHang is string && item.ngayNhanHang.size() <= 32 &&
+        item.traHang is bool &&
+        item.ngayTra is string && item.ngayTra.size() <= 32 &&
+        item.ghiChu is string && item.ghiChu.size() <= 1000;
+    }
+
+    function isValidStoreOrdersChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidStoreId(data.storeId) &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 39 &&
+        data.chunkId == data.storeId + '_' + string(data.chunkIndex) &&
+        data.items is list &&
+        data.items.size() <= 250 &&
+        (data.items.size() == 0 || isValidOrderItem(data.items[0])) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidBirthdayCustomerItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'maKh',
+          'tenKh',
+          'sdt',
+          'ngaySinh',
+          'diaChi',
+          'dsTichLuy',
+          'cap',
+          'daChamSoc',
+          'ghiChu'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'maKh',
+          'tenKh',
+          'sdt',
+          'ngaySinh',
+          'diaChi',
+          'dsTichLuy',
+          'cap',
+          'daChamSoc',
+          'ghiChu'
+        ]) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 128 &&
+        item.maKh is string && item.maKh.size() <= 64 &&
+        item.tenKh is string && item.tenKh.size() >= 1 && item.tenKh.size() <= 200 &&
+        item.sdt is string && item.sdt.size() <= 40 &&
+        item.ngaySinh is string && item.ngaySinh.size() <= 32 &&
+        item.diaChi is string && item.diaChi.size() <= 300 &&
+        item.dsTichLuy is number && item.dsTichLuy >= 0 && item.dsTichLuy <= 1000000000000 &&
+        item.cap is string && item.cap.size() <= 40 &&
+        item.daChamSoc is bool &&
+        item.ghiChu is string && item.ghiChu.size() <= 500;
+    }
+
+    function isValidStoreCustomerCareChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'storeId',
+          'chunkIndex',
+          'items',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidStoreId(data.storeId) &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 39 &&
+        data.chunkId == data.storeId + '_' + string(data.chunkIndex) &&
+        data.items is list &&
+        data.items.size() <= 250 &&
+        (data.items.size() == 0 || isValidBirthdayCustomerItem(data.items[0])) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSummaryReportsIndex(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'months',
+          'latestMonth',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'months',
+          'latestMonth',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.months is list &&
+        data.months.size() >= 1 &&
+        data.months.size() <= 120 &&
+        isValidMonthId(data.months[0]) &&
+        isValidMonthId(data.latestMonth) &&
+        data.updatedByCode is string &&
+        data.updatedByCode.size() >= 1 &&
+        data.updatedByCode.size() <= 32 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSummaryStaffItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'name',
+          'shortName',
+          'dotColor',
+          'barColor',
+          'monthActual',
+          'monthTarget',
+          'monthPct',
+          'missingUntilToday',
+          'projectedPct',
+          'projectedRevenue',
+          'projectedWithOrdersPct',
+          'projectedWithOrdersRevenue',
+          'pendingOrdersValue',
+          'todayTarget',
+          'todayActual',
+          'dailySales',
+          'dailyTargets',
+          'aovCurrent',
+          'aovWeek',
+          'iptCurrent',
+          'iptWeek',
+          'weekDaily',
+          'weekTotal',
+          'groupCountsToDate',
+          'groupCountsWeek'
+        ]) &&
+        item.keys().hasOnly([
+          'name',
+          'shortName',
+          'dotColor',
+          'barColor',
+          'monthActual',
+          'monthTarget',
+          'monthPct',
+          'missingUntilToday',
+          'projectedPct',
+          'projectedRevenue',
+          'projectedWithOrdersPct',
+          'projectedWithOrdersRevenue',
+          'pendingOrdersValue',
+          'todayTarget',
+          'todayActual',
+          'dailySales',
+          'dailyTargets',
+          'aovCurrent',
+          'aovWeek',
+          'iptCurrent',
+          'iptWeek',
+          'weekDaily',
+          'weekTotal',
+          'groupCountsToDate',
+          'groupCountsWeek'
+        ]) &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 100 &&
+        item.shortName is string && item.shortName.size() >= 1 && item.shortName.size() <= 40 &&
+        item.dotColor is string && item.dotColor.size() <= 24 &&
+        item.barColor is string && item.barColor.size() <= 24 &&
+        item.monthActual is number && item.monthActual >= 0 &&
+        item.monthTarget is number && item.monthTarget >= 0 &&
+        item.monthPct is number &&
+        item.missingUntilToday is number &&
+        item.projectedPct is number &&
+        item.projectedRevenue is number &&
+        item.projectedWithOrdersPct is number &&
+        item.projectedWithOrdersRevenue is number &&
+        item.pendingOrdersValue is number && item.pendingOrdersValue >= 0 &&
+        item.todayTarget is number && item.todayTarget >= 0 &&
+        item.todayActual is number && item.todayActual >= 0 &&
+        item.dailySales is list && item.dailySales.size() <= 31 &&
+        item.dailyTargets is list && item.dailyTargets.size() <= 31 &&
+        item.aovCurrent is number && item.aovCurrent >= 0 &&
+        item.aovWeek is number && item.aovWeek >= 0 &&
+        item.iptCurrent is number && item.iptCurrent >= 0 &&
+        item.iptWeek is number && item.iptWeek >= 0 &&
+        item.weekDaily is list && item.weekDaily.size() <= 14 &&
+        item.weekTotal is number && item.weekTotal >= 0 &&
+        item.groupCountsToDate is map && item.groupCountsToDate.size() <= 40 &&
+        item.groupCountsWeek is map && item.groupCountsWeek.size() <= 40;
+    }
+
+    function isValidSummaryWeeklyTarget(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'label',
+          'startDay',
+          'endDay',
+          'target',
+          'projected',
+          'actual',
+          'missing'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'label',
+          'startDay',
+          'endDay',
+          'target',
+          'projected',
+          'actual',
+          'missing'
+        ]) &&
+        item.id is int && item.id >= 1 && item.id <= 10 &&
+        item.label is string && item.label.size() >= 1 && item.label.size() <= 40 &&
+        item.startDay is int && item.startDay >= 1 && item.startDay <= 31 &&
+        item.endDay is int && item.endDay >= item.startDay && item.endDay <= 31 &&
+        item.target is number && item.target >= 0 && item.target <= 1000000000000 &&
+        item.projected is number &&
+        item.actual is number && item.actual >= 0 &&
+        item.missing is number;
+    }
+
+    function isValidSummaryDailySale(item) {
+      return item is map &&
+        item.keys().hasAll(['day', 'isoDate', 'label', 'sales', 'dailyTarget']) &&
+        item.keys().hasOnly(['day', 'isoDate', 'label', 'sales', 'dailyTarget']) &&
+        item.day is int && item.day >= 1 && item.day <= 31 &&
+        item.isoDate is string && item.isoDate.size() <= 16 &&
+        item.label is string && item.label.size() <= 16 &&
+        item.sales is number && item.sales >= 0 &&
+        (item.dailyTarget == null || (item.dailyTarget is number && item.dailyTarget >= 0));
+    }
+
+    function isValidSummaryKpiRow(item) {
+      return item is map &&
+        item.keys().hasAll(['id', 'title', 'targetDesc', 'counts', 'total', 'driveFolders', 'driveCountMode']) &&
+        item.keys().hasOnly(['id', 'title', 'targetDesc', 'counts', 'total', 'driveFolders', 'driveCountMode']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 64 &&
+        item.title is string && item.title.size() >= 1 && item.title.size() <= 200 &&
+        item.targetDesc is string && item.targetDesc.size() <= 300 &&
+        item.counts is list && item.counts.size() <= 40 &&
+        item.total is number && item.total >= 0 &&
+        item.driveFolders is list && item.driveFolders.size() <= 40 &&
+        (item.driveCountMode == null || (item.driveCountMode is string && item.driveCountMode.size() <= 40));
+    }
+
+    function isValidSummaryReport(data, monthId) {
+      return data.keys().hasAll([
+          'monthId',
+          'year',
+          'month',
+          'title',
+          'todayTargetLabel',
+          'todayIso',
+          'storeMonthTarget',
+          'storeActual',
+          'storeCompletionPct',
+          'storeMissingUntilToday',
+          'storeProjectedPct',
+          'storeProjectedRevenue',
+          'storeProjectedWithOrdersPct',
+          'storeProjectedWithOrdersRevenue',
+          'storeTodayTarget',
+          'staff',
+          'weekDaysHeader',
+          'dailySales',
+          'weeklyTargets',
+          'productGroupColumns',
+          'productGroupsCurrent',
+          'topSkus3M',
+          'topGroups3M',
+          'kpiShortNames',
+          'kpiChecklist',
+          'lastSyncedAt',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'monthId',
+          'year',
+          'month',
+          'title',
+          'todayTargetLabel',
+          'todayIso',
+          'storeMonthTarget',
+          'storeActual',
+          'storeCompletionPct',
+          'storeMissingUntilToday',
+          'storeProjectedPct',
+          'storeProjectedRevenue',
+          'storeProjectedWithOrdersPct',
+          'storeProjectedWithOrdersRevenue',
+          'storeTodayTarget',
+          'staff',
+          'weekDaysHeader',
+          'dailySales',
+          'weeklyTargets',
+          'productGroupColumns',
+          'productGroupsCurrent',
+          'topSkus3M',
+          'topGroups3M',
+          'kpiShortNames',
+          'kpiChecklist',
+          'lastSyncedAt',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidMonthId(data.monthId) &&
+        data.monthId == monthId &&
+        data.year is int && data.year >= 2024 && data.year <= 2035 &&
+        data.month is int && data.month >= 1 && data.month <= 12 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.todayTargetLabel is string && data.todayTargetLabel.size() <= 120 &&
+        data.todayIso is string && data.todayIso.size() <= 16 &&
+        data.storeMonthTarget is number && data.storeMonthTarget >= 0 && data.storeMonthTarget <= 1000000000000 &&
+        data.storeActual is number && data.storeActual >= 0 && data.storeActual <= 1000000000000 &&
+        data.storeCompletionPct is number &&
+        data.storeMissingUntilToday is number &&
+        data.storeProjectedPct is number &&
+        data.storeProjectedRevenue is number &&
+        data.storeProjectedWithOrdersPct is number &&
+        data.storeProjectedWithOrdersRevenue is number &&
+        data.storeTodayTarget is number && data.storeTodayTarget >= 0 &&
+        data.staff is list && data.staff.size() >= 1 && data.staff.size() <= 40 &&
+        isValidSummaryStaffItem(data.staff[0]) &&
+        data.weekDaysHeader is list && data.weekDaysHeader.size() <= 14 &&
+        data.dailySales is list && data.dailySales.size() <= 31 &&
+        (data.dailySales.size() == 0 || isValidSummaryDailySale(data.dailySales[0])) &&
+        data.weeklyTargets is list && data.weeklyTargets.size() >= 1 && data.weeklyTargets.size() <= 6 &&
+        isValidSummaryWeeklyTarget(data.weeklyTargets[0]) &&
+        data.productGroupColumns is list && data.productGroupColumns.size() <= 40 &&
+        data.productGroupsCurrent is list && data.productGroupsCurrent.size() <= 40 &&
+        data.topSkus3M is list && data.topSkus3M.size() <= 40 &&
+        data.topGroups3M is list && data.topGroups3M.size() <= 40 &&
+        data.kpiShortNames is list && data.kpiShortNames.size() <= 40 &&
+        data.kpiChecklist is list && data.kpiChecklist.size() <= 50 &&
+        (data.kpiChecklist.size() == 0 || isValidSummaryKpiRow(data.kpiChecklist[0])) &&
+        data.lastSyncedAt is string && data.lastSyncedAt.size() <= 40 &&
+        data.updatedByCode is string && data.updatedByCode.size() >= 1 && data.updatedByCode.size() <= 32 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -171,6 +668,108 @@ service cloud.firestore {
           (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly(['registrations', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
           // Action 3 (Store Member on unlocked schedule): Edit shifts/staff before admin locks
           (isStoreMember() && existing().isLocked == false && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+    }
+
+    match /store_orders_meta/{storeId} {
+      allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
+      allow create: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
+      allow update: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
+          isAdmin() || isStoreMember()
+        );
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_orders_chunks/{chunkId} {
+      allow get: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+      allow create: if isVerified() && isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
+        incoming().createdAt == request.time &&
+        isStoreMember() &&
+        existsAfter(/databases/$(database)/documents/store_orders_meta/$(incoming().storeId));
+      allow update: if isVerified() && isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']) && (
+          isAdmin() || isStoreMember()
+        );
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+    }
+
+    match /store_customer_care_meta/{storeId} {
+      allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
+      allow create: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
+      allow update: if isVerified() && isValidStoreId(storeId) && isValidStoreMeta(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
+          isAdmin() || isStoreMember()
+        );
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_customer_care_chunks/{chunkId} {
+      allow get: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+      allow create: if isVerified() && isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
+        incoming().createdAt == request.time &&
+        isStoreMember() &&
+        existsAfter(/databases/$(database)/documents/store_customer_care_meta/$(incoming().storeId));
+      allow update: if isVerified() && isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']) && (
+          isAdmin() || isStoreMember()
+        );
+      allow delete: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
+    }
+
+    match /summary_reports_index/{storeId} {
+      allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
+      allow create: if isVerified() && isValidStoreId(storeId) && isValidSummaryReportsIndex(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
+      allow update: if isVerified() && isValidStoreId(storeId) && isValidSummaryReportsIndex(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
+          isAdmin() || isStoreMember()
+        );
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /summary_reports/{monthId} {
+      allow get: if isVerified() && isValidMonthId(monthId) && isStoreMember();
+      allow create: if isVerified() && isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) && incoming().createdAt == request.time && isStoreMember();
+      allow update: if isVerified() && isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) &&
+        incoming().monthId == existing().monthId &&
+        incoming().year == existing().year &&
+        incoming().month == existing().month &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1 (Admin updating monthly report metrics, targets, weeks, or KPIs)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'todayTargetLabel', 'todayIso', 'storeMonthTarget', 'storeActual',
+            'storeCompletionPct', 'storeMissingUntilToday', 'storeProjectedPct',
+            'storeProjectedRevenue', 'storeProjectedWithOrdersPct',
+            'storeProjectedWithOrdersRevenue', 'storeTodayTarget', 'staff',
+            'weekDaysHeader', 'dailySales', 'weeklyTargets', 'productGroupColumns',
+            'productGroupsCurrent', 'topSkus3M', 'topGroups3M', 'kpiShortNames',
+            'kpiChecklist', 'lastSyncedAt', 'updatedByCode', 'updatedByUid', 'updatedAt'
+          ])) ||
+          // Action 2 (Store Member syncing uploaded sales file or Drive KPI counts)
+          (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'todayTargetLabel', 'todayIso', 'storeMonthTarget', 'storeActual',
+            'storeCompletionPct', 'storeMissingUntilToday', 'storeProjectedPct',
+            'storeProjectedRevenue', 'storeProjectedWithOrdersPct',
+            'storeProjectedWithOrdersRevenue', 'storeTodayTarget', 'staff',
+            'weekDaysHeader', 'dailySales', 'weeklyTargets', 'productGroupColumns',
+            'productGroupsCurrent', 'topSkus3M', 'topGroups3M', 'kpiShortNames',
+            'kpiChecklist', 'lastSyncedAt', 'updatedByCode', 'updatedByUid', 'updatedAt'
+          ]))
         );
       allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
     }

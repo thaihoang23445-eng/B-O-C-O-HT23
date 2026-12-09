@@ -1,4 +1,5 @@
-import { REPORT_API_URL } from './reportApi';
+export const REPORT_SHEET_IMPORT_URL =
+  'https://script.google.com/macros/s/AKfycbyhdtGm5WuU9zWHbKz5mIqIoL8X8dhQfoIXt_Cyxw8h8BImeyrzFfBespoKtJfyfnAb/exec';
 
 export type SheetImportKind = 'du_lieu' | 'mua_doi';
 
@@ -225,7 +226,7 @@ export async function replaceReportSheetData(
 
     let res: Response;
     try {
-      res = await fetch(REPORT_API_URL, {
+      res = await fetch(REPORT_SHEET_IMPORT_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'text/plain;charset=utf-8',
