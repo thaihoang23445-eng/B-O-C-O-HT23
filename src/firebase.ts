@@ -3,6 +3,7 @@ import {
   browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
   onAuthStateChanged,
   setPersistence,
   signInWithPopup,
@@ -48,15 +49,42 @@ export const firebaseApp = initializeApp(firebaseConfig);
 export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(firebaseApp);
 
-// Keep Google Cloud sync signed in permanently across page reloads & PWA launches
-void setPersistence(auth, browserLocalPersistence).catch((err) => {
-  console.warn('Firebase Auth local persistence fallback:', err);
-});
+// Prefer IndexedDB persistence (most reliable on iOS Safari & Home Screen PWA), falling back to localStorage
+void setPersistence(auth, indexedDBLocalPersistence)
+  .catch(() => setPersistence(auth, browserLocalPersistence))
+  .catch((err) => {
+    console.warn('Firebase Auth local persistence fallback:', err);
+  });
 
 const googleSelectAccountProvider = new GoogleAuthProvider();
 googleSelectAccountProvider.setCustomParameters({ prompt: 'select_account' });
 
 const googleAutoProvider = new GoogleAuthProvider();
+
+export interface MobileAuthEnvironment {
+  isIos: boolean;
+  isStandalonePwa: boolean;
+  isInAppBrowser: boolean;
+}
+
+export function detectMobileAuthEnvironment(): MobileAuthEnvironment {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { isIos: false, isStandalonePwa: false, isInAppBrowser: false };
+  }
+  const ua = navigator.userAgent || '';
+  const isIos =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalonePwa = Boolean(
+    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+      window.matchMedia?.('(display-mode: standalone)')?.matches
+  );
+  const isInAppBrowser =
+    /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|MicroMessenger|TikTok|BytedanceWebview/i.test(
+      ua
+    );
+  return { isIos, isStandalonePwa, isInAppBrowser };
+}
 
 export function handleFirestoreError(
   error: unknown,
@@ -102,6 +130,26 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthErrorDiagno
       ? error.message
       : String(error ?? '');
 
+  if (code === 'auth/in-app-browser') {
+    return {
+      code: 'auth/in-app-browser',
+      message:
+        'Trình duyệt trong Zalo/Facebook chặn đăng nhập Google. Hãy bấm dấu 3 chấm góc trên → Chọn "Mở bằng Safari / Chrome" rồi kết nối lại.',
+      isUserCancelled: false,
+    };
+  }
+
+  if (code === 'auth/ios-popup-stalled' || code === 'auth/popup-timeout') {
+    const env = detectMobileAuthEnvironment();
+    return {
+      code,
+      message: env.isStandalonePwa
+        ? 'Ứng dụng mở từ Màn hình chính iPhone đang bị iOS chặn truyền phiên đăng nhập Google. Hãy mở trang web trực tiếp bằng Safari (và tắt "Chặn cửa sổ bật lên" trong Cài đặt → Safari) rồi thử lại.'
+        : 'Cửa sổ đăng nhập Google trên điện thoại bị chặn hoặc đóng trước khi hoàn tất. Hãy kiểm tra Cài đặt → Safari → tắt "Chặn cửa sổ bật lên" rồi bấm Kết nối Google lại.',
+      isUserCancelled: false,
+    };
+  }
+
   if (
     code === 'auth/popup-closed-by-user' ||
     code === 'auth/cancelled-popup-request' ||
@@ -112,10 +160,12 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthErrorDiagno
   }
 
   if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
+    const env = detectMobileAuthEnvironment();
     return {
       code: 'auth/popup-blocked',
-      message:
-        'Trình duyệt đang chặn cửa sổ đăng nhập Google (Popup). Hãy cho phép mở Popup hoặc mở ứng dụng ở tab mới rồi thử lại.',
+      message: env.isIos
+        ? 'Safari trên iPhone đang chặn cửa sổ bật lên (Popup). Vào Cài đặt → Safari → tắt "Chặn cửa sổ bật lên" rồi bấm Kết nối Google lại.'
+        : 'Trình duyệt đang chặn cửa sổ đăng nhập Google (Popup). Hãy cho phép mở Popup hoặc mở ứng dụng ở tab mới rồi thử lại.',
       isUserCancelled: false,
     };
   }
@@ -138,7 +188,7 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthErrorDiagno
     return {
       code: code || 'auth/web-storage-unsupported',
       message:
-        'Trình duyệt đang chặn cookie/bộ nhớ đăng nhập (thường gặp trong khung xem trước hoặc tab ẩn danh). Vui lòng mở ứng dụng ở tab trình duyệt riêng (Chrome/Safari) rồi đăng nhập lại.',
+        'Trình duyệt đang chặn cookie/bộ nhớ đăng nhập (thường gặp trong chế độ ẩn danh hoặc khung xem trước). Vui lòng mở ứng dụng ở tab Safari/Chrome thường rồi đăng nhập lại.',
       isUserCancelled: false,
     };
   }
@@ -156,7 +206,7 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthErrorDiagno
     return {
       code: 'auth/internal-error',
       message:
-        'Cửa sổ đăng nhập Google bị gián đoạn (thường do trình duyệt chặn cookie bên thứ 3 trong khung xem trước). Hãy bấm mở ứng dụng ở tab mới rồi đăng nhập lại.',
+        'Cửa sổ đăng nhập Google bị gián đoạn. Hãy mở trang web trực tiếp trong Safari/Chrome và tắt "Chặn cửa sổ bật lên" rồi thử lại.',
       isUserCancelled: false,
     };
   }
@@ -164,17 +214,86 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthErrorDiagno
   const codeSuffix = code ? ` (${code})` : '';
   return {
     code: code || 'unknown',
-    message: `Không thể đăng nhập Google để đồng bộ đám mây${codeSuffix}. Hãy mở ứng dụng ở tab trình duyệt riêng và cho phép Popup.`,
+    message: `Không thể đăng nhập Google để đồng bộ đám mây${codeSuffix}. Hãy mở ứng dụng trong Safari/Chrome và cho phép Popup.`,
     isUserCancelled: false,
   };
 }
 
-export async function signInWithGoogleForSchedule(options?: {
+export function signInWithGoogleForSchedule(options?: {
   silentAuto?: boolean;
+  timeoutMs?: number;
 }): Promise<User> {
   const provider = options?.silentAuto ? googleAutoProvider : googleSelectAccountProvider;
-  const result = await signInWithPopup(auth, provider);
-  return result.user;
+  // IMPORTANT: Call signInWithPopup synchronously (no prior await) so iOS Safari & Chrome keep user activation!
+  const popupPromise = signInWithPopup(auth, provider).then((res) => res.user);
+  const timeoutMs = options?.timeoutMs ?? 45_000;
+
+  return new Promise<User>((resolve, reject) => {
+    let settled = false;
+    let returnGraceTimer: number | null = null;
+    let sawHidden = false;
+
+    const cleanup = () => {
+      window.clearTimeout(hardTimer);
+      if (returnGraceTimer !== null) {
+        window.clearTimeout(returnGraceTimer);
+        returnGraceTimer = null;
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubscribeAuth();
+    };
+
+    const finishResolve = (user: User) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(user);
+    };
+
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    // If Firebase Auth finishes restoring/signing in via listener, resolve immediately
+    const unsubscribeAuth = onAuthStateChanged(auth, (u) => {
+      if (u) {
+        finishResolve(u);
+      }
+    });
+
+    // On iOS Safari / iOS Standalone PWA, closing the popup sheet sometimes never notifies Firebase's polling loop.
+    // Once the user returns to the app (hidden -> visible), allow a 3.5s grace period for auth completion, then unstick!
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        sawHidden = true;
+        if (returnGraceTimer !== null) {
+          window.clearTimeout(returnGraceTimer);
+          returnGraceTimer = null;
+        }
+      } else if (document.visibilityState === 'visible' && sawHidden && !settled) {
+        if (returnGraceTimer !== null) {
+          window.clearTimeout(returnGraceTimer);
+        }
+        returnGraceTimer = window.setTimeout(() => {
+          if (!settled && !auth.currentUser) {
+            finishReject({ code: 'auth/ios-popup-stalled', message: 'iOS popup stalled after return' });
+          }
+        }, 3500);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const hardTimer = window.setTimeout(() => {
+      if (!settled && !auth.currentUser) {
+        finishReject({ code: 'auth/popup-timeout', message: 'Google sign-in popup timed out' });
+      }
+    }, timeoutMs);
+
+    popupPromise.then(finishResolve, finishReject);
+  });
 }
 
 export async function signOutGoogleForSchedule(): Promise<void> {

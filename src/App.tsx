@@ -90,6 +90,7 @@ import {
 } from './data/workScheduleData';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  detectMobileAuthEnvironment,
   formatFirebaseAuthError,
   signInWithGoogleForSchedule,
   signOutGoogleForSchedule,
@@ -330,6 +331,10 @@ export default function App() {
     return subscribeFirebaseAuth((user) => {
       setFirebaseUser(user);
       setIsFirebaseAuthReady(true);
+      if (user) {
+        isCloudAuthBusyRef.current = false;
+        setIsCloudAuthBusy(false);
+      }
     });
   }, []);
 
@@ -1271,6 +1276,14 @@ export default function App() {
 
   const handleConnectScheduleCloud = useCallback(async () => {
     if (isCloudAuthBusyRef.current) return;
+
+    const env = detectMobileAuthEnvironment();
+    if (env.isInAppBrowser) {
+      const diagnosis = formatFirebaseAuthError({ code: 'auth/in-app-browser' });
+      showToast('error', diagnosis.message);
+      return;
+    }
+
     isCloudAuthBusyRef.current = true;
     setIsCloudAuthBusy(true);
     try {
@@ -1280,7 +1293,7 @@ export default function App() {
       } catch {
         // Ignore storage errors
       }
-      const user = await signInWithGoogleForSchedule();
+      const user = await signInWithGoogleForSchedule({ timeoutMs: 45_000 });
       try {
         await ensureScheduleMembership(user, {
           code: currentUser?.code,
@@ -1305,9 +1318,12 @@ export default function App() {
     }
   }, [currentUser?.code, currentUser?.name, showToast]);
 
-  // Automatically connect Google Cloud sync whenever the user is logged in and not yet connected
+  // Automatically connect Google Cloud sync on the user's first tap (never before a tap, because iOS Safari/PWA freezes non-gesture popups!)
   useEffect(() => {
     if (!currentUser || !isFirebaseAuthReady || firebaseUser) return;
+
+    const env = detectMobileAuthEnvironment();
+    if (env.isInAppBrowser) return;
 
     let manuallyDisconnected = false;
     let alreadyAttemptedInSession = false;
@@ -1321,26 +1337,29 @@ export default function App() {
     if (manuallyDisconnected || alreadyAttemptedInSession) return;
 
     let cancelled = false;
-    let gestureListenerAttached = false;
 
-    const runAutoConnect = (fromUserGesture: boolean) => {
+    const onFirstUserGesture = (event: MouseEvent) => {
       if (cancelled || isCloudAuthBusyRef.current) return;
-      isCloudAuthBusyRef.current = true;
-      setIsCloudAuthBusy(true);
 
-      if (fromUserGesture) {
-        try {
-          sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
-        } catch {
-          // Ignore storage errors
-        }
+      // If the user explicitly clicked a "Kết nối Google" button, let its own onClick handler run with full error feedback
+      const targetEl = event.target as HTMLElement | null;
+      const clickedBtn = targetEl?.closest?.('button');
+      if (clickedBtn && /kết nối google/i.test(clickedBtn.textContent || '')) {
+        return;
       }
 
-      // Invoke signInWithPopup synchronously inside gesture stack to satisfy Safari/Chrome popup rules
-      void signInWithGoogleForSchedule({ silentAuto: true })
+      isCloudAuthBusyRef.current = true;
+      setIsCloudAuthBusy(true);
+      try {
+        sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+
+      // Invoke signInWithPopup synchronously inside the tap handler to preserve iOS Safari & Chrome user activation
+      void signInWithGoogleForSchedule({ silentAuto: true, timeoutMs: 25_000 })
         .then(async (user) => {
           try {
-            sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
             localStorage.removeItem(CLOUD_MANUAL_DISCONNECT_KEY);
           } catch {
             // Ignore storage errors
@@ -1360,22 +1379,8 @@ export default function App() {
             );
           }
         })
-        .catch((err) => {
-          const diagnosis = formatFirebaseAuthError(err);
-          // If blocked because no user gesture occurred yet, arm a one-time listener on the user's first tap
-          if (!fromUserGesture && diagnosis.code === 'auth/popup-blocked' && !cancelled) {
-            if (!gestureListenerAttached) {
-              gestureListenerAttached = true;
-              window.addEventListener('click', onFirstUserGesture, { once: true, capture: true });
-            }
-            return;
-          }
-          // Otherwise mark attempted for this session so we never nag with repeated popups
-          try {
-            sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
-          } catch {
-            // Ignore storage errors
-          }
+        .catch(() => {
+          // Silent fallback: user can still tap "Kết nối Google" manually anytime
         })
         .finally(() => {
           isCloudAuthBusyRef.current = false;
@@ -1385,19 +1390,11 @@ export default function App() {
         });
     };
 
-    const onFirstUserGesture = () => {
-      gestureListenerAttached = false;
-      runAutoConnect(true);
-    };
-
-    // Try automatic connection immediately; falls back to the user's very first tap if browser requires a gesture
-    runAutoConnect(false);
+    window.addEventListener('click', onFirstUserGesture, { once: true, capture: true });
 
     return () => {
       cancelled = true;
-      if (gestureListenerAttached) {
-        window.removeEventListener('click', onFirstUserGesture, { capture: true });
-      }
+      window.removeEventListener('click', onFirstUserGesture, { capture: true });
     };
   }, [currentUser, isFirebaseAuthReady, firebaseUser, showToast]);
 
