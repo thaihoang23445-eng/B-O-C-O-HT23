@@ -54,7 +54,7 @@ export interface InventoryDatasetMeta {
 export interface ScanLogEntry {
   id: string;
   code: string;
-  result: 'checked' | 'incremented' | 'overage' | 'surplus';
+  result: 'checked' | 'incremented' | 'overage' | 'surplus' | 'duplicate';
   itemName?: string;
   maHang?: string;
   loai?: string;

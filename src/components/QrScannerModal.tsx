@@ -153,12 +153,16 @@ function playBeep(kind: 'success' | 'duplicate' | 'warning') {
       osc.start();
       osc.stop(ctx.currentTime + 0.15);
     } else if (kind === 'duplicate') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(660, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+      // Unmistakable two-tone warning buzz for duplicate barcode
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, ctx.currentTime);
+      osc.frequency.setValueAtTime(310, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.setValueAtTime(0.02, ctx.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.22, ctx.currentTime + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
       osc.start();
-      osc.stop(ctx.currentTime + 0.19);
+      osc.stop(ctx.currentTime + 0.31);
     } else {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(320, ctx.currentTime);
@@ -170,7 +174,7 @@ function playBeep(kind: 'success' | 'duplicate' | 'warning') {
 
     window.setTimeout(() => {
       void ctx.close().catch(() => {});
-    }, 350);
+    }, 420);
   } catch {
     // Ignore audio context autoplay errors
   }
@@ -312,6 +316,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
   const [digitalZoom, setDigitalZoom] = useState<number>(1);
   const [focusPulse, setFocusPulse] = useState(false);
+  const [duplicatePulse, setDuplicatePulse] = useState(false);
 
   const [manualInput, setManualInput] = useState('');
   const [lastResult, setLastResult] = useState<{
@@ -375,16 +380,25 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       rawText: extracted.rawText,
     });
 
+    if (entry.result === 'duplicate') {
+      setDuplicatePulse(true);
+      window.setTimeout(() => setDuplicatePulse(false), 900);
+    }
+
     if (soundEnabledRef.current) {
       if (entry.result === 'checked' || entry.result === 'incremented') playBeep('success');
-      else if (entry.result === 'overage') playBeep('duplicate');
+      else if (entry.result === 'duplicate' || entry.result === 'overage') playBeep('duplicate');
       else playBeep('warning');
     }
 
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(
-          entry.result === 'surplus' || entry.result === 'overage' ? [80, 60, 80] : 55
+          entry.result === 'duplicate'
+            ? [130, 70, 130]
+            : entry.result === 'surplus' || entry.result === 'overage'
+            ? [80, 60, 80]
+            : 55
         );
       }
     } catch {
@@ -965,13 +979,17 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
               <div
                 className={`relative w-[205px] h-[205px] sm:w-[225px] sm:h-[225px] rounded-2xl border-2 transition-colors ${
-                  focusPulse ? 'border-amber-300' : 'border-cyan-400/85'
+                  duplicatePulse
+                    ? 'border-rose-500 bg-rose-500/15'
+                    : focusPulse
+                    ? 'border-amber-300'
+                    : 'border-cyan-400/85'
                 } shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]`}
               >
-                <span className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-cyan-300 rounded-tl-xl" />
-                <span className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-cyan-300 rounded-tr-xl" />
-                <span className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-cyan-300 rounded-bl-xl" />
-                <span className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-cyan-300 rounded-br-xl" />
+                <span className={`absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 rounded-tl-xl ${duplicatePulse ? 'border-rose-400' : 'border-cyan-300'}`} />
+                <span className={`absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 rounded-tr-xl ${duplicatePulse ? 'border-rose-400' : 'border-cyan-300'}`} />
+                <span className={`absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 rounded-bl-xl ${duplicatePulse ? 'border-rose-400' : 'border-cyan-300'}`} />
+                <span className={`absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 rounded-br-xl ${duplicatePulse ? 'border-rose-400' : 'border-cyan-300'}`} />
               </div>
 
               {/* Zoom Preset Buttons (1x / 2x / 3x) for sharp macro scanning of tiny jewelry tags */}
@@ -1034,20 +1052,26 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         <div className="px-4 py-2.5 border-b border-[#e2e8f0] bg-[#f8fafc] shrink-0 space-y-1.5">
           {lastResult ? (
             <div
-              className={`rounded-xl border px-3 py-2 flex items-start gap-2.5 ${
-                lastResult.entry.result === 'checked' ||
-                lastResult.entry.result === 'incremented'
-                  ? 'bg-[#ecfdf5] border-[#6ee7b7] text-[#065f46]'
+              className={`rounded-xl px-3 py-2 flex items-start gap-2.5 ${
+                lastResult.entry.result === 'duplicate'
+                  ? 'border-2 bg-[#ffe4e6] border-[#f43f5e] text-[#9f1239]'
+                  : lastResult.entry.result === 'checked' ||
+                    lastResult.entry.result === 'incremented'
+                  ? 'border bg-[#ecfdf5] border-[#6ee7b7] text-[#065f46]'
                   : lastResult.entry.result === 'overage'
-                  ? 'bg-[#fffbeb] border-[#fcd34d] text-[#92400e]'
-                  : 'bg-[#fff1f2] border-[#fda4af] text-[#9f1239]'
+                  ? 'border bg-[#fffbeb] border-[#fcd34d] text-[#92400e]'
+                  : 'border bg-[#fff1f2] border-[#fda4af] text-[#9f1239]'
               }`}
             >
               {lastResult.entry.result === 'checked' ||
               lastResult.entry.result === 'incremented' ? (
                 <CheckCircle2 className="w-5 h-5 text-[#059669] shrink-0 mt-0.5" />
               ) : (
-                <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                <AlertTriangle
+                  className={`w-5 h-5 shrink-0 mt-0.5 ${
+                    lastResult.entry.result === 'duplicate' ? 'text-[#e11d48]' : ''
+                  }`}
+                />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
@@ -1065,8 +1089,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-bold uppercase whitespace-nowrap tabular-nums">
-                    {lastResult.entry.result === 'checked'
+                  <span className="text-[11px] font-extrabold uppercase whitespace-nowrap tabular-nums">
+                    {lastResult.entry.result === 'duplicate'
+                      ? 'MÃ TRÙNG · KHÔNG LƯU'
+                      : lastResult.entry.result === 'checked'
                       ? `Khớp đủ (${lastResult.entry.slKiem}/${lastResult.entry.soLuong})`
                       : lastResult.entry.result === 'incremented'
                       ? `Đã scan ${lastResult.entry.slKiem}/${lastResult.entry.soLuong}`
@@ -1075,9 +1101,12 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       : `Ngoài file Excel (SL: ${lastResult.entry.slKiem})`}
                   </span>
                 </div>
-                <p className="text-[12px] truncate mt-0.5 opacity-90">
-                  {lastResult.entry.maHang ? `${lastResult.entry.maHang} · ` : ''}
-                  {lastResult.entry.itemName || 'Mã không có trong file Excel tồn kho'}
+                <p className="text-[12px] truncate mt-0.5 opacity-95 font-medium">
+                  {lastResult.entry.result === 'duplicate'
+                    ? `Mã đã được quét trước đó (${lastResult.entry.scannedAt}) — không lưu trùng!`
+                    : `${lastResult.entry.maHang ? `${lastResult.entry.maHang} · ` : ''}${
+                        lastResult.entry.itemName || 'Mã không có trong file Excel tồn kho'
+                      }`}
                 </p>
               </div>
             </div>

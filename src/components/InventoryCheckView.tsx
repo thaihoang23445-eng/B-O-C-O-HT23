@@ -92,6 +92,11 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   const [quickBarcode, setQuickBarcode] = useState('');
   const [recentLogs, setRecentLogs] = useState<ScanLogEntry[]>([]);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [duplicateAlert, setDuplicateAlert] = useState<{
+    code: string;
+    itemName: string;
+    scannedAt: string;
+  } | null>(null);
 
   // Modals
   const [editItemTarget, setEditItemTarget] = useState<InventoryItem | null>(null);
@@ -100,12 +105,16 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const checkOverridesRef = useRef(checkOverrides);
+  const extraItemsRef = useRef(extraItems);
 
   useEffect(() => {
+    checkOverridesRef.current = checkOverrides;
     saveInventoryCheckOverrides(checkOverrides);
   }, [checkOverrides]);
 
   useEffect(() => {
+    extraItemsRef.current = extraItems;
     saveInventoryExtraItems(extraItems);
   }, [extraItems]);
 
@@ -382,7 +391,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     return filteredItems.slice(start, start + PAGE_SIZE);
   }, [filteredItems, safePage]);
 
-  // Core QR / Barcode scan handler
+  // Core QR / Barcode scan handler (rejects duplicates without saving and alerts clearly)
   const handleProcessScan = useCallback(
     (rawCode: string): ScanLogEntry | null => {
       const { code } = extractScannedBarcode(rawCode);
@@ -392,7 +401,39 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       const matched = barcodeIndex.get(code);
 
       if (matched) {
-        const nextSl = (matched.slKiem || 0) + 1;
+        const currentSl = checkOverridesRef.current[matched.barcode]?.slKiem ?? matched.slKiem ?? 0;
+        const maxAllowedQty = Math.max(1, matched.soLuong || 1);
+
+        // Duplicate check: already scanned up to its stock quantity -> DO NOT save or increment!
+        if (currentSl >= maxAllowedQty) {
+          const prevTime =
+            checkOverridesRef.current[matched.barcode]?.thoiGianKiem ||
+            matched.thoiGianKiem ||
+            'trước đó';
+          setDuplicateAlert({
+            code,
+            itemName: matched.maHang ? `${matched.maHang} · ${matched.tenHang}` : matched.tenHang,
+            scannedAt: prevTime,
+          });
+          onNotify?.(
+            'error',
+            `Cảnh báo mã trùng: ${code} đã được quét trước đó (${currentSl}/${matched.soLuong}) — hệ thống không lưu trùng!`
+          );
+          return {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            code,
+            result: 'duplicate',
+            itemName: matched.tenHang,
+            maHang: matched.maHang,
+            loai: matched.loai,
+            slKiem: currentSl,
+            soLuong: matched.soLuong,
+            scannedBy: currentUser.name,
+            scannedAt: prevTime,
+          };
+        }
+
+        const nextSl = currentSl + 1;
         const override: InventoryCheckOverride = {
           checked: true,
           slKiem: nextSl,
@@ -401,10 +442,12 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           ghiChuKiem: matched.ghiChuKiem || '',
           updatedAt: Date.now(),
         };
-        setCheckOverrides((prev) => ({
-          ...prev,
+        checkOverridesRef.current = {
+          ...checkOverridesRef.current,
           [matched.barcode]: override,
-        }));
+        };
+        setCheckOverrides(checkOverridesRef.current);
+        setDuplicateAlert(null);
 
         const result: ScanLogEntry['result'] =
           nextSl === matched.soLuong
@@ -429,57 +472,67 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         return entry;
       }
 
-      // Not found in Excel file -> add/increment under "Ngoài file Excel"
-      let newExtraCount = 1;
-      setExtraItems((prev) => {
-        const existingIdx = prev.findIndex((i) => i.barcode === code);
-        if (existingIdx >= 0) {
-          const updated = [...prev];
-          const cur = updated[existingIdx];
-          newExtraCount = (cur.slKiem || 1) + 1;
-          updated[existingIdx] = {
-            ...cur,
-            slKiem: newExtraCount,
-            thoiGianKiem: nowStr,
-            nguoiKiem: currentUser.name,
-          };
-          return updated;
-        }
-        const extra: InventoryItem = {
-          id: `extra-${code}-${Date.now()}`,
-          stt: prev.length + 1,
-          barcode: code,
-          maHang: '',
-          tenHang: 'Mã thừa ngoài file Excel',
-          thongTinSp: '',
-          ho: '',
-          nhomGia: '',
-          loai: 'NGOÀI EXCEL',
-          size: '',
-          mau: '',
+      // Not found in Excel file -> reject duplicate if already scanned before!
+      const existingExtra = extraItemsRef.current.find((i) => i.barcode === code);
+      if (existingExtra) {
+        const prevTime = existingExtra.thoiGianKiem || 'trước đó';
+        setDuplicateAlert({
+          code,
+          itemName: existingExtra.tenHang || 'Mã thừa ngoài file Excel',
+          scannedAt: prevTime,
+        });
+        onNotify?.(
+          'error',
+          `Cảnh báo mã trùng: ${code} đã được quét trước đó — hệ thống không lưu trùng!`
+        );
+        return {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code,
+          result: 'duplicate',
+          itemName: existingExtra.tenHang || 'Mã thừa ngoài file Excel',
+          slKiem: existingExtra.slKiem || 1,
           soLuong: 0,
-          ttl: 0,
-          tlDa: 0,
-          tlv: 0,
-          giaBan: 0,
-          giaCong: 0,
-          ghiChu2Nl: '',
-          checked: true,
-          slKiem: 1,
-          nguoiKiem: currentUser.name,
-          thoiGianKiem: nowStr,
-          ghiChuKiem: 'Không có trong file Excel tồn kho',
-          isExtra: true,
+          scannedBy: currentUser.name,
+          scannedAt: prevTime,
         };
-        return [extra, ...prev];
-      });
+      }
+
+      const extra: InventoryItem = {
+        id: `extra-${code}-${Date.now()}`,
+        stt: extraItemsRef.current.length + 1,
+        barcode: code,
+        maHang: '',
+        tenHang: 'Mã thừa ngoài file Excel',
+        thongTinSp: '',
+        ho: '',
+        nhomGia: '',
+        loai: 'NGOÀI EXCEL',
+        size: '',
+        mau: '',
+        soLuong: 0,
+        ttl: 0,
+        tlDa: 0,
+        tlv: 0,
+        giaBan: 0,
+        giaCong: 0,
+        ghiChu2Nl: '',
+        checked: true,
+        slKiem: 1,
+        nguoiKiem: currentUser.name,
+        thoiGianKiem: nowStr,
+        ghiChuKiem: 'Không có trong file Excel tồn kho',
+        isExtra: true,
+      };
+      extraItemsRef.current = [extra, ...extraItemsRef.current];
+      setExtraItems(extraItemsRef.current);
+      setDuplicateAlert(null);
 
       const entry: ScanLogEntry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         code,
         result: 'surplus',
         itemName: 'Không có trong file Excel tồn kho',
-        slKiem: newExtraCount,
+        slKiem: 1,
         soLuong: 0,
         scannedBy: currentUser.name,
         scannedAt: nowStr,
@@ -487,7 +540,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       setRecentLogs((prev) => [entry, ...prev].slice(0, 30));
       return entry;
     },
-    [barcodeIndex, currentUser.name]
+    [barcodeIndex, currentUser.name, onNotify]
   );
 
   const handleQuickBarcodeSubmit = (e: React.FormEvent) => {
@@ -496,6 +549,10 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     const entry = handleProcessScan(quickBarcode);
     setQuickBarcode('');
     if (!entry) return;
+    if (entry.result === 'duplicate') {
+      // Already alerted via handleProcessScan toast + inline banner
+      return;
+    }
     if (entry.result === 'checked') {
       onNotify?.(
         'success',
@@ -936,6 +993,31 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           </p>
         </button>
       </section>
+
+      {/* Prominent Duplicate Scan Warning Banner */}
+      {duplicateAlert && (
+        <section className="rounded-xl border-2 border-[#f43f5e] bg-[#fff1f2] px-3.5 py-2.5 flex items-start justify-between gap-2.5 shadow-xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-[#e11d48] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-extrabold text-[#be123c] leading-snug">
+                CẢNH BÁO MÃ TRÙNG: <span className="font-mono-code">{duplicateAlert.code}</span> (Không lưu trùng)
+              </p>
+              <p className="text-[12px] text-[#9f1239] mt-0.5 truncate">
+                {duplicateAlert.itemName} · Đã quét lúc {duplicateAlert.scannedAt}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDuplicateAlert(null)}
+            aria-label="Đóng cảnh báo mã trùng"
+            className="w-7 h-7 rounded-lg text-[#be123c] hover:bg-[#ffe4e6] inline-flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </section>
+      )}
 
       {/* Recent Scan Log Strip */}
       {recentLogs.length > 0 && (

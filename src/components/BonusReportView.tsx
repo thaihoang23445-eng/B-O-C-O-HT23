@@ -1770,7 +1770,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 pl-5 pr-2 w-[54px]">STT</th>
                     <th className="py-3 px-3 w-[340px]">KPI công việc</th>
                     {kpiStaffNames.map((shortName) => (
-                      <th key={shortName} className="py-3 px-2.5 text-left uppercase">
+                      <th
+                        key={shortName}
+                        className="py-3.5 px-2.5 text-left text-[15px] md:text-[16px] font-black normal-case tracking-normal text-[#0f172a]"
+                      >
                         {shortName}
                       </th>
                     ))}

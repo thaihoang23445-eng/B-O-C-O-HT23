@@ -2240,7 +2240,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           <div className="grid grid-cols-6 gap-1">
                             {reportData.kpiShortNames.map((shortName, cIdx) => (
                               <div key={`${shortName}-${cIdx}`} className="text-center">
-                                <div className="text-[9px] font-bold text-[#64748b] truncate mb-0.5">
+                                <div className="text-[12px] font-extrabold text-[#0f172a] truncate mb-1">
                                   {shortName}
                                 </div>
                                 <input
@@ -2268,7 +2268,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               </div>
                             ))}
                             <div className="text-center">
-                              <div className="text-[9px] font-bold text-[#243b70] mb-0.5">Tổng</div>
+                              <div className="text-[12px] font-extrabold text-[#243b70] mb-1">Tổng</div>
                               <div className="h-7 rounded-md bg-[#eff6ff] flex items-center justify-center text-[11.5px] font-extrabold text-[#243b70] tabular-nums">
                                 {rowTotal}
                               </div>
@@ -2281,13 +2281,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 ) : (
                   <>
                     {/* Single Sticky Staff Header Row */}
-                    <div className="grid grid-cols-6 gap-1 px-2 py-1.5 bg-[#f8fafc] border-b border-[#e2e8f0] text-[9.5px] font-extrabold uppercase tracking-[0.02em] text-[#475569] text-center">
+                    <div className="grid grid-cols-6 gap-1 px-2 py-2.5 bg-[#f1f5f9] border-b border-[#cbd5e1] text-[13px] sm:text-[14px] font-black tracking-[0.01em] text-[#0f172a] text-center">
                       {reportData.kpiShortNames.map((shortName, i) => (
-                        <span key={`${shortName}-${i}`} className="truncate">
+                        <span key={`${shortName}-${i}`} className="truncate leading-tight">
                           {shortName}
                         </span>
                       ))}
-                      <span className="text-[#243b70]">Tổng</span>
+                      <span className="text-[#1d4ed8] font-black leading-tight">Tổng</span>
                     </div>
 
                     <div className="divide-y divide-[#eef2f6]">
@@ -2398,17 +2398,22 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full min-w-[980px] text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#475569]">
-                      <th className="py-3.5 pl-6 pr-3 w-[250px]">Nội dung</th>
-                      <th className="py-3.5 px-3 w-[280px]">Chỉ tiêu</th>
+                    <tr className="bg-[#f1f5f9] border-b-2 border-[#cbd5e1] text-[14px] font-extrabold uppercase tracking-[0.04em] text-[#475569]">
+                      <th className="py-4 pl-6 pr-3 w-[250px]">Nội dung</th>
+                      <th className="py-4 px-3 w-[280px]">Chỉ tiêu</th>
                       {reportData.kpiShortNames.map((shortName, i) => (
-                        <th key={`${shortName}-${i}`} className="py-3.5 px-2.5 text-center">
+                        <th
+                          key={`${shortName}-${i}`}
+                          className="py-4 px-3 text-center text-[17px] lg:text-[18px] font-black normal-case tracking-normal text-[#0f172a]"
+                        >
                           {shortName}
                         </th>
                       ))}
-                      <th className="py-3.5 pl-2.5 pr-6 text-right w-[110px]">Tổng</th>
+                      <th className="py-4 pl-2.5 pr-6 text-right w-[110px] text-[15.5px] font-black text-[#1d4ed8]">
+                        Tổng
+                      </th>
                       {isAdmin && isEditingKpi && (
-                        <th className="py-3.5 pr-4 text-center w-[56px]">Xóa</th>
+                        <th className="py-4 pr-4 text-center w-[56px]">Xóa</th>
                       )}
                     </tr>
                   </thead>
