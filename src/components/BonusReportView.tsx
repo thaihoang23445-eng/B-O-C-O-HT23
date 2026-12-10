@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   Copy,
   ExternalLink,
+  FileText,
   Filter,
   FolderSearch,
   Gem,
@@ -55,6 +56,24 @@ import {
 import { formatMonthLabelVN } from '../services/reportApi';
 import { publishActivityNotification } from '../services/activityNotificationApi';
 import { matchesStaffDisplayName } from '../types/auth';
+import {
+  clearDriveAccessToken,
+  formatFirebaseAuthError,
+  getDriveAccessToken,
+  signInWithGoogleDrive,
+} from '../firebase';
+import {
+  buildAndUploadImagesPdfToDrive,
+  copyTextToClipboard,
+  DriveAuthError,
+  extractGoogleDriveFolderId,
+  inspectDriveFolderForPdf,
+  isKpiPdfMergeRow,
+} from '../services/drivePdfApi';
+import {
+  DrivePdfCopyModal,
+  type DrivePdfModalState,
+} from './DrivePdfCopyModal';
 
 interface BonusReportViewProps {
   activeSubTab: BonusSubTab;
@@ -202,6 +221,313 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [kpiDraftValue, setKpiDraftValue] = useState<string>('');
   const [isSavingKpi, setIsSavingKpi] = useState(false);
   const kpiInputRef = useRef<HTMLInputElement>(null);
+
+  // Copy link & Google Drive PDF merge (rows 1, 2, 6) state
+  const [copiedKpiCellKey, setCopiedKpiCellKey] = useState<string | null>(null);
+  const copiedKpiTimerRef = useRef<number | null>(null);
+  const [drivePdfModal, setDrivePdfModal] = useState<DrivePdfModalState | null>(null);
+  const [isSigningInDrive, setIsSigningInDrive] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copiedKpiTimerRef.current !== null) {
+        window.clearTimeout(copiedKpiTimerRef.current);
+      }
+    };
+  }, []);
+
+  const markKpiCellCopied = (cellKey: string) => {
+    setCopiedKpiCellKey(cellKey);
+    if (copiedKpiTimerRef.current !== null) {
+      window.clearTimeout(copiedKpiTimerRef.current);
+    }
+    copiedKpiTimerRef.current = window.setTimeout(() => {
+      setCopiedKpiCellKey((prev) => (prev === cellKey ? null : prev));
+      copiedKpiTimerRef.current = null;
+    }, 2200);
+  };
+
+  const handleCopyPlainKpiLink = async (cellKey: string, rawUrl: string, label?: string) => {
+    if (!isAdmin) return;
+    const clean = (rawUrl || '').trim();
+    if (!clean) {
+      onNotify?.('error', 'Ô này chưa có link để sao chép.');
+      return;
+    }
+    const ok = await copyTextToClipboard(clean);
+    if (ok) {
+      markKpiCellCopied(cellKey);
+      onNotify?.('success', label ? `Đã sao chép link ${label}.` : 'Đã sao chép link.');
+    } else {
+      onNotify?.('error', 'Không thể sao chép tự động trên trình duyệt này. Vui lòng thử lại.');
+    }
+  };
+
+  const runDriveFolderInspect = async (
+    base: Pick<
+      DrivePdfModalState,
+      'cellKey' | 'rowStt' | 'rowLabel' | 'cellLabel' | 'folderUrl' | 'folderId'
+    >,
+    accessToken: string
+  ) => {
+    setDrivePdfModal({
+      ...base,
+      step: 'inspecting',
+      statusText: `Đang kiểm tra hình ảnh trong thư mục ${base.cellLabel}...`,
+      errorMessage: null,
+      inspection: null,
+      result: null,
+      copiedAutomatically: false,
+    });
+
+    try {
+      const inspection = await inspectDriveFolderForPdf(
+        base.folderId,
+        accessToken,
+        base.cellLabel
+      );
+      setDrivePdfModal((prev) =>
+        prev && prev.cellKey === base.cellKey
+          ? {
+              ...prev,
+              step: 'confirm',
+              statusText: '',
+              errorMessage: null,
+              inspection,
+            }
+          : prev
+      );
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        clearDriveAccessToken();
+        setDrivePdfModal((prev) =>
+          prev && prev.cellKey === base.cellKey
+            ? {
+                ...prev,
+                step: 'needs_auth',
+                statusText: '',
+                errorMessage: err.message,
+              }
+            : prev
+        );
+        return;
+      }
+      setDrivePdfModal((prev) =>
+        prev && prev.cellKey === base.cellKey
+          ? {
+              ...prev,
+              step: 'error',
+              statusText: '',
+              errorMessage:
+                err instanceof Error ? err.message : 'Không thể đọc thư mục Google Drive này.',
+            }
+          : prev
+      );
+    }
+  };
+
+  const handleCopyKpiCellAction = (params: {
+    cellKey: string;
+    rowStt: string;
+    rowLabel: string;
+    cellLabel: string;
+    url: string;
+  }) => {
+    if (!isAdmin) return;
+    const cleanUrl = (params.url || '').trim();
+    if (!cleanUrl || cleanUrl === 'https://drive.google.com') {
+      onNotify?.('error', `Ô "${params.cellLabel}" chưa có link Google Drive hợp lệ.`);
+      return;
+    }
+
+    const folderId = isKpiPdfMergeRow(params.rowStt)
+      ? extractGoogleDriveFolderId(cleanUrl)
+      : null;
+
+    if (!folderId) {
+      void handleCopyPlainKpiLink(params.cellKey, cleanUrl, params.cellLabel);
+      return;
+    }
+
+    const base = {
+      cellKey: params.cellKey,
+      rowStt: params.rowStt,
+      rowLabel: params.rowLabel,
+      cellLabel: params.cellLabel,
+      folderUrl: cleanUrl,
+      folderId,
+    };
+
+    const token = getDriveAccessToken();
+    if (!token) {
+      setDrivePdfModal({
+        ...base,
+        step: 'needs_auth',
+        statusText: '',
+        errorMessage: null,
+        inspection: null,
+        result: null,
+        copiedAutomatically: false,
+      });
+      return;
+    }
+
+    void runDriveFolderInspect(base, token);
+  };
+
+  const handleSignInDriveForPdf = () => {
+    if (!isAdmin || !drivePdfModal || isSigningInDrive) return;
+    const target = {
+      cellKey: drivePdfModal.cellKey,
+      rowStt: drivePdfModal.rowStt,
+      rowLabel: drivePdfModal.rowLabel,
+      cellLabel: drivePdfModal.cellLabel,
+      folderUrl: drivePdfModal.folderUrl,
+      folderId: drivePdfModal.folderId,
+    };
+    setIsSigningInDrive(true);
+    // Call signInWithPopup synchronously inside user click so iOS Safari & Chrome keep user activation
+    signInWithGoogleDrive()
+      .then(({ accessToken }) => {
+        setIsSigningInDrive(false);
+        void runDriveFolderInspect(target, accessToken);
+      })
+      .catch((err) => {
+        setIsSigningInDrive(false);
+        const diag = formatFirebaseAuthError(err);
+        if (diag.isUserCancelled) return;
+        setDrivePdfModal((prev) =>
+          prev && prev.cellKey === target.cellKey
+            ? {
+                ...prev,
+                step: 'needs_auth',
+                errorMessage:
+                  diag.message ||
+                  (err instanceof Error ? err.message : 'Không thể đăng nhập Google Drive.'),
+              }
+            : prev
+        );
+      });
+  };
+
+  const handleConfirmDrivePdfMerge = async () => {
+    if (!isAdmin || !drivePdfModal || !drivePdfModal.inspection) return;
+    const token = getDriveAccessToken();
+    if (!token) {
+      setDrivePdfModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              step: 'needs_auth',
+              errorMessage: 'Phiên kết nối Google Drive đã hết hạn. Vui lòng đăng nhập lại.',
+            }
+          : prev
+      );
+      return;
+    }
+
+    const activeCellKey = drivePdfModal.cellKey;
+    const inspection = drivePdfModal.inspection;
+
+    setDrivePdfModal((prev) =>
+      prev
+        ? {
+            ...prev,
+            step: 'processing',
+            statusText: `Đang tải ${inspection.images.length} hình ảnh từ Google Drive...`,
+            errorMessage: null,
+          }
+        : prev
+    );
+
+    try {
+      const result = await buildAndUploadImagesPdfToDrive({
+        folderId: inspection.folderId,
+        targetPdfName: inspection.targetPdfName,
+        images: inspection.images,
+        existingPdfId: inspection.existingPdf?.id || null,
+        accessToken: token,
+        onProgress: (statusText) => {
+          setDrivePdfModal((prev) =>
+            prev && prev.cellKey === activeCellKey ? { ...prev, statusText } : prev
+          );
+        },
+      });
+
+      const copied = await copyTextToClipboard(result.webViewLink);
+      if (copied) {
+        markKpiCellCopied(activeCellKey);
+        onNotify?.(
+          'success',
+          `Đã tạo file ${result.fileName} (${result.imageCount} ảnh) trong Drive & sao chép link PDF!`
+        );
+      } else {
+        onNotify?.(
+          'success',
+          `Đã tạo file ${result.fileName} (${result.imageCount} ảnh) trong Drive. Bấm "Sao chép link PDF" để copy.`
+        );
+      }
+
+      setDrivePdfModal((prev) =>
+        prev && prev.cellKey === activeCellKey
+          ? {
+              ...prev,
+              step: 'done',
+              statusText: '',
+              errorMessage: null,
+              result,
+              copiedAutomatically: copied,
+            }
+          : prev
+      );
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        clearDriveAccessToken();
+        setDrivePdfModal((prev) =>
+          prev && prev.cellKey === activeCellKey
+            ? {
+                ...prev,
+                step: 'needs_auth',
+                statusText: '',
+                errorMessage: err.message,
+              }
+            : prev
+        );
+        return;
+      }
+      setDrivePdfModal((prev) =>
+        prev && prev.cellKey === activeCellKey
+          ? {
+              ...prev,
+              step: 'error',
+              statusText: '',
+              errorMessage:
+                err instanceof Error ? err.message : 'Không thể tạo và lưu file PDF lên Google Drive.',
+            }
+          : prev
+      );
+    }
+  };
+
+  const handleRetryDrivePdfInspect = () => {
+    if (!drivePdfModal) return;
+    const token = getDriveAccessToken();
+    const target = {
+      cellKey: drivePdfModal.cellKey,
+      rowStt: drivePdfModal.rowStt,
+      rowLabel: drivePdfModal.rowLabel,
+      cellLabel: drivePdfModal.cellLabel,
+      folderUrl: drivePdfModal.folderUrl,
+      folderId: drivePdfModal.folderId,
+    };
+    if (!token) {
+      setDrivePdfModal((prev) =>
+        prev ? { ...prev, step: 'needs_auth', errorMessage: null } : prev
+      );
+      return;
+    }
+    void runDriveFolderInspect(target, token);
+  };
 
   const safeKpiRowIdx =
     kpiSelectedRowIdx < kpiSelectableRows.length ? kpiSelectedRowIdx : 0;
@@ -2915,8 +3241,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
                   Bảng nhập liệu KPI theo nhân viên
                 </h3>
-                <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
-                  Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive hoặc xem video)
+                <p className="text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
+                  {isAdmin ? (
+                    <>
+                      Bấm nút sao chép bên cạnh từng ô để chép link · Riêng dòng <strong>1, 2, 6</strong> tự động gom ảnh trong Drive thành 1 file PDF lưu tại thư mục đó &amp; chép link PDF
+                    </>
+                  ) : (
+                    'Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive hoặc xem video)'
+                  )}
                 </p>
               </div>
               <span className="hidden md:inline text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
@@ -2927,6 +3259,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             {/* Mobile Zero-Horizontal-Scroll KPI Cards */}
             <div className="md:hidden divide-y divide-[#eef2f6]">
               {bonusData.kpiRows.map((item, rowIdx) => {
+                const isPdfRow = isKpiPdfMergeRow(item.stt);
+
                 if (item.type === 'section_header') {
                   return (
                     <div
@@ -2941,21 +3275,64 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
                 if (item.type === 'single_link') {
                   const url = item.links[0] || 'https://drive.google.com';
+                  const hasValidUrl = Boolean(item.links[0] && item.links[0] !== 'https://drive.google.com');
                   const textLabel = item.values[0] || 'LIVESTREAM';
+                  const cellKey = `kpi-${rowIdx}-0`;
+                  const isCopied = copiedKpiCellKey === cellKey;
                   return (
                     <div key={`m-sl-${rowIdx}`} className="px-3 py-2 flex items-center justify-between gap-2">
                       <span className="text-[11.5px] font-bold text-[#0f172a]">
                         {item.stt ? `${item.stt}. ` : ''}{item.label}
                       </span>
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2.5 text-[#243b70] font-bold text-[11px] inline-flex items-center gap-1 shrink-0"
-                      >
-                        <span>{textLabel}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2.5 text-[#243b70] font-bold text-[11px] inline-flex items-center gap-1"
+                        >
+                          <span>{textLabel}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={!hasValidUrl}
+                            onClick={() =>
+                              handleCopyKpiCellAction({
+                                cellKey,
+                                rowStt: item.stt,
+                                rowLabel: item.label,
+                                cellLabel: textLabel,
+                                url,
+                              })
+                            }
+                            title={
+                              isPdfRow
+                                ? 'Gom ảnh trong Drive thành PDF lưu tại thư mục này & sao chép link PDF'
+                                : 'Sao chép link'
+                            }
+                            className={`h-[30px] px-2 rounded-lg border inline-flex items-center justify-center gap-1 text-[10.5px] font-bold transition-colors disabled:opacity-40 cursor-pointer ${
+                              isCopied
+                                ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                : isPdfRow
+                                ? 'border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9]'
+                                : 'border-[#d6e2f5] bg-white text-[#243b70]'
+                            }`}
+                          >
+                            {isCopied ? (
+                              <Check className="w-3 h-3" />
+                            ) : isPdfRow ? (
+                              <>
+                                <FileText className="w-3 h-3" />
+                                <span>PDF</span>
+                              </>
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 }
@@ -2963,24 +3340,73 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 if (item.type === 'drive_per_staff') {
                   return (
                     <div key={`m-dps-${rowIdx}`} className="px-3 py-2 space-y-1.5">
-                      <div className="text-[11.5px] font-bold text-[#0f172a]">
-                        {item.stt ? `${item.stt}. ` : ''}{item.label}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11.5px] font-bold text-[#0f172a]">
+                          {item.stt ? `${item.stt}. ` : ''}{item.label}
+                        </div>
+                        {isAdmin && isPdfRow && (
+                          <span className="text-[9.5px] font-bold text-[#6d28d9] bg-[#f5f3ff] border border-[#ddd6fe] rounded px-1.5 py-0.5 shrink-0">
+                            Chép → PDF
+                          </span>
+                        )}
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className={isAdmin ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
                         {kpiStaffNames.map((shortName, sIdx) => {
                           const url = item.links[sIdx] || 'https://drive.google.com';
+                          const hasValidUrl = Boolean(
+                            item.links[sIdx] && item.links[sIdx] !== 'https://drive.google.com'
+                          );
                           const label = item.values[sIdx] || `${shortName}-Drive`;
+                          const cellKey = `kpi-${rowIdx}-${sIdx}`;
+                          const isCopied = copiedKpiCellKey === cellKey;
                           return (
-                            <a
-                              key={shortName}
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-1.5 text-[#243b70] font-bold text-[10.5px] inline-flex items-center justify-center gap-1 truncate"
-                            >
-                              <span className="truncate">{label}</span>
-                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                            </a>
+                            <div key={shortName} className="flex items-center gap-1 min-w-0">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 min-w-0 h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2 text-[#243b70] font-bold text-[10.5px] inline-flex items-center justify-center gap-1 truncate"
+                              >
+                                <span className="truncate">{label}</span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              </a>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={!hasValidUrl}
+                                  onClick={() =>
+                                    handleCopyKpiCellAction({
+                                      cellKey,
+                                      rowStt: item.stt,
+                                      rowLabel: item.label,
+                                      cellLabel: label,
+                                      url,
+                                    })
+                                  }
+                                  title={
+                                    isPdfRow
+                                      ? 'Gom ảnh trong Drive thành PDF & sao chép link PDF'
+                                      : 'Sao chép link'
+                                  }
+                                  aria-label={isPdfRow ? `Tạo và sao chép link PDF ${label}` : `Sao chép link ${label}`}
+                                  className={`w-[30px] h-[30px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
+                                    isCopied
+                                      ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                      : isPdfRow
+                                      ? 'border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9]'
+                                      : 'border-[#d6e2f5] bg-white text-[#243b70]'
+                                  }`}
+                                >
+                                  {isCopied ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : isPdfRow ? (
+                                    <FileText className="w-3 h-3" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
@@ -2993,37 +3419,64 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <div className="text-[11.5px] font-semibold text-[#334155]">
                       {item.stt ? `${item.stt}. ` : ''}{item.label}
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className={isAdmin ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
                       {kpiStaffNames.map((shortName, sIdx) => {
                         const val = (item.values[sIdx] || '').trim();
                         const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
-                        if (isHttpUrl) {
-                          return (
-                            <a
-                              key={shortName}
-                              href={val}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={val}
-                              className="h-[28px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2 text-[10.5px] font-bold text-[#243b70] inline-flex items-center justify-between gap-1"
-                            >
-                              <span className="truncate">{shortName}</span>
-                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                            </a>
-                          );
-                        }
+                        const cellKey = `kpi-${rowIdx}-${sIdx}`;
+                        const isCopied = copiedKpiCellKey === cellKey;
                         return (
-                          <div
-                            key={shortName}
-                            title={val || undefined}
-                            className={`h-[28px] rounded-lg border px-2 text-[10.5px] flex items-center justify-between gap-1 ${
-                              val
-                                ? 'border-[#e2e8f0] bg-[#f8fafc] font-semibold text-[#0f172a]'
-                                : 'border-[#f1f5f9] bg-[#f8fafc]/60 text-[#94a3b8]'
-                            }`}
-                          >
-                            <span className="truncate">{shortName}</span>
-                            <span className="text-[9.5px] truncate max-w-[44px]">{val || '—'}</span>
+                          <div key={shortName} className="flex items-center gap-1 min-w-0">
+                            {isHttpUrl ? (
+                              <a
+                                href={val}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={val}
+                                className="flex-1 min-w-0 h-[28px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] px-2 text-[10.5px] font-bold text-[#243b70] inline-flex items-center justify-between gap-1"
+                              >
+                                <span className="truncate">{shortName}</span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              </a>
+                            ) : (
+                              <div
+                                title={val || undefined}
+                                className={`flex-1 min-w-0 h-[28px] rounded-lg border px-2 text-[10.5px] flex items-center justify-between gap-1 ${
+                                  val
+                                    ? 'border-[#e2e8f0] bg-[#f8fafc] font-semibold text-[#0f172a]'
+                                    : 'border-[#f1f5f9] bg-[#f8fafc]/60 text-[#94a3b8]'
+                                }`}
+                              >
+                                <span className="truncate">{shortName}</span>
+                                <span className="text-[9.5px] truncate max-w-[44px]">{val || '—'}</span>
+                              </div>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                disabled={!val}
+                                onClick={() =>
+                                  void handleCopyPlainKpiLink(
+                                    cellKey,
+                                    val,
+                                    `${item.label} (${shortName})`
+                                  )
+                                }
+                                title={val ? 'Sao chép link' : 'Chưa có link'}
+                                aria-label={`Sao chép ${item.label} ${shortName}`}
+                                className={`w-[28px] h-[28px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                                  isCopied
+                                    ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                    : 'border-[#e2e8f0] bg-white hover:bg-[#eef3fc] text-[#475569]'
+                                }`}
+                              >
+                                {isCopied ? (
+                                  <Check className="w-3 h-3" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -3034,11 +3487,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             </div>
 
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[1120px] text-left border-collapse">
+              <table className="w-full min-w-[1160px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     <th className="py-3 pl-5 pr-2 w-[54px]">STT</th>
-                    <th className="py-3 px-3 w-[340px]">KPI công việc</th>
+                    <th className="py-3 px-3 w-[320px]">KPI công việc</th>
                     {kpiStaffNames.map((shortName) => (
                       <th
                         key={shortName}
@@ -3051,6 +3504,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9] text-[12px] md:text-[14px]">
                   {bonusData.kpiRows.map((item, rowIdx) => {
+                    const isPdfRow = isKpiPdfMergeRow(item.stt);
+
                     if (item.type === 'section_header') {
                       return (
                         <tr key={`hdr-${rowIdx}`} className="bg-[#fcfdff]">
@@ -3069,23 +3524,81 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
                     if (item.type === 'single_link') {
                       const url = item.links[0] || 'https://drive.google.com';
+                      const hasValidUrl = Boolean(
+                        item.links[0] && item.links[0] !== 'https://drive.google.com'
+                      );
                       const textLabel = item.values[0] || 'LIVESTREAM';
+                      const cellKey = `kpi-${rowIdx}-0`;
+                      const isCopied = copiedKpiCellKey === cellKey;
                       return (
                         <tr key={`sl-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
                           <td className="py-2.5 pl-5 pr-2 font-semibold text-[#64748b]">
                             {item.stt}
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-[#0f172a]">{item.label}</td>
+                          <td className="py-2.5 px-3 font-bold text-[#0f172a]">
+                            <div>{item.label}</div>
+                            {isAdmin && isPdfRow && (
+                              <span className="inline-block mt-0.5 text-[10.5px] font-semibold text-[#6d28d9]">
+                                Sao chép link → Tự gộp ảnh thành PDF trong Drive
+                              </span>
+                            )}
+                          </td>
                           <td colSpan={5} className="py-2 px-2.5">
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[12px] md:text-[14px] inline-flex items-center justify-center gap-1.5 transition-colors"
-                            >
-                              <span>{textLabel}</span>
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
+                            <div className="flex items-center gap-1.5">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[12px] md:text-[14px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <span>{textLabel}</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={!hasValidUrl}
+                                  onClick={() =>
+                                    handleCopyKpiCellAction({
+                                      cellKey,
+                                      rowStt: item.stt,
+                                      rowLabel: item.label,
+                                      cellLabel: textLabel,
+                                      url,
+                                    })
+                                  }
+                                  title={
+                                    isPdfRow
+                                      ? 'Gom toàn bộ hình ảnh trong thư mục Drive thành 1 file PDF lưu trong Drive & sao chép link PDF'
+                                      : 'Sao chép link'
+                                  }
+                                  className={`h-[36px] px-3 shrink-0 rounded-lg border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer ${
+                                    isCopied
+                                      ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                      : isPdfRow
+                                      ? 'border-[#ddd6fe] bg-[#f5f3ff] hover:bg-[#ede9fe] text-[#6d28d9]'
+                                      : 'border-[#d6e2f5] bg-white hover:bg-[#eef3fc] text-[#243b70]'
+                                  }`}
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>Đã chép</span>
+                                    </>
+                                  ) : isPdfRow ? (
+                                    <>
+                                      <FileText className="w-3.5 h-3.5" />
+                                      <span>Chép link PDF</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5" />
+                                      <span>Sao chép</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -3097,21 +3610,75 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                           <td className="py-2.5 pl-5 pr-2 font-semibold text-[#64748b]">
                             {item.stt}
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-[#0f172a]">{item.label}</td>
+                          <td className="py-2.5 px-3 font-bold text-[#0f172a]">
+                            <div>{item.label}</div>
+                            {isAdmin && isPdfRow && (
+                              <span className="inline-block mt-0.5 text-[10.5px] font-semibold text-[#6d28d9]">
+                                Sao chép link → Tự gộp ảnh thành PDF trong Drive
+                              </span>
+                            )}
+                          </td>
                           {kpiStaffNames.map((shortName, sIdx) => {
                             const url = item.links[sIdx] || 'https://drive.google.com';
+                            const hasValidUrl = Boolean(
+                              item.links[sIdx] && item.links[sIdx] !== 'https://drive.google.com'
+                            );
                             const label = item.values[sIdx] || `${shortName}-Drive`;
+                            const cellKey = `kpi-${rowIdx}-${sIdx}`;
+                            const isCopied = copiedKpiCellKey === cellKey;
                             return (
-                              <td key={shortName} className="py-2 px-2">
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[11.5px] md:text-[13.5px] inline-flex items-center justify-center gap-1.5 px-2 transition-colors whitespace-nowrap"
-                                >
-                                  <span>{label}</span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </a>
+                              <td key={shortName} className="py-2 px-1.5">
+                                <div className="flex items-center gap-1">
+                                  <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex-1 min-w-0 h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] text-[#243b70] font-bold text-[11.5px] md:text-[13px] inline-flex items-center justify-center gap-1 px-2 transition-colors whitespace-nowrap"
+                                  >
+                                    <span className="truncate">{label}</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={!hasValidUrl}
+                                      onClick={() =>
+                                        handleCopyKpiCellAction({
+                                          cellKey,
+                                          rowStt: item.stt,
+                                          rowLabel: item.label,
+                                          cellLabel: label,
+                                          url,
+                                        })
+                                      }
+                                      title={
+                                        isPdfRow
+                                          ? `Gom ảnh trong ${label} thành PDF lưu trong Drive & sao chép link PDF`
+                                          : `Sao chép link ${label}`
+                                      }
+                                      aria-label={
+                                        isPdfRow
+                                          ? `Tạo PDF và sao chép link PDF ${label}`
+                                          : `Sao chép link ${label}`
+                                      }
+                                      className={`w-[34px] h-[36px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
+                                        isCopied
+                                          ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                          : isPdfRow
+                                          ? 'border-[#ddd6fe] bg-[#f5f3ff] hover:bg-[#ede9fe] text-[#6d28d9]'
+                                          : 'border-[#d6e2f5] bg-white hover:bg-[#eef3fc] text-[#243b70]'
+                                      }`}
+                                    >
+                                      {isCopied ? (
+                                        <Check className="w-3.5 h-3.5" />
+                                      ) : isPdfRow ? (
+                                        <FileText className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             );
                           })}
@@ -3127,31 +3694,61 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         {kpiStaffNames.map((shortName, sIdx) => {
                           const val = (item.values[sIdx] || '').trim();
                           const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
+                          const cellKey = `kpi-${rowIdx}-${sIdx}`;
+                          const isCopied = copiedKpiCellKey === cellKey;
                           return (
-                            <td key={shortName} className="py-1.5 px-2 max-w-[190px]">
-                              {isHttpUrl ? (
-                                <a
-                                  href={val}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={val}
-                                  className="w-full h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-2.5 text-[12px] md:text-[13.5px] font-semibold text-[#243b70] inline-flex items-center justify-between gap-1.5 transition-colors"
-                                >
-                                  <span className="truncate">{val}</span>
-                                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                                </a>
-                              ) : (
-                                <div
-                                  title={val || undefined}
-                                  className={`w-full h-[36px] rounded-lg border px-2.5 text-[12px] md:text-[13.5px] flex items-center select-none ${
-                                    val
-                                      ? 'border-[#e2e8f0] bg-[#f8fafc] font-medium text-[#0f172a]'
-                                      : 'border-[#f1f5f9] bg-[#f8fafc]/70 text-[#94a3b8]'
-                                  }`}
-                                >
-                                  <span className="truncate">{val || '—'}</span>
-                                </div>
-                              )}
+                            <td key={shortName} className="py-1.5 px-1.5 max-w-[195px]">
+                              <div className="flex items-center gap-1">
+                                {isHttpUrl ? (
+                                  <a
+                                    href={val}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={val}
+                                    className="flex-1 min-w-0 h-[36px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-2 text-[12px] md:text-[13px] font-semibold text-[#243b70] inline-flex items-center justify-between gap-1 transition-colors"
+                                  >
+                                    <span className="truncate">{val}</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                ) : (
+                                  <div
+                                    title={val || undefined}
+                                    className={`flex-1 min-w-0 h-[36px] rounded-lg border px-2 text-[12px] md:text-[13px] flex items-center select-none ${
+                                      val
+                                        ? 'border-[#e2e8f0] bg-[#f8fafc] font-medium text-[#0f172a]'
+                                        : 'border-[#f1f5f9] bg-[#f8fafc]/70 text-[#94a3b8]'
+                                    }`}
+                                  >
+                                    <span className="truncate">{val || '—'}</span>
+                                  </div>
+                                )}
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={!val}
+                                    onClick={() =>
+                                      void handleCopyPlainKpiLink(
+                                        cellKey,
+                                        val,
+                                        `${item.label} (${shortName})`
+                                      )
+                                    }
+                                    title={val ? 'Sao chép link trong ô này' : 'Ô chưa có link'}
+                                    aria-label={`Sao chép ${item.label} ${shortName}`}
+                                    className={`w-[32px] h-[36px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                                      isCopied
+                                        ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                        : 'border-[#e2e8f0] bg-white hover:bg-[#eef3fc] text-[#475569] hover:text-[#243b70]'
+                                    }`}
+                                  >
+                                    {isCopied ? (
+                                      <Check className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           );
                         })}
@@ -4186,6 +4783,22 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {isAdmin && (
+        <DrivePdfCopyModal
+          state={drivePdfModal}
+          isSigningIn={isSigningInDrive}
+          onClose={() => setDrivePdfModal(null)}
+          onSignInGoogle={handleSignInDriveForPdf}
+          onConfirmMerge={() => void handleConfirmDrivePdfMerge()}
+          onCopyLink={(url, label) => {
+            if (drivePdfModal) {
+              void handleCopyPlainKpiLink(drivePdfModal.cellKey, url, label || 'file PDF');
+            }
+          }}
+          onRetryInspect={handleRetryDrivePdfInspect}
+        />
       )}
     </div>
   );

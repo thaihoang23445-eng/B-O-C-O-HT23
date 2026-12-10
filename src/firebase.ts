@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserPopupRedirectResolver,
   getAuth,
   GoogleAuthProvider,
   inMemoryPersistence,
@@ -46,12 +47,16 @@ export interface FirestoreErrorInfo {
 }
 
 export const firebaseApp = initializeApp(firebaseConfig);
-export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+const firestoreDatabaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-qunlnthng-beb64db8-6a87-4c6b-ad95-d997ae38c0e7';
+export const db = getFirestore(firebaseApp, firestoreDatabaseId);
 
 function createCloudAuth(): Auth {
   try {
     return initializeAuth(firebaseApp, {
       persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
     return getAuth(firebaseApp);
@@ -95,10 +100,56 @@ export function formatCloudSyncError(
   return fallback;
 }
 
+export const GOOGLE_DRIVE_SCOPES = [
+  'https://www.googleapis.com/auth/drive',
+] as const;
+
 const googleSelectAccountProvider = new GoogleAuthProvider();
 googleSelectAccountProvider.setCustomParameters({ prompt: 'select_account' });
 
 const googleAutoProvider = new GoogleAuthProvider();
+
+const googleDriveProvider = new GoogleAuthProvider();
+GOOGLE_DRIVE_SCOPES.forEach((scope) => googleDriveProvider.addScope(scope));
+googleDriveProvider.setCustomParameters({ prompt: 'select_account' });
+
+// In-memory cache for Google Drive OAuth access token (never stored in localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+let cachedDriveTokenExpiresAt = 0;
+
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedDriveAccessToken = null;
+    cachedDriveTokenExpiresAt = 0;
+  }
+});
+
+export function getDriveAccessToken(): string | null {
+  if (!cachedDriveAccessToken) return null;
+  if (cachedDriveTokenExpiresAt > 0 && Date.now() >= cachedDriveTokenExpiresAt) {
+    cachedDriveAccessToken = null;
+    cachedDriveTokenExpiresAt = 0;
+    return null;
+  }
+  return cachedDriveAccessToken;
+}
+
+export function clearDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+  cachedDriveTokenExpiresAt = 0;
+}
+
+export async function signInWithGoogleDrive(): Promise<{ user: User; accessToken: string }> {
+  const result = await signInWithPopup(auth, googleDriveProvider, browserPopupRedirectResolver);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Không nhận được quyền truy cập Google Drive. Vui lòng thử đăng nhập lại.');
+  }
+  cachedDriveAccessToken = credential.accessToken;
+  // Standard Google OAuth access tokens expire after 60 minutes; refresh after 50 minutes
+  cachedDriveTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+  return { user: result.user, accessToken: credential.accessToken };
+}
 
 export interface MobileAuthEnvironment {
   isIos: boolean;
@@ -264,7 +315,9 @@ export function signInWithGoogleForSchedule(options?: {
 }): Promise<User> {
   const provider = options?.silentAuto ? googleAutoProvider : googleSelectAccountProvider;
   // IMPORTANT: Call signInWithPopup synchronously (no prior await) so iOS Safari & Chrome keep user activation!
-  const popupPromise = signInWithPopup(auth, provider).then((res) => res.user);
+  const popupPromise = signInWithPopup(auth, provider, browserPopupRedirectResolver).then(
+    (res) => res.user
+  );
   const timeoutMs = options?.timeoutMs ?? 45_000;
 
   return new Promise<User>((resolve, reject) => {
@@ -336,6 +389,8 @@ export function signInWithGoogleForSchedule(options?: {
 }
 
 export async function signOutGoogleForSchedule(): Promise<void> {
+  cachedDriveAccessToken = null;
+  cachedDriveTokenExpiresAt = 0;
   await signOut(auth);
 }
 
