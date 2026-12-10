@@ -369,15 +369,22 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     const weekDef = monthWeeks.find((w) => w.id === regWeekId);
 
     const nextRegs = { ...store.registrations };
+    const registrationPatch: Record<string, ShiftCode> = {};
+    const selectedShiftSummaryParts: string[] = [];
+
     for (const d of regWeekDays) {
       const key = `${targetStaffId}__${d.key}`;
       const val = regDraft[d.key] || '';
+      registrationPatch[key] = val;
       if (val) {
         nextRegs[key] = val;
+        const shortWd = SHORT_WEEKDAY_MAP[d.weekdayLabel] || d.weekdayLabel;
+        selectedShiftSummaryParts.push(`${shortWd}: ${val}`);
       } else {
         delete nextRegs[key];
       }
     }
+
     const nextStore: WorkScheduleStore = {
       ...store,
       registrations: nextRegs,
@@ -393,22 +400,56 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       updatedByCode: currentUserCode,
       updatedByName: currentUserName,
       registrationOnly: true,
+      registrationPatch,
     });
-    setIsSavingReg(false);
-    setIsRegisterOpen(false);
 
     if (synced) {
+      const weekLabel = weekDef?.label || '';
+      const actorIsDifferentStaff =
+        Boolean(staffMember) &&
+        Boolean(currentUserCode) &&
+        staffMember!.code.toUpperCase() !== currentUserCode!.trim().toUpperCase();
+
+      const actionText =
+        selectedShiftSummaryParts.length > 0
+          ? `Vừa đăng kí ca ${weekLabel} (Tháng ${selectedMonth}/${selectedYear})`
+          : `Vừa xóa đăng kí ca ${weekLabel} (Tháng ${selectedMonth}/${selectedYear})`;
+
+      const detailParts: string[] = [];
+      if (staffMember) {
+        detailParts.push(
+          actorIsDifferentStaff
+            ? `Đăng kí cho: ${staffMember.name} (${staffMember.code})`
+            : `NV: ${staffMember.name} (${staffMember.code})`
+        );
+      }
+      detailParts.push(
+        selectedShiftSummaryParts.length > 0
+          ? selectedShiftSummaryParts.join(' · ')
+          : 'Đã xóa toàn bộ ca đăng kí trong tuần'
+      );
+
+      // Await dispatch (capped at 3.5s) so mobile PWA never aborts Firestore feed or Web Push broadcast
+      await Promise.race([
+        publishActivityNotification({
+          module: 'schedule',
+          moduleLabel: 'Đăng kí ca',
+          actionText,
+          detail: detailParts.join(' · '),
+          actor: { code: currentUserCode, name: currentUserName },
+        }),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
+      ]);
+
+      setIsSavingReg(false);
+      setIsRegisterOpen(false);
       onNotify?.(
         'success',
-        `Đã lưu đăng kí ca ${weekDef?.label || ''} cho ${staffMember?.name || 'nhân viên'} lên đám mây.`
+        `Đã lưu đăng kí ca ${weekLabel} cho ${staffMember?.name || 'nhân viên'} lên đám mây.`
       );
-      void publishActivityNotification({
-        module: 'schedule',
-        actionText: `Vừa đăng kí ca ${weekDef?.label || ''} (Tháng ${selectedMonth}/${selectedYear})`,
-        detail: staffMember ? `Nhân sự: ${staffMember.name} (${staffMember.code})` : undefined,
-        actor: { code: currentUserCode, name: currentUserName },
-      });
     } else {
+      setIsSavingReg(false);
+      setIsRegisterOpen(false);
       onNotify?.(
         'error',
         errorMessage ||

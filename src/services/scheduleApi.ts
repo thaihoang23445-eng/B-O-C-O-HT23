@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -220,6 +221,7 @@ export async function saveWorkScheduleToCloud(params: {
   updatedByCode?: string;
   updatedByName?: string;
   registrationOnly?: boolean;
+  registrationPatch?: Record<string, ShiftCode>;
 }): Promise<SaveScheduleCloudResult> {
   const user = auth.currentUser;
 
@@ -241,41 +243,80 @@ export async function saveWorkScheduleToCloud(params: {
   const shifts = sanitizeShiftMap(params.store.shifts);
   const registrations = sanitizeShiftMap(params.store.registrations);
   const updatedByCode = sanitizeStaffCode(params.updatedByCode || user?.email?.split('@')[0]);
-  const actorUid = user ? user.uid : `staff_${updatedByCode}`;
+  const actorUid = user && user.emailVerified ? user.uid : `staff_${updatedByCode}`;
 
   try {
-    const existingSnap = await getDoc(scheduleRef);
-    if (!existingSnap.exists()) {
-      await setDoc(scheduleRef, {
-        monthId,
-        year: Math.trunc(year),
-        month: Math.trunc(month),
-        staff,
-        shifts,
-        registrations,
-        isLocked: Boolean(params.isLocked),
-        updatedByCode,
-        updatedByUid: actorUid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else if (params.registrationOnly) {
-      await updateDoc(scheduleRef, {
-        registrations,
-        updatedByCode,
-        updatedByUid: actorUid,
-        updatedAt: serverTimestamp(),
+    if (params.registrationOnly) {
+      await runTransaction(db, async (tx) => {
+        const existingSnap = await tx.get(scheduleRef);
+        if (!existingSnap.exists()) {
+          tx.set(scheduleRef, {
+            monthId,
+            year: Math.trunc(year),
+            month: Math.trunc(month),
+            staff,
+            shifts,
+            registrations,
+            isLocked: Boolean(params.isLocked),
+            updatedByCode,
+            updatedByUid: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        }
+
+        let mergedRegistrations = registrations;
+        if (params.registrationPatch && Object.keys(params.registrationPatch).length > 0) {
+          const existingData = existingSnap.data() as { registrations?: Record<string, unknown> };
+          const cloudRegs = sanitizeShiftMap(existingData?.registrations || {});
+          for (const [k, rawVal] of Object.entries(params.registrationPatch)) {
+            const cleanKey = k.trim();
+            if (!cleanKey) continue;
+            const norm = normalizeShift(rawVal);
+            if (norm) {
+              cloudRegs[cleanKey] = norm;
+            } else {
+              delete cloudRegs[cleanKey];
+            }
+          }
+          mergedRegistrations = sanitizeShiftMap(cloudRegs);
+        }
+
+        tx.update(scheduleRef, {
+          registrations: mergedRegistrations,
+          updatedByCode,
+          updatedByUid: actorUid,
+          updatedAt: serverTimestamp(),
+        });
       });
     } else {
-      await updateDoc(scheduleRef, {
-        staff,
-        shifts,
-        registrations,
-        isLocked: Boolean(params.isLocked),
-        updatedByCode,
-        updatedByUid: actorUid,
-        updatedAt: serverTimestamp(),
-      });
+      const existingSnap = await getDoc(scheduleRef);
+      if (!existingSnap.exists()) {
+        await setDoc(scheduleRef, {
+          monthId,
+          year: Math.trunc(year),
+          month: Math.trunc(month),
+          staff,
+          shifts,
+          registrations,
+          isLocked: Boolean(params.isLocked),
+          updatedByCode,
+          updatedByUid: actorUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(scheduleRef, {
+          staff,
+          shifts,
+          registrations,
+          isLocked: Boolean(params.isLocked),
+          updatedByCode,
+          updatedByUid: actorUid,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
 
     return { synced: true };

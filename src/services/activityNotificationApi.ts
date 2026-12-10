@@ -803,11 +803,16 @@ export async function enableWebPushNotifications(user: AuthUser): Promise<{
   };
 }
 
-export async function disableWebPushNotifications(user: AuthUser): Promise<void> {
-  try {
-    localStorage.setItem(LOCAL_PUSH_PREF_KEY, 'off');
-  } catch {
-    // ignore
+export async function disableWebPushNotifications(
+  user: AuthUser,
+  options?: { preservePreference?: boolean }
+): Promise<void> {
+  if (!options?.preservePreference) {
+    try {
+      localStorage.setItem(LOCAL_PUSH_PREF_KEY, 'off');
+    } catch {
+      // ignore
+    }
   }
 
   const actorCode = sanitizeCode(user.code);
@@ -841,7 +846,7 @@ export async function disableWebPushNotifications(user: AuthUser): Promise<void>
 export async function syncPushSubscriptionOnSession(user: AuthUser): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (user.role !== 'admin') {
-    await disableWebPushNotifications(user);
+    await disableWebPushNotifications(user, { preservePreference: true });
     return;
   }
   if (Notification.permission !== 'granted') return;
@@ -1100,6 +1105,7 @@ export async function sendTestNotification(user: AuthUser): Promise<boolean> {
  */
 export async function publishActivityNotification(input: {
   module: ActivityModuleKey;
+  moduleLabel?: string;
   actionText: string;
   detail?: string;
   actor?: { code?: string; name?: string } | null;
@@ -1109,7 +1115,9 @@ export async function publishActivityNotification(input: {
 
   const { actorCode, actorName, updatedByUid } = getActorIdentity(input.actor);
   const module: ActivityModuleKey = VALID_MODULES.has(input.module) ? input.module : 'home';
-  const moduleLabel = ACTIVITY_MODULE_LABELS[module];
+  const moduleLabel =
+    (typeof input.moduleLabel === 'string' && input.moduleLabel.trim().slice(0, 60)) ||
+    ACTIVITY_MODULE_LABELS[module];
   const detail = (input.detail || '').trim().slice(0, 260);
   const id = createActivityId(actorCode);
   const createdAtIso = new Date().toISOString();
@@ -1131,8 +1139,8 @@ export async function publishActivityNotification(input: {
     if (first) ownPublishedIds.delete(first);
   }
 
-  // 1) Broadcast real OS Web Push to ALL persistent Firestore-registered devices (non-blocking)
-  void (async () => {
+  // 1) Broadcast real OS Web Push to ALL persistent Firestore-registered Admin devices
+  const broadcastTask = (async () => {
     try {
       const cloudSubs = await fetchCloudPushSubscriptions();
       const resp = await fetch('/api/push/broadcast', {
@@ -1167,8 +1175,8 @@ export async function publishActivityNotification(input: {
     }
   })();
 
-  // 2) Atomically prepend to Firestore `/store_activity_feed/ht23` (capped at 60 newest items)
-  try {
+  // 2) Atomically prepend to Firestore `/store_activity_feed/ht23` (capped at 60 newest items, retry once on contention)
+  const writeFeedOnce = async () => {
     const feedRef = doc(db, ACTIVITY_FEED_COLLECTION, STORE_ID);
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(feedRef);
@@ -1212,9 +1220,22 @@ export async function publishActivityNotification(input: {
 
     const cached = readCachedActivityFeed();
     writeCachedActivityFeed([newItem, ...cached.filter((x) => x.id !== id)]);
-  } catch {
-    // Never interrupt primary data-entry flow if activity log write transiently fails
-  }
+  };
+
+  const firestoreTask = (async () => {
+    try {
+      await writeFeedOnce();
+    } catch {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        await writeFeedOnce();
+      } catch {
+        // Never interrupt primary data-entry flow if activity log write transiently fails
+      }
+    }
+  })();
+
+  await Promise.allSettled([broadcastTask, firestoreTask]);
 }
 
 export async function fetchActivityFeedFromCloud(): Promise<ActivityNotificationItem[]> {

@@ -569,7 +569,7 @@ export default function App() {
     if (currentUser.role !== 'admin') {
       setActivityFeed([]);
       setLiveActivityBanner(null);
-      void disableWebPushNotifications(currentUser);
+      void disableWebPushNotifications(currentUser, { preservePreference: true });
       return;
     }
 

@@ -130,7 +130,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const [isTogglingPush, setIsTogglingPush] = useState(false);
   const [testCountdown, setTestCountdown] = useState<number | null>(null);
   const [isSendingTest, setIsSendingTest] = useState(false);
-  const [filterModule, setFilterModule] = useState<'all' | ActivityModuleKey>('all');
+  const [filterModule, setFilterModule] = useState<'all' | 'shift_reg' | ActivityModuleKey>('all');
   const containerRef = useRef<HTMLDivElement>(null);
   const countdownIntervalRef = useRef<number | null>(null);
 
@@ -172,6 +172,13 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
   const filteredItems = useMemo(() => {
     if (filterModule === 'all') return items;
+    if (filterModule === 'shift_reg') {
+      return items.filter(
+        (item) =>
+          item.module === 'schedule' &&
+          (item.moduleLabel === 'Đăng kí ca' || /đăng kí ca|đăng ký ca/i.test(item.actionText))
+      );
+    }
     return items.filter((item) => item.module === filterModule);
   }, [items, filterModule]);
 
@@ -481,6 +488,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               {(
                 [
                   { id: 'all', label: 'Tất cả' },
+                  { id: 'shift_reg', label: 'Đăng kí ca' },
                   { id: 'orders', label: 'Đơn đặt' },
                   { id: 'summary', label: 'Báo cáo' },
                   { id: 'bonus', label: 'Thưởng' },

@@ -1563,7 +1563,7 @@ async function startServer(): Promise<void> {
     if (
       !CODE_REGEX.test(staffCode) ||
       sessionToken.length < 12 ||
-      sessionToken.length > 256
+      sessionToken.length > 1024
     ) {
       res.status(401).json({ error: 'Thiếu thông tin phiên đăng nhập hợp lệ.' });
       return null;
