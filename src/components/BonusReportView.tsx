@@ -53,6 +53,7 @@ import {
   type TiktokDriveFolderEntry,
 } from '../services/bonusApi';
 import { formatMonthLabelVN } from '../services/reportApi';
+import { publishActivityNotification } from '../services/activityNotificationApi';
 import { matchesStaffDisplayName } from '../types/auth';
 
 interface BonusReportViewProps {
@@ -296,6 +297,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           'success',
           `Đã cập nhật ${selectedKpiRow.label} của ${staffName} lên Google Sheets.`
         );
+        void publishActivityNotification({
+          module: 'bonus',
+          actionText: `Vừa cập nhật Báo cáo KPI: ${selectedKpiRow.label}`,
+          detail: `Nhân viên: ${staffName}${trimmed ? ` · Giá trị: ${trimmed}` : ''}`,
+          actor: { code: currentUserCode, name: currentUserName },
+        });
       } else {
         onNotify?.(
           'error',
@@ -378,6 +385,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       }));
       onRefreshBonus();
       onNotify?.('success', 'Đã cập nhật phiếu Voucher Sinh Nhật lên Google Sheets.');
+      void publishActivityNotification({
+        module: 'bonus',
+        actionText: `Vừa cập nhật phiếu Voucher Sinh Nhật (${payload.soHd})`,
+        detail: `KH: ${payload.tenKh} · NV: ${payload.nhanVien}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else {
       onUpdateBonusData((prev) => ({
         ...prev,
@@ -388,6 +401,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       setIsSubmittingInline(false);
       if (res.synced) {
         onNotify?.('success', 'Đã lưu phiếu Voucher Sinh Nhật lên Google Sheets.');
+        void publishActivityNotification({
+          module: 'bonus',
+          actionText: `Vừa nhập phiếu Voucher Sinh Nhật (${payload.soHd})`,
+          detail: `KH: ${payload.tenKh} · NV: ${payload.nhanVien}`,
+          actor: { code: currentUserCode, name: currentUserName },
+        });
       } else {
         onNotify?.(
           'error',
@@ -438,6 +457,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }));
     onRefreshBonus();
     onNotify?.('success', `Đã xóa phiếu Voucher ${row.soHd} trên Google Sheets.`);
+    void publishActivityNotification({
+      module: 'bonus',
+      actionText: `Vừa xóa phiếu Voucher Sinh Nhật (${row.soHd})`,
+      detail: `KH: ${row.tenKh} · NV: ${row.nhanVien}`,
+      actor: { code: currentUserCode, name: currentUserName },
+    });
   };
 
   // ==================== THU CŨ MỚI INLINE FORM STATE ====================
@@ -508,6 +533,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       }));
       onRefreshBonus();
       onNotify?.('success', 'Đã cập nhật phiếu Thu cũ đổi mới lên Google Sheets.');
+      void publishActivityNotification({
+        module: 'bonus',
+        actionText: `Vừa cập nhật phiếu Thu cũ đổi mới (${payload.hoaDonDoi})`,
+        detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else {
       onUpdateBonusData((prev) => ({
         ...prev,
@@ -518,6 +549,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       setIsSubmittingInline(false);
       if (res.synced) {
         onNotify?.('success', 'Đã lưu phiếu Thu cũ đổi mới lên Google Sheets.');
+        void publishActivityNotification({
+          module: 'bonus',
+          actionText: `Vừa nhập phiếu Thu cũ đổi mới (${payload.hoaDonDoi})`,
+          detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
+          actor: { code: currentUserCode, name: currentUserName },
+        });
       } else {
         onNotify?.(
           'error',
@@ -568,6 +605,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }));
     onRefreshBonus();
     onNotify?.('success', `Đã xóa phiếu Thu cũ mới ${row.hoaDonDoi} trên Google Sheets.`);
+    void publishActivityNotification({
+      module: 'bonus',
+      actionText: `Vừa xóa phiếu Thu cũ đổi mới (${row.hoaDonDoi})`,
+      detail: `KH: ${row.khachHang} · NV: ${row.nhanVien}`,
+      actor: { code: currentUserCode, name: currentUserName },
+    });
   };
 
   // ==================== ADD / EDIT MODAL FOR COMBO, BILL, VNTT, VÒNG/KIỀNG ====================
@@ -709,6 +752,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         comboStaffSummary: [],
       }));
       onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn Combo.' : 'Đã thêm đơn thưởng Combo.');
+      void publishActivityNotification({
+        module: 'bonus',
+        actionText: editingRecordId
+          ? `Vừa cập nhật đơn thưởng Combo (${payload.hoaDon})`
+          : `Vừa thêm đơn thưởng Combo (${payload.hoaDon})`,
+        detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else if (modalMode === 'bill') {
       if (!bHoaDon.trim()) return;
       const payload: BillBonusRecord = {
@@ -726,6 +777,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         billStaffSummary: [],
       }));
       onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn thưởng Bill.' : 'Đã thêm đơn thưởng Bill.');
+      void publishActivityNotification({
+        module: 'bonus',
+        actionText: editingRecordId
+          ? `Vừa cập nhật đơn thưởng Bill (${payload.hoaDon})`
+          : `Vừa thêm đơn thưởng Bill (${payload.hoaDon})`,
+        detail: `NV: ${payload.nhanVien}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else if (modalMode === 'vntt') {
       if (!vnHoaDon.trim()) return;
       const payload: VnttRecord = {
@@ -745,6 +804,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           : [payload, ...prev.vntt],
       }));
       onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn VNTT.' : 'Đã thêm đơn VNTT & TTP.');
+      void publishActivityNotification({
+        module: 'bonus',
+        actionText: editingRecordId
+          ? `Vừa cập nhật đơn VNTT (${payload.hoaDon})`
+          : `Vừa thêm đơn VNTT & TTP (${payload.hoaDon})`,
+        detail: `KH: ${payload.khachHang || '—'} · NV: ${payload.nhanVien}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else if (modalMode === 'vong_kieng') {
       if (!vkHoaDon.trim() || !vkKhachHang.trim()) return;
       const existingRow = editingRecordId
@@ -794,6 +861,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         if (res.synced) {
           onRefreshBonus();
           onNotify?.('success', 'Đã cập nhật hoá đơn Vòng/Kiềng lên Google Sheets.');
+          void publishActivityNotification({
+            module: 'bonus',
+            actionText: `Vừa cập nhật hoá đơn Vòng/Kiềng (${payload.hoaDon})`,
+            detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
+            actor: { code: currentUserCode, name: currentUserName },
+          });
         } else {
           onNotify?.(
             'success',
@@ -805,6 +878,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         if (res.synced) {
           onRefreshBonus();
           onNotify?.('success', 'Đã lưu hoá đơn Vòng/Kiềng lên sheet VÒNG/KIỀNG.');
+          void publishActivityNotification({
+            module: 'bonus',
+            actionText: `Vừa thêm hoá đơn Vòng/Kiềng (${payload.hoaDon})`,
+            detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
+            actor: { code: currentUserCode, name: currentUserName },
+          });
         } else {
           onNotify?.(
             'success',
@@ -844,6 +923,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     if (res.synced) {
       onRefreshBonus();
       onNotify?.('success', `Đã xóa hoá đơn Vòng/Kiềng ${row.hoaDon} trên Google Sheets.`);
+      void publishActivityNotification({
+        module: 'bonus',
+        actionText: `Vừa xóa hoá đơn Vòng/Kiềng (${row.hoaDon})`,
+        detail: `KH: ${row.khachHang} · NV: ${row.nhanVien}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else {
       onNotify?.('success', `Đã xóa hoá đơn Vòng/Kiềng ${row.hoaDon} trên ứng dụng.`);
     }

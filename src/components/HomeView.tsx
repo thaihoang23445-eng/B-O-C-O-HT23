@@ -25,6 +25,7 @@ interface HomeViewProps {
   reportData: HT23ReportData;
   bonusTotalReward: number;
   isSyncing: boolean;
+  notificationBell?: React.ReactNode;
   onSelectModule: (module: AppModule) => void;
   onRefresh: () => void;
   onOpenAccountManager: () => void;
@@ -35,6 +36,7 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({
   currentUser,
   isSyncing,
+  notificationBell,
   onSelectModule,
   onRefresh,
   onOpenAccountManager,
@@ -216,6 +218,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               <KeyRound className="w-4 h-4" />
             </button>
+
+            {notificationBell}
 
             <PWAInstallButton />
 

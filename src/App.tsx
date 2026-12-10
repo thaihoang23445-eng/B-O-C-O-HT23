@@ -167,6 +167,19 @@ import {
   syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
 import { exportCombinedReportPdf } from './services/pdfExport';
+import { NotificationCenter } from './components/NotificationCenter';
+import {
+  type ActivityNotificationItem,
+  isOwnPublishedActivity,
+  playActivityNotificationChime,
+  publishActivityNotification,
+  readCachedActivityFeed,
+  readLastReadNotificationIso,
+  showLocalNotificationForActivity,
+  subscribeActivityFeedFromCloud,
+  syncPushSubscriptionOnSession,
+  writeLastReadNotificationIso,
+} from './services/activityNotificationApi';
 
 const LOCAL_OVERRIDES_KEY = 'ql_don_dat_hang_overrides_v1';
 const LOCAL_ORDERS_CACHE_KEY = 'ql_don_dat_hang_orders_cache_v1';
@@ -254,8 +267,27 @@ export default function App() {
     };
   }, []);
 
-  // Start on the Home portal screen; clicking "Theo dõi đặt hàng" enters the Orders module
-  const [activeModule, setActiveModule] = useState<AppModule>('home');
+  // Start on the Home portal screen (or deep-link module when opened from a push notification)
+  const [activeModule, setActiveModule] = useState<AppModule>(() => {
+    try {
+      const mod = new URLSearchParams(window.location.search).get('module');
+      const allowed: AppModule[] = [
+        'home',
+        'orders',
+        'summary',
+        'bonus',
+        'schedule',
+        'customer_care',
+        'inventory',
+      ];
+      if (mod && allowed.includes(mod as AppModule)) {
+        return mod as AppModule;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+    return 'home';
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
   const [summarySubTab, setSummarySubTab] = useState<SummarySubTab>('overview');
   const [bonusSubTab, setBonusSubTab] = useState<BonusSubTab>('combo');
@@ -486,6 +518,20 @@ export default function App() {
   // Toast feedback
   const [toast, setToast] = useState<ToastState | null>(null);
 
+  // Real-time Activity Feed & Push Notifications
+  const [activityFeed, setActivityFeed] = useState<ActivityNotificationItem[]>(() =>
+    readCachedActivityFeed()
+  );
+  const [lastReadNotifIso, setLastReadNotifIso] = useState<string>(() =>
+    readLastReadNotificationIso()
+  );
+  const [liveActivityBanner, setLiveActivityBanner] =
+    useState<ActivityNotificationItem | null>(null);
+  const activityFeedInitializedRef = useRef(false);
+  const seenActivityIdsRef = useRef<Set<string>>(
+    new Set(readCachedActivityFeed().map((i) => i.id))
+  );
+
   const showToast = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
   }, []);
@@ -508,6 +554,90 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), duration);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!liveActivityBanner) return;
+    const timer = window.setTimeout(() => setLiveActivityBanner(null), 6500);
+    return () => window.clearTimeout(timer);
+  }, [liveActivityBanner]);
+
+  // Sync Web Push subscription & subscribe to real-time Cloud Activity Feed when logged in
+  useEffect(() => {
+    if (!currentUser) return;
+    void syncPushSubscriptionOnSession(currentUser);
+
+    activityFeedInitializedRef.current = false;
+    const unsubActivity = subscribeActivityFeedFromCloud((items) => {
+      setActivityFeed(items);
+
+      if (!activityFeedInitializedRef.current) {
+        activityFeedInitializedRef.current = true;
+        for (const item of items) {
+          seenActivityIdsRef.current.add(item.id);
+        }
+        return;
+      }
+
+      const freshFromOthers: ActivityNotificationItem[] = [];
+      for (const item of items) {
+        if (seenActivityIdsRef.current.has(item.id)) continue;
+        seenActivityIdsRef.current.add(item.id);
+        if (!isOwnPublishedActivity(item.id)) {
+          freshFromOthers.push(item);
+        }
+      }
+
+      if (freshFromOthers.length > 0) {
+        const latest = freshFromOthers[0];
+        setLiveActivityBanner(latest);
+        playActivityNotificationChime();
+        void showLocalNotificationForActivity(latest);
+      }
+    });
+
+    return () => {
+      unsubActivity();
+    };
+  }, [currentUser, cloudReconnectEpoch]);
+
+  // Listen for Service Worker notification click messages so clicking an OS push switches directly to that module
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; module?: string } | null;
+      if (data?.type !== 'HT23_NOTIFICATION_CLICK' || !data.module) return;
+      const allowed: AppModule[] = [
+        'home',
+        'orders',
+        'summary',
+        'bonus',
+        'schedule',
+        'customer_care',
+        'inventory',
+      ];
+      if (allowed.includes(data.module as AppModule)) {
+        setActiveModule(data.module as AppModule);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
+
+  const unreadActivityCount = useMemo(() => {
+    if (!currentUser) return 0;
+    const myCode = currentUser.code.toUpperCase();
+    return activityFeed.filter(
+      (item) =>
+        item.actorCode.toUpperCase() !== myCode &&
+        (!lastReadNotifIso || item.createdAtIso > lastReadNotifIso)
+    ).length;
+  }, [activityFeed, currentUser, lastReadNotifIso]);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    const newestIso = activityFeed[0]?.createdAtIso || new Date().toISOString();
+    setLastReadNotifIso(newestIso);
+    writeLastReadNotificationIso(newestIso);
+  }, [activityFeed]);
 
   const handleChangeBonusMonthOverride = useCallback(
     (nextMonthId: string | null) => {
@@ -865,6 +995,12 @@ export default function App() {
       if (res.synced) {
         markCloudConnectionHealthy();
         showToast('success', `${successMessage} (Đã đồng bộ đám mây)`);
+        void publishActivityNotification({
+          module: 'summary',
+          actionText: `Vừa cập nhật Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)}`,
+          detail: successMessage,
+          actor: currentUser,
+        });
       } else {
         reportCloudConnectionError(
           new Error(res.errorMessage || 'sync-failed'),
@@ -934,6 +1070,12 @@ export default function App() {
         );
       } else {
         markCloudConnectionHealthy();
+        void publishActivityNotification({
+          module: 'summary',
+          actionText: `Vừa nhập Dữ liệu tổng ${formatMonthLabelVN(targetMonthId)}`,
+          detail: `Thực đạt ${formatVND(finalResult.totalRevenue)} (${finalResult.matchedRows} dòng) · File: ${fileName}`,
+          actor: currentUser,
+        });
       }
 
       const excludedNote =
@@ -1005,6 +1147,12 @@ export default function App() {
         );
       } else {
         markCloudConnectionHealthy();
+        void publishActivityNotification({
+          module: 'summary',
+          actionText: `Vừa nhập Dữ liệu mua đổi ${formatMonthLabelVN(targetMonthId)}`,
+          detail: `Trừ ${formatVND(finalResult.totalDeduction)} → Còn ${formatVND(finalResult.netFinalTotal)} · File: ${fileName}`,
+          actor: currentUser,
+        });
       }
 
       const syncNote = cloudRes.synced
@@ -1044,6 +1192,12 @@ export default function App() {
         );
       } else {
         markCloudConnectionHealthy();
+        void publishActivityNotification({
+          module: 'summary',
+          actionText: `Vừa nhập Dữ liệu bán chạy 3 tháng`,
+          detail: `${res.topSkus.length} mã SKU · ${res.topGroups.length} nhóm hàng · File: ${fileName}`,
+          actor: currentUser,
+        });
       }
 
       const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : ' · Chưa đồng bộ đám mây';
@@ -1655,6 +1809,12 @@ export default function App() {
           `Đã lưu lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} lên đám mây.`
         );
       }
+      void publishActivityNotification({
+        module: 'schedule',
+        actionText: `Vừa lưu lịch phân ca nhân viên Tháng ${scheduleMonth}/${scheduleYear}`,
+        detail: canLockOnCloud ? 'Đã chốt & khóa chỉnh sửa trên đám mây' : 'Đã cập nhật lên đám mây',
+        actor: currentUser,
+      });
     } else {
       reportCloudConnectionError(
         new Error(result.errorMessage || 'sync-failed'),
@@ -1704,6 +1864,11 @@ export default function App() {
     markCloudConnectionHealthy();
     updateScheduleLocked(false);
     showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca trên đám mây.');
+    void publishActivityNotification({
+      module: 'schedule',
+      actionText: `Vừa mở khóa chỉnh sửa lịch phân ca Tháng ${scheduleMonth}/${scheduleYear}`,
+      actor: currentUser,
+    });
   }, [
     isScheduleLocked,
     isSavingSchedule,
@@ -1750,6 +1915,12 @@ export default function App() {
         if (successMessage) {
           showToast('success', `${successMessage} (Đã đồng bộ đám mây)`);
         }
+        void publishActivityNotification({
+          module: 'customer_care',
+          actionText: successMessage || 'Vừa cập nhật danh sách Chăm sóc khách hàng',
+          detail: `Tổng ${nextCustomers.length} khách hàng`,
+          actor: currentUser,
+        });
         return true;
       }
 
@@ -1926,6 +2097,21 @@ export default function App() {
     ) => {
       setManagedAccounts(nextAccounts);
 
+      if (changedAccount) {
+        const actionVerb =
+          changedAccount.action === 'created'
+            ? 'Vừa tạo tài khoản mới'
+            : changedAccount.action === 'updated'
+            ? 'Vừa cập nhật tài khoản'
+            : 'Vừa xóa tài khoản';
+        void publishActivityNotification({
+          module: 'accounts',
+          actionText: `${actionVerb}: ${changedAccount.name} (${changedAccount.code})`,
+          detail: `Vai trò: ${changedAccount.role === 'admin' ? 'Quản lý' : 'Nhân viên'}`,
+          actor: currentUser,
+        });
+      }
+
       if (
         changedAccount &&
         changedAccount.role === 'staff' &&
@@ -2041,10 +2227,18 @@ export default function App() {
     try {
       const newOrder = buildNewOrderRecord(values, ordersRef.current);
       const nextOrders = [newOrder, ...ordersRef.current];
-      await persistOrders(nextOrders, {
+      const synced = await persistOrders(nextOrders, {
         syncCloud: true,
         successMessage: `Đã lưu đơn ${values.maDon.trim() || values.khachHang.trim()}.`,
       });
+      if (synced) {
+        void publishActivityNotification({
+          module: 'orders',
+          actionText: `Vừa thêm đơn đặt hàng mới: ${values.maDon.trim() || values.khachHang.trim()}`,
+          detail: `KH: ${values.khachHang.trim()} · NV: ${values.nhanVien.trim() || currentUser?.name || ''}`,
+          actor: currentUser,
+        });
+      }
       return true;
     } catch (err) {
       const msg =
@@ -2071,7 +2265,15 @@ export default function App() {
     }
     const baseMsg = parts.join(' & ') || 'Đã nhập dữ liệu đơn hàng thành công';
     const message = baseMsg.charAt(0).toUpperCase() + baseMsg.slice(1) + '.';
-    await persistOrders(nextOrders, { syncCloud: true, successMessage: message });
+    const synced = await persistOrders(nextOrders, { syncCloud: true, successMessage: message });
+    if (synced) {
+      void publishActivityNotification({
+        module: 'orders',
+        actionText: `Vừa nhập file Excel đơn đặt hàng`,
+        detail: message,
+        actor: currentUser,
+      });
+    }
   };
 
   const flushPendingTrackingEdits = useCallback(async () => {
@@ -2092,8 +2294,14 @@ export default function App() {
       );
     } else {
       markCloudConnectionHealthy();
+      void publishActivityNotification({
+        module: 'orders',
+        actionText: 'Vừa cập nhật trạng thái Theo dõi đặt hàng',
+        detail: `Tổng ${ordersRef.current.length} đơn đang theo dõi`,
+        actor: currentUser,
+      });
     }
-  }, [currentUser?.code, currentUser?.name]);
+  }, [currentUser]);
 
   const handleStartEditTracking = () => {
     hasUnsavedTrackingChangesRef.current = false;
@@ -2119,6 +2327,12 @@ export default function App() {
           'success',
           'Đã lưu thay đổi theo dõi đặt hàng lên đám mây và khóa chỉnh sửa.'
         );
+        void publishActivityNotification({
+          module: 'orders',
+          actionText: 'Vừa lưu thay đổi trạng thái Theo dõi đặt hàng',
+          detail: `Tổng ${ordersRef.current.length} đơn hiện có`,
+          actor: currentUser,
+        });
       } else {
         reportCloudConnectionError(
           new Error(res.errorMessage || 'sync-failed'),
@@ -2242,6 +2456,14 @@ export default function App() {
         ? `Đã sửa đơn ${updates.maDon || updates.khachHang || order.khachHang}. Bấm Lưu để chốt.`
         : `Đã cập nhật thông tin đơn ${updates.maDon || updates.khachHang || order.khachHang}.`
     );
+    if (activeTab !== 'tracking') {
+      void publishActivityNotification({
+        module: 'orders',
+        actionText: `Vừa sửa đơn đặt hàng: ${updates.maDon || order.maDon || order.khachHang}`,
+        detail: `KH: ${updates.khachHang || order.khachHang}`,
+        actor: currentUser,
+      });
+    }
   };
 
   const handleConfirmDeleteOrder = async (order: OrderRecord) => {
@@ -2256,13 +2478,21 @@ export default function App() {
     if (!shouldSyncImmediately) {
       hasUnsavedTrackingChangesRef.current = true;
     }
-    await persistOrders(nextOrders, {
+    const synced = await persistOrders(nextOrders, {
       syncCloud: shouldSyncImmediately,
       successMessage:
         activeTab === 'tracking'
           ? `Đã xóa đơn ${order.maDon || order.khachHang}. Bấm Lưu để chốt.`
           : `Đã xóa đơn ${order.maDon || order.khachHang}.`,
     });
+    if (shouldSyncImmediately && synced) {
+      void publishActivityNotification({
+        module: 'orders',
+        actionText: `Vừa xóa đơn đặt hàng: ${order.maDon || order.khachHang}`,
+        detail: `KH: ${order.khachHang}`,
+        actor: currentUser,
+      });
+    }
   };
 
   const bonusTotalReward = useMemo(() => {
@@ -2318,6 +2548,86 @@ export default function App() {
     );
   }
 
+  const handleNavigateModuleFromNotification = (mod: AppModule) => {
+    setActiveModule(mod);
+    if (mod === 'orders') {
+      hasUnsavedTrackingChangesRef.current = false;
+      setIsTrackingEditMode(false);
+    } else if (mod === 'summary') {
+      loadSummaryReport({ background: true });
+      loadBonusData({ background: true });
+    } else if (mod === 'bonus') {
+      loadBonusData({ background: true });
+    } else if (mod === 'customer_care') {
+      void loadCustomerCareData();
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const renderLiveActivityBanner = () =>
+    liveActivityBanner ? (
+      <div className="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 z-50 sm:max-w-sm">
+        <div
+          role="status"
+          onClick={() => {
+            const targetMod = liveActivityBanner.module;
+            setLiveActivityBanner(null);
+            handleMarkAllNotificationsRead();
+            if (targetMod !== 'accounts' && targetMod !== 'home') {
+              handleNavigateModuleFromNotification(targetMod);
+            }
+          }}
+          className="rounded-2xl border border-[#bfdbfe] bg-white/95 backdrop-blur-md px-3.5 py-3 shadow-[0_14px_34px_rgba(15,23,42,0.18)] cursor-pointer hover:border-[#60a5fa] transition-colors"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-block w-2 h-2 rounded-full bg-[#2563eb] shrink-0" />
+                <p className="text-[12.5px] font-extrabold text-[#0f172a] truncate">
+                  {liveActivityBanner.actorName}{' '}
+                  <span className="font-mono-code font-semibold text-[#64748b]">
+                    ({liveActivityBanner.actorCode})
+                  </span>
+                </p>
+              </div>
+              <p className="mt-0.5 text-[12px] font-semibold text-[#1e293b] leading-snug">
+                [{liveActivityBanner.moduleLabel}] {liveActivityBanner.actionText}
+              </p>
+              {liveActivityBanner.detail && (
+                <p className="mt-0.5 text-[11px] text-[#64748b] line-clamp-1">
+                  {liveActivityBanner.detail}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLiveActivityBanner(null);
+              }}
+              aria-label="Đóng thông báo"
+              className="text-[#94a3b8] hover:text-[#475569] text-[12px] font-bold px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
+  const renderNotificationBell = (variant: 'default' | 'warm' = 'default') => (
+    <NotificationCenter
+      currentUser={currentUser}
+      items={activityFeed}
+      unreadCount={unreadActivityCount}
+      lastReadIso={lastReadNotifIso}
+      variant={variant}
+      onMarkAllRead={handleMarkAllNotificationsRead}
+      onNavigateModule={handleNavigateModuleFromNotification}
+      onNotify={showToast}
+    />
+  );
+
   // Start Screen (Home Portal)
   if (activeModule === 'home') {
     return (
@@ -2334,21 +2644,8 @@ export default function App() {
             isSyncingBonus ||
             isSyncingCustomerCare
           }
-          onSelectModule={(mod) => {
-            setActiveModule(mod);
-            if (mod === 'orders') {
-              hasUnsavedTrackingChangesRef.current = false;
-              setIsTrackingEditMode(false);
-            } else if (mod === 'summary') {
-              loadSummaryReport({ background: true });
-              loadBonusData({ background: true });
-            } else if (mod === 'bonus') {
-              loadBonusData({ background: true });
-            } else if (mod === 'customer_care') {
-              void loadCustomerCareData();
-            }
-            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-          }}
+          notificationBell={renderNotificationBell('default')}
+          onSelectModule={handleNavigateModuleFromNotification}
           onRefresh={() => {
             void loadOrders();
             loadSummaryReport({ background: false });
@@ -2359,6 +2656,8 @@ export default function App() {
           onOpenChangePassword={() => setChangePasswordOpen(true)}
           onLogout={() => void handleLogout()}
         />
+
+        {renderLiveActivityBanner()}
 
         {permissions.canManageAccounts && (
           <AccountManagementModal
@@ -2408,6 +2707,7 @@ export default function App() {
           isSyncing={isSyncingCustomerCare}
           isAdmin={permissions.canManageCustomerCare}
           canImportExcel={permissions.canImportCustomerCareExcel}
+          notificationBell={renderNotificationBell('warm')}
           onCommitCustomers={handleCommitBirthdayCustomers}
           onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
           onBackHome={() => {
@@ -2416,6 +2716,8 @@ export default function App() {
           }}
           onNotify={showToast}
         />
+
+        {renderLiveActivityBanner()}
 
         {/* Mobile Fixed Floating Home Button (always stays bottom-right while scrolling) */}
         <button
@@ -2611,6 +2913,7 @@ export default function App() {
 
           {/* Right Actions */}
           <div className="flex items-center gap-2 shrink-0">
+            {renderNotificationBell('default')}
             <PWAInstallButton />
 
             {activeModule === 'summary' && permissions.canExportSummaryPdf && (
@@ -3303,6 +3606,8 @@ export default function App() {
         onClose={() => setPdfExportModalOpen(false)}
         onConfirmExport={handleExportPdfForMonth}
       />
+
+      {renderLiveActivityBanner()}
 
       {/* Floating Toast Notification */}
       {toast && (

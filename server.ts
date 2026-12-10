@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import * as webpush from 'web-push';
 
 type UserRole = 'admin' | 'staff';
 
@@ -638,6 +639,11 @@ async function startServer(): Promise<void> {
 
   // Prevent browser/proxy/SW caching of auth endpoints and service worker script
   app.use('/api/auth', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+  app.use('/api/push', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     next();
@@ -1411,6 +1417,227 @@ async function startServer(): Promise<void> {
   setInterval(() => {
     void runServerDailyDriveAutoScan(true);
   }, 4 * 60 * 60 * 1000);
+
+  // ==================== WEB PUSH NOTIFICATIONS (VAPID) ====================
+  const envVapidPublic = (process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envVapidPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const envVapidSubject =
+    (process.env.VAPID_SUBJECT || '').trim() || 'mailto:ht23-notifications@example.com';
+
+  const vapidKeys =
+    envVapidPublic && envVapidPrivate
+      ? { publicKey: envVapidPublic, privateKey: envVapidPrivate }
+      : webpush.generateVAPIDKeys();
+
+  webpush.setVapidDetails(envVapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
+
+  interface StoredPushSubscription {
+    endpoint: string;
+    keys: {
+      p256dh: string;
+      auth: string;
+    };
+    userCode: string;
+    userName: string;
+    updatedAt: number;
+  }
+
+  const pushSubscriptions = new Map<string, StoredPushSubscription>();
+  const MAX_PUSH_SUBSCRIPTIONS = 250;
+  const pushRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+  const ALLOWED_PUSH_HOST_SUFFIXES = [
+    'fcm.googleapis.com',
+    '.googleapis.com',
+    '.push.apple.com',
+    '.push.services.mozilla.com',
+    '.notify.windows.com',
+    '.push.samsungosp.com',
+    '.push.opera.com',
+    '.webpush.brave.com',
+  ];
+
+  const isAllowedPushEndpoint = (rawEndpoint: string): boolean => {
+    if (!rawEndpoint || rawEndpoint.length > 2048) return false;
+    try {
+      const parsed = new URL(rawEndpoint);
+      if (parsed.protocol !== 'https:') return false;
+      if (parsed.username || parsed.password) return false;
+      const host = parsed.hostname.toLowerCase();
+      return ALLOWED_PUSH_HOST_SUFFIXES.some(
+        (suffix) =>
+          (suffix.startsWith('.') && host.endsWith(suffix)) || host === suffix
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const checkPushRateLimit = (ip: string): boolean => {
+    const now = Date.now();
+    const rec = pushRateLimitMap.get(ip);
+    if (!rec || rec.resetAt <= now) {
+      if (pushRateLimitMap.size > 500) {
+        pushRateLimitMap.clear();
+      }
+      pushRateLimitMap.set(ip, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    if (rec.count >= 60) {
+      return false;
+    }
+    rec.count += 1;
+    return true;
+  };
+
+  const requireHt23SessionHeader = (req: Request, res: Response): string | null => {
+    const staffCode = normalizeCode(req.headers['x-ht23-staff-code']);
+    const sessionToken = String(req.headers['x-ht23-session'] || '').trim();
+    if (
+      !CODE_REGEX.test(staffCode) ||
+      sessionToken.length < 12 ||
+      sessionToken.length > 256
+    ) {
+      res.status(401).json({ error: 'Thiếu thông tin phiên đăng nhập hợp lệ.' });
+      return null;
+    }
+    return staffCode;
+  };
+
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    res.json({
+      enabled: true,
+      publicKey: vapidKeys.publicKey,
+      subscriberCount: pushSubscriptions.size,
+    });
+  });
+
+  app.post('/api/push/subscribe', (req, res) => {
+    if (!checkPushRateLimit(getClientIp(req))) {
+      res.status(429).json({ error: 'Thao tác quá nhanh, vui lòng thử lại sau.' });
+      return;
+    }
+    const staffCode = requireHt23SessionHeader(req, res);
+    if (!staffCode) return;
+
+    const sub = req.body?.subscription as
+      | { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
+      | undefined;
+    const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
+    const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
+    const authKey = typeof sub?.keys?.auth === 'string' ? sub.keys.auth.trim() : '';
+    const userName = normalizeName(req.body?.userName || staffCode).slice(0, 100) || staffCode;
+
+    if (
+      !isAllowedPushEndpoint(endpoint) ||
+      p256dh.length < 20 ||
+      p256dh.length > 256 ||
+      authKey.length < 10 ||
+      authKey.length > 128
+    ) {
+      res.status(400).json({ error: 'Thông tin đăng ký thông báo đẩy không hợp lệ.' });
+      return;
+    }
+
+    if (pushSubscriptions.size >= MAX_PUSH_SUBSCRIPTIONS && !pushSubscriptions.has(endpoint)) {
+      const oldestKey = pushSubscriptions.keys().next().value;
+      if (oldestKey) pushSubscriptions.delete(oldestKey);
+    }
+
+    pushSubscriptions.set(endpoint, {
+      endpoint,
+      keys: { p256dh, auth: authKey },
+      userCode: staffCode,
+      userName,
+      updatedAt: Date.now(),
+    });
+
+    res.json({ ok: true, subscriberCount: pushSubscriptions.size });
+  });
+
+  app.post('/api/push/unsubscribe', (req, res) => {
+    if (!checkPushRateLimit(getClientIp(req))) {
+      res.status(429).json({ error: 'Thao tác quá nhanh, vui lòng thử lại sau.' });
+      return;
+    }
+    const staffCode = requireHt23SessionHeader(req, res);
+    if (!staffCode) return;
+
+    const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+    if (endpoint && pushSubscriptions.has(endpoint)) {
+      pushSubscriptions.delete(endpoint);
+    }
+    res.json({ ok: true, subscriberCount: pushSubscriptions.size });
+  });
+
+  app.post('/api/push/broadcast', async (req, res) => {
+    if (!checkPushRateLimit(getClientIp(req))) {
+      res.status(429).json({ error: 'Thao tác quá nhanh, vui lòng thử lại sau.' });
+      return;
+    }
+    const staffCode = requireHt23SessionHeader(req, res);
+    if (!staffCode) return;
+
+    const id = String(req.body?.id || '').trim().slice(0, 80) || `act-${Date.now()}`;
+    const actorName = normalizeName(req.body?.actorName || staffCode).slice(0, 100) || staffCode;
+    const moduleKey = String(req.body?.module || 'home').trim().slice(0, 32);
+    const moduleLabel = String(req.body?.moduleLabel || 'HT23').trim().slice(0, 60);
+    const actionText = String(req.body?.actionText || '').trim().slice(0, 220);
+    const detail = String(req.body?.detail || '').trim().slice(0, 260);
+    const excludeEndpoint =
+      typeof req.body?.excludeEndpoint === 'string' ? req.body.excludeEndpoint.trim() : '';
+
+    if (!actionText) {
+      res.status(400).json({ error: 'Thiếu nội dung thông báo.' });
+      return;
+    }
+
+    const title = `${actorName} (${staffCode})`;
+    const body = detail
+      ? `[${moduleLabel}] ${actionText} — ${detail}`
+      : `[${moduleLabel}] ${actionText}`;
+
+    const payload = JSON.stringify({
+      id,
+      title,
+      body,
+      tag: id,
+      module: moduleKey,
+      url: `/?module=${encodeURIComponent(moduleKey)}`,
+      timestamp: Date.now(),
+    });
+
+    const targets = Array.from(pushSubscriptions.values()).filter(
+      (s) => s.endpoint !== excludeEndpoint
+    );
+
+    let delivered = 0;
+    let failed = 0;
+
+    await Promise.all(
+      targets.map(async (target) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: target.endpoint,
+              keys: target.keys,
+            },
+            payload,
+            { TTL: 3600, urgency: 'high' }
+          );
+          delivered += 1;
+        } catch (err) {
+          failed += 1;
+          const statusCode = (err as { statusCode?: number })?.statusCode;
+          if (statusCode === 404 || statusCode === 410 || statusCode === 401) {
+            pushSubscriptions.delete(target.endpoint);
+          }
+        }
+      })
+    );
+
+    res.json({ ok: true, delivered, failed, totalSubscribers: pushSubscriptions.size });
+  });
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
   app.use('/api', (_req, res) => {

@@ -58,6 +58,7 @@ interface CustomerCareViewProps {
   onRefresh: () => void;
   onBackHome: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  notificationBell?: React.ReactNode;
 }
 
 type TierFilter = 'all' | 'KH Thân thiết' | 'Thẻ Gold' | 'Thẻ Platinum';
@@ -185,6 +186,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   onRefresh,
   onBackHome,
   onNotify,
+  notificationBell,
 }) => {
   const todayInfo = useMemo(() => getTodayVNCalendarInfo(), []);
   const todayIso = useMemo(() => getTodayVN(), []);
@@ -646,6 +648,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   <span>Đính kèm</span>
                 </button>
               )}
+              {notificationBell}
               <button
                 type="button"
                 onClick={onRefresh}
@@ -672,7 +675,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
           {/* Right Action Controls: 3-Tab Switcher + Desktop Attachment/Refresh/Add */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
-            <div className="hidden sm:block">
+            <div className="hidden sm:flex items-center gap-2">
+              {notificationBell}
               <PWAInstallButton />
             </div>
 

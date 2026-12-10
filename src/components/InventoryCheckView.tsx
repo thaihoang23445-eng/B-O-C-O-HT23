@@ -56,6 +56,8 @@ import {
   uploadInventoryDatasetToCloud,
 } from '../services/inventoryApi';
 import { formatVND } from '../services/sheetsApi';
+import { playScanSound, unlockScanAudio } from '../services/scanSound';
+import { publishActivityNotification } from '../services/activityNotificationApi';
 import { QrScannerModal } from './QrScannerModal';
 
 interface InventoryCheckViewProps {
@@ -649,6 +651,44 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     return filteredItems.slice(start, start + PAGE_SIZE);
   }, [filteredItems, safePage]);
 
+  const scanActivityTimerRef = useRef<number | null>(null);
+  const scanActivityCodesRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (scanActivityTimerRef.current !== null) {
+        window.clearTimeout(scanActivityTimerRef.current);
+      }
+    };
+  }, []);
+
+  const queueScanActivityNotify = useCallback(
+    (barcode: string, result: ScanLogEntry['result']) => {
+      if (result === 'duplicate') return;
+      scanActivityCodesRef.current.push(barcode);
+      if (scanActivityTimerRef.current !== null) {
+        window.clearTimeout(scanActivityTimerRef.current);
+      }
+      scanActivityTimerRef.current = window.setTimeout(() => {
+        const codes = scanActivityCodesRef.current;
+        scanActivityCodesRef.current = [];
+        scanActivityTimerRef.current = null;
+        if (codes.length === 0) return;
+        const lastCode = codes[codes.length - 1];
+        void publishActivityNotification({
+          module: 'inventory',
+          actionText:
+            codes.length === 1
+              ? `Vừa quét kiểm kê mã ${lastCode}`
+              : `Vừa quét kiểm kê ${codes.length} mã hàng`,
+          detail: codes.length > 1 ? `Mã gần nhất: ${lastCode}` : undefined,
+          actor: { code: currentUser.code, name: currentUser.name },
+        });
+      }, 6500);
+    },
+    [currentUser.code, currentUser.name]
+  );
+
   // Core QR / Barcode scan handler (rejects duplicates without saving and alerts clearly)
   const handleProcessScan = useCallback(
     (rawCode: string): ScanLogEntry | null => {
@@ -800,17 +840,23 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         scannedAt: nowStr,
       };
       setRecentLogs((prev) => [entry, ...prev].slice(0, 30));
+      if (entry.result !== 'duplicate') {
+        queueScanActivityNotify(entry.code, entry.result);
+      }
       return entry;
     },
-    [barcodeIndex, currentUser.name, onNotify, scheduleChecksCloudSync]
+    [barcodeIndex, currentUser.name, onNotify, scheduleChecksCloudSync, queueScanActivityNotify]
   );
 
   const handleQuickBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    unlockScanAudio();
     if (!quickBarcode.trim()) return;
     const entry = handleProcessScan(quickBarcode);
     setQuickBarcode('');
     if (!entry) return;
+    const isSuccess = entry.result === 'checked' || entry.result === 'incremented';
+    playScanSound(isSuccess ? 'success' : 'error');
     if (entry.result === 'duplicate') {
       // Already alerted via handleProcessScan toast + inline banner
       return;
@@ -959,6 +1005,12 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
     setEditItemTarget(null);
     onNotify?.('success', `Đã cập nhật SL kiểm cho mã ${editItemTarget.barcode}.`);
+    void publishActivityNotification({
+      module: 'inventory',
+      actionText: `Vừa cập nhật SL kiểm mã ${editItemTarget.barcode} thành ${sl}`,
+      detail: editItemTarget.tenHang || note || undefined,
+      actor: { code: currentUser.code, name: currentUser.name },
+    });
   };
 
   const handleUploadExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1022,6 +1074,12 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           'success',
           `Đã xóa dữ liệu kiểm kê cũ, nhập file "${file.name}" (${parsed.items.length.toLocaleString('vi-VN')} sản phẩm) và đồng bộ đám mây.`
         );
+        void publishActivityNotification({
+          module: 'inventory',
+          actionText: `Vừa nhập file Excel tồn kho mới (${parsed.items.length.toLocaleString('vi-VN')} sản phẩm)`,
+          detail: `File: ${file.name}`,
+          actor: { code: currentUser.code, name: currentUser.name },
+        });
       } else {
         reportCloudConnectionError(
           new Error(cloudRes.errorMessage || cloudRes.reason || 'upload-failed'),
@@ -1070,6 +1128,12 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       }
       markCloudConnectionHealthy();
       onNotify?.('success', 'Đã đặt lại toàn bộ phiên kiểm kê về 0 và đồng bộ đám mây.');
+      void publishActivityNotification({
+        module: 'inventory',
+        actionText: 'Vừa đặt lại toàn bộ phiên kiểm kê về 0',
+        detail: `Tổng danh mục: ${baseItemsRef.current.length.toLocaleString('vi-VN')} mã`,
+        actor: { code: currentUser.code, name: currentUser.name },
+      });
     } else {
       reportCloudConnectionError(
         new Error(cloudRes.errorMessage || cloudRes.reason || 'reset-failed'),
@@ -1213,7 +1277,10 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center gap-2">
           <button
             type="button"
-            onClick={() => setScannerOpen(true)}
+            onClick={() => {
+              unlockScanAudio();
+              setScannerOpen(true);
+            }}
             className="h-[44px] sm:h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-4 sm:px-5 text-[14px] font-extrabold text-white shadow-[0_4px_14px_rgba(14,116,144,0.28)] transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <QrCode className="w-5 h-5 shrink-0" />

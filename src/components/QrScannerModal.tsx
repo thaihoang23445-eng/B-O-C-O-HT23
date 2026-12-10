@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { ScanLogEntry } from '../types/inventory';
 import { extractScannedBarcode } from '../services/inventoryApi';
+import { playScanSound, unlockScanAudio } from '../services/scanSound';
 
 interface QrScannerModalProps {
   isOpen: boolean;
@@ -133,52 +134,6 @@ function ensureZXingReady(): Promise<boolean> {
   return zxingInitPromise;
 }
 
-function playBeep(kind: 'success' | 'duplicate' | 'warning') {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    if (kind === 'success') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1046, ctx.currentTime);
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.15);
-    } else if (kind === 'duplicate') {
-      // Unmistakable two-tone warning buzz for duplicate barcode
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      osc.frequency.setValueAtTime(310, ctx.currentTime + 0.12);
-      gain.gain.setValueAtTime(0.2, ctx.currentTime);
-      gain.gain.setValueAtTime(0.02, ctx.currentTime + 0.1);
-      gain.gain.setValueAtTime(0.22, ctx.currentTime + 0.12);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.31);
-    } else {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(320, ctx.currentTime);
-      gain.gain.setValueAtTime(0.14, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.26);
-    }
-
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 420);
-  } catch {
-    // Ignore audio context autoplay errors
-  }
-}
 
 /**
  * Enhances contrast & stretches luminance on glossy jewelry tags so small Version-1 QR codes
@@ -380,26 +335,20 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       rawText: extracted.rawText,
     });
 
-    if (entry.result === 'duplicate') {
+    const isSuccess = entry.result === 'checked' || entry.result === 'incremented';
+
+    if (!isSuccess) {
       setDuplicatePulse(true);
       window.setTimeout(() => setDuplicatePulse(false), 900);
     }
 
     if (soundEnabledRef.current) {
-      if (entry.result === 'checked' || entry.result === 'incremented') playBeep('success');
-      else if (entry.result === 'duplicate' || entry.result === 'overage') playBeep('duplicate');
-      else playBeep('warning');
+      playScanSound(isSuccess ? 'success' : 'error');
     }
 
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(
-          entry.result === 'duplicate'
-            ? [130, 70, 130]
-            : entry.result === 'surplus' || entry.result === 'overage'
-            ? [80, 60, 80]
-            : 55
-        );
+        navigator.vibrate(isSuccess ? 55 : [140, 70, 180]);
       }
     } catch {
       // Ignore vibrate errors
@@ -426,6 +375,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   }, [zoomRange]);
 
   const handleTapFocus = useCallback(async () => {
+    unlockScanAudio();
     setFocusPulse(true);
     window.setTimeout(() => setFocusPulse(false), 650);
     const track = trackRef.current;
@@ -870,6 +820,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    unlockScanAudio();
     const cleaned = manualInput.trim();
     if (!cleaned) return;
     lastScannedRef.current = { code: '', time: 0 };
@@ -918,7 +869,13 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setSoundEnabled((v) => !v)}
+              onClick={() => {
+                setSoundEnabled((v) => {
+                  const next = !v;
+                  if (next) unlockScanAudio();
+                  return next;
+                });
+              }}
               title={soundEnabled ? 'Tắt âm thanh quét' : 'Bật âm thanh quét'}
               className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 inline-flex items-center justify-center text-white cursor-pointer"
             >
@@ -1137,7 +1094,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             <button
               type="button"
               disabled={isScanningPhoto}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                unlockScanAudio();
+                fileInputRef.current?.click();
+              }}
               className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] hover:bg-[#e0f2fe] disabled:opacity-60 px-3 py-1.5 text-[12.5px] font-bold text-[#0369a1] transition-colors cursor-pointer"
             >
               {isScanningPhoto ? (

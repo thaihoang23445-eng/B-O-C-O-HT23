@@ -34,6 +34,7 @@ import {
   type WorkScheduleStore,
 } from '../data/workScheduleData';
 import { saveWorkScheduleToCloud } from '../services/scheduleApi';
+import { publishActivityNotification } from '../services/activityNotificationApi';
 import {
   exportMonthlyJewelerScheduleExcel,
   exportWeeklyStaffScheduleExcel,
@@ -401,6 +402,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         'success',
         `Đã lưu đăng kí ca ${weekDef?.label || ''} cho ${staffMember?.name || 'nhân viên'} lên đám mây.`
       );
+      void publishActivityNotification({
+        module: 'schedule',
+        actionText: `Vừa đăng kí ca ${weekDef?.label || ''} (Tháng ${selectedMonth}/${selectedYear})`,
+        detail: staffMember ? `Nhân sự: ${staffMember.name} (${staffMember.code})` : undefined,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else {
       onNotify?.(
         'error',
@@ -465,6 +472,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           ? `Đã cập nhật nhân sự ${name} lên đám mây.`
           : `Đã thêm nhân sự ${name} (${code}) lên đám mây.`
       );
+      void publishActivityNotification({
+        module: 'schedule',
+        actionText: wasEditing
+          ? `Vừa cập nhật nhân sự phân ca: ${name} (${code})`
+          : `Vừa thêm nhân sự phân ca mới: ${name} (${code})`,
+        detail: `Lịch Tháng ${selectedMonth}/${selectedYear}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else {
       onNotify?.(
         'error',
@@ -508,6 +523,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         'success',
         `Đã xóa nhân sự ${target.name} khỏi lịch phân ca trên đám mây.`
       );
+      void publishActivityNotification({
+        module: 'schedule',
+        actionText: `Vừa xóa nhân sự ${target.name} (${target.code}) khỏi lịch phân ca`,
+        detail: `Lịch Tháng ${selectedMonth}/${selectedYear}`,
+        actor: { code: currentUserCode, name: currentUserName },
+      });
     } else {
       onNotify?.(
         'error',
@@ -715,6 +736,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           'success',
           `Đã lưu phân ca Thợ kim hoàn Tháng ${selectedMonth}/${selectedYear} lên đám mây và khóa chỉnh sửa.`
         );
+        void publishActivityNotification({
+          module: 'schedule',
+          actionText: `Vừa lưu lịch phân ca Thợ kim hoàn Tháng ${selectedMonth}/${selectedYear}`,
+          detail: `${JEWELER_STAFF.name} (${JEWELER_STAFF.code})`,
+          actor: { code: currentUserCode, name: currentUserName },
+        });
       } else {
         onNotify?.(
           'error',

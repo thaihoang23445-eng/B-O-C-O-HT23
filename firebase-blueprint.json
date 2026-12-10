@@ -918,6 +918,75 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreActivityFeed": {
+      "title": "StoreActivityFeed",
+      "description": "Bounded chronological feed of the 60 most recent successful data-entry operations across all HT23 store modules for real-time activity notifications.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (ht23)."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing feed revision number."
+        },
+        "items": {
+          "type": "array",
+          "description": "Up to 60 most recent activity notification records sorted newest first.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "actorCode": { "type": "string" },
+              "actorName": { "type": "string" },
+              "module": { "type": "string" },
+              "moduleLabel": { "type": "string" },
+              "actionText": { "type": "string" },
+              "detail": { "type": "string" },
+              "createdAtIso": { "type": "string" }
+            },
+            "required": [
+              "id",
+              "actorCode",
+              "actorName",
+              "module",
+              "moduleLabel",
+              "actionText",
+              "detail",
+              "createdAtIso"
+            ]
+          }
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the account that recorded the latest activity."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the activity feed was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest activity update."
+        }
+      },
+      "required": [
+        "storeId",
+        "revision",
+        "items",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1010,6 +1079,12 @@
         "$ref": "#/entities/StoreAuthAccount"
       },
       "description": "Salted PBKDF2-SHA256 login credentials keyed by uppercase employee code."
+    },
+    "/store_activity_feed/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreActivityFeed"
+      },
+      "description": "Real-time activity notification feed for store ht23 (bounded to 60 latest entries)."
     }
   }
 }

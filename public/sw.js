@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v75-live-kpi-sync';
+const CACHE_NAME = 'ql-don-dat-hang-v76-web-push';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -157,3 +157,81 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+self.addEventListener('push', (event) => {
+  let data = {
+    title: 'HT23 · Hoạt động mới',
+    body: 'Có nhân viên vừa cập nhật dữ liệu trên hệ thống.',
+    tag: `ht23-push-${Date.now()}`,
+    url: '/',
+    module: 'home',
+  };
+
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        data = {
+          title: typeof parsed.title === 'string' && parsed.title ? parsed.title : data.title,
+          body: typeof parsed.body === 'string' && parsed.body ? parsed.body : data.body,
+          tag: typeof parsed.tag === 'string' && parsed.tag ? parsed.tag : data.tag,
+          url: typeof parsed.url === 'string' && parsed.url ? parsed.url : '/',
+          module: typeof parsed.module === 'string' && parsed.module ? parsed.module : 'home',
+        };
+      }
+    }
+  } catch {
+    try {
+      const text = event.data ? event.data.text() : '';
+      if (text) data.body = text;
+    } catch {
+      // ignore malformed push payload
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192x192.png',
+      badge: '/icons/icon-192x192.png',
+      tag: data.tag,
+      renotify: true,
+      vibrate: [140, 70, 140],
+      data: {
+        url: data.url,
+        module: data.module,
+      },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const notifData = event.notification.data || {};
+  const targetUrl = typeof notifData.url === 'string' && notifData.url.startsWith('/')
+    ? notifData.url
+    : '/';
+  const targetModule = typeof notifData.module === 'string' ? notifData.module : 'home';
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((windowClients) => {
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+            client.postMessage({
+              type: 'HT23_NOTIFICATION_CLICK',
+              module: targetModule,
+              url: targetUrl,
+            });
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
+      })
+  );
+});
+

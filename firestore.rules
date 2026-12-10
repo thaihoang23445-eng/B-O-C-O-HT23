@@ -863,6 +863,71 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidActivityFeedItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'actorCode',
+          'actorName',
+          'module',
+          'moduleLabel',
+          'actionText',
+          'detail',
+          'createdAtIso'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'actorCode',
+          'actorName',
+          'module',
+          'moduleLabel',
+          'actionText',
+          'detail',
+          'createdAtIso'
+        ]) &&
+        item.id is string && item.id.size() >= 4 && item.id.size() <= 80 &&
+        item.actorCode is string && item.actorCode.size() >= 1 && item.actorCode.size() <= 32 && item.actorCode.matches('^[A-Z0-9_\\-]+$') &&
+        item.actorName is string && item.actorName.size() >= 1 && item.actorName.size() <= 100 &&
+        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'accounts', 'home'] &&
+        item.moduleLabel is string && item.moduleLabel.size() >= 1 && item.moduleLabel.size() <= 60 &&
+        item.actionText is string && item.actionText.size() >= 1 && item.actionText.size() <= 220 &&
+        item.detail is string && item.detail.size() <= 260 &&
+        item.createdAtIso is string && item.createdAtIso.size() >= 10 && item.createdAtIso.size() <= 64;
+    }
+
+    function isValidStoreActivityFeed(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'revision',
+          'items',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'revision',
+          'items',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.items is list &&
+        data.items.size() <= 60 &&
+        (data.items.size() == 0 || isValidActivityFeedItem(data.items[0])) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -1086,6 +1151,20 @@ service cloud.firestore {
       allow delete: if isValidStaffCode(accountId) &&
         accountId.matches('^[A-Z0-9_\\-]+$') &&
         (resource == null || (existing().storeId == 'ht23' && existing().code == accountId));
+    }
+
+    match /store_activity_feed/{storeId} {
+      // Real-time activity notifications across all HT23 modules (bounded to 60 newest items)
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreActivityFeed(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreActivityFeed(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'items', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
   }
 }
