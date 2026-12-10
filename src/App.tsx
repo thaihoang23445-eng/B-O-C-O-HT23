@@ -144,6 +144,7 @@ import {
 import { usePinchSpringBack } from './hooks/usePinchSpringBack';
 import {
   getPermissionsForRole,
+  matchesStaffDisplayName,
   type AuthUser,
 } from './types/auth';
 import {
@@ -748,6 +749,9 @@ export default function App() {
 
   const handleParsedTotalData = useCallback(
     async (rows: CellPrimitive[][], fileName: string): Promise<string> => {
+      if (!permissions.canImportSummaryReport) {
+        throw new Error('Bạn không có quyền nhập Dữ liệu tổng.');
+      }
       const initialResult = computeSummaryReportFromSalesRows(
         rows,
         reportDataRef.current,
@@ -809,11 +813,14 @@ export default function App() {
 
       return `Đã tính Báo cáo ${formatMonthLabelVN(targetMonthId)}: Thực đạt ${formatVND(finalResult.totalRevenue)} (${finalResult.matchedRows} dòng${excludedNote})${syncNote}.`;
     },
-    [currentUser?.code, currentUser?.name, showToast]
+    [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleParsedTradeInData = useCallback(
     async (rows: CellPrimitive[][], fileName: string): Promise<string> => {
+      if (!permissions.canImportSummaryReport) {
+        throw new Error('Bạn không có quyền nhập Dữ liệu mua đổi.');
+      }
       const initialResult = computeTradeInDeductionsFromRows(
         rows,
         reportDataRef.current,
@@ -869,7 +876,7 @@ export default function App() {
         : ' · Chưa đồng bộ đám mây';
       return `Đã khấu trừ Mua đổi (100%) ${formatMonthLabelVN(targetMonthId)}: Trừ ${formatVND(finalResult.totalDeduction)} → Còn ${formatVND(finalResult.netFinalTotal)}${syncNote}.`;
     },
-    [currentUser?.code, currentUser?.name, showToast]
+    [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleExportPdfForMonth = useCallback(
@@ -1907,9 +1914,22 @@ export default function App() {
     });
   };
 
-  // Status toggles on tracking view (only enabled when isTrackingEditMode === true)
+  const canModifyOrderRecord = useCallback(
+    (order: OrderRecord) => {
+      if (!currentUser) return false;
+      if (permissions.canEditAllOrders) return true;
+      return matchesStaffDisplayName(currentUser.name, order.nhanVien);
+    },
+    [currentUser, permissions.canEditAllOrders]
+  );
+
+  // Status toggles on tracking view (only enabled when isTrackingEditMode === true and user owns the row or has all-staff edit permission)
   const handleToggleHasGoods = (order: OrderRecord) => {
     if (!permissions.canUpdateOrderStatus || !isTrackingEditMode) return;
+    if (!canModifyOrderRecord(order)) {
+      showToast('error', 'Chỉ được chỉnh sửa đơn hàng của nhân viên mình.');
+      return;
+    }
     const nextVal = !order.daCoHang;
     applyOrderChange(
       order,
@@ -1925,6 +1945,10 @@ export default function App() {
 
   const handleToggleReturned = (order: OrderRecord) => {
     if (!permissions.canUpdateOrderStatus || !isTrackingEditMode) return;
+    if (!canModifyOrderRecord(order)) {
+      showToast('error', 'Chỉ được chỉnh sửa đơn hàng của nhân viên mình.');
+      return;
+    }
     const nextVal = !order.traHang;
     const patch: Partial<OrderRecord> = {
       traHang: nextVal,
@@ -1949,6 +1973,10 @@ export default function App() {
     preReturnedCode: string
   ) => {
     if (!permissions.canUpdateOrderStatus || !isTrackingEditMode) return;
+    if (!canModifyOrderRecord(order)) {
+      showToast('error', 'Chỉ được chỉnh sửa đơn hàng của nhân viên mình.');
+      return;
+    }
     const nextNote = upsertPreReturnedNote(order.ghiChu, preReturnedCode);
     setPartialReturnTarget(null);
     applyOrderChange(
@@ -1965,6 +1993,10 @@ export default function App() {
 
   const handleSaveEditOrder = (order: OrderRecord, updates: OrderLocalOverride) => {
     if (!permissions.canEditOrder) return;
+    if (!canModifyOrderRecord(order)) {
+      showToast('error', 'Chỉ được chỉnh sửa đơn hàng của nhân viên mình.');
+      return;
+    }
     setEditTarget(null);
     applyOrderChange(
       order,
@@ -1976,6 +2008,11 @@ export default function App() {
   };
 
   const handleConfirmDeleteOrder = async (order: OrderRecord) => {
+    if (!canModifyOrderRecord(order)) {
+      setDeleteTarget(null);
+      showToast('error', 'Chỉ được xóa đơn hàng của nhân viên mình.');
+      return;
+    }
     setDeleteTarget(null);
     const nextOrders = ordersRef.current.filter((o) => o.id !== order.id);
     const shouldSyncImmediately = activeTab !== 'tracking';
@@ -2137,6 +2174,7 @@ export default function App() {
           customers={birthdayCustomers}
           isSyncing={isSyncingCustomerCare}
           isAdmin={permissions.canManageCustomerCare}
+          canImportExcel={permissions.canImportCustomerCareExcel}
           cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
           isCloudAuthBusy={isCloudAuthBusy}
           onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
@@ -2832,9 +2870,15 @@ export default function App() {
               onSaveOrder={handleSaveOrder}
               onRefresh={() => void loadOrders({ notifyIfOffline: true })}
               onEditOrder={(order) => {
-                if (permissions.canEditOrder) setEditTarget(order);
+                if (permissions.canEditOrder && canModifyOrderRecord(order)) {
+                  setEditTarget(order);
+                }
               }}
-              onDeleteOrder={(order) => setDeleteTarget(order)}
+              onDeleteOrder={(order) => {
+                if (canModifyOrderRecord(order)) {
+                  setDeleteTarget(order);
+                }
+              }}
               onOpenImportModal={() => setOrderImportModalOpen(true)}
             />
           )}
@@ -2846,6 +2890,8 @@ export default function App() {
               isLoading={isLoadingOrders}
               canEditOrder={permissions.canEditOrder}
               canUpdateOrderStatus={permissions.canUpdateOrderStatus}
+              canEditAllOrders={permissions.canEditAllOrders}
+              currentUserName={currentUser.name}
               isEditMode={isTrackingEditMode}
               isSavingTracking={isSavingTracking}
               onStartEditTracking={handleStartEditTracking}
@@ -2853,17 +2899,27 @@ export default function App() {
               onToggleHasGoods={handleToggleHasGoods}
               onToggleReturned={handleToggleReturned}
               onPartialReturn={(order) => {
-                if (permissions.canUpdateOrderStatus && isTrackingEditMode) {
+                if (
+                  permissions.canUpdateOrderStatus &&
+                  isTrackingEditMode &&
+                  canModifyOrderRecord(order)
+                ) {
                   setPartialReturnTarget(order);
                 }
               }}
               onEditOrder={(order) => {
-                if (permissions.canEditOrder && isTrackingEditMode) {
+                if (
+                  permissions.canEditOrder &&
+                  isTrackingEditMode &&
+                  canModifyOrderRecord(order)
+                ) {
                   setEditTarget(order);
                 }
               }}
               onDeleteOrder={(order) => {
-                if (isTrackingEditMode) setDeleteTarget(order);
+                if (isTrackingEditMode && canModifyOrderRecord(order)) {
+                  setDeleteTarget(order);
+                }
               }}
             />
           )}
@@ -2953,6 +3009,7 @@ export default function App() {
           {activeModule === 'inventory' && (
             <InventoryCheckView
               currentUser={currentUser}
+              canImportExcel={permissions.canImportInventoryExcel}
               onNotify={showToast}
             />
           )}
@@ -3068,7 +3125,7 @@ export default function App() {
       />
 
       <MultiMonthPdfExportModal
-        open={pdfExportModalOpen}
+        open={permissions.canExportSummaryPdf && pdfExportModalOpen}
         activeMonthId={summaryMonthId}
         availableMonths={availableSummaryMonths}
         isExporting={isExportingPdf}

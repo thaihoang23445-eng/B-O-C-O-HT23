@@ -322,7 +322,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
             <strong className="text-[#1e293b]">Quản lý (Admin):</strong> Toàn quyền trên tất cả phân hệ và quản lý tài khoản đồng bộ đám mây.
           </p>
           <p>
-            <strong className="text-[#1e293b]">Nhân viên:</strong> Khi nhập liệu ở các mục chọn nhân viên chỉ chọn được tên của chính mình (riêng <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> được nhập cho tất cả nhân viên).
+            <strong className="text-[#1e293b]">Nhân viên:</strong> Khi nhập liệu ở các mục chọn nhân viên chỉ chọn được tên của chính mình; chỉ sửa được dòng đơn của mình (riêng <strong className="font-mono-code text-[#243b70]">HTJ1231</strong>, <strong className="font-mono-code text-[#243b70]">HTJ1213</strong> được chọn và thao tác cho tất cả nhân viên).
           </p>
         </div>
       </div>

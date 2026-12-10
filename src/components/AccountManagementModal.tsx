@@ -396,7 +396,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
             </div>
 
             <p className="text-[11.5px] text-[#64748b]">
-              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> được nhập cho tất cả nhân viên; <strong>Admin</strong> toàn quyền.
+              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> và <strong className="font-mono-code text-[#243b70]">HTJ1213</strong> được chọn/sửa cho tất cả nhân viên, xuất PDF và nhập file Excel; <strong>Admin</strong> toàn quyền.
             </p>
 
             <div className="flex justify-end">

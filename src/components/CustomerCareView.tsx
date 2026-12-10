@@ -53,6 +53,7 @@ interface CustomerCareViewProps {
   customers: BirthdayCustomer[];
   isSyncing: boolean;
   isAdmin: boolean;
+  canImportExcel?: boolean;
   cloudUserEmail?: string | null;
   isCloudAuthBusy?: boolean;
   onConnectCloud?: () => void;
@@ -186,6 +187,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   customers,
   isSyncing,
   isAdmin,
+  canImportExcel = false,
   cloudUserEmail = null,
   isCloudAuthBusy = false,
   onConnectCloud,
@@ -556,7 +558,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   ) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!canImportExcel || !file) return;
 
     setImportParsing(true);
     try {
@@ -582,7 +584,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   };
 
   const handleConfirmImportCustomers = async () => {
-    if (!importResult || importResult.customers.length === 0 || importUploading) return;
+    if (!canImportExcel || !importResult || importResult.customers.length === 0 || importUploading) return;
     setImportUploading(true);
     try {
       const { nextCustomers, addedCount } = mergeImportedBirthdayCustomers(
@@ -635,24 +637,26 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
             {/* Mobile compact attachment + refresh + add buttons inline with title */}
             <div className="flex lg:hidden items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setImportResult(null);
-                  setImportModalOpen(true);
-                }}
-                disabled={importParsing}
-                title="Đính kèm file dữ liệu khách hàng (Excel / CSV)"
-                aria-label="Đính kèm file khách hàng"
-                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-2.5 text-[11.5px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
-              >
-                {importParsing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>Đính kèm</span>
-              </button>
+              {canImportExcel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportResult(null);
+                    setImportModalOpen(true);
+                  }}
+                  disabled={importParsing}
+                  title="Đính kèm file dữ liệu khách hàng (Excel / CSV)"
+                  aria-label="Đính kèm file khách hàng"
+                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-2.5 text-[11.5px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {importParsing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>Đính kèm</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onRefresh}
@@ -727,23 +731,25 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </button>
             </nav>
 
-            <button
-              type="button"
-              onClick={() => {
-                setImportResult(null);
-                setImportModalOpen(true);
-              }}
-              disabled={importParsing}
-              title="Đính kèm file Excel / CSV để tải dữ liệu khách hàng lên đám mây"
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] hover:bg-[#eadfcf] active:scale-[0.98] px-3.5 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-bold text-[#6b3f1a] shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              {importParsing ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              ) : (
-                <Paperclip className="w-4 h-4 shrink-0" />
-              )}
-              <span>Đính kèm</span>
-            </button>
+            {canImportExcel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setImportResult(null);
+                  setImportModalOpen(true);
+                }}
+                disabled={importParsing}
+                title="Đính kèm file Excel / CSV để tải dữ liệu khách hàng lên đám mây"
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] hover:bg-[#eadfcf] active:scale-[0.98] px-3.5 py-2 sm:py-2.5 text-[12px] md:text-[13.5px] font-bold text-[#6b3f1a] shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                {importParsing ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Paperclip className="w-4 h-4 shrink-0" />
+                )}
+                <span>Đính kèm</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1985,7 +1991,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
       )}
 
       {/* Attachment / Excel Customer Upload Modal */}
-      {importModalOpen && (
+      {canImportExcel && importModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-[#1c140d]/50 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
           onClick={() => !importUploading && setImportModalOpen(false)}

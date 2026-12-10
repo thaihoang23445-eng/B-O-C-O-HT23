@@ -55,6 +55,7 @@ import { QrScannerModal } from './QrScannerModal';
 
 interface InventoryCheckViewProps {
   currentUser: AuthUser;
+  canImportExcel?: boolean;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -66,6 +67,7 @@ const PAGE_SIZE = 50;
 
 export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   currentUser,
+  canImportExcel = false,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<InventoryTab>('scan');
@@ -938,7 +940,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   const handleUploadExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!canImportExcel || !file) return;
     setIsLoading(true);
     try {
       const parsed = await parseInventoryUploadedFile(file);
@@ -1132,21 +1134,25 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
         {/* Active Excel File Badge + Import / Export Actions */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={(e) => void handleUploadExcel(e)}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-          >
-            <Upload className="w-4 h-4 shrink-0" />
-            <span>Nhập file Excel</span>
-          </button>
+          {canImportExcel && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={(e) => void handleUploadExcel(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-4 h-4 shrink-0" />
+                <span>Nhập file Excel</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"

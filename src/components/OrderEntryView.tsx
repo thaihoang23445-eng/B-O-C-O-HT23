@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { OrderFormValues, OrderRecord } from '../types/order';
+import { matchesStaffDisplayName } from '../types/auth';
 import { BONUS_STAFF_LIST } from '../data/bonusReportData';
 import {
   formatDateVN,
@@ -678,6 +679,9 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                 const exactEnteredTooltip = enteredInfo
                   ? `${enteredInfo.isExact ? 'Nhập lúc' : 'Ngày lập'}: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
                   : '';
+                const canModifyThisOrder =
+                  canSelectAllStaff ||
+                  matchesStaffDisplayName(currentUserName, order.nhanVien);
                 return (
                 <div key={order.id} className="p-3 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
@@ -743,8 +747,18 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     {canEditOrder && (
                       <button
                         type="button"
-                        onClick={() => onEditOrder(order)}
-                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#e2e8f0] bg-white text-[12px] md:text-[14px] font-semibold text-[#334155] active:bg-[#f1f5f9] cursor-pointer"
+                        disabled={!canModifyThisOrder}
+                        onClick={() => canModifyThisOrder && onEditOrder(order)}
+                        title={
+                          canModifyThisOrder
+                            ? 'Chỉnh sửa đơn hàng'
+                            : 'Chỉ được chỉnh sửa đơn hàng của nhân viên mình'
+                        }
+                        className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border text-[12px] md:text-[14px] font-semibold ${
+                          canModifyThisOrder
+                            ? 'border-[#e2e8f0] bg-white text-[#334155] active:bg-[#f1f5f9] cursor-pointer'
+                            : 'border-[#eef2f6] bg-[#f8fafc] text-[#cbd5e1] cursor-not-allowed'
+                        }`}
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Sửa</span>
@@ -752,8 +766,18 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => onDeleteOrder(order)}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#fecdd3] bg-[#fff1f2] text-[12px] md:text-[14px] font-semibold text-[#e11d48] active:bg-[#ffe4e6] cursor-pointer"
+                      disabled={!canModifyThisOrder}
+                      onClick={() => canModifyThisOrder && onDeleteOrder(order)}
+                      title={
+                        canModifyThisOrder
+                          ? 'Xóa đơn hàng'
+                          : 'Chỉ được xóa đơn hàng của nhân viên mình'
+                      }
+                      className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border text-[12px] md:text-[14px] font-semibold ${
+                        canModifyThisOrder
+                          ? 'border-[#fecdd3] bg-[#fff1f2] text-[#e11d48] active:bg-[#ffe4e6] cursor-pointer'
+                          : 'border-[#eef2f6] bg-[#f8fafc] text-[#cbd5e1] cursor-not-allowed'
+                      }`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Xóa</span>
@@ -811,6 +835,9 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                   const exactEnteredTooltip = enteredInfo
                     ? `${enteredInfo.isExact ? 'Nhập lúc' : 'Ngày lập'}: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
                     : '';
+                  const canModifyThisOrder =
+                    canSelectAllStaff ||
+                    matchesStaffDisplayName(currentUserName, order.nhanVien);
                   return (
                   <tr
                     key={order.id}
@@ -874,18 +901,36 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                         {canEditOrder && (
                           <button
                             type="button"
-                            onClick={() => onEditOrder(order)}
-                            title="Chỉnh sửa đơn hàng"
-                            className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+                            disabled={!canModifyThisOrder}
+                            onClick={() => canModifyThisOrder && onEditOrder(order)}
+                            title={
+                              canModifyThisOrder
+                                ? 'Chỉnh sửa đơn hàng'
+                                : 'Chỉ được chỉnh sửa đơn hàng của nhân viên mình'
+                            }
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              canModifyThisOrder
+                                ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
+                                : 'text-[#cbd5e1] cursor-not-allowed'
+                            }`}
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => onDeleteOrder(order)}
-                          title="Xóa đơn hàng"
-                          className="p-1.5 rounded-lg text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] transition-colors cursor-pointer"
+                          disabled={!canModifyThisOrder}
+                          onClick={() => canModifyThisOrder && onDeleteOrder(order)}
+                          title={
+                            canModifyThisOrder
+                              ? 'Xóa đơn hàng'
+                              : 'Chỉ được xóa đơn hàng của nhân viên mình'
+                          }
+                          className={`p-1.5 rounded-lg transition-colors ${
+                            canModifyThisOrder
+                              ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
+                              : 'text-[#cbd5e1] cursor-not-allowed'
+                          }`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

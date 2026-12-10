@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { OrderRecord, TrackingStatusFilter } from '../types/order';
+import { matchesStaffDisplayName } from '../types/auth';
 import {
   extractPreReturnedCode,
   formatDateVN,
@@ -31,6 +32,8 @@ interface OrderTrackingViewProps {
   isLoading: boolean;
   canEditOrder?: boolean;
   canUpdateOrderStatus?: boolean;
+  canEditAllOrders?: boolean;
+  currentUserName?: string;
   isEditMode: boolean;
   isSavingTracking?: boolean;
   onStartEditTracking: () => void;
@@ -48,6 +51,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   isLoading,
   canEditOrder = true,
   canUpdateOrderStatus = true,
+  canEditAllOrders = false,
+  currentUserName = '',
   isEditMode,
   isSavingTracking = false,
   onStartEditTracking,
@@ -62,6 +67,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const effectiveCanUpdateStatus = canUpdateOrderStatus && isEditMode;
   const effectiveCanDelete = isEditMode;
   const lockedTooltip = 'Bấm nút Sửa ở trên để mở khóa chỉnh sửa';
+  const otherStaffLockedTooltip = 'Chỉ được chỉnh sửa dòng đơn hàng của nhân viên mình';
   const [searchQuery, setSearchQuery] = useState('');
   const [staffFilter, setStaffFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
@@ -462,15 +468,28 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             <>
               <Pencil className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
               <span>
-                Đang ở chế độ chỉnh sửa — Cập nhật các dòng bên dưới rồi bấm{' '}
-                <strong className="text-[#15803d]">Lưu</strong> để lưu và khóa lại.
+                {canEditAllOrders || !currentUserName.trim() ? (
+                  <>
+                    Đang ở chế độ chỉnh sửa — Cập nhật các dòng bên dưới rồi bấm{' '}
+                    <strong className="text-[#15803d]">Lưu</strong> để lưu và khóa lại.
+                  </>
+                ) : (
+                  <>
+                    Đang ở chế độ chỉnh sửa — Bạn chỉ sửa được đơn hàng của{' '}
+                    <strong className="text-[#0f172a]">{currentUserName.trim()}</strong>, rồi bấm{' '}
+                    <strong className="text-[#15803d]">Lưu</strong> để lưu và khóa lại.
+                  </>
+                )}
               </span>
             </>
           ) : (
             <>
               <Lock className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
               <span>
-                Bảng đang khóa chỉnh sửa — Bấm nút <strong className="text-[#b45309]">Sửa</strong> ở trên để chỉnh sửa các dòng bên dưới.
+                Bảng đang khóa chỉnh sửa — Bấm nút <strong className="text-[#b45309]">Sửa</strong> ở trên để chỉnh sửa{' '}
+                {canEditAllOrders || !currentUserName.trim()
+                  ? 'các dòng bên dưới.'
+                  : `các đơn hàng của ${currentUserName.trim()}.`}
               </span>
             </>
           )}
@@ -517,6 +536,18 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   ? enteredInfo.isExact
                     ? `Nhập dữ liệu lúc: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
                     : `Ngày lập đơn: ${formatDateVN(order.ngayLap)}`
+                  : '';
+
+                const canModifyThisOrder =
+                  canEditAllOrders ||
+                  matchesStaffDisplayName(currentUserName, order.nhanVien);
+                const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
+                const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
+                const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
+                const rowLockedTooltip = !isEditMode
+                  ? lockedTooltip
+                  : !canModifyThisOrder
+                  ? otherStaffLockedTooltip
                   : '';
 
                 const cardStyle = isDueUnreturned
@@ -581,12 +612,12 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         {canEditOrder && (
                           <button
                             type="button"
-                            disabled={!effectiveCanEdit}
-                            onClick={() => effectiveCanEdit && onEditOrder(order)}
-                            title={effectiveCanEdit ? 'Chỉnh sửa đơn hàng' : lockedTooltip}
+                            disabled={!rowCanEdit}
+                            onClick={() => rowCanEdit && onEditOrder(order)}
+                            title={rowCanEdit ? 'Chỉnh sửa đơn hàng' : rowLockedTooltip}
                             aria-label="Chỉnh sửa đơn hàng"
                             className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
-                              effectiveCanEdit
+                              rowCanEdit
                                 ? 'text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer'
                                 : 'text-[#cbd5e1] cursor-not-allowed'
                             }`}
@@ -596,12 +627,12 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         )}
                         <button
                           type="button"
-                          disabled={!effectiveCanDelete}
-                          onClick={() => effectiveCanDelete && onDeleteOrder(order)}
-                          title={effectiveCanDelete ? 'Xóa đơn hàng' : lockedTooltip}
+                          disabled={!rowCanDelete}
+                          onClick={() => rowCanDelete && onDeleteOrder(order)}
+                          title={rowCanDelete ? 'Xóa đơn hàng' : rowLockedTooltip}
                           aria-label="Xóa đơn hàng"
                           className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
-                            effectiveCanDelete
+                            rowCanDelete
                               ? 'text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer'
                               : 'text-[#cbd5e1] cursor-not-allowed'
                           }`}
@@ -669,11 +700,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                     <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5 sm:pt-1">
                       <button
                         type="button"
-                        disabled={!effectiveCanUpdateStatus}
-                        onClick={() => effectiveCanUpdateStatus && onToggleHasGoods(order)}
-                        title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
+                        disabled={!rowCanUpdateStatus}
+                        onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
+                        title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
                         className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold transition-all ${
-                          effectiveCanUpdateStatus
+                          rowCanUpdateStatus
                             ? 'active:scale-[0.98] cursor-pointer'
                             : 'cursor-not-allowed opacity-75'
                         } ${
@@ -698,11 +729,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       {order.traHang ? (
                         <button
                           type="button"
-                          disabled={!effectiveCanUpdateStatus}
-                          onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
-                          title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
+                          disabled={!rowCanUpdateStatus}
+                          onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
+                          title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
                           className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] bg-[#e11d48] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold text-white shadow-xs transition-all ${
-                            effectiveCanUpdateStatus
+                            rowCanUpdateStatus
                               ? 'active:scale-[0.98] cursor-pointer'
                               : 'cursor-not-allowed opacity-75'
                           }`}
@@ -714,11 +745,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         <>
                           <button
                             type="button"
-                            disabled={!effectiveCanUpdateStatus}
-                            onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
-                            title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
+                            disabled={!rowCanUpdateStatus}
+                            onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
+                            title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
                             className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[9px] sm:rounded-[10px] border border-[#e2e8f0] bg-white px-2 sm:px-2.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#475569] transition-colors whitespace-nowrap ${
-                              effectiveCanUpdateStatus
+                              rowCanUpdateStatus
                                 ? 'active:bg-[#f1f5f9] cursor-pointer'
                                 : 'cursor-not-allowed opacity-75'
                             }`}
@@ -729,11 +760,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           {canUpdateOrderStatus && (
                             <button
                               type="button"
-                              disabled={!effectiveCanUpdateStatus}
-                              onClick={() => effectiveCanUpdateStatus && onPartialReturn(order)}
-                              title={effectiveCanUpdateStatus ? 'Trả 1 phần sản phẩm' : lockedTooltip}
+                              disabled={!rowCanUpdateStatus}
+                              onClick={() => rowCanUpdateStatus && onPartialReturn(order)}
+                              title={rowCanUpdateStatus ? 'Trả 1 phần sản phẩm' : rowLockedTooltip}
                               className={`min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center rounded-[9px] sm:rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#c2410c] transition-colors whitespace-nowrap ${
-                                effectiveCanUpdateStatus
+                                rowCanUpdateStatus
                                   ? 'active:bg-[#ffedd5] cursor-pointer'
                                   : 'opacity-45 cursor-not-allowed'
                               }`}
@@ -812,6 +843,18 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       : `Ngày lập đơn: ${formatDateVN(order.ngayLap)}`
                     : '';
 
+                  const canModifyThisOrder =
+                    canEditAllOrders ||
+                    matchesStaffDisplayName(currentUserName, order.nhanVien);
+                  const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
+                  const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
+                  const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
+                  const rowLockedTooltip = !isEditMode
+                    ? lockedTooltip
+                    : !canModifyThisOrder
+                    ? otherStaffLockedTooltip
+                    : '';
+
                   const rowBgClass = isDueUnreturned
                     ? 'bg-[#fef2f2] hover:bg-[#fee2e2]/70'
                     : order.traHang
@@ -872,19 +915,19 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       <td className="py-3 px-2.5 text-center whitespace-nowrap">
                         <button
                           type="button"
-                          disabled={!effectiveCanUpdateStatus}
-                          onClick={() => effectiveCanUpdateStatus && onToggleHasGoods(order)}
-                          title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
+                          disabled={!rowCanUpdateStatus}
+                          onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
+                          title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
                           className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold transition-all ${
-                            effectiveCanUpdateStatus
+                            rowCanUpdateStatus
                               ? 'cursor-pointer'
                               : 'cursor-not-allowed opacity-75'
                           } ${
                             order.daCoHang
-                              ? effectiveCanUpdateStatus
+                              ? rowCanUpdateStatus
                                 ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
                                 : 'bg-[#10b981] text-white shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
-                              : effectiveCanUpdateStatus
+                              : rowCanUpdateStatus
                               ? 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
                               : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
                           }`}
@@ -909,11 +952,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         {order.traHang ? (
                           <button
                             type="button"
-                            disabled={!effectiveCanUpdateStatus}
-                            onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
-                            title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
+                            disabled={!rowCanUpdateStatus}
+                            onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
+                            title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
                             className={`inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all ${
-                              effectiveCanUpdateStatus
+                              rowCanUpdateStatus
                                 ? 'hover:bg-[#be123c] cursor-pointer'
                                 : 'cursor-not-allowed opacity-75'
                             }`}
@@ -925,11 +968,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={!effectiveCanUpdateStatus}
-                              onClick={() => effectiveCanUpdateStatus && onToggleReturned(order)}
-                              title={effectiveCanUpdateStatus ? undefined : lockedTooltip}
+                              disabled={!rowCanUpdateStatus}
+                              onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
+                              title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
                               className={`inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#475569] transition-colors ${
-                                effectiveCanUpdateStatus
+                                rowCanUpdateStatus
                                   ? 'hover:bg-[#e2e8f0]/70 cursor-pointer'
                                   : 'cursor-not-allowed opacity-75'
                               }`}
@@ -940,11 +983,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             {canUpdateOrderStatus && (
                               <button
                                 type="button"
-                                disabled={!effectiveCanUpdateStatus}
-                                onClick={() => effectiveCanUpdateStatus && onPartialReturn(order)}
-                                title={effectiveCanUpdateStatus ? 'Trả 1 phần sản phẩm' : lockedTooltip}
+                                disabled={!rowCanUpdateStatus}
+                                onClick={() => rowCanUpdateStatus && onPartialReturn(order)}
+                                title={rowCanUpdateStatus ? 'Trả 1 phần sản phẩm' : rowLockedTooltip}
                                 className={`inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors ${
-                                  effectiveCanUpdateStatus
+                                  rowCanUpdateStatus
                                     ? 'hover:bg-[#ffedd5] cursor-pointer'
                                     : 'opacity-45 cursor-not-allowed'
                                 }`}
@@ -978,11 +1021,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           {canEditOrder && (
                             <button
                               type="button"
-                              disabled={!effectiveCanEdit}
-                              onClick={() => effectiveCanEdit && onEditOrder(order)}
-                              title={effectiveCanEdit ? 'Chỉnh sửa đơn hàng' : lockedTooltip}
+                              disabled={!rowCanEdit}
+                              onClick={() => rowCanEdit && onEditOrder(order)}
+                              title={rowCanEdit ? 'Chỉnh sửa đơn hàng' : rowLockedTooltip}
                               className={`p-1.5 rounded-lg transition-colors ${
-                                effectiveCanEdit
+                                rowCanEdit
                                   ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
                                   : 'text-[#cbd5e1] cursor-not-allowed'
                               }`}
@@ -992,11 +1035,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           )}
                           <button
                             type="button"
-                            disabled={!effectiveCanDelete}
-                            onClick={() => effectiveCanDelete && onDeleteOrder(order)}
-                            title={effectiveCanDelete ? 'Xóa đơn hàng' : lockedTooltip}
+                            disabled={!rowCanDelete}
+                            onClick={() => rowCanDelete && onDeleteOrder(order)}
+                            title={rowCanDelete ? 'Xóa đơn hàng' : rowLockedTooltip}
                             className={`p-1.5 rounded-lg transition-colors ${
-                              effectiveCanDelete
+                              rowCanDelete
                                 ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
                                 : 'text-[#cbd5e1] cursor-not-allowed'
                             }`}

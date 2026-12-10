@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v53-monday-weeks-kpi-align';
+const CACHE_NAME = 'ql-don-dat-hang-v54-rbac-htj1213-restrictions';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
