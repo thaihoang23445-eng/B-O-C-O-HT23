@@ -27,6 +27,7 @@ import {
   enableWebPushNotifications,
   getPushEnvironmentStatus,
   sendRealBackgroundTestPush,
+  syncPushSubscriptionOnSession,
 } from '../services/activityNotificationApi';
 
 interface NotificationCenterProps {
@@ -144,7 +145,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    void getPushEnvironmentStatus().then(setPushStatus);
+    void getPushEnvironmentStatus().then(async (status) => {
+      setPushStatus(status);
+      if (status.permission === 'granted' && !status.isBackgroundPushActive && status.hasInAppOnlyFallback) {
+        await syncPushSubscriptionOnSession(currentUser);
+        const refreshed = await getPushEnvironmentStatus();
+        setPushStatus(refreshed);
+      }
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -160,7 +168,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onPointerDown);
     };
-  }, [open]);
+  }, [open, currentUser]);
 
   const filteredItems = useMemo(() => {
     if (filterModule === 'all') return items;
@@ -440,6 +448,16 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   <span>
                     Trên iPhone/iPad: bấm nút <strong>Chia sẻ</strong> ở Safari →{' '}
                     <strong>Thêm vào MH chính</strong>, sau đó mở app từ màn hình chính để nhận thông báo đẩy khi tắt app.
+                  </span>
+                </div>
+              )}
+
+              {pushStatus?.isAndroidDevice && pushActive && (
+                <div className="rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1.5 text-[10.5px] text-[#475569] flex items-start gap-1.5 leading-snug">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#64748b]" />
+                  <span>
+                    Android (Samsung/Xiaomi/Oppo): nếu tắt màn hình không hiện tin, hãy vào Cài đặt ứng dụng Chrome → Pin chọn{' '}
+                    <strong>Không hạn chế</strong> và bật <strong>Thông báo</strong>.
                   </span>
                 </div>
               )}

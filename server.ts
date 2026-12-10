@@ -1771,7 +1771,7 @@ async function startServer(): Promise<void> {
           if (failureDetails.length < 3) {
             failureDetails.push({ statusCode, reason: reason.slice(0, 120) });
           }
-          if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
+          if (statusCode === 404 || statusCode === 410) {
             pushSubscriptions.delete(target.endpoint);
             expiredEndpoints.push(target.endpoint);
           }

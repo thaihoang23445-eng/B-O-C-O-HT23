@@ -600,11 +600,29 @@ export default function App() {
     };
   }, [currentUser, cloudReconnectEpoch]);
 
-  // Listen for Service Worker notification click messages so clicking an OS push switches directly to that module
+  // Re-sync Web Push registration when returning to the app (keeps Android/iOS devices healthy in Firestore)
+  useEffect(() => {
+    if (!currentUser) return;
+    let lastSyncAt = Date.now();
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastSyncAt < 60_000) return;
+      lastSyncAt = Date.now();
+      void syncPushSubscriptionOnSession(currentUser);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [currentUser]);
+
+  // Listen for Service Worker notification click & push subscription rotation messages
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; module?: string } | null;
+      if (data?.type === 'HT23_PUSH_SUB_CHANGED' && currentUser) {
+        void syncPushSubscriptionOnSession(currentUser);
+        return;
+      }
       if (data?.type !== 'HT23_NOTIFICATION_CLICK' || !data.module) return;
       const allowed: AppModule[] = [
         'home',
@@ -621,7 +639,7 @@ export default function App() {
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
-  }, []);
+  }, [currentUser]);
 
   const unreadActivityCount = useMemo(() => {
     if (!currentUser) return 0;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v78-ios-push-fix';
+const CACHE_NAME = 'ql-don-dat-hang-v79-android-push';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -236,4 +236,37 @@ self.addEventListener('notificationclick', (event) => {
       })
   );
 });
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const keyRes = await fetch('/api/push/vapid-public-key', { cache: 'no-store' });
+        if (!keyRes.ok) return;
+        const keyData = await keyRes.json();
+        const publicKey = typeof keyData?.publicKey === 'string' ? keyData.publicKey.trim() : '';
+        if (!publicKey) return;
+
+        const padding = '='.repeat((4 - (publicKey.length % 4)) % 4);
+        const base64 = (publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const raw = atob(base64);
+        const appKey = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) appKey[i] = raw.charCodeAt(i);
+
+        await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appKey,
+        });
+
+        const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of clients) {
+          client.postMessage({ type: 'HT23_PUSH_SUB_CHANGED' });
+        }
+      } catch {
+        // Client will re-sync on next app open
+      }
+    })()
+  );
+});
+
 

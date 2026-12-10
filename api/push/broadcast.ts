@@ -259,12 +259,7 @@ export default async function handler(
         if (failureDetails.length < 3) {
           failureDetails.push(info);
         }
-        if (
-          info.statusCode === 404 ||
-          info.statusCode === 410 ||
-          info.statusCode === 401 ||
-          info.statusCode === 403
-        ) {
+        if (info.statusCode === 404 || info.statusCode === 410) {
           expiredEndpoints.push(target.endpoint);
         }
       }

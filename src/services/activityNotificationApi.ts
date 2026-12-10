@@ -400,9 +400,10 @@ export interface PushEnvironmentStatus {
   pushSupported: boolean;
   permission: NotificationPermission | 'unsupported';
   isIosDevice: boolean;
+  isAndroidDevice: boolean;
   isStandalonePwa: boolean;
   needsIosHomeScreenInstall: boolean;
-  /** True ONLY when real OS/ServiceWorker Web Push is active and will deliver when the app is closed. */
+  /** True ONLY when real OS/ServiceWorker Web Push is active, key matches server, AND device is saved in Cloud Firestore. */
   isBackgroundPushActive: boolean;
   /** Backwards-compatible alias for isBackgroundPushActive. */
   isSubscribed: boolean;
@@ -414,19 +415,24 @@ export interface PushEnvironmentStatus {
   ownDeviceRegisteredInCloud: boolean;
 }
 
-export function detectIosStandalone(): { isIos: boolean; isStandalone: boolean } {
+export function detectIosStandalone(): {
+  isIos: boolean;
+  isAndroid: boolean;
+  isStandalone: boolean;
+} {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return { isIos: false, isStandalone: false };
+    return { isIos: false, isAndroid: false, isStandalone: false };
   }
   const ua = navigator.userAgent || '';
   const isIos =
     /iPad|iPhone|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
   const navWithStandalone = navigator as Navigator & { standalone?: boolean };
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)').matches === true ||
     navWithStandalone.standalone === true;
-  return { isIos, isStandalone };
+  return { isIos, isAndroid, isStandalone };
 }
 
 async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
@@ -594,7 +600,7 @@ async function ensureSyncedPushSubscription(
 }
 
 export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus> {
-  const { isIos, isStandalone } = detectIosStandalone();
+  const { isIos, isAndroid, isStandalone } = detectIosStandalone();
   const notificationSupported = typeof window !== 'undefined' && 'Notification' in window;
   const swSupported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
   const pushSupported =
@@ -643,6 +649,7 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
   const isBackgroundPushActive =
     hasRealPushSub &&
     keyMatchesServer &&
+    ownDeviceRegisteredInCloud &&
     vapidInfo.enabled &&
     permission === 'granted' &&
     !prefOff;
@@ -654,6 +661,7 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
     pushSupported,
     permission,
     isIosDevice: isIos,
+    isAndroidDevice: isAndroid,
     isStandalonePwa: isStandalone,
     needsIosHomeScreenInstall: isIos && !isStandalone,
     isBackgroundPushActive,
@@ -1055,6 +1063,7 @@ export async function publishActivityNotification(input: {
       const cloudSubs = await fetchCloudPushSubscriptions();
       const resp = await fetch('/api/push/broadcast', {
         method: 'POST',
+        keepalive: true,
         headers: getSessionHeaders(actorCode),
         body: JSON.stringify({
           id,
