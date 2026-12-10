@@ -43,14 +43,14 @@ export interface RolePermissions {
   canCheckInventory: boolean;
   canManageInventoryConfig: boolean;
   canImportInventoryExcel: boolean;
-  // Quyền chọn tất cả nhân viên khi nhập liệu (Admin + tài khoản HTJ1231, HTJ1213)
+  // Quyền chọn tất cả nhân viên khi nhập liệu (Admin + tài khoản HTJ1231, HTJ213)
   canSelectAllStaff: boolean;
   // Quản trị tài khoản
   canManageAccounts: boolean;
 }
 
 export const ALL_STAFF_PRIVILEGED_CODE = 'HTJ1231';
-export const ALL_STAFF_PRIVILEGED_CODES = ['HTJ1231', 'HTJ1213'] as const;
+export const ALL_STAFF_PRIVILEGED_CODES = ['HTJ1231', 'HTJ213'] as const;
 
 export function normalizeStaffCode(code?: string | null): string {
   return String(code || '')
@@ -119,13 +119,13 @@ export function getPermissionsForRole(
 
   return {
     isAdmin,
-    // Nhân viên: được nhập đơn; khi sửa/xóa/cập nhật trạng thái ở Theo dõi chỉ thao tác được dòng của chính mình (trừ Admin, HTJ1231, HTJ1213)
+    // Nhân viên: được nhập đơn; khi sửa/xóa/cập nhật trạng thái ở Theo dõi chỉ thao tác được dòng của chính mình (trừ Admin, HTJ1231, HTJ213)
     canAddOrder: true,
     canDeleteOrder: true,
     canEditOrder: true,
     canUpdateOrderStatus: true,
     canEditAllOrders: canSelectAllStaff,
-    // Chỉ Admin, HTJ1231, HTJ1213 được đính kèm file Dữ liệu tổng/Mua đổi và xuất PDF Báo cáo tổng hợp; chỉ Admin được sửa target/tuần/KPI
+    // Chỉ Admin, HTJ1231, HTJ213 được đính kèm file Dữ liệu tổng/Mua đổi và xuất PDF Báo cáo tổng hợp; chỉ Admin được sửa target/tuần/KPI
     canImportSummaryReport: canSelectAllStaff,
     canExportSummaryPdf: canSelectAllStaff,
     canEditSummaryConfig: isAdmin,
@@ -139,14 +139,14 @@ export function getPermissionsForRole(
     canEditOfficialShift: isAdmin,
     canManageScheduleStaff: isAdmin,
     canSaveOfficialSchedule: isAdmin,
-    // Chăm sóc khách hàng: Admin toàn quyền CRUD; chỉ Admin, HTJ1231, HTJ1213 được nhập file Excel
+    // Chăm sóc khách hàng: Admin toàn quyền CRUD; chỉ Admin, HTJ1231, HTJ213 được nhập file Excel
     canManageCustomerCare: isAdmin,
     canImportCustomerCareExcel: canSelectAllStaff,
-    // Kiểm kê hàng hóa: cả Quản lý & Nhân viên đều quét QR và nhập kiểm kê; chỉ Admin, HTJ1231, HTJ1213 được nhập file Excel
+    // Kiểm kê hàng hóa: cả Quản lý & Nhân viên đều quét QR và nhập kiểm kê; chỉ Admin, HTJ1231, HTJ213 được nhập file Excel
     canCheckInventory: true,
     canManageInventoryConfig: true,
     canImportInventoryExcel: canSelectAllStaff,
-    // Nhập liệu: Nhân viên chỉ được chọn tên mình; riêng HTJ1231, HTJ1213 và Admin được chọn tất cả nhân viên
+    // Nhập liệu: Nhân viên chỉ được chọn tên mình; riêng HTJ1231, HTJ213 và Admin được chọn tất cả nhân viên
     canSelectAllStaff,
     // Quản lý tài khoản: chỉ Admin
     canManageAccounts: isAdmin,

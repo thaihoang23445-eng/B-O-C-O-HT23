@@ -7,7 +7,6 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { OrderFormValues, OrderRecord } from '../types/order';
-import { ensureScheduleMembership } from './scheduleApi';
 
 const ORDERS_STORE_ID = 'ht23';
 const ORDERS_CHUNK_SIZE = 250;
@@ -334,7 +333,7 @@ export function sanitizeOrderRecord(
     ngayLap: String(raw.ngayLap ?? '').trim().slice(0, 32),
     nhanVien: String(raw.nhanVien ?? '').trim().slice(0, 100),
     khachHang: String(raw.khachHang ?? '').trim().slice(0, 200),
-    maDon: String(raw.maDon ?? '').trim().slice(0, 80),
+    maDon: String(raw.maDon ?? '').trim().slice(0, 64),
     loaiDon: (String(raw.loaiDon ?? 'Đặt mới').trim() || 'Đặt mới').slice(0, 60),
     maHang: String(raw.maHang ?? '').trim().slice(0, 500),
     soLuong: clampNumber(raw.soLuong ?? 0, 0, 100000),
@@ -502,10 +501,6 @@ export async function saveOrdersToCloud(
   const metaRef = doc(db, 'store_orders_meta', ORDERS_STORE_ID);
 
   try {
-    if (user) {
-      await ensureScheduleMembership(user, userInfo);
-    }
-
     const maxItems = ORDERS_CHUNK_SIZE * ORDERS_MAX_CHUNKS;
     const sanitized = sortOrdersNewestFirst(
       orders.slice(0, maxItems).map((o, idx) => sanitizeOrderRecord(o, idx))
@@ -579,19 +574,10 @@ export async function saveOrdersToCloud(
       }
     }
 
-    // Clear or delete any stale trailing chunks when total orders shrank
+    // Delete any stale trailing chunks when total orders shrank
     for (let i = chunks.length; i < prevChunkCount; i++) {
       if (existingChunkSnaps[i]?.exists()) {
-        const trailingRef = doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`);
-        if (user) {
-          batch.delete(trailingRef);
-        } else {
-          batch.update(trailingRef, {
-            items: [],
-            updatedByUid: actorUid,
-            updatedAt: serverTimestamp(),
-          });
-        }
+        batch.delete(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`));
       }
     }
 
@@ -612,7 +598,7 @@ export async function saveOrdersToCloud(
       return {
         synced: false,
         reason: 'permission-denied',
-        errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.',
+        errorMessage: 'Chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.',
       };
     }
 

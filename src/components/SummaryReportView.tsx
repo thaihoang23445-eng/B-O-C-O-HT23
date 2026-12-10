@@ -6,10 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
-  CloudOff,
   FolderOpen,
-  Loader2,
-  LogOut,
   Pencil,
   Plus,
   RefreshCw,
@@ -77,10 +74,6 @@ interface SummaryReportViewProps {
     successMessage: string
   ) => Promise<void> | void;
   isSavingReport?: boolean;
-  cloudUserEmail?: string | null;
-  isCloudAuthBusy?: boolean;
-  onConnectCloud?: () => void;
-  onDisconnectCloud?: () => void;
   isSyncingDriveKpi?: boolean;
   onRefreshDriveKpi?: () => void;
 }
@@ -139,10 +132,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   onChangeMonth,
   onSaveReportUpdates,
   isSavingReport = false,
-  cloudUserEmail = null,
-  isCloudAuthBusy = false,
-  onConnectCloud,
-  onDisconnectCloud,
   isSyncingDriveKpi = false,
   onRefreshDriveKpi,
 }) => {
@@ -760,57 +749,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </button>
           )}
         </div>
-
-        {(onConnectCloud || onDisconnectCloud) && (
-          <div className="flex items-center gap-2 min-w-0">
-            {cloudUserEmail ? (
-              <>
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#15803d] truncate">
-                  <Cloud className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden md:inline truncate">Lưu đám mây ({cloudUserEmail})</span>
-                  <span className="md:hidden">Đã kết nối đám mây</span>
-                </span>
-                {onDisconnectCloud && (
-                  <button
-                    type="button"
-                    disabled={isCloudAuthBusy}
-                    onClick={onDisconnectCloud}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2 py-1 text-[11px] sm:text-[12px] font-semibold text-[#475569] cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                  >
-                    {isCloudAuthBusy ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <LogOut className="w-3 h-3" />
-                    )}
-                    <span>Ngắt</span>
-                  </button>
-                )}
-              </>
-            ) : (
-              <div className="flex items-center gap-2">
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11.5px] text-[#64748b]">
-                  <CloudOff className="w-3.5 h-3.5" />
-                  <span>Lưu trên thiết bị</span>
-                </span>
-                {onConnectCloud && (
-                  <button
-                    type="button"
-                    disabled={isCloudAuthBusy}
-                    onClick={onConnectCloud}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] sm:text-[12px] font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                  >
-                    {isCloudAuthBusy ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Cloud className="w-3.5 h-3.5" />
-                    )}
-                    <span>Kết nối Google</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* ==================== TAB 1: TỔNG QUAN ==================== */}
@@ -2233,20 +2171,28 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   )}
 
                   {!isEditingKpi && onRefreshDriveKpi && activeMonthId === getCurrentMonthIdVN() && (
-                    <button
-                      type="button"
-                      onClick={onRefreshDriveKpi}
-                      disabled={isSyncingDriveKpi}
-                      title="Quét lại số hình ảnh và thư mục con trên Google Drive"
-                      className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#1d4ed8] transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      <RefreshCw
-                        className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
-                          isSyncingDriveKpi ? 'animate-spin' : ''
-                        }`}
-                      />
-                      <span>{isSyncingDriveKpi ? 'Đang quét Drive...' : 'Quét Drive'}</span>
-                    </button>
+                    <>
+                      <span
+                        title="Hệ thống tự động quét các thư mục Google Drive hàng ngày"
+                        className="hidden sm:inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#f0fdf4] border border-[#bbf7d0] px-2 py-0.5 sm:py-1 text-[#15803d]"
+                      >
+                        <span>Tự động quét hàng ngày</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onRefreshDriveKpi}
+                        disabled={isSyncingDriveKpi}
+                        title="Hệ thống đã tự động quét hàng ngày · Bấm để quét lại Google Drive ngay lập tức"
+                        className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[#1d4ed8] transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
+                            isSyncingDriveKpi ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span>{isSyncingDriveKpi ? 'Đang quét Drive...' : 'Quét Drive'}</span>
+                      </button>
+                    </>
                   )}
 
                   {!isEditingKpi && (
@@ -2319,9 +2265,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-6 gap-1">
+                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                             {reportData.kpiShortNames.map((shortName, cIdx) => (
-                              <div key={`${shortName}-${cIdx}`} className="text-center">
+                              <div key={`${shortName}-${cIdx}`} className="flex-1 min-w-[44px] text-center">
                                 <div className="text-[12px] font-extrabold text-[#0f172a] truncate mb-1">
                                   {shortName}
                                 </div>
@@ -2349,7 +2295,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 />
                               </div>
                             ))}
-                            <div className="text-center">
+                            <div className="flex-1 min-w-[44px] text-center">
                               <div className="text-[12px] font-extrabold text-[#243b70] mb-1">Tổng</div>
                               <div className="h-7 rounded-md bg-[#eff6ff] flex items-center justify-center text-[11.5px] font-extrabold text-[#243b70] tabular-nums">
                                 {rowTotal}
@@ -2363,13 +2309,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 ) : (
                   <>
                     {/* Single Sticky Staff Header Row */}
-                    <div className="grid grid-cols-6 gap-1 px-2 py-2.5 bg-[#f1f5f9] border-b border-[#cbd5e1] text-[13px] sm:text-[14px] font-black tracking-[0.01em] text-[#0f172a] text-center">
+                    <div className="flex items-center gap-1 px-2 py-2.5 bg-[#f1f5f9] border-b border-[#cbd5e1] text-[13px] sm:text-[14px] font-black tracking-[0.01em] text-[#0f172a] text-center overflow-x-auto no-scrollbar">
                       {reportData.kpiShortNames.map((shortName, i) => (
-                        <span key={`${shortName}-${i}`} className="truncate leading-tight">
+                        <span key={`${shortName}-${i}`} className="flex-1 min-w-[42px] truncate leading-tight">
                           {shortName}
                         </span>
                       ))}
-                      <span className="text-[#1d4ed8] font-black leading-tight">Tổng</span>
+                      <span className="flex-1 min-w-[42px] text-[#1d4ed8] font-black leading-tight">Tổng</span>
                     </div>
 
                     <div className="divide-y divide-[#eef2f6]">
@@ -2406,12 +2352,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               )}
                             </div>
 
-                            <div className="grid grid-cols-6 gap-1 tabular-nums">
+                            <div className="flex items-center gap-1 tabular-nums overflow-x-auto no-scrollbar">
                               {row.counts.map((cnt, idx) => {
                                 const folderId = row.driveFolders[idx];
                                 const shortName = reportData.kpiShortNames[idx] || `NV${idx + 1}`;
                                 const isMet = targetPerStaff !== null && cnt >= targetPerStaff;
-                                const cellClass = `relative h-[26px] rounded-md px-0.5 flex items-center justify-center border text-[11.5px] font-extrabold leading-none tabular-nums ${
+                                const cellClass = `flex-1 min-w-[42px] relative h-[26px] rounded-md px-0.5 flex items-center justify-center border text-[11.5px] font-extrabold leading-none tabular-nums ${
                                   isMet
                                     ? 'bg-[#dcfce7] border-[#22c55e] text-[#15803d]'
                                     : cnt > 0
@@ -2463,7 +2409,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 );
                               })}
                               <div
-                                className={`h-[26px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none tabular-nums ${
+                                className={`flex-1 min-w-[42px] h-[26px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none tabular-nums ${
                                   row.total > 0
                                     ? 'bg-[#eff6ff] text-[#243b70]'
                                     : 'bg-[#f1f5f9] text-[#64748b]'

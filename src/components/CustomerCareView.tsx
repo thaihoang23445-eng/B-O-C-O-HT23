@@ -6,13 +6,10 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
-  Cloud,
-  CloudOff,
   Copy,
   FileSpreadsheet,
   Gift,
   Loader2,
-  LogOut,
   MapPin,
   MessageSquare,
   Paperclip,
@@ -54,10 +51,6 @@ interface CustomerCareViewProps {
   isSyncing: boolean;
   isAdmin: boolean;
   canImportExcel?: boolean;
-  cloudUserEmail?: string | null;
-  isCloudAuthBusy?: boolean;
-  onConnectCloud?: () => void;
-  onDisconnectCloud?: () => void;
   onCommitCustomers: (
     nextCustomers: BirthdayCustomer[],
     successMessage?: string
@@ -188,10 +181,6 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   isSyncing,
   isAdmin,
   canImportExcel = false,
-  cloudUserEmail = null,
-  isCloudAuthBusy = false,
-  onConnectCloud,
-  onDisconnectCloud,
   onCommitCustomers,
   onRefresh,
   onBackHome,
@@ -774,58 +763,6 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             )}
           </div>
         </header>
-
-        {/* Cloud Sync Bar */}
-        {onConnectCloud && (
-          <div className="mb-3 sm:mb-4 rounded-xl border border-[#e6dcd0] bg-white px-3 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(28,20,13,0.03)] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              {cloudUserEmail ? (
-                <Cloud className="w-4 h-4 text-[#15803d] shrink-0" />
-              ) : (
-                <CloudOff className="w-4 h-4 text-[#8a7c6d] shrink-0" />
-              )}
-              {cloudUserEmail ? (
-                <span className="text-[12px] sm:text-[13px] font-semibold text-[#15803d] truncate">
-                  Đang lưu &amp; đồng bộ đám mây ({cloudUserEmail})
-                </span>
-              ) : (
-                <span className="text-[12px] sm:text-[13px] font-medium text-[#5b4b3c]">
-                  Đăng nhập Google để lưu và đồng bộ danh sách khách hàng trên đám mây
-                </span>
-              )}
-            </div>
-
-            {cloudUserEmail ? (
-              <button
-                type="button"
-                disabled={isCloudAuthBusy}
-                onClick={onDisconnectCloud}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5dacb] bg-[#faf7f2] hover:bg-[#f3ece2] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-              >
-                {isCloudAuthBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <LogOut className="w-3.5 h-3.5" />
-                )}
-                <span>Ngắt kết nối</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isCloudAuthBusy}
-                onClick={onConnectCloud}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#6b3f1a] hover:bg-[#573214] px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-              >
-                {isCloudAuthBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Cloud className="w-3.5 h-3.5" />
-                )}
-                <span>Kết nối Google</span>
-              </button>
-            )}
-          </div>
-        )}
 
         {/* Search & Tier Filter Bar */}
         <section

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v55-dimmed-other-staff-order-buttons';
+const CACHE_NAME = 'ql-don-dat-hang-v65-auto-daily-drive-scan';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

@@ -3,6 +3,8 @@ export type BonusSubTab =
   | 'bill'
   | 'vntt'
   | 'kpi'
+  | 'kpi_tiktok'
+  | 'vong_kieng'
   | 'voucher_sn'
   | 'thu_cu_moi';
 
@@ -60,6 +62,27 @@ export interface ThuCuMoiRecord {
   khachHang: string;
   sanPhamMoi: string;
   thanhTien: number;
+  nhanVien: string;
+}
+
+export interface KpiTiktokRecord {
+  id: string;
+  hoaDon: string;
+  khachHang: string;
+  sanPham: string;
+  thanhTien: number;
+  fileDinhKem: string;
+  nhanVien: string;
+  cuaHang: string;
+}
+
+export interface VongKiengRecord {
+  id: string;
+  rowNumber?: number;
+  hoaDon: string;
+  khachHang: string;
+  sanPham: string;
+  giaTriBill: number;
   nhanVien: string;
 }
 

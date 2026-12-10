@@ -478,7 +478,7 @@ function formatCloudAuthError(err: unknown, fallbackMessage: string): Error {
   const code = typeof fbErr?.code === 'string' ? fbErr.code : '';
   if (code === 'permission-denied') {
     return new Error(
-      'Thao tác này yêu cầu kết nối tài khoản Google Quản trị (bấm "Kết nối Google") để xác thực quyền trên đám mây.'
+      'Không có quyền thực hiện thao tác tài khoản trên đám mây.'
     );
   }
   if (code === 'unavailable' || code === 'deadline-exceeded') {
@@ -1158,14 +1158,19 @@ export async function deleteManagedAccount(codeRaw: string): Promise<void> {
   try {
     const dirRef = doc(db, AUTH_DIRECTORY_COLLECTION, STORE_ID);
     const accRef = doc(db, AUTH_ACCOUNTS_COLLECTION, code);
-    const existingDir = await readCloudDirectoryDoc();
+    const [existingDir, accSnap] = await Promise.all([
+      readCloudDirectoryDoc(),
+      getDoc(accRef),
+    ]);
     const nextAccounts = (existingDir ? existingDir.accounts : readCachedDirectorySync()).filter(
       (a) => a.code !== code
     );
     const { updatedByCode, updatedByUid } = getActorIdentity();
 
     const batch = writeBatch(db);
-    batch.delete(accRef);
+    if (accSnap.exists()) {
+      batch.delete(accRef);
+    }
     if (existingDir) {
       batch.update(dirRef, {
         initialized: nextAccounts.length > 0,

@@ -4,11 +4,9 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Cloud,
   Download,
   ImageDown,
   Loader2,
-  LogOut,
   Moon,
   Pencil,
   Search,
@@ -45,10 +43,6 @@ interface WorkScheduleViewProps {
   isScheduleLocked?: boolean;
   currentUserCode?: string;
   currentUserName?: string;
-  cloudUserEmail?: string | null;
-  isCloudAuthBusy?: boolean;
-  onConnectCloud?: () => void;
-  onDisconnectCloud?: () => void;
   onUpdateStore: (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => void;
   openRegisterTrigger: number;
   openAddStaffTrigger: number;
@@ -94,10 +88,6 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   isScheduleLocked = false,
   currentUserCode,
   currentUserName,
-  cloudUserEmail = null,
-  isCloudAuthBusy = false,
-  onConnectCloud,
-  onDisconnectCloud,
   onUpdateStore,
   openRegisterTrigger,
   openAddStaffTrigger,
@@ -241,21 +231,17 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     }
   }, [openAddStaffTrigger, canEditShifts]);
 
-  // Visible days for current tab
+  // Visible days for current tab (each week runs full Mon–Sun, including cross-month days)
   const visibleDays: ScheduleDayInfo[] = useMemo(() => {
     if (activeWeek === 'all') return monthDays;
     const weekDef = monthWeeks.find((w) => w.id === activeWeek) || monthWeeks[0];
-    return monthDays.filter(
-      (d) => d.day >= weekDef.startDay && d.day <= weekDef.endDay
-    );
+    return weekDef ? weekDef.days : monthDays;
   }, [activeWeek, monthDays, monthWeeks]);
 
-  // Days inside the registration modal week
+  // Days inside the registration modal week (full Mon–Sun including cross-month days)
   const regWeekDays: ScheduleDayInfo[] = useMemo(() => {
     const weekDef = monthWeeks.find((w) => w.id === regWeekId) || monthWeeks[0];
-    return monthDays.filter(
-      (d) => d.day >= weekDef.startDay && d.day <= weekDef.endDay
-    );
+    return weekDef ? weekDef.days : monthDays;
   }, [regWeekId, monthDays, monthWeeks]);
 
   // Populate registration draft whenever staff or week changes inside modal
@@ -278,10 +264,21 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     );
   }, [store.staff, searchQuery]);
 
-  // Daily S & C summary counts (based on all staff in store so totals reflect full store coverage)
+  // Daily S & C summary counts across monthDays + any cross-month carryover days in monthWeeks
   const dailyCounts = useMemo(() => {
     const counts: Record<string, { s: number; c: number; morningStaff: string[]; afternoonStaff: string[] }> = {};
+    const allDaysMap = new Map<string, ScheduleDayInfo>();
     for (const d of monthDays) {
+      allDaysMap.set(d.key, d);
+    }
+    for (const w of monthWeeks) {
+      for (const d of w.days) {
+        if (!allDaysMap.has(d.key)) {
+          allDaysMap.set(d.key, d);
+        }
+      }
+    }
+    for (const d of allDaysMap.values()) {
       const morningStaff: string[] = [];
       const afternoonStaff: string[] = [];
       for (const st of store.staff) {
@@ -301,7 +298,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       };
     }
     return counts;
-  }, [store.staff, store.shifts, monthDays]);
+  }, [store.staff, store.shifts, monthDays, monthWeeks]);
 
   const handleCycleShift = (staffId: string, dayKey: string) => {
     if (!canEditShifts) return;
@@ -566,59 +563,6 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   return (
     <div className="space-y-2 sm:space-y-3.5">
-      {/* Cloud Sync Account Control */}
-      {(onConnectCloud || onDisconnectCloud) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
-          <div className="flex items-center gap-2 min-w-0">
-            <Cloud
-              className={`w-4 h-4 shrink-0 ${
-                cloudUserEmail ? 'text-[#15803d]' : 'text-[#243b70]'
-              }`}
-            />
-            {cloudUserEmail ? (
-              <span className="text-[12px] sm:text-[13px] font-semibold text-[#334155] truncate">
-                Đồng bộ đám mây:{' '}
-                <strong className="font-bold text-[#0f172a]">{cloudUserEmail}</strong>
-              </span>
-            ) : (
-              <span className="text-[12px] sm:text-[13px] font-medium text-[#475569]">
-                Đăng nhập Google để đồng bộ lịch phân ca giữa các thiết bị
-              </span>
-            )}
-          </div>
-
-          {cloudUserEmail ? (
-            <button
-              type="button"
-              disabled={isCloudAuthBusy}
-              onClick={onDisconnectCloud}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#475569] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-            >
-              {isCloudAuthBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <LogOut className="w-3.5 h-3.5" />
-              )}
-              <span>Ngắt kết nối</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={isCloudAuthBusy}
-              onClick={onConnectCloud}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-            >
-              {isCloudAuthBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Cloud className="w-3.5 h-3.5" />
-              )}
-              <span>Kết nối Google</span>
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Top Controls: Month/Year Selector + Search + Export Image */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2">
         {/* Month & Year Picker */}
@@ -782,6 +726,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   const stat = dailyCounts[day.key] || { s: 0, c: 0 };
                   const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
                   const dayNum = day.key.split('-')[0];
+                  const isAdjacentMonth = day.month !== selectedMonth;
+                  const mobileDayLabel = isAdjacentMonth
+                    ? day.key.replace('-', '/')
+                    : dayNum;
                   return (
                     <th
                       key={day.key}
@@ -789,8 +737,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                         day.isWeekend ? 'bg-[#fefce8]/70' : ''
                       } ${isFullMonth ? 'w-[44px] min-w-[44px] md:w-[70px] md:min-w-[66px]' : ''}`}
                     >
-                      <div className="text-[11px] md:text-[14.5px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
-                        <span className="md:hidden">{dayNum}</span>
+                      <div
+                        className={`text-[10.5px] md:text-[14.5px] font-extrabold tabular-nums leading-tight ${
+                          isAdjacentMonth ? 'text-[#243b70]' : 'text-[#0f172a]'
+                        }`}
+                      >
+                        <span className="md:hidden whitespace-nowrap">{mobileDayLabel}</span>
                         <span className="hidden md:inline">{day.key}</span>
                       </div>
                       <div className="text-[9.5px] md:text-[13px] font-semibold md:font-medium text-[#64748b] mt-0.5 whitespace-nowrap leading-none">
@@ -961,6 +913,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 {visibleDays.map((day) => {
                   const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
                   const dayNum = day.key.split('-')[0] || day.key;
+                  const isAdjacentMonth = day.month !== selectedMonth;
+                  const mobileDayLabel = isAdjacentMonth
+                    ? day.key.replace('-', '/')
+                    : dayNum;
                   return (
                     <th
                       key={day.key}
@@ -968,8 +924,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                         day.isWeekend ? 'bg-[#fefce8]/60' : ''
                       } ${isFullMonth ? 'w-[54px] min-w-[54px] md:w-[138px] md:min-w-[132px]' : ''}`}
                     >
-                      <div className="text-[10.5px] md:text-[14px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
-                        <span className="md:hidden">{dayNum}</span>
+                      <div
+                        className={`text-[10px] md:text-[14px] font-extrabold tabular-nums leading-tight ${
+                          isAdjacentMonth ? 'text-[#243b70]' : 'text-[#0f172a]'
+                        }`}
+                      >
+                        <span className="md:hidden whitespace-nowrap">{mobileDayLabel}</span>
                         <span className="hidden md:inline">{day.key}</span>
                       </div>
                       <div className="text-[9px] md:text-[12.5px] font-semibold md:font-medium text-[#64748b] whitespace-nowrap leading-none mt-0.5">

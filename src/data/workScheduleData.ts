@@ -10,8 +10,10 @@ export interface ScheduleStaffMember {
 
 export interface ScheduleDayInfo {
   day: number; // 1..31
-  key: string; // "01-12" .. "31-12"
-  iso: string; // "2026-12-01" .. "2026-12-31"
+  month: number; // 1..12
+  year: number;
+  key: string; // "01-12" .. "03-01"
+  iso: string; // "2026-12-01" .. "2027-01-03"
   weekdayLabel: string; // "Thứ Hai" .. "Chủ Nhật"
   isWeekend: boolean;
 }
@@ -19,8 +21,9 @@ export interface ScheduleDayInfo {
 export interface ScheduleWeekDef {
   id: Exclude<WeekTabId, 'all'>;
   label: string;
-  startDay: number;
-  endDay: number;
+  startIso: string;
+  endIso: string;
+  days: ScheduleDayInfo[];
 }
 
 export interface WorkScheduleStore {
@@ -64,55 +67,79 @@ export function getScheduleLockStorageKey(year: number, month: number): string {
   return `ht23_work_schedule_locked_${year}_${String(month).padStart(2, '0')}_v1`;
 }
 
-/**
- * Generates all days in any given (year, month) where month is 1..12.
- */
-export function getMonthDays(year: number, month: number): ScheduleDayInfo[] {
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+function buildScheduleDayInfoFromUtc(d: Date): ScheduleDayInfo {
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  const dow = d.getUTCDay(); // 0=Sun..6=Sat
   const mm = String(month).padStart(2, '0');
-  return Array.from({ length: daysInMonth }, (_, idx) => {
-    const day = idx + 1;
-    const d = new Date(Date.UTC(year, month - 1, day));
-    const dow = d.getUTCDay(); // 0=Sun..6=Sat
-    const dd = String(day).padStart(2, '0');
-    return {
-      day,
-      key: `${dd}-${mm}`,
-      iso: `${year}-${mm}-${dd}`,
-      weekdayLabel: WEEKDAY_NAMES[dow],
-      isWeekend: dow === 0 || dow === 6,
-    };
-  });
+  const dd = String(day).padStart(2, '0');
+  return {
+    day,
+    month,
+    year,
+    key: `${dd}-${mm}`,
+    iso: `${year}-${mm}-${dd}`,
+    weekdayLabel: WEEKDAY_NAMES[dow],
+    isWeekend: dow === 0 || dow === 6,
+  };
 }
 
 /**
- * Splits a month into Monday–Sunday weeks (matching Vietnamese calendar & T12 reference layout).
- * Week 1 runs from day 1 through the first Sunday; subsequent weeks run Mon–Sun through month end.
+ * Generates all calendar days in any given (year, month) where month is 1..12.
+ */
+export function getMonthDays(year: number, month: number): ScheduleDayInfo[] {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return Array.from({ length: daysInMonth }, (_, idx) =>
+    buildScheduleDayInfoFromUtc(new Date(Date.UTC(year, month - 1, idx + 1)))
+  );
+}
+
+/**
+ * Splits a month into full 7-day Monday–Sunday (Thứ 2 – Chủ Nhật) weeks.
+ * - If day 1 is not Monday, Week 1 starts on the Monday at the end of the previous month (e.g. 30/11–06/12).
+ * - If the final week extends past month-end, it continues through Sunday of the next month (e.g. Week 5: 28/12–03/01).
  */
 export function getMonthWeeks(year: number, month: number): ScheduleWeekDef[] {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const mm = String(month).padStart(2, '0');
-  const weeks: ScheduleWeekDef[] = [];
+  const monthEndMs = Date.UTC(year, month - 1, daysInMonth);
+  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay(); // 0=Sun, 1=Mon..6=Sat
+  const backDays = firstDow === 1 ? 0 : firstDow === 0 ? 6 : firstDow - 1;
 
-  let startDay = 1;
+  let curStartMs = Date.UTC(year, month - 1, 1 - backDays);
+  const weeks: ScheduleWeekDef[] = [];
   let weekIdx = 1;
 
-  while (startDay <= daysInMonth && weekIdx <= 6) {
-    const dow = new Date(Date.UTC(year, month - 1, startDay)).getUTCDay(); // 0=Sun, 1=Mon..6=Sat
-    const daysUntilSunday = dow === 0 ? 0 : 7 - dow;
-    const endDay = Math.min(daysInMonth, startDay + daysUntilSunday);
-    const startDd = String(startDay).padStart(2, '0');
-    const endDd = String(endDay).padStart(2, '0');
-    const rangeText = startDay === endDay ? `${startDd}/${mm}` : `${startDd}–${endDd}/${mm}`;
+  while (curStartMs <= monthEndMs && weekIdx <= 6) {
+    const days: ScheduleDayInfo[] = Array.from({ length: 7 }, (_, offset) => {
+      const d = new Date(curStartMs);
+      d.setUTCDate(d.getUTCDate() + offset);
+      return buildScheduleDayInfoFromUtc(d);
+    });
+
+    const firstDay = days[0];
+    const lastDay = days[days.length - 1];
+    const firstDd = String(firstDay.day).padStart(2, '0');
+    const firstMm = String(firstDay.month).padStart(2, '0');
+    const lastDd = String(lastDay.day).padStart(2, '0');
+    const lastMm = String(lastDay.month).padStart(2, '0');
+
+    const rangeText =
+      firstDay.month === lastDay.month && firstDay.year === lastDay.year
+        ? `${firstDd}–${lastDd}/${lastMm}`
+        : `${firstDd}/${firstMm}–${lastDd}/${lastMm}`;
 
     weeks.push({
       id: `w${weekIdx}` as Exclude<WeekTabId, 'all'>,
       label: `Tuần ${weekIdx} (${rangeText})`,
-      startDay,
-      endDay,
+      startIso: firstDay.iso,
+      endIso: lastDay.iso,
+      days,
     });
 
-    startDay = endDay + 1;
+    const nextMonday = new Date(curStartMs);
+    nextMonday.setUTCDate(nextMonday.getUTCDate() + 7);
+    curStartMs = nextMonday.getTime();
     weekIdx += 1;
   }
 
@@ -130,8 +157,8 @@ export function getDefaultWeekForMonth(
   const weeks = getMonthWeeks(year, month);
   const now = new Date();
   if (now.getFullYear() === year && now.getMonth() + 1 === month) {
-    const todayDay = now.getDate();
-    const matched = weeks.find((w) => todayDay >= w.startDay && todayDay <= w.endDay);
+    const todayIso = `${year}-${String(month).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const matched = weeks.find((w) => w.days.some((d) => d.iso === todayIso));
     if (matched) return matched.id;
   }
   if (year === DEFAULT_SCHEDULE_YEAR && month === DEFAULT_SCHEDULE_MONTH && weeks[1]) {
@@ -231,6 +258,72 @@ export function loadWorkScheduleStore(
   } catch {
     return buildInitialWorkSchedule(year, month, fallbackStaff);
   }
+}
+
+function normalizeScheduleNameKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Merges employee accounts (`code`, `name`) into `WorkScheduleStore.staff`
+ * without losing existing shifts or registrations. Returns the original `store`
+ * reference if no new staff or name updates are needed.
+ */
+export function mergeStaffIntoWorkSchedule(
+  store: WorkScheduleStore,
+  members: Array<{ code: string; name: string }>
+): WorkScheduleStore {
+  if (!store || !Array.isArray(members) || members.length === 0) {
+    return store;
+  }
+
+  let changed = false;
+  const nextStaff: ScheduleStaffMember[] = store.staff.map((s) => ({ ...s }));
+
+  for (const raw of members) {
+    const code = (raw.code || '').trim().toUpperCase();
+    const name = (raw.name || '').trim();
+    if (!code || !name) continue;
+
+    const codeIdx = nextStaff.findIndex((s) => s.code.trim().toUpperCase() === code);
+    if (codeIdx >= 0) {
+      if (nextStaff[codeIdx].name !== name) {
+        nextStaff[codeIdx] = { ...nextStaff[codeIdx], name };
+        changed = true;
+      }
+      continue;
+    }
+
+    const nameKey = normalizeScheduleNameKey(name);
+    const nameIdx = nextStaff.findIndex(
+      (s) => normalizeScheduleNameKey(s.name) === nameKey
+    );
+    if (nameIdx >= 0) {
+      continue;
+    }
+
+    if (nextStaff.length >= 60) break;
+
+    nextStaff.push({
+      id: code,
+      code,
+      name,
+    });
+    changed = true;
+  }
+
+  if (!changed) return store;
+
+  return {
+    ...store,
+    staff: nextStaff,
+  };
 }
 
 export function saveWorkScheduleStore(

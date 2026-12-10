@@ -8,7 +8,6 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import { ensureScheduleMembership } from './scheduleApi';
 import type {
   InventoryCheckOverride,
   InventoryDatasetMeta,
@@ -653,7 +652,7 @@ function clampNum(value: unknown, min: number, max: number): number {
 
 function sanitizeMetaForFirestore(meta: InventoryDatasetMeta): InventoryDatasetMeta {
   return {
-    title: String(meta.title ?? 'TỒN KHO HÀNG HOÁ').trim().slice(0, 160),
+    title: (String(meta.title ?? '').trim() || 'TỒN KHO HÀNG HOÁ').slice(0, 160),
     fileName: (String(meta.fileName ?? '').trim() || 'KIỂM HÀNG HT23 (Mặc định)').slice(0, 200),
     reportDate: String(meta.reportDate ?? '').trim().slice(0, 80),
     warehouseCode: String(meta.warehouseCode ?? '23').trim().slice(0, 32),
@@ -1026,10 +1025,6 @@ export async function saveInventoryChecksToCloud(params: {
   const stateRef = doc(db, 'store_inventory_state', INVENTORY_STORE_ID);
 
   try {
-    if (user) {
-      await ensureScheduleMembership(user, params.userInfo);
-    }
-
     const stateSnap = await getDoc(stateRef);
     const deletedChecks = new Set(
       (params.deletedCheckBarcodes || []).map((b) => normalizeBarcode(b)).filter(Boolean)
@@ -1083,10 +1078,10 @@ export async function saveInventoryChecksToCloud(params: {
       });
 
       const emptySnaps: DocumentSnapshot[] = [];
-      stageChunkWrites(batch, 'store_inventory_checks', checkChunks, 0, emptySnaps, actorUid, Boolean(user));
-      stageChunkWrites(batch, 'store_inventory_extras', extraChunks, 0, emptySnaps, actorUid, Boolean(user));
+      stageChunkWrites(batch, 'store_inventory_checks', checkChunks, 0, emptySnaps, actorUid, true);
+      stageChunkWrites(batch, 'store_inventory_extras', extraChunks, 0, emptySnaps, actorUid, true);
       if (datasetChunks.length > 0) {
-        stageChunkWrites(batch, 'store_inventory_dataset', datasetChunks, 0, emptySnaps, actorUid, Boolean(user));
+        stageChunkWrites(batch, 'store_inventory_dataset', datasetChunks, 0, emptySnaps, actorUid, true);
       }
 
       await batch.commit();
@@ -1204,8 +1199,8 @@ export async function saveInventoryChecksToCloud(params: {
       updatedAt: serverTimestamp(),
     });
 
-    stageChunkWrites(batch, 'store_inventory_checks', checkChunks, prevChecksCount, existingCheckSnaps, actorUid, Boolean(user));
-    stageChunkWrites(batch, 'store_inventory_extras', extraChunks, prevExtrasCount, existingExtraSnaps, actorUid, Boolean(user));
+    stageChunkWrites(batch, 'store_inventory_checks', checkChunks, prevChecksCount, existingCheckSnaps, actorUid, true);
+    stageChunkWrites(batch, 'store_inventory_extras', extraChunks, prevExtrasCount, existingExtraSnaps, actorUid, true);
 
     await batch.commit();
     return {
@@ -1230,10 +1225,6 @@ export async function uploadInventoryDatasetToCloud(params: {
   const stateRef = doc(db, 'store_inventory_state', INVENTORY_STORE_ID);
 
   try {
-    if (user) {
-      await ensureScheduleMembership(user, params.userInfo);
-    }
-
     const safeMeta = sanitizeMetaForFirestore(params.meta);
     const datasetItems = params.items
       .slice(0, INVENTORY_CHUNK_SIZE * INVENTORY_MAX_CHUNKS)
@@ -1317,9 +1308,9 @@ export async function uploadInventoryDatasetToCloud(params: {
       });
     }
 
-    stageChunkWrites(batch, 'store_inventory_dataset', datasetChunks, prevDatasetCount, existingDatasetSnaps, actorUid, Boolean(user));
-    stageChunkWrites(batch, 'store_inventory_checks', [], prevChecksCount, existingCheckSnaps, actorUid, Boolean(user));
-    stageChunkWrites(batch, 'store_inventory_extras', [], prevExtrasCount, existingExtraSnaps, actorUid, Boolean(user));
+    stageChunkWrites(batch, 'store_inventory_dataset', datasetChunks, prevDatasetCount, existingDatasetSnaps, actorUid, true);
+    stageChunkWrites(batch, 'store_inventory_checks', [], prevChecksCount, existingCheckSnaps, actorUid, true);
+    stageChunkWrites(batch, 'store_inventory_extras', [], prevExtrasCount, existingExtraSnaps, actorUid, true);
 
     await batch.commit();
     return {
@@ -1345,10 +1336,6 @@ export async function resetInventorySessionToCloud(params: {
   const stateRef = doc(db, 'store_inventory_state', INVENTORY_STORE_ID);
 
   try {
-    if (user) {
-      await ensureScheduleMembership(user, params.userInfo);
-    }
-
     const safeMeta = sanitizeMetaForFirestore(params.meta);
     const stateSnap = await getDoc(stateRef);
     const prev = stateSnap.exists() ? (stateSnap.data() as Record<string, unknown>) : null;
@@ -1411,8 +1398,8 @@ export async function resetInventorySessionToCloud(params: {
       });
     }
 
-    stageChunkWrites(batch, 'store_inventory_checks', [], prevChecksCount, existingCheckSnaps, actorUid, Boolean(user));
-    stageChunkWrites(batch, 'store_inventory_extras', [], prevExtrasCount, existingExtraSnaps, actorUid, Boolean(user));
+    stageChunkWrites(batch, 'store_inventory_checks', [], prevChecksCount, existingCheckSnaps, actorUid, true);
+    stageChunkWrites(batch, 'store_inventory_extras', [], prevExtrasCount, existingExtraSnaps, actorUid, true);
 
     await batch.commit();
     return {

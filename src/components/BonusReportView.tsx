@@ -3,9 +3,13 @@ import {
   Calendar,
   Check,
   ClipboardCheck,
+  Copy,
   ExternalLink,
   Filter,
+  FolderSearch,
+  Gem,
   Gift,
+  Loader2,
   Pencil,
   Plus,
   RefreshCw,
@@ -25,19 +29,28 @@ import {
   type BillBonusRecord,
   type BonusSubTab,
   type ComboBonusRecord,
+  type KpiTiktokRecord,
   type ThuCuMoiRecord,
   type VnttCategory,
   type VnttRecord,
+  type VongKiengRecord,
   type VoucherSnRecord,
 } from '../data/bonusReportData';
 import {
+  APPS_SCRIPT_REPLACE_COL_A_SNIPPET,
   BONUS_SHEET_NAMES,
   deleteBonusRowFromSheet,
+  fetchFreshTiktokOrderDriveFolderIds,
+  fetchKpiTiktokSheet,
+  fetchVongKiengSheet,
   isValidBonusMonthId,
   postBonusRowToSheet,
+  replaceKpiTiktokColumnA,
   resolveBonusMonthInfo,
+  scanTiktokDriveSubfolders,
   updateBonusRowInSheet,
   type LiveBonusData,
+  type TiktokDriveFolderEntry,
 } from '../services/bonusApi';
 import { formatMonthLabelVN } from '../services/reportApi';
 import { matchesStaffDisplayName } from '../types/auth';
@@ -51,6 +64,7 @@ interface BonusReportViewProps {
   canSelectAllStaff?: boolean;
   currentUserName?: string;
   currentUserCode?: string;
+  staffOptions?: string[];
   onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
   onRefreshBonus: () => void;
   addModalTrigger: number;
@@ -76,6 +90,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   canSelectAllStaff,
   currentUserName,
   currentUserCode,
+  staffOptions,
   onUpdateBonusData,
   onRefreshBonus,
   addModalTrigger,
@@ -84,9 +99,20 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const allowAllStaff = canSelectAllStaff ?? isAdmin;
   const lockedStaffName = !allowAllStaff ? (currentUserName || '').trim() : '';
 
+  const mergedStaffList = useMemo(() => {
+    const list: string[] = [...BONUS_STAFF_LIST];
+    for (const candidate of staffOptions || []) {
+      const trimmed = (candidate || '').trim();
+      if (trimmed && !list.some((st) => matchesStaffDisplayName(trimmed, st))) {
+        list.push(trimmed);
+      }
+    }
+    return list;
+  }, [staffOptions]);
+
   const entryStaffOptions = useMemo(() => {
     if (lockedStaffName) return [lockedStaffName];
-    const list: string[] = [...BONUS_STAFF_LIST];
+    const list: string[] = [...mergedStaffList];
     const trimmedCurrent = (currentUserName || '').trim();
     if (
       trimmedCurrent &&
@@ -95,11 +121,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       list.push(trimmedCurrent);
     }
     return list;
-  }, [lockedStaffName, currentUserName]);
+  }, [lockedStaffName, mergedStaffList, currentUserName]);
 
   // Voucher SN & Thu cũ mới allow choosing from ALL employees for every account
   const allStaffEntryOptions = useMemo(() => {
-    const list: string[] = [...BONUS_STAFF_LIST];
+    const list: string[] = [...mergedStaffList];
     const candidates = [
       ...(bonusData.voucherStaffOptions || []),
       ...(bonusData.thuCuStaffOptions || []),
@@ -112,7 +138,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       }
     }
     return list;
-  }, [bonusData.voucherStaffOptions, bonusData.thuCuStaffOptions, currentUserName]);
+  }, [mergedStaffList, bonusData.voucherStaffOptions, bonusData.thuCuStaffOptions, currentUserName]);
 
   const bonusMonthInfo = useMemo(
     () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
@@ -125,10 +151,26 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [isSubmittingInline, setIsSubmittingInline] = useState(false);
   const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
 
+  // KPI Tiktok (inside Báo cáo thưởng Combo) state
+  const [tiktokSearchQuery, setTiktokSearchQuery] = useState('');
+  const [tiktokSelectedStaff, setTiktokSelectedStaff] = useState<string | null>(null);
+  const [isScanningTiktokDrive, setIsScanningTiktokDrive] = useState(false);
+  const [isRefreshingTiktokSheet, setIsRefreshingTiktokSheet] = useState(false);
+  const [tiktokScriptHelp, setTiktokScriptHelp] = useState<{
+    names: string[];
+    entries: TiktokDriveFolderEntry[];
+    error: string;
+    title?: string;
+  } | null>(null);
+  const [copiedTiktokSnippet, setCopiedTiktokSnippet] = useState(false);
+  const [copiedTiktokNames, setCopiedTiktokNames] = useState(false);
+
   // Reset search & staff filter when switching sub-tab
   useEffect(() => {
     setSearchQuery('');
     setSelectedStaff(null);
+    setTiktokSearchQuery('');
+    setTiktokSelectedStaff(null);
   }, [activeSubTab]);
 
   // ==================== KPI TAB STATE ====================
@@ -512,9 +554,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     onNotify?.('success', `Đã xóa phiếu Thu cũ mới ${row.hoaDonDoi} trên Google Sheets.`);
   };
 
-  // ==================== ADD / EDIT MODAL FOR COMBO, BILL, VNTT ====================
-  const [modalMode, setModalMode] = useState<'combo' | 'bill' | 'vntt' | null>(null);
+  // ==================== ADD / EDIT MODAL FOR COMBO, BILL, VNTT, VÒNG/KIỀNG ====================
+  const [modalMode, setModalMode] = useState<'combo' | 'bill' | 'vntt' | 'vong_kieng' | null>(
+    null
+  );
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+  const [isRefreshingVongKiengSheet, setIsRefreshingVongKiengSheet] = useState(false);
 
   // Combo draft
   const [cHoaDon, setCHoaDon] = useState('');
@@ -548,11 +593,21 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     () => lockedStaffName || BONUS_STAFF_LIST[3]
   );
 
+  // Vòng/Kiềng draft
+  const [vkHoaDon, setVkHoaDon] = useState('');
+  const [vkKhachHang, setVkKhachHang] = useState('');
+  const [vkSanPham, setVkSanPham] = useState('');
+  const [vkGiaTriBill, setVkGiaTriBill] = useState('');
+  const [vkNhanVien, setVkNhanVien] = useState<string>(
+    () => lockedStaffName || BONUS_STAFF_LIST[0]
+  );
+
   useEffect(() => {
     if (!lockedStaffName) return;
     setCNhanVien(lockedStaffName);
     setBNhanVien(lockedStaffName);
     setVnNhanVien(lockedStaffName);
+    setVkNhanVien(lockedStaffName);
   }, [lockedStaffName]);
 
   const openAddForActiveTab = () => {
@@ -569,13 +624,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       setCCharm24K('');
       setCSlCombo('1');
       setCThuong('40.000');
-      setCNhanVien(lockedStaffName || BONUS_STAFF_LIST[0]);
+      setCNhanVien(lockedStaffName || mergedStaffList[0] || BONUS_STAFF_LIST[0]);
       setModalMode('combo');
     } else if (activeSubTab === 'bill') {
       setBHoaDon('');
       setBMaHang('');
       setBGiaTri('');
-      setBNhanVien(lockedStaffName || BONUS_STAFF_LIST[0]);
+      setBNhanVien(lockedStaffName || mergedStaffList[0] || BONUS_STAFF_LIST[0]);
       setModalMode('bill');
     } else if (activeSubTab === 'vntt') {
       setVnHoaDon('');
@@ -584,8 +639,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       setVnCategories(['VNTT']);
       setVnSoLuong('1');
       setVnThanhTien('');
-      setVnNhanVien(lockedStaffName || BONUS_STAFF_LIST[3]);
+      setVnNhanVien(lockedStaffName || mergedStaffList[3] || BONUS_STAFF_LIST[3]);
       setModalMode('vntt');
+    } else if (activeSubTab === 'vong_kieng') {
+      setVkHoaDon('');
+      setVkKhachHang('');
+      setVkSanPham('');
+      setVkGiaTriBill('');
+      setVkNhanVien(lockedStaffName || mergedStaffList[0] || BONUS_STAFF_LIST[0]);
+      setModalMode('vong_kieng');
     } else if (activeSubTab === 'voucher_sn') {
       setEditingVoucherId(null);
       voucherHdRef.current?.focus();
@@ -605,7 +667,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
   });
 
-  const handleSubmitModal = (e: React.FormEvent) => {
+  const handleSubmitModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (modalMode === 'combo') {
       if (!cHoaDon.trim() || !cKhachHang.trim()) return;
@@ -668,9 +730,135 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           : [payload, ...prev.vntt],
       }));
       onNotify?.('success', editingRecordId ? 'Đã cập nhật đơn VNTT.' : 'Đã thêm đơn VNTT & TTP.');
+    } else if (modalMode === 'vong_kieng') {
+      if (!vkHoaDon.trim() || !vkKhachHang.trim()) return;
+      const existingRow = editingRecordId
+        ? (bonusData.vongKieng || []).find((r) => r.id === editingRecordId)
+        : undefined;
+      const payload: VongKiengRecord = {
+        id: editingRecordId || `vk-${Date.now()}`,
+        rowNumber: existingRow?.rowNumber,
+        hoaDon: vkHoaDon.trim(),
+        khachHang: vkKhachHang.trim(),
+        sanPham: vkSanPham.trim(),
+        giaTriBill: parseVndInput(vkGiaTriBill),
+        nhanVien: vkNhanVien,
+      };
+      const rowValues: Array<string | number> = [
+        payload.hoaDon,
+        payload.khachHang,
+        payload.sanPham,
+        payload.giaTriBill,
+        payload.nhanVien,
+      ];
+      const targetSheet = bonusData.vongKiengSheetName || BONUS_SHEET_NAMES.vongKieng;
+      const currentEditId = editingRecordId;
+
+      onUpdateBonusData((prev) => {
+        const list = Array.isArray(prev.vongKieng) ? prev.vongKieng : [];
+        return {
+          ...prev,
+          vongKieng: currentEditId
+            ? list.map((r) => (r.id === currentEditId ? payload : r))
+            : [payload, ...list],
+        };
+      });
+
+      setModalMode(null);
+      setEditingRecordId(null);
+
+      if (currentEditId) {
+        const res = await updateBonusRowInSheet(
+          targetSheet,
+          existingRow?.rowNumber,
+          rowValues,
+          existingRow
+            ? { col: 0, value: existingRow.hoaDon, col2: 1, value2: existingRow.khachHang }
+            : undefined
+        );
+        if (res.synced) {
+          onRefreshBonus();
+          onNotify?.('success', 'Đã cập nhật hoá đơn Vòng/Kiềng lên Google Sheets.');
+        } else {
+          onNotify?.(
+            'success',
+            'Đã cập nhật hoá đơn Vòng/Kiềng trên ứng dụng (chờ đồng bộ Google Sheets).'
+          );
+        }
+      } else {
+        const res = await postBonusRowToSheet(targetSheet, rowValues);
+        if (res.synced) {
+          onRefreshBonus();
+          onNotify?.('success', 'Đã lưu hoá đơn Vòng/Kiềng lên sheet VÒNG/KIỀNG.');
+        } else {
+          onNotify?.(
+            'success',
+            'Đã lưu hoá đơn Vòng/Kiềng trên ứng dụng (chờ đồng bộ sheet VÒNG/KIỀNG).'
+          );
+        }
+      }
+      return;
     }
     setModalMode(null);
     setEditingRecordId(null);
+  };
+
+  const handleDeleteVongKieng = async (row: VongKiengRecord) => {
+    if (deletingRowId) return;
+    setDeletingRowId(row.id);
+    const targetSheet = bonusData.vongKiengSheetName || BONUS_SHEET_NAMES.vongKieng;
+    const res = await deleteBonusRowFromSheet(targetSheet, row.rowNumber, 5, {
+      col: 0,
+      value: row.hoaDon,
+      col2: 1,
+      value2: row.khachHang,
+    });
+    setDeletingRowId(null);
+
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      vongKieng: (prev.vongKieng || [])
+        .filter((v) => v.id !== row.id)
+        .map((v) =>
+          row.rowNumber && v.rowNumber && v.rowNumber > row.rowNumber
+            ? { ...v, rowNumber: v.rowNumber - 1 }
+            : v
+        ),
+    }));
+
+    if (res.synced) {
+      onRefreshBonus();
+      onNotify?.('success', `Đã xóa hoá đơn Vòng/Kiềng ${row.hoaDon} trên Google Sheets.`);
+    } else {
+      onNotify?.('success', `Đã xóa hoá đơn Vòng/Kiềng ${row.hoaDon} trên ứng dụng.`);
+    }
+  };
+
+  const handleRefreshVongKieng = async () => {
+    if (isRefreshingVongKiengSheet) return;
+    setIsRefreshingVongKiengSheet(true);
+    try {
+      const res = await fetchVongKiengSheet();
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        vongKieng: res.records,
+        vongKiengSheetName: res.sheetName,
+        lastSyncedAt: new Date().toISOString(),
+      }));
+      onNotify?.(
+        'success',
+        `Đã tải lại dữ liệu sheet "${res.sheetName}" (${res.records.length} hoá đơn).`
+      );
+    } catch (err) {
+      onNotify?.(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải dữ liệu sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23.'
+      );
+    } finally {
+      setIsRefreshingVongKiengSheet(false);
+    }
   };
 
   const toggleStaffFilter = (name: string) => {
@@ -680,7 +868,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   // ==================== AGGREGATIONS FOR TAB 1 (COMBO) ====================
   const comboSummary = useMemo(() => {
     const map = new Map<string, { combos: number; reward: number }>();
-    for (const s of BONUS_STAFF_LIST) map.set(s, { combos: 0, reward: 0 });
+    for (const s of mergedStaffList) map.set(s, { combos: 0, reward: 0 });
 
     if (bonusData.comboStaffSummary.length > 0) {
       for (const s of bonusData.comboStaffSummary) {
@@ -707,7 +895,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     const totalReward = rows.reduce((s, r) => s + r.reward, 0);
     const maxReward = Math.max(1, ...rows.map((r) => r.reward));
     return { rows, totalCombos, totalReward, maxReward };
-  }, [bonusData.combo, bonusData.comboStaffSummary]);
+  }, [bonusData.combo, bonusData.comboStaffSummary, mergedStaffList]);
 
   const filteredCombo = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -726,10 +914,274 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     });
   }, [bonusData.combo, searchQuery, selectedStaff]);
 
+  // ==================== AGGREGATIONS & ACTIONS FOR KPI TIKTOK ====================
+  const kpiTiktokRecords: KpiTiktokRecord[] = useMemo(
+    () => (Array.isArray(bonusData.kpiTiktok) ? bonusData.kpiTiktok : []),
+    [bonusData.kpiTiktok]
+  );
+
+  const kpiTiktokSummary = useMemo(() => {
+    const map = new Map<string, { count: number; revenue: number }>();
+    for (const s of mergedStaffList) map.set(s, { count: 0, revenue: 0 });
+    for (const r of kpiTiktokRecords) {
+      const staffKey = r.nhanVien || 'Chưa phân NV';
+      const cur = map.get(staffKey) || { count: 0, revenue: 0 };
+      cur.count += 1;
+      cur.revenue += r.thanhTien || 0;
+      map.set(staffKey, cur);
+    }
+
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.count - a.count || b.revenue - a.revenue)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalOrders = kpiTiktokRecords.length;
+    const totalRevenue = kpiTiktokRecords.reduce((s, r) => s + (r.thanhTien || 0), 0);
+    const maxCount = Math.max(5, ...rows.map((r) => r.count));
+    return { rows, totalOrders, totalRevenue, maxCount };
+  }, [kpiTiktokRecords, mergedStaffList]);
+
+  const filteredKpiTiktok = useMemo(() => {
+    const q = tiktokSearchQuery.trim().toLowerCase();
+    return kpiTiktokRecords.filter((r) => {
+      if (tiktokSelectedStaff) {
+        const staffLabel = r.nhanVien || 'Chưa phân NV';
+        if (staffLabel !== tiktokSelectedStaff) return false;
+      }
+      if (!q) return true;
+      return (
+        r.hoaDon.toLowerCase().includes(q) ||
+        r.khachHang.toLowerCase().includes(q) ||
+        r.sanPham.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q) ||
+        r.cuaHang.toLowerCase().includes(q)
+      );
+    });
+  }, [kpiTiktokRecords, tiktokSearchQuery, tiktokSelectedStaff]);
+
+  // ==================== AGGREGATIONS FOR VÒNG/KIỀNG ====================
+  const vongKiengRecords: VongKiengRecord[] = useMemo(
+    () => (Array.isArray(bonusData.vongKieng) ? bonusData.vongKieng : []),
+    [bonusData.vongKieng]
+  );
+
+  const vongKiengSummary = useMemo(() => {
+    const map = new Map<string, { bills: number; totalValue: number }>();
+    for (const s of mergedStaffList) map.set(s, { bills: 0, totalValue: 0 });
+    for (const r of vongKiengRecords) {
+      const staffKey = r.nhanVien || 'Chưa phân NV';
+      const cur = map.get(staffKey) || { bills: 0, totalValue: 0 };
+      cur.bills += 1;
+      cur.totalValue += r.giaTriBill || 0;
+      map.set(staffKey, cur);
+    }
+
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.totalValue - a.totalValue || b.bills - a.bills)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalBills = vongKiengRecords.length;
+    const totalValue = vongKiengRecords.reduce((s, r) => s + (r.giaTriBill || 0), 0);
+    const maxValue = Math.max(1, ...rows.map((r) => r.totalValue));
+    return { rows, totalBills, totalValue, maxValue };
+  }, [vongKiengRecords, mergedStaffList]);
+
+  const filteredVongKieng = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return vongKiengRecords.filter((r) => {
+      if (selectedStaff) {
+        const staffLabel = r.nhanVien || 'Chưa phân NV';
+        if (staffLabel !== selectedStaff) return false;
+      }
+      if (!q) return true;
+      return (
+        r.hoaDon.toLowerCase().includes(q) ||
+        r.khachHang.toLowerCase().includes(q) ||
+        r.sanPham.toLowerCase().includes(q) ||
+        r.nhanVien.toLowerCase().includes(q)
+      );
+    });
+  }, [vongKiengRecords, searchQuery, selectedStaff]);
+
+  const handleRefreshKpiTiktok = async () => {
+    if (isRefreshingTiktokSheet || isScanningTiktokDrive) return;
+    setIsRefreshingTiktokSheet(true);
+    try {
+      const res = await fetchKpiTiktokSheet();
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        kpiTiktok: res.records,
+        kpiTiktokSheetName: res.sheetName,
+        lastSyncedAt: new Date().toISOString(),
+      }));
+      onNotify?.('success', `Đã tải lại dữ liệu sheet "${res.sheetName}" (${res.records.length} đơn).`);
+    } catch (err) {
+      onNotify?.(
+        'error',
+        err instanceof Error ? err.message : 'Không thể tải dữ liệu sheet KPI tiktok.'
+      );
+    } finally {
+      setIsRefreshingTiktokSheet(false);
+    }
+  };
+
+  const handleScanTiktokDrive = async () => {
+    if (isScanningTiktokDrive) return;
+    setIsScanningTiktokDrive(true);
+    setTiktokScriptHelp(null);
+    try {
+      const folderIds = await fetchFreshTiktokOrderDriveFolderIds(bonusData.kpiRows);
+      if (folderIds.length === 0) {
+        onNotify?.(
+          'error',
+          'Chưa tìm thấy 5 link thư mục Google Drive ở dòng "Đơn bán TikTok" trong bảng nhập liệu Báo cáo KPI.'
+        );
+        return;
+      }
+
+      const scanRes = await scanTiktokDriveSubfolders(folderIds);
+      if (!scanRes.ok) {
+        onNotify?.(
+          'error',
+          scanRes.errorMessage || 'Không thể quét thư mục Google Drive lúc này.'
+        );
+        return;
+      }
+
+      if (scanRes.names.length === 0 && (scanRes.partialFailureCount ?? 0) > 0) {
+        onNotify?.(
+          'error',
+          'Không thể đọc được các link Google Drive (kiểm tra quyền chia sẻ công khai) nên tạm giữ nguyên cột A sheet KPI tiktok.'
+        );
+        return;
+      }
+
+      const replaceRes = await replaceKpiTiktokColumnA(
+        scanRes.entries,
+        bonusData.kpiTiktokSheetName
+      );
+
+      if (!replaceRes.synced) {
+        if (replaceRes.unsupported) {
+          setTiktokScriptHelp({
+            names: scanRes.names,
+            entries: scanRes.entries,
+            error:
+              replaceRes.error ||
+              'Google Apps Script chưa có lệnh xử lý "replace_col_a" để tự xóa cột A & cột E từ dòng 2 và dán dữ liệu mới.',
+          });
+        }
+        onNotify?.(
+          'error',
+          replaceRes.error || 'Chưa cập nhật được sheet KPI tiktok.'
+        );
+        return;
+      }
+
+      let latestRecords = replaceRes.records;
+      let resolvedSheetName = replaceRes.sheetName || bonusData.kpiTiktokSheetName;
+      if (!latestRecords) {
+        try {
+          const fetched = await fetchKpiTiktokSheet();
+          latestRecords = fetched.records;
+          resolvedSheetName = fetched.sheetName;
+        } catch {
+          latestRecords = bonusData.kpiTiktok;
+        }
+      }
+
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        kpiTiktok: latestRecords || [],
+        kpiTiktokSheetName: resolvedSheetName || prev.kpiTiktokSheetName,
+        lastSyncedAt: new Date().toISOString(),
+      }));
+      setTiktokSelectedStaff(null);
+      setTiktokSearchQuery('');
+
+      const needsColEScriptUpgrade =
+        scanRes.entries.some((e) => Boolean(e.link)) && replaceRes.colEUpdated === false;
+      if (needsColEScriptUpgrade) {
+        setTiktokScriptHelp({
+          title:
+            'Đã cập nhật cột A — Cần cập nhật đoạn mã "replace_col_a" để tự động dán link vào cột E (File đính kèm)',
+          names: scanRes.names,
+          entries: scanRes.entries,
+          error:
+            'Apps Script hiện tại đang dùng bản cũ nên mới chỉ ghi cột A. Hãy thay thế đoạn lệnh "replace_col_a" bên dưới vào Apps Script và triển khai phiên bản mới để tự dán link thư mục vào cột E.',
+        });
+      }
+
+      if (scanRes.names.length === 0) {
+        onNotify?.(
+          'success',
+          `Không có thư mục con nào có dấu "-". Đã xóa dữ liệu cột A & cột E từ dòng 2 của sheet ${
+            resolvedSheetName || 'KPI tiktok'
+          }.`
+        );
+      } else if (needsColEScriptUpgrade) {
+        onNotify?.(
+          'error',
+          `Đã dán ${scanRes.names.length} mã vào cột A, nhưng cần cập nhật mã Apps Script mới để dán link vào cột E (File đính kèm).`
+        );
+      } else {
+        const partialNote =
+          scanRes.partialFailureCount && scanRes.partialFailureCount > 0
+            ? ` (lưu ý: ${scanRes.partialFailureCount} link Drive chưa đọc được)`
+            : '';
+        onNotify?.(
+          'success',
+          `Đã quét ${scanRes.names.length} mã có dấu "-" từ Drive và cập nhật cột A + cột E (File đính kèm) sheet ${
+            resolvedSheetName || 'KPI tiktok'
+          }${partialNote}.`
+        );
+      }
+    } finally {
+      setIsScanningTiktokDrive(false);
+    }
+  };
+
+  const handleCopyTiktokSnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_REPLACE_COL_A_SNIPPET);
+      setCopiedTiktokSnippet(true);
+      window.setTimeout(() => setCopiedTiktokSnippet(false), 2500);
+    } catch {
+      onNotify?.('error', 'Không thể tự copy mã. Vui lòng bôi đen đoạn mã và copy thủ công.');
+    }
+  };
+
+  const handleCopyTiktokNames = async (items: Array<string | TiktokDriveFolderEntry>) => {
+    try {
+      const text = items
+        .map((item) =>
+          typeof item === 'string'
+            ? item
+            : item.link
+            ? `${item.name}\t${item.link}`
+            : item.name
+        )
+        .join('\n');
+      await navigator.clipboard.writeText(text);
+      setCopiedTiktokNames(true);
+      window.setTimeout(() => setCopiedTiktokNames(false), 2500);
+    } catch {
+      onNotify?.('error', 'Không thể tự copy danh sách mã.');
+    }
+  };
+
   // ==================== AGGREGATIONS FOR TAB 2 (BILL) ====================
   const billSummary = useMemo(() => {
     const map = new Map<string, { c15to25: number; cGe25: number; total: number; reward: number }>();
-    for (const s of BONUS_STAFF_LIST) map.set(s, { c15to25: 0, cGe25: 0, total: 0, reward: 0 });
+    for (const s of mergedStaffList) map.set(s, { c15to25: 0, cGe25: 0, total: 0, reward: 0 });
     for (const r of bonusData.bill) {
       const cur = map.get(r.nhanVien) || { c15to25: 0, cGe25: 0, total: 0, reward: 0 };
       if (r.giaTriBill >= 25_000_000) {
@@ -764,7 +1216,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     const totalReward = rows.reduce((s, r) => s + r.reward, 0);
     const maxReward = Math.max(1, ...rows.map((r) => r.reward));
     return { rows, totalBills, totalReward, maxReward };
-  }, [bonusData.bill, bonusData.billStaffSummary]);
+  }, [bonusData.bill, bonusData.billStaffSummary, mergedStaffList]);
 
   const filteredBill = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -834,6 +1286,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const voucherStaffPills = useMemo(() => {
     const names = Array.from(
       new Set([
+        ...mergedStaffList,
         ...bonusData.voucherStaffOptions,
         ...bonusData.voucherSn.map((r) => r.nhanVien).filter(Boolean),
       ])
@@ -842,7 +1295,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       name,
       dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
     }));
-  }, [bonusData.voucherStaffOptions, bonusData.voucherSn]);
+  }, [mergedStaffList, bonusData.voucherStaffOptions, bonusData.voucherSn]);
 
   const filteredThuCu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -861,6 +1314,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const thuCuStaffPills = useMemo(() => {
     const names = Array.from(
       new Set([
+        ...mergedStaffList,
         ...bonusData.thuCuStaffOptions,
         ...bonusData.thuCuMoi.map((r) => r.nhanVien).filter(Boolean),
       ])
@@ -869,7 +1323,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       name,
       dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
     }));
-  }, [bonusData.thuCuStaffOptions, bonusData.thuCuMoi]);
+  }, [mergedStaffList, bonusData.thuCuStaffOptions, bonusData.thuCuMoi]);
 
   // Reusable Search + Staff Pills Bar
   const renderFilterBar = (
@@ -1207,6 +1661,706 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         <td className="py-3 pl-3 pr-5 font-medium text-[#334155] whitespace-nowrap">
                           {row.nhanVien}
                         </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB KPI TIKTOK ==================== */}
+      {activeSubTab === 'kpi_tiktok' && (
+        <>
+          <section
+            id="kpi-tiktok-section"
+            className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden"
+          >
+            <div className="px-3 sm:px-5 py-3 sm:py-4 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <FolderSearch className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h2 className="text-[13px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a]">
+                      KPI Tiktok
+                    </h2>
+                    <span className="inline-flex items-center rounded-md bg-[#f0fdf4] border border-[#bbf7d0] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">
+                      Tự động quét Drive hàng ngày
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-[12px] text-[#64748b] leading-snug">
+                    Hệ thống tự động quét hàng ngày 5 link Drive ở dòng &ldquo;Đơn bán TikTok&rdquo; (BC KPI), lấy tên thư mục con có dấu &ldquo;-&rdquo; ghi vào cột A (từ A2) và dán link thư mục tương ứng vào cột E (File đính kèm) sheet{' '}
+                    <strong className="text-[#334155]">
+                      {bonusData.kpiTiktokSheetName || BONUS_SHEET_NAMES.kpiTiktok}
+                    </strong>
+                    .
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 sm:gap-3">
+                <div className="flex items-center gap-3 text-[11.5px] sm:text-[12.5px] md:text-[14px] tabular-nums">
+                  <span className="text-[#64748b]">
+                    Số đơn:{' '}
+                    <strong className="font-extrabold text-[#0f172a]">
+                      {kpiTiktokSummary.totalOrders}
+                    </strong>
+                  </span>
+                  <span className="text-[#64748b]">
+                    Doanh thu:{' '}
+                    <strong className="font-extrabold text-[#243b70]">
+                      {formatVND(kpiTiktokSummary.totalRevenue)}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshKpiTiktok()}
+                    disabled={isRefreshingTiktokSheet || isScanningTiktokDrive}
+                    title="Tải lại dữ liệu mới nhất từ sheet KPI tiktok"
+                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-55 px-3 py-1.5 text-[12px] sm:text-[12.5px] font-semibold text-[#475569] cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isRefreshingTiktokSheet ? 'animate-spin' : ''}`}
+                    />
+                    <span className="hidden sm:inline">Tải lại</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleScanTiktokDrive()}
+                    disabled={isScanningTiktokDrive}
+                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-3.5 py-1.5 text-[12px] sm:text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    {isScanningTiktokDrive ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <FolderSearch className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{isScanningTiktokDrive ? 'Đang quét Drive...' : 'Quét Drive'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {tiktokScriptHelp && (
+              <div className="mx-3 sm:mx-5 mt-3 rounded-xl border border-[#fecdd3] bg-[#fff1f2] p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-[12px] sm:text-[12.5px] text-[#9f1239] space-y-1">
+                    <p className="font-extrabold">
+                      {tiktokScriptHelp.title ||
+                        'Cần cập nhật lệnh "replace_col_a" trong Google Apps Script (1 lần duy nhất)'}
+                    </p>
+                    <p>
+                      Mở Google Sheet <strong>BÁO CÁO TỔNG HỢP HT23</strong> →{' '}
+                      <strong>Tiện ích mở rộng</strong> → <strong>Apps Script</strong>, thay thế (hoặc dán) đoạn mã bên dưới vào hàm{' '}
+                      <code>doPost(e)</code> (ngay trước dòng <code>if (action === &apos;replace_sheet&apos;)</code>), rồi bấm{' '}
+                      <strong>Triển khai → Quản lý triển khai → Chỉnh sửa → Phiên bản mới</strong>.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyTiktokSnippet()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedTiktokSnippet ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Đã copy mã</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy mã</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTiktokScriptHelp(null)}
+                      aria-label="Đóng hướng dẫn"
+                      className="p-1.5 rounded-lg text-[#9f1239] hover:bg-[#ffe4e6] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {tiktokScriptHelp.names.length > 0 && (
+                  <div className="rounded-lg bg-white border border-[#fecdd3] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11.5px] text-[#334155]">
+                      Đã quét được <strong>{tiktokScriptHelp.names.length}</strong> mã &amp; link thư mục:{' '}
+                      <span className="font-mono-code text-[#1e3a8a]">
+                        {tiktokScriptHelp.names.slice(0, 4).join(', ')}
+                        {tiktokScriptHelp.names.length > 4
+                          ? `, +${tiktokScriptHelp.names.length - 4} mã khác`
+                          : ''}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyTiktokNames(
+                          tiktokScriptHelp.entries.length > 0
+                            ? tiktokScriptHelp.entries
+                            : tiktokScriptHelp.names
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2.5 py-1 text-[11px] font-bold text-[#334155] cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedTiktokNames ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>
+                        {copiedTiktokNames
+                          ? 'Đã copy mã & link'
+                          : `Copy ${tiktokScriptHelp.names.length} mã & link`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                <pre className="rounded-lg bg-[#0f172a] text-[#e2e8f0] p-3 text-[11px] leading-relaxed overflow-x-auto max-h-48">
+                  <code>{APPS_SCRIPT_REPLACE_COL_A_SNIPPET}</code>
+                </pre>
+              </div>
+            )}
+
+            {/* Per-staff TikTok KPI summary */}
+            <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3 border-b border-[#eef2f6]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                {kpiTiktokSummary.rows.map((row) => {
+                  const isSelected = tiktokSelectedStaff === row.name;
+                  const pct = Math.min(100, Math.round((row.count / 5) * 100));
+                  return (
+                    <button
+                      key={row.name}
+                      type="button"
+                      onClick={() =>
+                        setTiktokSelectedStaff((prev) => (prev === row.name ? null : row.name))
+                      }
+                      className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer space-y-1.5 ${
+                        isSelected
+                          ? 'bg-[#eff6ff]/80 border-[#243b70] ring-1 ring-[#243b70]/15'
+                          : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] sm:text-[13px] font-bold text-[#0f172a] truncate">
+                          {row.name}
+                        </span>
+                        <span
+                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-extrabold tabular-nums shrink-0 ${
+                            row.count >= 5
+                              ? 'bg-[#dcfce7] text-[#15803d]'
+                              : 'bg-[#f1f5f9] text-[#334155]'
+                          }`}
+                        >
+                          {row.count}/5 bill
+                        </span>
+                      </div>
+                      <div className="h-[6px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${row.count > 0 ? Math.max(8, pct) : 0}%`,
+                            backgroundColor: row.bar,
+                          }}
+                        />
+                      </div>
+                      <div className="text-[11px] font-semibold text-[#64748b] tabular-nums text-right">
+                        {formatVND(row.revenue)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Independent search & staff filter for KPI Tiktok */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                <div className="relative w-full lg:w-[270px] shrink-0">
+                  <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={tiktokSearchQuery}
+                    onChange={(e) => setTiktokSearchQuery(e.target.value)}
+                    placeholder="Tìm hoá đơn, khách hàng, sản phẩm..."
+                    className="w-full h-[34px] sm:h-[36px] rounded-xl border border-[#e2e8f0] bg-white pl-9 pr-3 text-[12px] sm:text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setTiktokSelectedStaff(null)}
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      tiktokSelectedStaff === null
+                        ? 'bg-[#243b70] text-white'
+                        : 'bg-white border border-[#e2e8f0] text-[#475569] hover:border-[#cbd5e1]'
+                    }`}
+                  >
+                    Tất cả ({kpiTiktokRecords.length})
+                  </button>
+                  {kpiTiktokSummary.rows.map((r) => {
+                    const active = tiktokSelectedStaff === r.name;
+                    return (
+                      <button
+                        key={r.name}
+                        type="button"
+                        onClick={() =>
+                          setTiktokSelectedStaff((prev) => (prev === r.name ? null : r.name))
+                        }
+                        className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-[#243b70] text-white border border-[#243b70]'
+                            : 'bg-white border border-[#e2e8f0] text-[#334155] hover:border-[#cbd5e1]'
+                        }`}
+                      >
+                        {r.name} ({r.count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Mobile Compact Cards (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {filteredKpiTiktok.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[12px] text-[#64748b]">
+                  {kpiTiktokRecords.length === 0
+                    ? 'Chưa có dữ liệu KPI Tiktok. Hãy bấm "Quét Drive" để quét 5 thư mục Google Drive và cập nhật từ sheet.'
+                    : 'Không tìm thấy đơn KPI Tiktok phù hợp với bộ lọc.'}
+                </div>
+              ) : (
+                filteredKpiTiktok.map((row) => {
+                  const hasUrl = /^https?:\/\//i.test(row.fileDinhKem);
+                  return (
+                    <div key={row.id} className="px-3 py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                            {row.hoaDon}
+                          </span>
+                          {row.cuaHang && (
+                            <span className="inline-flex items-center rounded bg-[#eef2fb] px-1.5 py-0.5 text-[10px] font-bold text-[#243b70] shrink-0">
+                              {row.cuaHang}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-semibold text-[#475569] truncate max-w-[140px] shrink-0">
+                          {row.nhanVien || '—'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] font-semibold text-[#0f172a] truncate">
+                          {row.khachHang || '—'}
+                        </span>
+                        <span className="text-[12px] font-extrabold text-[#243b70] tabular-nums shrink-0">
+                          {row.thanhTien > 0 ? formatVND(row.thanhTien) : '—'}
+                        </span>
+                      </div>
+
+                      {row.sanPham && (
+                        <div className="text-[11px] text-[#334155] leading-snug">
+                          <span className="text-[#64748b] font-semibold">SP: </span>
+                          {row.sanPham}
+                        </div>
+                      )}
+
+                      {row.fileDinhKem && (
+                        <div className="text-[11px]">
+                          {hasUrl ? (
+                            <a
+                              href={row.fileDinhKem}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-[#2563eb] hover:underline"
+                            >
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                              <span>Xem file đính kèm</span>
+                            </a>
+                          ) : (
+                            <span className="text-[#64748b] break-all">
+                              File: {row.fileDinhKem}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table matching KPI tiktok Google Sheet */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[1060px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Hoá đơn</th>
+                    <th className="py-3 px-3">Khách hàng</th>
+                    <th className="py-3 px-3">Sản phẩm (Không tính 24K)</th>
+                    <th className="py-3 px-3 text-right">Thành tiền</th>
+                    <th className="py-3 px-3">File đính kèm</th>
+                    <th className="py-3 px-3">Nhân viên</th>
+                    <th className="py-3 pl-3 pr-5 text-center">Cửa Hàng</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14px]">
+                  {filteredKpiTiktok.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-[#64748b]">
+                        {kpiTiktokRecords.length === 0
+                          ? 'Chưa có dữ liệu KPI Tiktok. Bấm nút "Quét Drive" để quét 5 link Drive và cập nhật từ sheet.'
+                          : 'Không tìm thấy dữ liệu phù hợp với bộ lọc hiện tại.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredKpiTiktok.map((row) => {
+                      const hasUrl = /^https?:\/\//i.test(row.fileDinhKem);
+                      return (
+                        <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                          <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[13.5px] font-bold text-[#1e3a8a] whitespace-nowrap">
+                            {row.hoaDon}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
+                            {row.khachHang || <span className="text-[#94a3b8]">—</span>}
+                          </td>
+                          <td className="py-3 px-3 text-[12px] md:text-[13.5px] text-[#334155] max-w-[320px]">
+                            {row.sanPham || <span className="text-[#94a3b8]">—</span>}
+                          </td>
+                          <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                            {row.thanhTien > 0 ? (
+                              formatVND(row.thanhTien)
+                            ) : (
+                              <span className="text-[#94a3b8] font-normal">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-[12px] md:text-[13px] max-w-[200px]">
+                            {row.fileDinhKem ? (
+                              hasUrl ? (
+                                <a
+                                  href={row.fileDinhKem}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-semibold text-[#2563eb] hover:underline"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Mở file</span>
+                                </a>
+                              ) : (
+                                <span className="text-[#334155] truncate block" title={row.fileDinhKem}>
+                                  {row.fileDinhKem}
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-[#94a3b8]">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 font-medium text-[#334155] whitespace-nowrap">
+                            {row.nhanVien || <span className="text-[#94a3b8]">—</span>}
+                          </td>
+                          <td className="py-3 pl-3 pr-5 text-center whitespace-nowrap">
+                            {row.cuaHang ? (
+                              <span className="inline-flex items-center rounded-md bg-[#eef2fb] px-2 py-0.5 text-[11.5px] font-bold text-[#243b70]">
+                                {row.cuaHang}
+                              </span>
+                            ) : (
+                              <span className="text-[#94a3b8]">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== TAB VÒNG/KIỀNG (AFTER KPI TIKTOK) ==================== */}
+      {activeSubTab === 'vong_kieng' && (
+        <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                      Doanh số Vòng/Kiềng theo nhân viên
+                    </h2>
+                    <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[10.5px] font-bold text-[#1e3a8a]">
+                      Sheet: {bonusData.vongKiengSheetName || 'VÒNG/KIỀNG'}
+                    </span>
+                  </div>
+                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
+                    Liên kết trực tiếp với sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
+                <span className="text-[#64748b]">
+                  Tổng bill:{' '}
+                  <strong className="font-extrabold text-[#0f172a]">
+                    {vongKiengSummary.totalBills}
+                  </strong>
+                </span>
+                <span className="text-[#64748b]">
+                  Giá trị bill:{' '}
+                  <strong className="font-extrabold text-[#16a34a]">
+                    {formatVND(vongKiengSummary.totalValue)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshVongKieng()}
+                  disabled={isRefreshingVongKiengSheet}
+                  className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] disabled:opacity-60 px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] transition-colors cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isRefreshingVongKiengSheet ? 'animate-spin' : ''}`}
+                  />
+                  <span>Tải lại sheet</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 sm:space-y-2.5">
+              {vongKiengSummary.rows.map((row) => {
+                const isSelected = selectedStaff === row.name;
+                const pct = Math.max(
+                  row.totalValue > 0 ? 6 : 0,
+                  Math.round((row.totalValue / vongKiengSummary.maxValue) * 100)
+                );
+                return (
+                  <button
+                    key={row.name}
+                    type="button"
+                    onClick={() => toggleStaffFilter(row.name)}
+                    className={`w-full text-left rounded-lg sm:rounded-xl border px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#eff6ff]/80 border-[#243b70] ring-1 ring-[#243b70]/15'
+                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
+                    }`}
+                  >
+                    <div className="grid grid-cols-12 items-center gap-1.5 sm:gap-3">
+                      <div className="col-span-5 sm:col-span-3 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: row.dot }}
+                        />
+                        <span className="text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold text-[#0f172a] truncate">
+                          {row.name}
+                        </span>
+                      </div>
+
+                      <div className="hidden sm:block sm:col-span-5">
+                        <div className="h-[6px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${pct}%`, backgroundColor: row.bar }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="col-span-7 sm:col-span-4 flex items-center justify-end gap-2 sm:gap-4 text-[11px] sm:text-[12px] md:text-[14px] tabular-nums">
+                        <span className="text-[#475569] font-medium shrink-0">
+                          {row.bills} bill
+                        </span>
+                        <span className="font-bold text-[#0f172a] min-w-[78px] sm:min-w-[92px] text-right">
+                          {formatVND(row.totalValue)}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {renderFilterBar(
+            'Tìm hoá đơn, khách hàng, sản phẩm, nhân viên...',
+            vongKiengSummary.rows.map((r) => ({ name: r.name, dot: r.dot }))
+          )}
+
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="flex items-center justify-between px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#e2e8f0]">
+              <h3 className="text-[13px] sm:text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
+                Danh sách hoá đơn Vòng/Kiềng
+              </h3>
+              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums">
+                {filteredVongKieng.length} / {vongKiengRecords.length} hoá đơn
+              </span>
+            </div>
+
+            {/* Mobile Compact Cards (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {filteredVongKieng.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[12px] text-[#64748b]">
+                  {vongKiengRecords.length === 0
+                    ? 'Chưa có dữ liệu trên sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23.'
+                    : 'Không tìm thấy hoá đơn Vòng/Kiềng phù hợp với bộ lọc.'}
+                </div>
+              ) : (
+                filteredVongKieng.map((row) => (
+                  <div key={row.id} className="px-3 py-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                        {row.hoaDon || '—'}
+                      </span>
+                      <span className="text-[12.5px] font-extrabold text-[#16a34a] tabular-nums shrink-0">
+                        {row.giaTriBill > 0 ? formatVND(row.giaTriBill) : '0 đ'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-[#0f172a] truncate">
+                        {row.khachHang || '—'}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#475569] truncate max-w-[140px] shrink-0">
+                        {row.nhanVien || '—'}
+                      </span>
+                    </div>
+
+                    {row.sanPham && (
+                      <div className="text-[11px] text-[#334155] leading-snug">
+                        <span className="text-[#64748b] font-semibold">Sản phẩm: </span>
+                        {row.sanPham}
+                      </div>
+                    )}
+
+                    {isAdmin && (
+                      <div className="flex items-center justify-end gap-1 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRecordId(row.id);
+                            setVkHoaDon(row.hoaDon);
+                            setVkKhachHang(row.khachHang);
+                            setVkSanPham(row.sanPham);
+                            setVkGiaTriBill(
+                              row.giaTriBill > 0 ? row.giaTriBill.toLocaleString('vi-VN') : ''
+                            );
+                            setVkNhanVien(
+                              row.nhanVien || mergedStaffList[0] || BONUS_STAFF_LIST[0]
+                            );
+                            setModalMode('vong_kieng');
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#f1f5f9] text-[10.5px] font-semibold text-[#475569] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingRowId === row.id}
+                          onClick={() => void handleDeleteVongKieng(row)}
+                          className="px-2 py-0.5 rounded bg-[#fee2e2] text-[10.5px] font-semibold text-[#dc2626] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Xóa</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop 5-Column Table matching sheet VÒNG/KIỀNG: Hoá đơn | Khách hàng | Sản phẩm | Giá trị bill | Nhân viên */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] md:text-[12px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Hoá đơn</th>
+                    <th className="py-3 px-3">Khách hàng</th>
+                    <th className="py-3 px-3">Sản phẩm</th>
+                    <th className="py-3 px-3 text-right">Giá trị bill</th>
+                    <th className="py-3 pl-3 pr-5">Nhân viên</th>
+                    {isAdmin && <th className="py-3 pr-4 text-right">Thao tác</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14px]">
+                  {filteredVongKieng.length === 0 ? (
+                    <tr>
+                      <td colSpan={isAdmin ? 6 : 5} className="py-12 text-center text-[#64748b]">
+                        {vongKiengRecords.length === 0
+                          ? 'Chưa có dữ liệu trên sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23.'
+                          : 'Không tìm thấy hoá đơn Vòng/Kiềng phù hợp với bộ lọc.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredVongKieng.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                        <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[13.5px] font-bold text-[#1e3a8a] whitespace-nowrap">
+                          {row.hoaDon || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
+                          {row.khachHang || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 text-[12px] md:text-[13.5px] text-[#334155] max-w-[340px]">
+                          {row.sanPham || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        <td className="py-3 px-3 text-right font-extrabold text-[#16a34a] tabular-nums whitespace-nowrap">
+                          {row.giaTriBill > 0 ? (
+                            formatVND(row.giaTriBill)
+                          ) : (
+                            <span className="text-[#94a3b8] font-normal">0 đ</span>
+                          )}
+                        </td>
+                        <td className="py-3 pl-3 pr-5 font-medium text-[#334155] whitespace-nowrap">
+                          {row.nhanVien || <span className="text-[#94a3b8]">—</span>}
+                        </td>
+                        {isAdmin && (
+                          <td className="py-3 pr-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRecordId(row.id);
+                                  setVkHoaDon(row.hoaDon);
+                                  setVkKhachHang(row.khachHang);
+                                  setVkSanPham(row.sanPham);
+                                  setVkGiaTriBill(
+                                    row.giaTriBill > 0
+                                      ? row.giaTriBill.toLocaleString('vi-VN')
+                                      : ''
+                                  );
+                                  setVkNhanVien(
+                                    row.nhanVien || mergedStaffList[0] || BONUS_STAFF_LIST[0]
+                                  );
+                                  setModalMode('vong_kieng');
+                                }}
+                                title="Chỉnh sửa"
+                                className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingRowId === row.id}
+                                onClick={() => void handleDeleteVongKieng(row)}
+                                title="Xóa"
+                                className="p-1.5 rounded-lg text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -2602,6 +3756,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   ? 'Thưởng Combo'
                   : modalMode === 'bill'
                   ? 'Thưởng Bill'
+                  : modalMode === 'vong_kieng'
+                  ? 'Vòng/Kiềng'
                   : 'Đơn VNTT & TTP'}
               </h3>
               <button
@@ -2910,6 +4066,86 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         disabled={Boolean(lockedStaffName)}
                         onChange={(e) => setVnNhanVien(e.target.value)}
                         className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[12.5px] md:text-[14.5px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      >
+                        {entryStaffOptions.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {modalMode === 'vong_kieng' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
+                        Hoá đơn *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={vkHoaDon}
+                        onChange={(e) => setVkHoaDon(e.target.value)}
+                        placeholder="261206-HT23-..."
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
+                        Khách hàng *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={vkKhachHang}
+                        onChange={(e) => setVkKhachHang(e.target.value)}
+                        placeholder="Họ tên khách hàng"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
+                      Sản phẩm
+                    </label>
+                    <input
+                      type="text"
+                      value={vkSanPham}
+                      onChange={(e) => setVkSanPham(e.target.value)}
+                      placeholder="Nhập mã / tên sản phẩm Vòng/Kiềng"
+                      className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
+                        Giá trị bill (VND) *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        inputMode="numeric"
+                        value={vkGiaTriBill}
+                        onChange={(e) => setVkGiaTriBill(formatVndInput(e.target.value))}
+                        placeholder="VD: 18.500.000"
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
+                        Nhân viên
+                      </label>
+                      <select
+                        value={lockedStaffName || vkNhanVien}
+                        disabled={Boolean(lockedStaffName)}
+                        onChange={(e) => setVkNhanVien(e.target.value)}
+                        className="w-full h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13px] md:text-[15px] focus:bg-white focus:border-[#243b70] focus:outline-none"
                       >
                         {entryStaffOptions.map((st) => (
                           <option key={st} value={st}>

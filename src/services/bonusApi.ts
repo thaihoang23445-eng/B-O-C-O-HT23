@@ -5,14 +5,34 @@ import {
   INITIAL_BONUS_STORE,
   type BillBonusRecord,
   type ComboBonusRecord,
+  type KpiTiktokRecord,
   type ThuCuMoiRecord,
   type VnttCategory,
   type VnttRecord,
+  type VongKiengRecord,
   type VoucherSnRecord,
 } from '../data/bonusReportData';
 
 const BONUS_LIVE_CACHE_KEY = 'ht23_bonus_live_cache_v1';
 const BONUS_MONTH_OVERRIDE_KEY = 'ht23_bonus_month_override_v1';
+const KPI_TIKTOK_SHEET_CACHE_KEY = 'ht23_kpi_tiktok_sheet_name_v1';
+const VONG_KIENG_SHEET_CACHE_KEY = 'ht23_vong_kieng_sheet_name_v1';
+const DAILY_TIKTOK_DRIVE_SCAN_DATE_KEY = 'ht23_daily_tiktok_drive_scan_date_v1';
+
+export const KPI_TIKTOK_SHEET_CANDIDATES = [
+  'KPI tiktok',
+  'KPI TikTok',
+  'KPI TIKTOK',
+] as const;
+
+export const VONG_KIENG_SHEET_CANDIDATES = [
+  'VÒNG/KIỀNG',
+  'Vòng/Kiềng',
+  'Vong/Kieng',
+  'VÒNG KIỀNG',
+  'Vòng Kiềng',
+  'VÒNG - KIỀNG',
+] as const;
 
 export const BONUS_SHEET_NAMES = {
   combo: 'BÁO CÁO THƯỞNG COMBO',
@@ -21,6 +41,8 @@ export const BONUS_SHEET_NAMES = {
   kpi: 'BÁO CÁO KPI',
   voucherSn: 'VOUCHER SN',
   thuCuMoi: 'THU CŨ MỚI',
+  kpiTiktok: 'KPI tiktok',
+  vongKieng: 'VÒNG/KIỀNG',
 } as const;
 
 export interface SheetStaffBonusSummary {
@@ -48,6 +70,10 @@ export interface LiveBonusData {
   vntt: VnttRecord[];
   kpiStaffNames: string[];
   kpiRows: LiveKpiSheetRow[];
+  kpiTiktok: KpiTiktokRecord[];
+  kpiTiktokSheetName?: string;
+  vongKieng: VongKiengRecord[];
+  vongKiengSheetName?: string;
   voucherSn: VoucherSnRecord[];
   voucherStaffOptions: string[];
   thuCuMoi: ThuCuMoiRecord[];
@@ -111,6 +137,48 @@ function getCurrentMonthIdLocalVN(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
+export function getTodayDateIdLocalVN(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // fallback
+  }
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+export function loadLastTiktokDriveScanDate(): string | null {
+  try {
+    const raw = localStorage.getItem(DAILY_TIKTOK_DRIVE_SCAN_DATE_KEY);
+    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastTiktokDriveScanDate(dateIso = getTodayDateIdLocalVN()): void {
+  try {
+    localStorage.setItem(DAILY_TIKTOK_DRIVE_SCAN_DATE_KEY, dateIso);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function shouldRunDailyTiktokDriveScan(todayIso = getTodayDateIdLocalVN()): boolean {
+  return loadLastTiktokDriveScanDate() !== todayIso;
+}
+
 export function isValidBonusMonthId(monthId: string | null | undefined): monthId is string {
   return typeof monthId === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthId.trim());
 }
@@ -146,7 +214,9 @@ export function extractMonthIdFromBonusText(raw: string): string | null {
 }
 
 export function detectBonusMonthId(
-  data: Pick<LiveBonusData, 'combo' | 'bill' | 'vntt' | 'voucherSn' | 'thuCuMoi'>,
+  data: Pick<LiveBonusData, 'combo' | 'bill' | 'vntt' | 'voucherSn' | 'thuCuMoi'> & {
+    vongKieng?: VongKiengRecord[];
+  },
   extraHeaderTexts: string[] = []
 ): string {
   const counts = new Map<string, number>();
@@ -163,6 +233,9 @@ export function detectBonusMonthId(
   for (const r of data.combo) bump(extractMonthIdFromBonusText(r.hoaDon));
   for (const r of data.bill) bump(extractMonthIdFromBonusText(r.hoaDon));
   for (const r of data.vntt) bump(extractMonthIdFromBonusText(r.hoaDon));
+  if (Array.isArray(data.vongKieng)) {
+    for (const r of data.vongKieng) bump(extractMonthIdFromBonusText(r.hoaDon));
+  }
   for (const r of data.voucherSn) {
     bump(extractMonthIdFromBonusText(r.ngay) || extractMonthIdFromBonusText(r.soHd));
   }
@@ -232,7 +305,7 @@ export function resolveBonusMonthInfo(
 }
 
 async function fetchSheetGrid(sheetName: string): Promise<unknown[][]> {
-  const url = `${REPORT_API_URL}?sheet=${encodeURIComponent(sheetName)}`;
+  const url = `${REPORT_API_URL}?sheet=${encodeURIComponent(sheetName)}&_ts=${Date.now()}`;
   const res = await fetch(url, {
     method: 'GET',
     redirect: 'follow',
@@ -777,16 +850,251 @@ function parseThuCuMoiSheet(rows: unknown[][]): {
   return { records, staffOptions };
 }
 
+export function parseKpiTiktokSheet(rows: unknown[][]): KpiTiktokRecord[] {
+  if (!rows || rows.length < 2) return [];
+  const headerRow = (rows[0] || []).map((c) => toText(c).toLowerCase());
+
+  const findCol = (keywords: string[], fallback: number): number => {
+    const idx = headerRow.findIndex((h) => keywords.some((kw) => h.includes(kw)));
+    return idx >= 0 ? idx : fallback;
+  };
+
+  const colHoaDon = findCol(['hoá đơn', 'hoa don', 'số hđ', 'so hd'], 0);
+  const colKhachHang = findCol(['khách hàng', 'khach hang', 'tên kh'], 1);
+  const colSanPham = findCol(['sản phẩm', 'san pham', 'mã hàng'], 2);
+  const colThanhTien = findCol(['thành tiền', 'thanh tien', 'giá trị'], 3);
+  const colFile = findCol(['file', 'đính kèm', 'dinh kem'], 4);
+  const colNhanVien = findCol(['nhân viên', 'nhan vien'], 5);
+  const colCuaHang = findCol(['cửa hàng', 'cua hang'], 6);
+
+  const records: KpiTiktokRecord[] = [];
+  for (let rIdx = 1; rIdx < rows.length; rIdx++) {
+    const r = rows[rIdx] || [];
+    const hoaDon = toText(r[colHoaDon]);
+    if (!hoaDon) continue;
+    records.push({
+      id: `ktt-${rIdx + 1}-${hoaDon}`,
+      hoaDon,
+      khachHang: toText(r[colKhachHang]),
+      sanPham: toText(r[colSanPham]),
+      thanhTien: Math.round(toNumber(r[colThanhTien])),
+      fileDinhKem: toText(r[colFile]),
+      nhanVien: normalizeStaffName(toText(r[colNhanVien])),
+      cuaHang: toText(r[colCuaHang]),
+    });
+  }
+
+  return records;
+}
+
+function getPreferredKpiTiktokSheetNames(): string[] {
+  const candidates: string[] = [];
+  try {
+    const remembered = localStorage.getItem(KPI_TIKTOK_SHEET_CACHE_KEY);
+    if (remembered && remembered.trim()) {
+      candidates.push(remembered.trim());
+    }
+  } catch {
+    // ignore storage errors
+  }
+  for (const name of KPI_TIKTOK_SHEET_CANDIDATES) {
+    if (!candidates.includes(name)) candidates.push(name);
+  }
+  return candidates;
+}
+
+export async function fetchKpiTiktokSheet(): Promise<{
+  records: KpiTiktokRecord[];
+  sheetName: string;
+}> {
+  const candidates = getPreferredKpiTiktokSheetNames();
+  let lastError: unknown = null;
+
+  for (const sheetName of candidates) {
+    try {
+      const rows = await fetchSheetGrid(sheetName);
+      try {
+        localStorage.setItem(KPI_TIKTOK_SHEET_CACHE_KEY, sheetName);
+      } catch {
+        // ignore storage errors
+      }
+      return {
+        records: parseKpiTiktokSheet(rows),
+        sheetName,
+      };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Không thể tải tab sheet "KPI tiktok".');
+}
+
+async function fetchKpiTiktokSheetSafe(): Promise<{
+  records: KpiTiktokRecord[];
+  sheetName: string;
+}> {
+  try {
+    return await fetchKpiTiktokSheet();
+  } catch {
+    return {
+      records: [],
+      sheetName: getPreferredKpiTiktokSheetNames()[0] || BONUS_SHEET_NAMES.kpiTiktok,
+    };
+  }
+}
+
+export function parseVongKiengSheet(rows: unknown[][]): VongKiengRecord[] {
+  if (!rows || rows.length < 2) return [];
+
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(rows.length, 5); i++) {
+    const r = (rows[i] || []).map((c) => toText(c).toLowerCase());
+    if (
+      r.some((c) => c.includes('hoá đơn') || c.includes('hoa don')) &&
+      r.some(
+        (c) =>
+          c.includes('khách hàng') ||
+          c.includes('khach hang') ||
+          c.includes('sản phẩm') ||
+          c.includes('san pham')
+      )
+    ) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const headerRow = (rows[headerRowIdx] || []).map((c) => toText(c).toLowerCase());
+  const findCol = (keywords: string[], fallback: number): number => {
+    const idx = headerRow.findIndex((h) => keywords.some((kw) => h.includes(kw)));
+    return idx >= 0 ? idx : fallback;
+  };
+
+  const colHoaDon = findCol(['hoá đơn', 'hoa don', 'số hđ', 'so hd'], 0);
+  const colKhachHang = findCol(['khách hàng', 'khach hang', 'tên kh'], 1);
+  const colSanPham = findCol(['sản phẩm', 'san pham', 'mã hàng'], 2);
+  const colGiaTriBill = findCol(['giá trị bill', 'gia tri bill', 'thành tiền', 'thanh tien', 'giá trị'], 3);
+  const colNhanVien = findCol(['nhân viên', 'nhan vien'], 4);
+
+  const records: VongKiengRecord[] = [];
+  for (let rIdx = headerRowIdx + 1; rIdx < rows.length; rIdx++) {
+    const r = rows[rIdx] || [];
+    const hoaDon = toText(r[colHoaDon]);
+    const khachHang = toText(r[colKhachHang]);
+    const sanPham = toText(r[colSanPham]);
+    const rawBill = r[colGiaTriBill];
+    const giaTriBill = Math.round(toNumber(rawBill));
+    const nhanVien = normalizeStaffName(toText(r[colNhanVien]));
+
+    // Skip empty rows (such as row 2 under vertically merged A1:A2..E1:E2 headers) or repeated header rows
+    if (!hoaDon && !khachHang && !sanPham && giaTriBill === 0) continue;
+    const lowerHd = hoaDon.toLowerCase();
+    if (
+      lowerHd === 'hoá đơn' ||
+      lowerHd === 'hoa don' ||
+      lowerHd === 'tổng' ||
+      lowerHd === 'tong' ||
+      lowerHd.startsWith('tổng cộng')
+    ) {
+      continue;
+    }
+
+    records.push({
+      id: `vk-${rIdx + 1}-${hoaDon || khachHang || sanPham}`,
+      rowNumber: rIdx + 1,
+      hoaDon,
+      khachHang,
+      sanPham,
+      giaTriBill,
+      nhanVien,
+    });
+  }
+
+  return records;
+}
+
+function getPreferredVongKiengSheetNames(): string[] {
+  const candidates: string[] = [];
+  try {
+    const remembered = localStorage.getItem(VONG_KIENG_SHEET_CACHE_KEY);
+    if (remembered && remembered.trim()) {
+      candidates.push(remembered.trim());
+    }
+  } catch {
+    // ignore storage errors
+  }
+  for (const name of VONG_KIENG_SHEET_CANDIDATES) {
+    if (!candidates.includes(name)) candidates.push(name);
+  }
+  return candidates;
+}
+
+export async function fetchVongKiengSheet(): Promise<{
+  records: VongKiengRecord[];
+  sheetName: string;
+}> {
+  const candidates = getPreferredVongKiengSheetNames();
+  let lastError: unknown = null;
+
+  for (const sheetName of candidates) {
+    try {
+      const rows = await fetchSheetGrid(sheetName);
+      try {
+        localStorage.setItem(VONG_KIENG_SHEET_CACHE_KEY, sheetName);
+      } catch {
+        // ignore storage errors
+      }
+      return {
+        records: parseVongKiengSheet(rows),
+        sheetName,
+      };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Không thể tải tab sheet "VÒNG/KIỀNG".');
+}
+
+async function fetchVongKiengSheetSafe(): Promise<{
+  records: VongKiengRecord[];
+  sheetName: string;
+}> {
+  try {
+    return await fetchVongKiengSheet();
+  } catch {
+    return {
+      records: [],
+      sheetName: getPreferredVongKiengSheetNames()[0] || BONUS_SHEET_NAMES.vongKieng,
+    };
+  }
+}
+
 export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
-  const [comboRows, billRows, vnttRows, kpiRowsRaw, voucherRows, thuCuRows] =
-    await Promise.all([
-      fetchSheetGrid(BONUS_SHEET_NAMES.combo),
-      fetchSheetGrid(BONUS_SHEET_NAMES.bill),
-      fetchSheetGrid(BONUS_SHEET_NAMES.vntt),
-      fetchSheetGrid(BONUS_SHEET_NAMES.kpi),
-      fetchSheetGrid(BONUS_SHEET_NAMES.voucherSn),
-      fetchSheetGrid(BONUS_SHEET_NAMES.thuCuMoi),
-    ]);
+  const [
+    comboRows,
+    billRows,
+    vnttRows,
+    kpiRowsRaw,
+    voucherRows,
+    thuCuRows,
+    kpiTiktokRes,
+    vongKiengRes,
+  ] = await Promise.all([
+    fetchSheetGrid(BONUS_SHEET_NAMES.combo),
+    fetchSheetGrid(BONUS_SHEET_NAMES.bill),
+    fetchSheetGrid(BONUS_SHEET_NAMES.vntt),
+    fetchSheetGrid(BONUS_SHEET_NAMES.kpi),
+    fetchSheetGrid(BONUS_SHEET_NAMES.voucherSn),
+    fetchSheetGrid(BONUS_SHEET_NAMES.thuCuMoi),
+    fetchKpiTiktokSheetSafe(),
+    fetchVongKiengSheetSafe(),
+  ]);
 
   const comboParsed = parseComboSheet(comboRows);
   const billParsed = parseBillSheet(billRows);
@@ -805,6 +1113,7 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
       combo: comboParsed.records,
       bill: billParsed.records,
       vntt: vnttParsed,
+      vongKieng: vongKiengRes.records,
       voucherSn: voucherParsed.records,
       thuCuMoi: thuCuParsed.records,
     },
@@ -819,6 +1128,10 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     vntt: vnttParsed,
     kpiStaffNames: kpiParsed.staffNames,
     kpiRows: kpiParsed.kpiRows,
+    kpiTiktok: kpiTiktokRes.records,
+    kpiTiktokSheetName: kpiTiktokRes.sheetName,
+    vongKieng: vongKiengRes.records,
+    vongKiengSheetName: vongKiengRes.sheetName,
     voucherSn: voucherParsed.records,
     voucherStaffOptions: voucherParsed.staffOptions,
     thuCuMoi: thuCuParsed.records,
@@ -939,13 +1252,453 @@ export async function deleteBonusRowFromSheet(
   }
 }
 
+export function extractDriveFolderId(raw: string): string | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,120})/);
+  if (folderMatch) return folderMatch[1];
+  const idMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,120})/);
+  if (idMatch) return idMatch[1];
+  if (/^[a-zA-Z0-9_-]{10,120}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+export function extractTiktokOrderDriveFolderIds(kpiRows: LiveKpiSheetRow[]): string[] {
+  const targetRow =
+    kpiRows.find((r) => /đơn\s*bán\s*tiktok/i.test(r.label)) ||
+    kpiRows.find((r) => r.type === 'drive_per_staff' && r.stt === '4');
+  if (!targetRow) return [];
+
+  const folderIds: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const candidates = [targetRow.links[i] || '', targetRow.values[i] || ''];
+    for (const c of candidates) {
+      const id = extractDriveFolderId(c);
+      if (id && !folderIds.includes(id)) {
+        folderIds.push(id);
+        break;
+      }
+    }
+  }
+  return folderIds;
+}
+
+export async function fetchFreshTiktokOrderDriveFolderIds(
+  fallbackKpiRows: LiveKpiSheetRow[]
+): Promise<string[]> {
+  try {
+    const rawKpiRows = await fetchSheetGrid(BONUS_SHEET_NAMES.kpi);
+    const parsed = parseKpiSheet(rawKpiRows);
+    const liveIds = extractTiktokOrderDriveFolderIds(parsed.kpiRows);
+    if (liveIds.length > 0) return liveIds;
+  } catch {
+    // fallback safely to currently loaded kpiRows
+  }
+  return extractTiktokOrderDriveFolderIds(fallbackKpiRows);
+}
+
+export interface TiktokDriveFolderEntry {
+  name: string;
+  link: string;
+}
+
+export interface ScanTiktokDriveOutcome {
+  ok: boolean;
+  names: string[];
+  entries: TiktokDriveFolderEntry[];
+  partialFailureCount?: number;
+  errorMessage?: string;
+}
+
+export async function scanTiktokDriveSubfolders(
+  folderIds: string[]
+): Promise<ScanTiktokDriveOutcome> {
+  if (!Array.isArray(folderIds) || folderIds.length === 0) {
+    return {
+      ok: false,
+      names: [],
+      entries: [],
+      errorMessage:
+        'Không tìm thấy 5 link Google Drive ở dòng "ĐƠN BÁN TIKTOK" trong bảng nhập liệu KPI.',
+    };
+  }
+
+  const tryCall = async (useGet: boolean) => {
+    const url = useGet
+      ? `/api/drive/tiktok-subfolders?folderIds=${encodeURIComponent(JSON.stringify(folderIds))}`
+      : '/api/drive/tiktok-subfolders';
+
+    const res = await fetch(url, {
+      method: useGet ? 'GET' : 'POST',
+      credentials: 'include',
+      headers: useGet ? undefined : { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: useGet ? undefined : JSON.stringify({ folderIds }),
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    let data: {
+      names?: string[];
+      entries?: Array<{ name?: string; link?: string }>;
+      partialFailureCount?: number;
+      error?: string;
+    } | null = null;
+    if (contentType.includes('application/json')) {
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+    }
+    return { ok: res.ok, status: res.status, url: res.url || '', contentType, data };
+  };
+
+  try {
+    let attempt = await tryCall(false);
+    if (!attempt.ok || !attempt.data) {
+      if (attempt.status === 405 || !attempt.contentType.includes('application/json')) {
+        const getAttempt = await tryCall(true);
+        if (getAttempt.ok && getAttempt.data) {
+          attempt = getAttempt;
+        }
+      }
+    }
+
+    if (
+      attempt.url.includes('__cookie_check') ||
+      attempt.url.includes('accounts.google.com') ||
+      attempt.status === 401 ||
+      attempt.status === 403
+    ) {
+      return {
+        ok: false,
+        names: [],
+        entries: [],
+        errorMessage:
+          'Phiên trình duyệt cần làm mới để quét Google Drive. Vui lòng mở lại trang hoặc tải lại trình duyệt.',
+      };
+    }
+
+    if (attempt.status === 429) {
+      return {
+        ok: false,
+        names: [],
+        entries: [],
+        errorMessage: 'Bạn bấm quét Drive quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',
+      };
+    }
+
+    if (!attempt.ok || !attempt.data || !Array.isArray(attempt.data.names)) {
+      return {
+        ok: false,
+        names: [],
+        entries: [],
+        errorMessage:
+          attempt.data?.error ||
+          `Không thể quét thư mục Google Drive (mã lỗi ${attempt.status || 'mạng'}).`,
+      };
+    }
+
+    const rawEntries = Array.isArray(attempt.data.entries)
+      ? attempt.data.entries
+      : attempt.data.names.map((n) => ({ name: n, link: '' }));
+
+    const entries: TiktokDriveFolderEntry[] = rawEntries
+      .map((item) => ({
+        name: String(item?.name || '').trim(),
+        link: String(item?.link || '').trim(),
+      }))
+      .filter((item) => Boolean(item.name));
+
+    const names = entries.map((e) => e.name);
+
+    return {
+      ok: true,
+      names,
+      entries,
+      partialFailureCount: attempt.data.partialFailureCount,
+    };
+  } catch {
+    return {
+      ok: false,
+      names: [],
+      entries: [],
+      errorMessage: 'Không thể kết nối máy chủ để quét Google Drive. Vui lòng kiểm tra mạng và thử lại.',
+    };
+  }
+}
+
+export interface ReplaceColAResult {
+  synced: boolean;
+  rowsWritten: number;
+  colEUpdated?: boolean;
+  records?: KpiTiktokRecord[];
+  sheetName?: string;
+  unsupported?: boolean;
+  error?: string;
+}
+
+export async function replaceKpiTiktokColumnA(
+  items: Array<string | TiktokDriveFolderEntry>,
+  preferredSheetName?: string
+): Promise<ReplaceColAResult> {
+  const candidates = Array.from(
+    new Set([
+      ...(preferredSheetName ? [preferredSheetName] : []),
+      ...getPreferredKpiTiktokSheetNames(),
+    ])
+  );
+  const targetSheetName = candidates[0] || BONUS_SHEET_NAMES.kpiTiktok;
+
+  const normalizedEntries: TiktokDriveFolderEntry[] = items.map((item) =>
+    typeof item === 'string'
+      ? { name: item, link: '' }
+      : { name: String(item.name || ''), link: String(item.link || '') }
+  );
+  const values = normalizedEntries.map((e) => e.name);
+  const links = normalizedEntries.map((e) => e.link);
+
+  try {
+    const res = await fetch(REPORT_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'replace_col_a',
+        sheet: targetSheetName,
+        startRow: 2,
+        values,
+        links,
+      }),
+    });
+
+    if (!res.ok) {
+      return {
+        synced: false,
+        rowsWritten: 0,
+        error: `Google Sheets trả về lỗi HTTP ${res.status}.`,
+      };
+    }
+
+    const txt = await res.text();
+    if (!txt || txt.trim().startsWith('<!') || txt.trim().startsWith('<html')) {
+      return {
+        synced: false,
+        rowsWritten: 0,
+        unsupported: true,
+        error: 'Apps Script chưa hỗ trợ lệnh cập nhật cột A & cột E ("replace_col_a").',
+      };
+    }
+
+    let json: Record<string, unknown> = {};
+    try {
+      json = JSON.parse(txt) as Record<string, unknown>;
+    } catch {
+      return {
+        synced: false,
+        rowsWritten: 0,
+        unsupported: true,
+        error: 'Phản hồi từ Google Apps Script không đúng định dạng JSON.',
+      };
+    }
+
+    if (typeof json.error === 'string' && json.error) {
+      const errLower = json.error.toLowerCase();
+      if (
+        errLower.includes('appendrow') ||
+        errLower.includes('rowcontents') ||
+        errLower.includes('replace_col_a')
+      ) {
+        return {
+          synced: false,
+          rowsWritten: 0,
+          unsupported: true,
+          error:
+            'Google Apps Script của file BÁO CÁO TỔNG HỢP HT23 chưa có đoạn lệnh xử lý "replace_col_a". Hãy dán đoạn mã hướng dẫn vào Apps Script và triển khai phiên bản mới.',
+        };
+      }
+      return {
+        synced: false,
+        rowsWritten: 0,
+        error: json.error,
+      };
+    }
+
+    if (json.colAReplaced !== true) {
+      return {
+        synced: false,
+        rowsWritten: 0,
+        unsupported: true,
+        error:
+          'Google Apps Script hiện tại chưa có đoạn lệnh xử lý "replace_col_a" để xóa cột A & cột E từ dòng 2 và dán danh sách mới.',
+      };
+    }
+
+    const colEUpdated = json.colEUpdated === true;
+    const resolvedName =
+      typeof json.sheet === 'string' && json.sheet.trim()
+        ? json.sheet.trim()
+        : targetSheetName;
+    try {
+      localStorage.setItem(KPI_TIKTOK_SHEET_CACHE_KEY, resolvedName);
+    } catch {
+      // ignore storage errors
+    }
+
+    let records: KpiTiktokRecord[] | undefined;
+    if (Array.isArray(json.rows)) {
+      records = parseKpiTiktokSheet(json.rows as unknown[][]);
+    } else {
+      try {
+        const fetched = await fetchKpiTiktokSheet();
+        records = fetched.records;
+      } catch {
+        // caller can refresh separately
+      }
+    }
+
+    saveLastTiktokDriveScanDate(getTodayDateIdLocalVN());
+
+    return {
+      synced: true,
+      rowsWritten: values.length,
+      colEUpdated,
+      records,
+      sheetName: resolvedName,
+    };
+  } catch {
+    return {
+      synced: false,
+      rowsWritten: 0,
+      error: 'Không thể kết nối tới Google Sheets. Vui lòng kiểm tra mạng và thử lại.',
+    };
+  }
+}
+
+export interface AutomatedTiktokDriveScanResult {
+  scanned: boolean;
+  namesCount: number;
+  records?: KpiTiktokRecord[];
+  sheetName?: string;
+}
+
+export async function runAutomatedTiktokDriveScan(
+  fallbackKpiRows: LiveKpiSheetRow[],
+  preferredSheetName?: string
+): Promise<AutomatedTiktokDriveScanResult> {
+  try {
+    const folderIds = await fetchFreshTiktokOrderDriveFolderIds(fallbackKpiRows);
+    if (folderIds.length === 0) {
+      return { scanned: false, namesCount: 0 };
+    }
+
+    const scanRes = await scanTiktokDriveSubfolders(folderIds);
+    if (!scanRes.ok) {
+      return { scanned: false, namesCount: 0 };
+    }
+    if (scanRes.names.length === 0 && (scanRes.partialFailureCount ?? 0) > 0) {
+      return { scanned: false, namesCount: 0 };
+    }
+
+    const replaceRes = await replaceKpiTiktokColumnA(scanRes.entries, preferredSheetName);
+    if (!replaceRes.synced) {
+      return { scanned: false, namesCount: scanRes.names.length };
+    }
+
+    let latestRecords = replaceRes.records;
+    let resolvedSheetName = replaceRes.sheetName || preferredSheetName;
+    if (!latestRecords) {
+      try {
+        const fetched = await fetchKpiTiktokSheet();
+        latestRecords = fetched.records;
+        resolvedSheetName = fetched.sheetName;
+      } catch {
+        // keep undefined so caller retains existing records if sheet fetch failed
+      }
+    }
+
+    saveLastTiktokDriveScanDate(getTodayDateIdLocalVN());
+    return {
+      scanned: true,
+      namesCount: scanRes.names.length,
+      records: latestRecords,
+      sheetName: resolvedSheetName,
+    };
+  } catch {
+    return { scanned: false, namesCount: 0 };
+  }
+}
+
+export const APPS_SCRIPT_REPLACE_COL_A_SNIPPET = `  if (action === 'replace_col_a') {
+    var targetName = String(payload.sheet || 'KPI tiktok').trim();
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var targetSheet = ss.getSheetByName(targetName);
+    if (!targetSheet) {
+      var allSheets = ss.getSheets();
+      for (var sIdx = 0; sIdx < allSheets.length; sIdx++) {
+        if (allSheets[sIdx].getName().trim().toLowerCase() === targetName.toLowerCase()) {
+          targetSheet = allSheets[sIdx];
+          break;
+        }
+      }
+    }
+    if (!targetSheet) {
+      return ContentService.createTextOutput(JSON.stringify({
+        error: 'Không tìm thấy sheet "' + targetName + '"'
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    var startRow = Math.max(2, Number(payload.startRow) || 2);
+    var values = Array.isArray(payload.values) ? payload.values : [];
+    var links = Array.isArray(payload.links) ? payload.links : [];
+    var fileCol = 5;
+    var headerLastCol = Math.max(targetSheet.getLastColumn(), 5);
+    var headerVals = targetSheet.getRange(1, 1, 1, headerLastCol).getValues()[0] || [];
+    for (var hIdx = 0; hIdx < headerVals.length; hIdx++) {
+      var hText = String(headerVals[hIdx] || '').trim().toLowerCase();
+      if (hText.indexOf('file') !== -1 || hText.indexOf('đính kèm') !== -1 || hText.indexOf('dinh kem') !== -1) {
+        fileCol = hIdx + 1;
+        break;
+      }
+    }
+    var lastRow = Math.max(targetSheet.getLastRow(), startRow);
+    var clearCount = lastRow - startRow + 1;
+    targetSheet.getRange(startRow, 1, clearCount, 1).clearContent();
+    targetSheet.getRange(startRow, fileCol, clearCount, 1).clearContent();
+    if (values.length > 0) {
+      var neededRows = startRow + values.length - 1;
+      if (targetSheet.getMaxRows() < neededRows) {
+        targetSheet.insertRowsAfter(targetSheet.getMaxRows(), neededRows - targetSheet.getMaxRows());
+      }
+      var colValues = values.map(function (v) { return [String(v == null ? '' : v)]; });
+      targetSheet.getRange(startRow, 1, colValues.length, 1).setValues(colValues);
+      var colLinks = values.map(function (_v, idx) {
+        return [String(links[idx] == null ? '' : links[idx])];
+      });
+      targetSheet.getRange(startRow, fileCol, colLinks.length, 1).setValues(colLinks);
+    }
+    SpreadsheetApp.flush();
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true,
+      colAReplaced: true,
+      colEUpdated: true,
+      sheet: targetSheet.getName(),
+      rowsWritten: values.length,
+      rows: targetSheet.getDataRange().getValues()
+    })).setMimeType(ContentService.MimeType.JSON);
+  }`;
+
 export function loadCachedBonusData(): LiveBonusData | null {
   try {
     const raw = localStorage.getItem(BONUS_LIVE_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveBonusData;
     if (!parsed || !Array.isArray(parsed.combo)) return null;
-    return parsed;
+    return {
+      ...parsed,
+      kpiTiktok: Array.isArray(parsed.kpiTiktok) ? parsed.kpiTiktok : [],
+      vongKieng: Array.isArray(parsed.vongKieng) ? parsed.vongKieng : [],
+    };
   } catch {
     return null;
   }
@@ -980,6 +1733,10 @@ export function buildInitialBonusFallback(): LiveBonusData {
     vntt: INITIAL_BONUS_STORE.vntt,
     kpiStaffNames: [...BONUS_KPI_SHORT_STAFF],
     kpiRows: [],
+    kpiTiktok: [],
+    kpiTiktokSheetName: BONUS_SHEET_NAMES.kpiTiktok,
+    vongKieng: [],
+    vongKiengSheetName: BONUS_SHEET_NAMES.vongKieng,
     voucherSn: INITIAL_BONUS_STORE.voucherSn,
     voucherStaffOptions: ['Lê Nguyễn Khả Nhi', 'Võ Hồng Thu', 'Nguyễn Thị Hà Trang'],
     thuCuMoi: INITIAL_BONUS_STORE.thuCuMoi,
@@ -993,6 +1750,7 @@ export function buildInitialBonusFallback(): LiveBonusData {
       combo: INITIAL_BONUS_STORE.combo,
       bill: INITIAL_BONUS_STORE.bill,
       vntt: INITIAL_BONUS_STORE.vntt,
+      vongKieng: [],
       voucherSn: INITIAL_BONUS_STORE.voucherSn,
       thuCuMoi: INITIAL_BONUS_STORE.thuCuMoi,
     }),

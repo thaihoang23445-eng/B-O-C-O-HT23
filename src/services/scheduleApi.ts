@@ -167,7 +167,6 @@ export async function fetchWorkScheduleFromCloud(
   year: number = DEFAULT_SCHEDULE_YEAR,
   month: number = DEFAULT_SCHEDULE_MONTH
 ): Promise<CloudWorkScheduleResult | null> {
-  if (!auth.currentUser) return null;
   const monthId = formatScheduleMonthId(year, month);
   const path = `work_schedules/${monthId}`;
   try {
@@ -239,13 +238,6 @@ export async function saveWorkScheduleToCloud(params: {
   const actorUid = user ? user.uid : `staff_${updatedByCode}`;
 
   try {
-    if (user) {
-      await ensureScheduleMembership(user, {
-        code: params.updatedByCode,
-        name: params.updatedByName,
-      });
-    }
-
     const existingSnap = await getDoc(scheduleRef);
     if (!existingSnap.exists()) {
       await setDoc(scheduleRef, {
@@ -255,7 +247,7 @@ export async function saveWorkScheduleToCloud(params: {
         staff,
         shifts,
         registrations,
-        isLocked: user ? Boolean(params.isLocked) : false,
+        isLocked: Boolean(params.isLocked),
         updatedByCode,
         updatedByUid: actorUid,
         createdAt: serverTimestamp(),
@@ -268,22 +260,12 @@ export async function saveWorkScheduleToCloud(params: {
         updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
       });
-    } else if (user) {
+    } else {
       await updateDoc(scheduleRef, {
         staff,
         shifts,
         registrations,
         isLocked: Boolean(params.isLocked),
-        updatedByCode,
-        updatedByUid: actorUid,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      // Staff editing an unlocked schedule without Google sign-in cannot alter isLocked
-      await updateDoc(scheduleRef, {
-        staff,
-        shifts,
-        registrations,
         updatedByCode,
         updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
@@ -307,7 +289,7 @@ export async function saveWorkScheduleToCloud(params: {
         synced: false,
         reason: 'permission-denied',
         errorMessage:
-          'Tài khoản Google này chưa có quyền sửa lịch đã khóa trên đám mây.',
+          'Chưa có quyền cập nhật lịch phân ca lên đám mây.',
       };
     }
 
@@ -329,9 +311,8 @@ export async function pruneExpiredCloudWorkSchedules(
   minMonthsAgo = 2
 ): Promise<{ deletedCloudMonths: string[]; deletedLocalMonths: string[] }> {
   const deletedLocalMonths = pruneExpiredLocalWorkSchedules(currentMonthId, minMonthsAgo);
-  const user = auth.currentUser;
   const match = currentMonthId.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
-  if (!user || !match) {
+  if (!match) {
     return { deletedCloudMonths: [], deletedLocalMonths };
   }
 

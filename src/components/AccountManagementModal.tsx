@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
-  Cloud,
   KeyRound,
   Pencil,
   Plus,
@@ -29,22 +28,21 @@ interface AccountManagementModalProps {
   open: boolean;
   currentUser: AuthUser;
   storeStaff: ScheduleStaffMember[];
-  cloudUserEmail?: string | null;
-  isCloudAuthBusy?: boolean;
-  onConnectCloud?: () => void;
   onClose: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  onDirectoryChanged?: (
+    accounts: ManagedAccount[],
+    changedAccount?: { code: string; name: string; role: UserRole; action: 'created' | 'updated' | 'deleted' }
+  ) => void;
 }
 
 export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
   open,
   currentUser,
   storeStaff,
-  cloudUserEmail = null,
-  isCloudAuthBusy = false,
-  onConnectCloud,
   onClose,
   onNotify,
+  onDirectoryChanged,
 }) => {
   const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -65,6 +63,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
       await syncLocalAccountsToCloudIfNeeded(currentUser);
       const list = await fetchManagedAccounts();
       setAccounts(list);
+      onDirectoryChanged?.(list);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Không thể tải danh sách tài khoản.'
@@ -72,7 +71,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, onDirectoryChanged]);
 
   useEffect(() => {
     if (!open) return;
@@ -80,13 +79,14 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     const unsubscribe = subscribeManagedAccountsFromCloud(
       (list) => {
         setAccounts(list);
+        onDirectoryChanged?.(list);
       },
       (err) => {
         setErrorMsg((prev) => prev || err.message);
       }
     );
     return () => unsubscribe();
-  }, [open, loadAccounts]);
+  }, [open, loadAccounts, onDirectoryChanged]);
 
   if (!open) return null;
 
@@ -150,7 +150,20 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
           role: roleInput,
           password: passwordInput || undefined,
         });
-        onNotify('success', `Đã cập nhật và đồng bộ tài khoản ${editingCode} lên đám mây.`);
+        const list = await fetchManagedAccounts();
+        setAccounts(list);
+        onDirectoryChanged?.(list, {
+          code: editingCode,
+          name,
+          role: roleInput,
+          action: 'updated',
+        });
+        onNotify(
+          'success',
+          roleInput === 'staff'
+            ? `Đã cập nhật nhân viên ${name} (${editingCode}) và đồng bộ vào tất cả các mục, Báo cáo tổng hợp & Lịch làm việc.`
+            : `Đã cập nhật và đồng bộ tài khoản ${editingCode} lên đám mây.`
+        );
       } else {
         await createManagedAccount({
           code,
@@ -158,10 +171,22 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
           role: roleInput,
           password: passwordInput,
         });
-        onNotify('success', `Đã tạo và đồng bộ tài khoản ${code} (${name}) lên đám mây.`);
+        const list = await fetchManagedAccounts();
+        setAccounts(list);
+        onDirectoryChanged?.(list, {
+          code,
+          name,
+          role: roleInput,
+          action: 'created',
+        });
+        onNotify(
+          'success',
+          roleInput === 'staff'
+            ? `Đã tạo nhân viên ${name} (${code}) và tự động thêm vào các lựa chọn nhân viên, Báo cáo tổng hợp & Lịch làm việc.`
+            : `Đã tạo và đồng bộ tài khoản ${code} (${name}) lên đám mây.`
+        );
       }
       resetForm();
-      await loadAccounts();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Không thể lưu tài khoản.'
@@ -175,9 +200,16 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
     setErrorMsg(null);
     try {
       await deleteManagedAccount(acc.code);
+      const list = await fetchManagedAccounts();
+      setAccounts(list);
+      onDirectoryChanged?.(list, {
+        code: acc.code,
+        name: acc.name,
+        role: acc.role,
+        action: 'deleted',
+      });
       onNotify('success', `Đã xóa tài khoản ${acc.code} trên đám mây.`);
       if (editingCode === acc.code) resetForm();
-      await loadAccounts();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể xóa tài khoản.');
     }
@@ -206,10 +238,10 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-[16px] md:text-[18px] font-extrabold text-[#0f172a] truncate">
-                Quản lý tài khoản &amp; phân quyền
+                Quản lý tài khoản &amp; thêm nhân viên
               </h2>
               <p className="text-[11.5px] md:text-[13px] text-[#64748b] truncate">
-                Tự động lưu &amp; đồng bộ trực tiếp trên đám mây Firebase (đã ngắt trang tính tài khoản)
+                Tạo nhân viên mới để tự động đồng bộ vào các mục, Báo cáo tổng hợp &amp; Lịch làm việc
               </p>
             </div>
           </div>
@@ -237,33 +269,6 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="p-4 sm:p-5 space-y-5 overflow-y-auto">
-          {/* Cloud Status Bar */}
-          <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <div className="flex items-center gap-2 min-w-0">
-              <Cloud
-                className={`w-4 h-4 shrink-0 ${
-                  cloudUserEmail ? 'text-[#15803d]' : 'text-[#243b70]'
-                }`}
-              />
-              <span className="font-semibold text-[#334155] truncate">
-                {cloudUserEmail
-                  ? `Đang đồng bộ đám mây (${cloudUserEmail})`
-                  : 'Đồng bộ đám mây trực tiếp · Kết nối Google để xóa hoặc cấp quyền Admin'}
-              </span>
-            </div>
-            {!cloudUserEmail && onConnectCloud && (
-              <button
-                type="button"
-                disabled={isCloudAuthBusy}
-                onClick={onConnectCloud}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer disabled:opacity-60 shrink-0"
-              >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>{isCloudAuthBusy ? 'Đang kết nối...' : 'Kết nối Google'}</span>
-              </button>
-            )}
-          </div>
-
           {errorMsg && (
             <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-[12.5px] font-medium text-[#be123c] flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -322,12 +327,17 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
             onSubmit={handleSubmit}
             className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3.5 sm:p-4 space-y-3"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[13px] md:text-[14.5px] font-bold text-[#0f172a]">
-                {editingCode
-                  ? `Cập nhật tài khoản ${editingCode}`
-                  : 'Thêm tài khoản mới'}
-              </h3>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-[13px] md:text-[14.5px] font-bold text-[#0f172a]">
+                  {editingCode
+                    ? `Cập nhật nhân viên / tài khoản ${editingCode}`
+                    : 'Thêm nhân viên / tài khoản mới'}
+                </h3>
+                <p className="text-[11px] md:text-[12px] text-[#64748b] mt-0.5">
+                  Khi tạo vai trò <strong>Nhân viên</strong>, hệ thống tự động thêm vào các lựa chọn nhân viên ở tất cả các mục, Báo cáo tổng hợp và Lịch làm việc.
+                </p>
+              </div>
               {editingCode && (
                 <button
                   type="button"
@@ -396,7 +406,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
             </div>
 
             <p className="text-[11.5px] text-[#64748b]">
-              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> và <strong className="font-mono-code text-[#243b70]">HTJ1213</strong> được chọn/sửa cho tất cả nhân viên, xuất PDF và nhập file Excel; <strong>Admin</strong> toàn quyền.
+              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> và <strong className="font-mono-code text-[#243b70]">HTJ213</strong> được chọn/sửa cho tất cả nhân viên, xuất PDF và nhập file Excel; <strong>Admin</strong> toàn quyền.
             </p>
 
             <div className="flex justify-end">
@@ -411,7 +421,9 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                     ? 'Đang đồng bộ...'
                     : editingCode
                     ? 'Lưu thay đổi'
-                    : 'Tạo & đồng bộ đám mây'}
+                    : roleInput === 'staff'
+                    ? 'Tạo thêm nhân viên & đồng bộ'
+                    : 'Tạo tài khoản & đồng bộ'}
                 </span>
               </button>
             </div>

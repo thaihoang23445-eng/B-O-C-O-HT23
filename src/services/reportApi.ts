@@ -19,7 +19,6 @@ import {
 } from '../data/ht23ReportData';
 import type { OrderRecord } from '../types/order';
 import { getTodayVN, parseSheetDate } from './sheetsApi';
-import { ensureScheduleMembership } from './scheduleApi';
 import type { CellPrimitive } from './sheetImportApi';
 
 const SUMMARY_STORE_ID = 'ht23';
@@ -27,6 +26,7 @@ const LEGACY_REPORT_CACHE_KEY = 'ht23_summary_report_cache_v1';
 const MONTH_REPORT_CACHE_PREFIX = 'ht23_summary_report_month_v2_';
 const MONTH_INDEX_CACHE_KEY = 'ht23_summary_report_months_v2';
 const DRIVE_KPI_COUNTS_CACHE_KEY = 'ht23_drive_kpi_counts_v1';
+const DAILY_DRIVE_KPI_SCAN_DATE_KEY = 'ht23_daily_drive_kpi_scan_date_v1';
 
 export type DriveKpiCountMode = 'images' | 'subfolders_with_images';
 export type DriveKpiCountsMap = Record<string, number>;
@@ -1044,6 +1044,101 @@ function findMatchingStaffIndex(staffList: LiveStaffReport[], rawStaffName: stri
     }
   });
   return shortMatches.length === 1 ? shortMatches[0] : -1;
+}
+
+/**
+ * Ensures any employee in `staffNames` exists in `report.staff`, `report.kpiShortNames`,
+ * and every `report.kpiChecklist` row (`counts` and `driveFolders`).
+ * Returns the original `report` reference if no changes are needed.
+ */
+export function mergeStaffIntoSummaryReport(
+  report: HT23ReportData,
+  staffNames: string[]
+): HT23ReportData {
+  if (!report || !Array.isArray(staffNames) || staffNames.length === 0) {
+    return report;
+  }
+
+  const daysInMonth = getDaysInMonth(report.year, report.month);
+  let nextStaff = [...report.staff];
+  let staffAdded = false;
+
+  for (const rawName of staffNames) {
+    const cleanName = (rawName || '').trim();
+    if (!cleanName) continue;
+    if (nextStaff.length >= 40) break;
+
+    const existingIdx = findMatchingStaffIndex(nextStaff, cleanName);
+    if (existingIdx >= 0) continue;
+
+    const palette = STAFF_PALETTE[nextStaff.length % STAFF_PALETTE.length];
+    nextStaff.push({
+      name: cleanName,
+      shortName: getShortName(cleanName),
+      dotColor: palette.dotColor,
+      barColor: palette.barColor,
+      monthActual: 0,
+      monthTarget: 0,
+      monthPct: 0,
+      missingUntilToday: 0,
+      projectedPct: 0,
+      projectedRevenue: 0,
+      projectedWithOrdersPct: 0,
+      projectedWithOrdersRevenue: 0,
+      pendingOrdersValue: 0,
+      todayTarget: 0,
+      todayActual: 0,
+      dailySales: Array.from({ length: daysInMonth }, () => 0),
+      dailyTargets: Array.from({ length: daysInMonth }, () => 0),
+      aovCurrent: 0,
+      aovWeek: 0,
+      iptCurrent: 0,
+      iptWeek: 0,
+      weekDaily: [],
+      weekTotal: 0,
+      groupCountsToDate: {},
+      groupCountsWeek: {},
+    });
+    staffAdded = true;
+  }
+
+  const nextShortNames = nextStaff.map((s) => s.shortName || getShortName(s.name));
+  const shortNamesMismatch =
+    report.kpiShortNames.length !== nextShortNames.length ||
+    report.kpiShortNames.some((n, idx) => n !== nextShortNames[idx]);
+
+  const checklistMismatch = report.kpiChecklist.some(
+    (row) =>
+      row.counts.length !== nextShortNames.length ||
+      row.driveFolders.length !== nextShortNames.length
+  );
+
+  if (!staffAdded && !shortNamesMismatch && !checklistMismatch) {
+    return report;
+  }
+
+  const nextChecklist: LiveKpiChecklistRow[] = report.kpiChecklist.map((row) => {
+    const counts = Array.from({ length: nextShortNames.length }, (_, idx) =>
+      Math.max(0, Math.round(toSafeNumber(row.counts?.[idx])))
+    );
+    const driveFolders = Array.from(
+      { length: nextShortNames.length },
+      (_, idx) => row.driveFolders?.[idx] ?? null
+    );
+    return {
+      ...row,
+      counts,
+      total: counts.reduce((sum, v) => sum + v, 0),
+      driveFolders,
+    };
+  });
+
+  return {
+    ...report,
+    staff: nextStaff,
+    kpiShortNames: nextShortNames,
+    kpiChecklist: nextChecklist,
+  };
 }
 
 /**
@@ -3269,7 +3364,8 @@ export async function fetchSummaryReportMonthFromCloud(
 export function subscribeSummaryReportMonth(
   monthId: string,
   onReport: (report: HT23ReportData | null) => void,
-  onMonthsIndex?: (months: string[]) => void
+  onMonthsIndex?: (months: string[]) => void,
+  onError?: (error: unknown) => void
 ): () => void {
   if (!isValidMonthId(monthId)) return () => {};
 
@@ -3286,8 +3382,12 @@ export function subscribeSummaryReportMonth(
       const data = snap.data() as Record<string, unknown>;
       onReport(parseSummaryReportFromFirestoreDoc(data, monthId));
     },
-    () => {
-      // Silently preserve local cache on temporary network disconnects
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, `summary_reports/${monthId}`);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
     }
   );
 
@@ -3304,7 +3404,13 @@ export function subscribeSummaryReportMonth(
             if (valid.length > 0) onMonthsIndex(valid);
           }
         },
-        () => {}
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.GET, `summary_reports_index/${SUMMARY_STORE_ID}`);
+          } catch (wrapped) {
+            onError?.(wrapped);
+          }
+        }
       )
     : () => {};
 
@@ -3331,13 +3437,6 @@ export async function saveSummaryReportMonthToCloud(
   const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
 
   const commitWrite = async () => {
-    if (user) {
-      await ensureScheduleMembership(user, {
-        code: actor?.code,
-        name: actor?.name,
-      });
-    }
-
     const reportRef = doc(db, 'summary_reports', monthId);
     const indexRef = doc(db, 'summary_reports_index', SUMMARY_STORE_ID);
 
@@ -3366,25 +3465,14 @@ export async function saveSummaryReportMonthToCloud(
     const batch = writeBatch(db);
 
     if (existingReportSnap.exists()) {
-      if (user) {
-        batch.update(reportRef, {
-          storeMonthTarget: serialized.storeMonthTarget,
-          storeActual: serialized.storeActual,
-          payloadJson: serialized.payloadJson,
-          updatedByCode: serialized.updatedByCode,
-          updatedByUid: serialized.updatedByUid,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        // Staff sync without Google login: preserve storeMonthTarget immutability per Firestore rules
-        batch.update(reportRef, {
-          storeActual: serialized.storeActual,
-          payloadJson: serialized.payloadJson,
-          updatedByCode: serialized.updatedByCode,
-          updatedByUid: serialized.updatedByUid,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      batch.update(reportRef, {
+        storeMonthTarget: serialized.storeMonthTarget,
+        storeActual: serialized.storeActual,
+        payloadJson: serialized.payloadJson,
+        updatedByCode: serialized.updatedByCode,
+        updatedByUid: serialized.updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
     } else {
       batch.set(reportRef, {
         ...serialized,
@@ -3434,7 +3522,7 @@ export async function saveSummaryReportMonthToCloud(
           return {
             synced: false,
             reason: 'permission-denied',
-            errorMessage: 'Tài khoản Google này chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
+            errorMessage: 'Chưa có quyền đồng bộ Báo cáo tổng hợp lên đám mây.',
           };
         }
         return {
@@ -3479,7 +3567,7 @@ export async function pruneExpiredCloudSummaryReports(
 ): Promise<PruneSummaryReportsResult> {
   const deletedLocalMonths = pruneExpiredLocalSummaryReports(currentMonthId, minMonthsAgo);
   const user = auth.currentUser;
-  if (!user || !isValidMonthId(currentMonthId)) {
+  if (!isValidMonthId(currentMonthId)) {
     return {
       deletedCloudMonths: [],
       deletedLocalMonths,
@@ -3491,11 +3579,6 @@ export async function pruneExpiredCloudSummaryReports(
   let cloudIndexMonths: string[] = [];
 
   try {
-    await ensureScheduleMembership(user, {
-      code: actor?.code,
-      name: actor?.name,
-    });
-
     const indexRef = doc(db, 'summary_reports_index', SUMMARY_STORE_ID);
     const indexSnap = await getDoc(indexRef);
 
@@ -3546,13 +3629,14 @@ export async function pruneExpiredCloudSummaryReports(
 
       const cleanActorCode =
         (actor?.code || 'HT23').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'HT23';
+      const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
 
       try {
         await updateDoc(indexRef, {
           months: nextMonths,
           latestMonth: nextMonths[0] || currentMonthId,
           updatedByCode: cleanActorCode,
-          updatedByUid: user.uid,
+          updatedByUid: actorUid,
           updatedAt: serverTimestamp(),
         });
         cloudIndexMonths = nextMonths;
@@ -3623,6 +3707,30 @@ export function saveCachedDriveKpiCounts(countsMap: DriveKpiCountsMap): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+export function loadLastDriveKpiScanDate(): string | null {
+  try {
+    const raw = localStorage.getItem(DAILY_DRIVE_KPI_SCAN_DATE_KEY);
+    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastDriveKpiScanDate(dateIso = getTodayVN()): void {
+  try {
+    localStorage.setItem(DAILY_DRIVE_KPI_SCAN_DATE_KEY, dateIso);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function shouldRunDailyDriveKpiScan(todayIso = getTodayVN()): boolean {
+  const lastDate = loadLastDriveKpiScanDate();
+  if (lastDate !== todayIso) return true;
+  const cached = loadCachedDriveKpiCounts();
+  return Object.keys(cached).length === 0;
 }
 
 export function applyDriveKpiCountsToReport(
@@ -3821,6 +3929,7 @@ export async function fetchDriveKpiCounts(
       };
     }
     saveCachedDriveKpiCounts(merged);
+    saveLastDriveKpiScanDate(getTodayVN());
     return { counts: merged };
   } catch {
     return {

@@ -255,7 +255,20 @@ function pruneSecurityMaps(): void {
 interface ParsedDriveEntry {
   isFolder: boolean;
   folderId: string | null;
+  title: string;
   isImage: boolean;
+}
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .trim();
 }
 
 async function fetchPublicDriveFolderHtmlOnce(
@@ -344,7 +357,7 @@ function parseDriveEmbeddedHtml(html: string): ParsedDriveEntry[] {
     const hrefMatch = part.match(/href="(https:\/\/drive\.google\.com\/[^"]+)"/);
     const href = hrefMatch ? hrefMatch[1] : '';
     const titleMatch = part.match(/class="flip-entry-title"[^>]*>([^<]+)</);
-    const title = titleMatch ? titleMatch[1].trim() : '';
+    const title = titleMatch ? decodeHtmlEntities(titleMatch[1]) : '';
     const iconTypeMatch = part.match(
       /drive-thirdparty\.googleusercontent\.com\/\d+\/type\/([^"'?]+)/i
     );
@@ -362,6 +375,7 @@ function parseDriveEmbeddedHtml(html: string): ParsedDriveEntry[] {
       entries.push({
         isFolder: true,
         folderId: folderUrlMatch ? folderUrlMatch[1] : null,
+        title,
         isImage: false,
       });
       continue;
@@ -375,11 +389,52 @@ function parseDriveEmbeddedHtml(html: string): ParsedDriveEntry[] {
     entries.push({
       isFolder: false,
       folderId: null,
+      title,
       isImage: isImageByMime || isImageByAlt || isImageByExt,
     });
   }
 
   return entries;
+}
+
+interface DriveSubfolderEntry {
+  name: string;
+  link: string;
+}
+
+interface DriveSubfolderScanResult {
+  ok: boolean;
+  names: string[];
+  entries: DriveSubfolderEntry[];
+}
+
+async function listDriveSubfoldersWithDash(folderId: string): Promise<DriveSubfolderScanResult> {
+  try {
+    const html = await fetchPublicDriveFolderHtml(folderId);
+    if (!html) {
+      return { ok: false, names: [], entries: [] };
+    }
+    const entries = parseDriveEmbeddedHtml(html);
+    const matchedEntries: DriveSubfolderEntry[] = entries
+      .filter((entry) => entry.isFolder && entry.title.includes('-'))
+      .map((entry) => {
+        const cleanName = entry.title.trim();
+        const cleanId =
+          entry.folderId && DRIVE_FOLDER_ID_REGEX.test(entry.folderId) ? entry.folderId : '';
+        return {
+          name: cleanName,
+          link: cleanId ? `https://drive.google.com/drive/folders/${cleanId}` : '',
+        };
+      })
+      .filter((item) => Boolean(item.name));
+    return {
+      ok: true,
+      names: matchedEntries.map((e) => e.name),
+      entries: matchedEntries,
+    };
+  } catch {
+    return { ok: false, names: [], entries: [] };
+  }
 }
 
 async function runWithConcurrency<T, R>(
@@ -1070,6 +1125,292 @@ async function startServer(): Promise<void> {
 
   app.post('/api/drive/kpi-counts', handleDriveKpiCounts);
   app.get('/api/drive/kpi-counts', handleDriveKpiCounts);
+
+  // Public Google Drive subfolder scanner for KPI TikTok (collects subfolder names containing '-')
+  const handleDriveTiktokSubfolders = async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    pruneSecurityMaps();
+
+    const ip = getClientIp(req);
+    const now = Date.now();
+    const rateRec = driveRateLimits.get(ip);
+    if (rateRec && rateRec.count >= 30 && rateRec.resetAt > now) {
+      res.status(429).json({
+        error: 'Quá nhiều yêu cầu quét Drive. Vui lòng thử lại sau ít phút.',
+      });
+      return;
+    }
+    driveRateLimits.set(ip, {
+      count: (rateRec && rateRec.resetAt > now ? rateRec.count : 0) + 1,
+      resetAt: rateRec && rateRec.resetAt > now ? rateRec.resetAt : now + 60 * 1000,
+    });
+
+    let rawFolderIds: unknown = req.body?.folderIds;
+    if (req.method === 'GET') {
+      const qIds = req.query.folderIds;
+      if (typeof qIds === 'string' && qIds.length > 0 && qIds.length <= 4096) {
+        try {
+          rawFolderIds = JSON.parse(qIds);
+        } catch {
+          rawFolderIds = null;
+        }
+      }
+    }
+
+    if (!Array.isArray(rawFolderIds) || rawFolderIds.length === 0) {
+      res.status(400).json({ error: 'Danh sách link thư mục Google Drive không hợp lệ.' });
+      return;
+    }
+
+    const folderIds = Array.from(
+      new Set(
+        rawFolderIds
+          .slice(0, 15)
+          .map((id) => String(id ?? '').trim())
+          .filter((id) => DRIVE_FOLDER_ID_REGEX.test(id))
+      )
+    );
+
+    if (folderIds.length === 0) {
+      res.status(400).json({ error: 'Không tìm thấy mã thư mục Google Drive hợp lệ.' });
+      return;
+    }
+
+    const folderResults: Record<string, DriveSubfolderScanResult> = {};
+    await runWithConcurrency(folderIds, 5, async (folderId) => {
+      folderResults[folderId] = await listDriveSubfoldersWithDash(folderId);
+    });
+
+    const anyOk = folderIds.some((id) => folderResults[id]?.ok);
+    const failedFolders = folderIds.filter((id) => !folderResults[id]?.ok);
+
+    if (!anyOk) {
+      res.status(502).json({
+        error:
+          'Không đọc được thư mục Google Drive. Hãy kiểm tra quyền chia sẻ công khai của 5 link Drive.',
+        folderResults,
+      });
+      return;
+    }
+
+    const uniqueEntriesMap = new Map<string, DriveSubfolderEntry>();
+    for (const id of folderIds) {
+      const result = folderResults[id];
+      if (!result?.ok) continue;
+      for (const item of result.entries) {
+        const clean = item.name.trim();
+        if (!clean || !clean.includes('-')) continue;
+        const key = clean.toLowerCase();
+        const existing = uniqueEntriesMap.get(key);
+        if (!existing) {
+          uniqueEntriesMap.set(key, { name: clean, link: item.link });
+        } else if (!existing.link && item.link) {
+          uniqueEntriesMap.set(key, { name: existing.name, link: item.link });
+        }
+      }
+    }
+
+    const entries = Array.from(uniqueEntriesMap.values()).sort((a, b) =>
+      b.name.localeCompare(a.name, 'vi')
+    );
+    const names = entries.map((e) => e.name);
+
+    res.json({
+      names,
+      entries,
+      folderResults,
+      partialFailureCount: failedFolders.length,
+      scannedAt: new Date().toISOString(),
+    });
+  };
+
+  app.post('/api/drive/tiktok-subfolders', handleDriveTiktokSubfolders);
+  app.get('/api/drive/tiktok-subfolders', handleDriveTiktokSubfolders);
+
+  // Background Daily Auto-Scanner for all Google Drive KPI folders & KPI Tiktok sheet
+  const REPORT_APPS_SCRIPT_URL =
+    'https://script.google.com/macros/s/AKfycbyhdtGm5WuU9zWHbKz5mIqIoL8X8dhQfoIXt_Cyxw8h8BImeyrzFfBespoKtJfyfnAb/exec';
+  let lastServerAutoScanDateVN: string | null = null;
+  let lastServerAutoScanIso: string | null = null;
+  let serverAutoScanInFlight = false;
+
+  const getServerTodayVN = (): string => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(new Date());
+      const y = parts.find((p) => p.type === 'year')?.value;
+      const m = parts.find((p) => p.type === 'month')?.value;
+      const d = parts.find((p) => p.type === 'day')?.value;
+      if (y && m && d) return `${y}-${m}-${d}`;
+    } catch {
+      // fallback
+    }
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+  };
+
+  const extractFolderIdFromCell = (raw: unknown): string | null => {
+    const s = String(raw ?? '').trim();
+    if (!s) return null;
+    const folderMatch = s.match(/\/folders\/([a-zA-Z0-9_-]{10,120})/);
+    if (folderMatch && DRIVE_FOLDER_ID_REGEX.test(folderMatch[1])) return folderMatch[1];
+    const idMatch = s.match(/[?&]id=([a-zA-Z0-9_-]{10,120})/);
+    if (idMatch && DRIVE_FOLDER_ID_REGEX.test(idMatch[1])) return idMatch[1];
+    return null;
+  };
+
+  const runServerDailyDriveAutoScan = async (force = false): Promise<void> => {
+    if (serverAutoScanInFlight) return;
+    const todayVN = getServerTodayVN();
+    if (!force && lastServerAutoScanDateVN === todayVN) return;
+
+    serverAutoScanInFlight = true;
+    try {
+      const kpiUrl = `${REPORT_APPS_SCRIPT_URL}?sheet=${encodeURIComponent(
+        'BÁO CÁO KPI'
+      )}&_ts=${Date.now()}`;
+      const kpiRes = await fetch(kpiUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!kpiRes.ok) return;
+      const kpiText = await kpiRes.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(kpiText);
+      } catch {
+        return;
+      }
+      const rows: unknown[][] = Array.isArray(parsed)
+        ? (parsed as unknown[][])
+        : parsed && Array.isArray((parsed as { data?: unknown[][] }).data)
+        ? (parsed as { data: unknown[][] }).data
+        : [];
+      if (rows.length === 0) return;
+
+      const tiktokFolderIds: string[] = [];
+      const allKpiFolderTasks: Array<{ folderId: string; mode: DriveCountMode }> = [];
+
+      for (const r of rows) {
+        if (!Array.isArray(r)) continue;
+        const label = String(r[1] ?? '').trim();
+        const isTiktokOrderRow = /đơn\s*bán\s*tiktok/i.test(label);
+        const isSubfolderRow = isTiktokOrderRow || /feedback/i.test(label);
+        const isImageRow = /google\s*maps?|đánh\s*giá|check\s*-?\s*in/i.test(label);
+        const mode: DriveCountMode | null = isSubfolderRow
+          ? 'subfolders_with_images'
+          : isImageRow
+          ? 'images'
+          : null;
+
+        for (let c = 2; c <= 12; c++) {
+          const fid = extractFolderIdFromCell(r[c]);
+          if (!fid) continue;
+          if (isTiktokOrderRow && !tiktokFolderIds.includes(fid)) {
+            tiktokFolderIds.push(fid);
+          }
+          if (
+            mode &&
+            !allKpiFolderTasks.some((t) => t.folderId === fid && t.mode === mode)
+          ) {
+            allKpiFolderTasks.push({ folderId: fid, mode });
+          }
+        }
+      }
+
+      // 1. Warm all KPI Drive folder counts (Google Maps 5 sao, Check-in, Đơn bán TikTok, Feedback)
+      if (allKpiFolderTasks.length > 0) {
+        await runWithConcurrency(allKpiFolderTasks, 4, async (task) => {
+          await countDriveFolderKpi(task.folderId, task.mode, true);
+        });
+      }
+
+      // 2. Scan 5 TikTok Order Drive folders for subfolders with '-' and update sheet KPI tiktok
+      if (tiktokFolderIds.length > 0) {
+        const folderResults: Record<string, DriveSubfolderScanResult> = {};
+        await runWithConcurrency(tiktokFolderIds.slice(0, 10), 4, async (folderId) => {
+          folderResults[folderId] = await listDriveSubfoldersWithDash(folderId);
+        });
+
+        const anyOk = tiktokFolderIds.some((id) => folderResults[id]?.ok);
+        const failedCount = tiktokFolderIds.filter((id) => !folderResults[id]?.ok).length;
+
+        if (anyOk) {
+          const uniqueEntriesMap = new Map<string, DriveSubfolderEntry>();
+          for (const id of tiktokFolderIds) {
+            const result = folderResults[id];
+            if (!result?.ok) continue;
+            for (const item of result.entries) {
+              const clean = item.name.trim();
+              if (!clean || !clean.includes('-')) continue;
+              const key = clean.toLowerCase();
+              const existing = uniqueEntriesMap.get(key);
+              if (!existing) {
+                uniqueEntriesMap.set(key, { name: clean, link: item.link });
+              } else if (!existing.link && item.link) {
+                uniqueEntriesMap.set(key, { name: existing.name, link: item.link });
+              }
+            }
+          }
+
+          const entries = Array.from(uniqueEntriesMap.values()).sort((a, b) =>
+            b.name.localeCompare(a.name, 'vi')
+          );
+
+          // Avoid wiping Column A if all scanned folders had transient failures
+          if (entries.length > 0 || failedCount === 0) {
+            await fetch(REPORT_APPS_SCRIPT_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              redirect: 'follow',
+              body: JSON.stringify({
+                action: 'replace_col_a',
+                sheet: 'KPI tiktok',
+                startRow: 2,
+                values: entries.map((e) => e.name),
+                links: entries.map((e) => e.link),
+              }),
+              signal: AbortSignal.timeout(20000),
+            }).catch(() => undefined);
+          }
+        }
+      }
+
+      lastServerAutoScanDateVN = todayVN;
+      lastServerAutoScanIso = new Date().toISOString();
+    } catch {
+      // ignore transient network errors; next scheduled tick will retry
+    } finally {
+      serverAutoScanInFlight = false;
+    }
+  };
+
+  app.get('/api/drive/daily-scan-status', (_req, res) => {
+    res.json({
+      todayVN: getServerTodayVN(),
+      lastScanDateVN: lastServerAutoScanDateVN,
+      lastScanAt: lastServerAutoScanIso,
+      inFlight: serverAutoScanInFlight,
+    });
+  });
+
+  // Trigger initial daily scan shortly after server start, check every 15m for new day rollover, and refresh every 4h
+  setTimeout(() => {
+    void runServerDailyDriveAutoScan(true);
+  }, 5000);
+  setInterval(() => {
+    void runServerDailyDriveAutoScan(false);
+  }, 15 * 60 * 1000);
+  setInterval(() => {
+    void runServerDailyDriveAutoScan(true);
+  }, 4 * 60 * 60 * 1000);
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
   app.use('/api', (_req, res) => {

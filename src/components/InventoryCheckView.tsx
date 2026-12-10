@@ -20,6 +20,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  markCloudConnectionHealthy,
+  reportCloudConnectionError,
+  useCloudReconnectEpoch,
+} from '../services/cloudConnection';
 import type { AuthUser } from '../types/auth';
 import type {
   InventoryCheckOverride,
@@ -126,6 +131,8 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   const cloudSyncChainRef = useRef<Promise<void>>(Promise.resolve());
   const syncGenerationRef = useRef(0);
   const onNotifyRef = useRef(onNotify);
+  const hadPendingSyncErrorRef = useRef(false);
+  const cloudReconnectEpoch = useCloudReconnectEpoch();
 
   useEffect(() => {
     onNotifyRef.current = onNotify;
@@ -172,10 +179,12 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         });
         if (generation !== syncGenerationRef.current) return;
         if (res.synced) {
+          hadPendingSyncErrorRef.current = false;
           if (res.datasetRevision) {
             datasetRevisionRef.current = res.datasetRevision;
             saveSavedInventoryDatasetRevision(res.datasetRevision);
           }
+          markCloudConnectionHealthy();
           return;
         }
         for (const bc of deletedCheckBarcodes) {
@@ -190,8 +199,9 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             res.errorMessage || 'Phiên kiểm kê vừa thay đổi trên thiết bị khác. Đang tải lại...'
           );
         } else {
-          onNotifyRef.current?.(
-            'error',
+          hadPendingSyncErrorRef.current = true;
+          reportCloudConnectionError(
+            new Error(res.errorMessage || res.reason || 'sync-failed'),
             res.errorMessage || 'Chưa đồng bộ được kiểm kê lên đám mây.'
           );
         }
@@ -241,6 +251,13 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     };
   }, [queueCloudChecksFlush]);
 
+  // Automatically flush pending local scans once cloud connection is restored
+  useEffect(() => {
+    if (cloudReconnectEpoch > 0 && hadPendingSyncErrorRef.current) {
+      scheduleChecksCloudSync({ immediate: true });
+    }
+  }, [cloudReconnectEpoch, scheduleChecksCloudSync]);
+
   // Load initial local cache / default CSV immediately and subscribe to live Firestore cloud inventory sync
   useEffect(() => {
     let cancelled = false;
@@ -283,7 +300,9 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
     unsubscribeCloud = subscribeInventoryFromCloud(
       (snapshot) => {
-        if (cancelled || !snapshot) return;
+        if (cancelled) return;
+        markCloudConnectionHealthy();
+        if (!snapshot) return;
 
         const prevRev = datasetRevisionRef.current;
         const isNewDatasetSession = prevRev !== null && prevRev !== snapshot.datasetRevision;
@@ -377,8 +396,13 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         extraItemsRef.current = mergedExtras;
         setExtraItems(mergedExtras);
       },
-      () => {
-        // Keep local cache safely if offline or temporarily unreachable
+      (err) => {
+        if (!cancelled) {
+          reportCloudConnectionError(
+            err,
+            'Không thể kết nối đồng bộ Kiểm kê hàng hóa với đám mây.'
+          );
+        }
       }
     );
 
@@ -386,7 +410,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       cancelled = true;
       unsubscribeCloud?.();
     };
-  }, []);
+  }, [cloudReconnectEpoch]);
 
   // Merged list with local scan counts & overrides
   const mergedItems = useMemo<InventoryItem[]>(() => {
@@ -993,15 +1017,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           datasetRevisionRef.current = cloudRes.datasetRevision;
           saveSavedInventoryDatasetRevision(cloudRes.datasetRevision);
         }
+        markCloudConnectionHealthy();
         onNotify?.(
           'success',
           `Đã xóa dữ liệu kiểm kê cũ, nhập file "${file.name}" (${parsed.items.length.toLocaleString('vi-VN')} sản phẩm) và đồng bộ đám mây.`
         );
       } else {
-        onNotify?.(
-          'error',
+        reportCloudConnectionError(
+          new Error(cloudRes.errorMessage || cloudRes.reason || 'upload-failed'),
           cloudRes.errorMessage ||
-            `Đã nhập file "${file.name}" trên máy nhưng chưa đồng bộ được lên đám mây.`
+            `Đã nhập file "${file.name}" trên máy nhưng chưa đồng bộ được lên đám mây.`,
+          { forceToast: true }
         );
       }
     } catch (err) {
@@ -1042,11 +1068,13 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         datasetRevisionRef.current = cloudRes.datasetRevision;
         saveSavedInventoryDatasetRevision(cloudRes.datasetRevision);
       }
+      markCloudConnectionHealthy();
       onNotify?.('success', 'Đã đặt lại toàn bộ phiên kiểm kê về 0 và đồng bộ đám mây.');
     } else {
-      onNotify?.(
-        'error',
-        cloudRes.errorMessage || 'Đã đặt lại trên máy nhưng chưa đồng bộ được lên đám mây.'
+      reportCloudConnectionError(
+        new Error(cloudRes.errorMessage || cloudRes.reason || 'reset-failed'),
+        cloudRes.errorMessage || 'Đã đặt lại trên máy nhưng chưa đồng bộ được lên đám mây.',
+        { forceToast: true }
       );
     }
   };

@@ -64,13 +64,6 @@ service cloud.firestore {
       );
     }
 
-    function isStoreMember() {
-      return isAdmin() || (
-        isVerified() &&
-        exists(/databases/$(database)/documents/schedule_members/$(request.auth.uid))
-      );
-    }
-
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidAdminRecord(data, docId) {
       return data.keys().hasAll(['uid', 'staffCode', 'createdAt']) &&
@@ -193,12 +186,6 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
-    function isValidCustomerCareMeta(data, storeId) {
-      return isValidStoreMeta(data, storeId) &&
-        isVerified() &&
-        data.updatedByUid == request.auth.uid;
-    }
-
     function isValidOrderItem(item) {
       return item is map &&
         item.keys().hasAll([
@@ -240,16 +227,16 @@ service cloud.firestore {
           'ghiChu'
         ]) &&
         item.id is string && item.id.size() >= 1 && item.id.size() <= 128 &&
-        item.rowNumber is int && item.rowNumber >= 0 && item.rowNumber <= 100000 &&
-        item.stt is int && item.stt >= 0 && item.stt <= 100000 &&
+        item.rowNumber is int && item.rowNumber >= 0 &&
+        item.stt is int && item.stt >= 0 &&
         item.ngayLap is string && item.ngayLap.size() <= 32 &&
         item.nhanVien is string && item.nhanVien.size() <= 100 &&
         item.khachHang is string && item.khachHang.size() <= 200 &&
-        item.maDon is string && item.maDon.size() <= 80 &&
-        item.loaiDon is string && item.loaiDon.size() <= 60 &&
+        item.maDon is string && item.maDon.size() <= 64 &&
+        item.loaiDon is string && item.loaiDon.size() <= 64 &&
         item.maHang is string && item.maHang.size() <= 500 &&
-        item.soLuong is number && item.soLuong >= 0 && item.soLuong <= 100000 &&
-        item.tongTien is number && item.tongTien >= 0 && item.tongTien <= 100000000000 &&
+        item.soLuong is number && item.soLuong >= 0 &&
+        item.tongTien is number && item.tongTien >= 0 &&
         item.ngayHen is string && item.ngayHen.size() <= 32 &&
         item.daCoHang is bool &&
         item.ngayNhanHang is string && item.ngayNhanHang.size() <= 32 &&
@@ -293,7 +280,45 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
-    function isValidBirthdayCustomerItem(item) {
+    function isValidCustomerCareMeta(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'chunkCount',
+          'totalCount',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'chunkCount',
+          'totalCount',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.chunkCount is int &&
+        data.chunkCount >= 0 &&
+        data.chunkCount <= 40 &&
+        data.totalCount is int &&
+        data.totalCount >= 0 &&
+        data.totalCount <= 10000 &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCustomerItem(item) {
       return item is map &&
         item.keys().hasAll([
           'id',
@@ -325,7 +350,7 @@ service cloud.firestore {
         item.sdt is string && item.sdt.size() <= 40 &&
         item.ngaySinh is string && item.ngaySinh.size() <= 32 &&
         item.diaChi is string && item.diaChi.size() <= 300 &&
-        item.dsTichLuy is number && item.dsTichLuy >= 0 && item.dsTichLuy <= 1000000000000 &&
+        item.dsTichLuy is number && item.dsTichLuy >= 0 &&
         item.cap is string && item.cap.size() <= 40 &&
         item.daChamSoc is bool &&
         item.ghiChu is string && item.ghiChu.size() <= 500;
@@ -359,9 +384,8 @@ service cloud.firestore {
         data.chunkId == data.storeId + '_' + string(data.chunkIndex) &&
         data.items is list &&
         data.items.size() <= 250 &&
-        (data.items.size() == 0 || isValidBirthdayCustomerItem(data.items[0])) &&
-        isValidId(data.updatedByUid) &&
-        data.updatedByUid == request.auth.uid &&
+        (data.items.size() == 0 || isValidCustomerItem(data.items[0])) &&
+        isValidChunkActorUid(data.updatedByUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -427,11 +451,21 @@ service cloud.firestore {
         ]) &&
         isValidMonthId(data.monthId) &&
         data.monthId == monthId &&
-        data.year is int && data.year >= 2024 && data.year <= 2035 &&
-        data.month is int && data.month >= 1 && data.month <= 12 &&
-        data.storeMonthTarget is number && data.storeMonthTarget >= 0 && data.storeMonthTarget <= 1000000000000 &&
-        data.storeActual is number && data.storeActual >= 0 && data.storeActual <= 1000000000000 &&
-        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 300000 &&
+        data.year is int &&
+        data.year >= 2024 &&
+        data.year <= 2035 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.storeMonthTarget is number &&
+        data.storeMonthTarget >= 0 &&
+        data.storeMonthTarget <= 1000000000000 &&
+        data.storeActual is number &&
+        data.storeActual >= 0 &&
+        data.storeActual <= 1000000000000 &&
+        data.payloadJson is string &&
+        data.payloadJson.size() >= 2 &&
+        data.payloadJson.size() <= 750000 &&
         isValidStaffCode(data.updatedByCode) &&
         isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
@@ -487,12 +521,12 @@ service cloud.firestore {
         isValidStoreId(data.storeId) &&
         data.storeId == storeId &&
         data.datasetMode in ['default', 'custom'] &&
-        data.title is string && data.title.size() <= 160 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
         data.reportDate is string && data.reportDate.size() <= 80 &&
         data.warehouseCode is string && data.warehouseCode.size() <= 32 &&
         data.warehouseName is string && data.warehouseName.size() <= 80 &&
-        data.importedAt is string && data.importedAt.size() <= 40 &&
+        data.importedAt is string && data.importedAt.size() <= 64 &&
         data.datasetChunkCount is int && data.datasetChunkCount >= 0 && data.datasetChunkCount <= 40 &&
         data.datasetTotalCount is int && data.datasetTotalCount >= 0 && data.datasetTotalCount <= 10000 &&
         data.checksChunkCount is int && data.checksChunkCount >= 0 && data.checksChunkCount <= 40 &&
@@ -849,31 +883,21 @@ service cloud.firestore {
     }
 
     match /work_schedules/{monthId} {
-      // Non-PII shift roster: readable & registrable by store staff without Google login; locking/unlocking & editing locked schedule require verified Admin
+      // HT23 monthly work schedule: seamless bidirectional cloud sync for all store accounts
       allow get: if isValidMonthId(monthId);
-      allow create: if isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) && incoming().createdAt == request.time && (
-        isAdmin() ||
-        (!isSignedIn() && incoming().isLocked == false) ||
-        isStoreMember()
-      );
+      allow create: if isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) && incoming().createdAt == request.time;
       allow update: if isValidMonthId(monthId) && isValidWorkSchedule(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
         incoming().year == existing().year &&
         incoming().month == existing().month &&
-        incoming().createdAt == existing().createdAt && (
-          // Action 1 (Admin): Full schedule, staff roster, and lock state management
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          // Action 2 (Store Staff / Member): Weekly shift registration (allowed even when official schedule is locked)
-          ((isStoreMember() || !isSignedIn()) && incoming().diff(existing()).affectedKeys().hasOnly(['registrations', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          // Action 3 (Store Staff / Member on unlocked schedule): Edit shifts/staff before admin locks
-          ((isStoreMember() || !isSignedIn()) && existing().isLocked == false && incoming().isLocked == false && incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'updatedByCode', 'updatedByUid', 'updatedAt']))
-        );
-      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['staff', 'shifts', 'registrations', 'isLocked', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidMonthId(monthId) && (resource == null || existing().monthId == monthId);
     }
 
     match /store_orders_meta/{storeId} {
-      // Non-PII order sync metadata: HT23 store staff can sync orders automatically without Google sign-in; deletes remain Admin-only
-      allow get: if isValidStoreId(storeId);
+      // HT23 store orders metadata: seamless bidirectional cloud sync for all store accounts
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
       allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidStoreMeta(incoming(), storeId) && incoming().createdAt == request.time;
       allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidStoreMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
@@ -883,8 +907,8 @@ service cloud.firestore {
     }
 
     match /store_orders_chunks/{chunkId} {
-      // Non-PII order items for store ht23: HT23 staff can sync orders automatically without Google sign-in; deletes remain Admin-only
-      allow get: if isValidChunkId(chunkId);
+      // HT23 store order chunks: seamless bidirectional cloud sync & trailing chunk cleanup
+      allow get: if isValidChunkId(chunkId) && chunkId.matches('^ht23_[0-9]{1,2}$');
       allow create: if isValidChunkId(chunkId) && isValidStoreOrdersChunk(incoming(), chunkId) &&
         incoming().storeId == 'ht23' &&
         incoming().createdAt == request.time &&
@@ -896,43 +920,40 @@ service cloud.firestore {
         incoming().chunkIndex == existing().chunkIndex &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+      allow delete: if isValidChunkId(chunkId) && (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
 
     match /store_customer_care_meta/{storeId} {
-      // Contains customer PII via chunks: strictly requires verified Google account
-      allow get: if isVerified() && isValidStoreId(storeId) && isStoreMember();
-      allow create: if isVerified() && isValidStoreId(storeId) && isValidCustomerCareMeta(incoming(), storeId) && incoming().createdAt == request.time && isStoreMember();
-      allow update: if isVerified() && isValidStoreId(storeId) && isValidCustomerCareMeta(incoming(), storeId) &&
+      // HT23 customer birthday care metadata: seamless bidirectional cloud sync for all store accounts
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidCustomerCareMeta(incoming(), storeId) && incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidCustomerCareMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
-          isAdmin() || isStoreMember()
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly(['chunkCount', 'totalCount', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
     match /store_customer_care_chunks/{chunkId} {
-      // Contains customer PII (phone, address): strictly requires verified Google account
-      allow get: if isVerified() && isValidChunkId(chunkId) && isStoreMember();
-      allow create: if isVerified() && isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
+      // HT23 customer birthday care chunks: seamless bidirectional cloud sync & trailing chunk cleanup
+      allow get: if isValidChunkId(chunkId) && chunkId.matches('^ht23_[0-9]{1,2}$');
+      allow create: if isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
         incoming().createdAt == request.time &&
-        isStoreMember() &&
         existsAfter(/databases/$(database)/documents/store_customer_care_meta/$(incoming().storeId));
-      allow update: if isVerified() && isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
+      allow update: if isValidChunkId(chunkId) && isValidStoreCustomerCareChunk(incoming(), chunkId) &&
+        incoming().storeId == 'ht23' &&
         incoming().chunkId == existing().chunkId &&
         incoming().storeId == existing().storeId &&
         incoming().chunkIndex == existing().chunkIndex &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']) && (
-          isAdmin() || isStoreMember()
-        );
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidChunkId(chunkId) && (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
 
     match /summary_reports_index/{storeId} {
-      // Non-PII available months list for store ht23: staff uploading sales/trade-in files can sync automatically; deletes remain Admin-only
-      allow get: if isValidStoreId(storeId);
+      // HT23 available summary months list: seamless sync & pruning
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
       allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidSummaryReportsIndex(incoming(), storeId) && incoming().createdAt == request.time;
       allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidSummaryReportsIndex(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
@@ -942,27 +963,21 @@ service cloud.firestore {
     }
 
     match /summary_reports/{monthId} {
-      // Non-PII store KPI & target metrics: staff uploading sales/trade-in files can update revenue/payload without changing storeMonthTarget; Admin can edit targets & delete
+      // HT23 monthly summary report & targets: seamless bidirectional cloud sync & auto-pruning
       allow get: if isValidMonthId(monthId);
       allow create: if isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) && incoming().createdAt == request.time;
       allow update: if isValidMonthId(monthId) && isValidSummaryReport(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
         incoming().year == existing().year &&
         incoming().month == existing().month &&
-        incoming().createdAt == existing().createdAt && (
-          // Action 1 (Admin): Can update monthly targets, actuals, KPI, and payload
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          // Action 2 (Store Staff): Can sync uploaded sales/trade-in data without modifying storeMonthTarget
-          (!isSignedIn() && incoming().storeMonthTarget == existing().storeMonthTarget && incoming().diff(existing()).affectedKeys().hasOnly(['storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          // Action 3 (Verified Store Member): Full report sync
-          (isStoreMember() && incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']))
-        );
-      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidMonthId(monthId) && (resource == null || existing().monthId == monthId);
     }
 
     match /store_inventory_state/{storeId} {
-      // Non-PII inventory verification state: both Admin and Staff (without Google login) sync scans, resets & Excel imports; deletes remain Admin-only
-      allow get: if isValidStoreId(storeId);
+      // HT23 inventory verification state: seamless sync for all accounts
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
       allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidInventoryState(incoming(), storeId) && incoming().createdAt == request.time;
       allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidInventoryState(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
@@ -991,8 +1006,8 @@ service cloud.firestore {
     }
 
     match /store_inventory_checks/{chunkId} {
-      // Non-PII scanned barcode check overrides for store ht23
-      allow get: if isValidChunkId(chunkId);
+      // HT23 scanned barcode check overrides
+      allow get: if isValidChunkId(chunkId) && chunkId.matches('^ht23_[0-9]{1,2}$');
       allow create: if isValidChunkId(chunkId) && isValidInventoryChecksChunk(incoming(), chunkId) &&
         incoming().storeId == 'ht23' &&
         incoming().createdAt == request.time &&
@@ -1004,12 +1019,12 @@ service cloud.firestore {
         incoming().chunkIndex == existing().chunkIndex &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+      allow delete: if isValidChunkId(chunkId) && (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
 
     match /store_inventory_extras/{chunkId} {
-      // Non-PII extra scanned items outside Excel catalog for store ht23
-      allow get: if isValidChunkId(chunkId);
+      // HT23 extra scanned items outside Excel catalog
+      allow get: if isValidChunkId(chunkId) && chunkId.matches('^ht23_[0-9]{1,2}$');
       allow create: if isValidChunkId(chunkId) && isValidInventoryExtrasChunk(incoming(), chunkId) &&
         incoming().storeId == 'ht23' &&
         incoming().createdAt == request.time &&
@@ -1021,12 +1036,12 @@ service cloud.firestore {
         incoming().chunkIndex == existing().chunkIndex &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+      allow delete: if isValidChunkId(chunkId) && (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
 
     match /store_inventory_dataset/{chunkId} {
-      // Non-PII custom Excel inventory catalog items for store ht23
-      allow get: if isValidChunkId(chunkId);
+      // HT23 custom Excel inventory catalog chunks
+      allow get: if isValidChunkId(chunkId) && chunkId.matches('^ht23_[0-9]{1,2}$');
       allow create: if isValidChunkId(chunkId) && isValidInventoryDatasetChunk(incoming(), chunkId) &&
         incoming().storeId == 'ht23' &&
         incoming().createdAt == request.time &&
@@ -1038,7 +1053,7 @@ service cloud.firestore {
         incoming().chunkIndex == existing().chunkIndex &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedByUid', 'updatedAt']);
-      allow delete: if isVerified() && isValidChunkId(chunkId) && isAdmin();
+      allow delete: if isValidChunkId(chunkId) && (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
 
     match /store_auth_directory/{storeId} {
@@ -1046,18 +1061,12 @@ service cloud.firestore {
       allow get: if isValidStoreId(storeId) && storeId == 'ht23';
       allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
         isValidStoreAuthDirectory(incoming(), storeId) &&
-        incoming().createdAt == request.time && (
-          isAdmin() ||
-          !isSignedIn()
-        );
+        incoming().createdAt == request.time;
       allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
         isValidStoreAuthDirectory(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'revision', 'accounts', 'updatedByCode', 'updatedByUid', 'updatedAt']) && (
-          isAdmin() ||
-          !isSignedIn()
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'revision', 'accounts', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
@@ -1067,21 +1076,16 @@ service cloud.firestore {
       allow create: if isValidStaffCode(accountId) &&
         isValidStoreAuthAccount(incoming(), accountId) &&
         incoming().createdAt == request.time &&
-        existsAfter(/databases/$(database)/documents/store_auth_directory/ht23) && (
-          isAdmin() ||
-          (!isSignedIn() && !exists(/databases/$(database)/documents/store_auth_directory/ht23)) ||
-          (!isSignedIn() && incoming().role == 'staff')
-        );
+        existsAfter(/databases/$(database)/documents/store_auth_directory/ht23);
       allow update: if isValidStaffCode(accountId) &&
         isValidStoreAuthAccount(incoming(), accountId) &&
         incoming().code == existing().code &&
         incoming().storeId == existing().storeId &&
-        incoming().createdAt == existing().createdAt && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          (!isSignedIn() && incoming().role == existing().role && existing().role == 'staff' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt'])) ||
-          (!isSignedIn() && incoming().role == existing().role && incoming().name == existing().name && incoming().updatedByCode == accountId && incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt']))
-        );
-      allow delete: if isVerified() && isValidStaffCode(accountId) && isAdmin();
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'passwordHash', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidStaffCode(accountId) &&
+        accountId.matches('^[A-Z0-9_\\-]+$') &&
+        (resource == null || (existing().storeId == 'ht23' && existing().code == accountId));
     }
   }
 }

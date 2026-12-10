@@ -1,13 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
-  indexedDBLocalPersistence,
+  inMemoryPersistence,
+  initializeAuth,
   onAuthStateChanged,
-  setPersistence,
   signInWithPopup,
   signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
 import {
@@ -47,14 +47,53 @@ export interface FirestoreErrorInfo {
 
 export const firebaseApp = initializeApp(firebaseConfig);
 export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(firebaseApp);
 
-// Prefer IndexedDB persistence (most reliable on iOS Safari & Home Screen PWA), falling back to localStorage
-void setPersistence(auth, indexedDBLocalPersistence)
-  .catch(() => setPersistence(auth, browserLocalPersistence))
-  .catch((err) => {
-    console.warn('Firebase Auth local persistence fallback:', err);
-  });
+function createCloudAuth(): Auth {
+  try {
+    return initializeAuth(firebaseApp, {
+      persistence: inMemoryPersistence,
+    });
+  } catch {
+    return getAuth(firebaseApp);
+  }
+}
+
+export const auth: Auth = createCloudAuth();
+
+export function formatCloudSyncError(
+  error: unknown,
+  fallback = 'Không thể kết nối đám mây. Vui lòng kiểm tra kết nối mạng và thử lại.'
+): string {
+  const errObj = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof errObj?.code === 'string' ? errObj.code.toLowerCase() : '';
+  const msg = (
+    typeof errObj?.message === 'string'
+      ? errObj.message
+      : error instanceof Error
+      ? error.message
+      : String(error ?? '')
+  ).toLowerCase();
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'Thiết bị đang mất kết nối Internet. Không thể đồng bộ dữ liệu lên đám mây.';
+  }
+  if (
+    code.includes('unavailable') ||
+    code.includes('deadline-exceeded') ||
+    msg.includes('client is offline') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network')
+  ) {
+    return 'Không thể kết nối tới máy chủ đám mây (lỗi mạng hoặc dịch vụ tạm gián đoạn). Vui lòng kiểm tra Internet và thử lại.';
+  }
+  if (code.includes('permission') || msg.includes('permission') || msg.includes('insufficient permissions')) {
+    return 'Chưa đủ quyền đồng bộ dữ liệu với đám mây. Vui lòng thử lại hoặc liên hệ Quản trị viên.';
+  }
+  if (code.includes('resource-exhausted') || msg.includes('quota')) {
+    return 'Hệ thống đám mây đang quá tải tạm thời. Vui lòng thử lại sau ít phút.';
+  }
+  return fallback;
+}
 
 const googleSelectAccountProvider = new GoogleAuthProvider();
 googleSelectAccountProvider.setCustomParameters({ prompt: 'select_account' });
@@ -308,7 +347,7 @@ export function subscribeFirebaseAuth(
 
 async function testConnection() {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(db, 'store_orders_meta', 'ht23'));
   } catch (error) {
     if (
       error instanceof Error &&

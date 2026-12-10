@@ -865,6 +865,9 @@ function buildDocumentDefinition({
   bonusData.bill.forEach((b) => {
     if (b.nhanVien) allStaffSet.set(normalizeName(b.nhanVien), b.nhanVien);
   });
+  (bonusData.vongKieng || []).forEach((vk) => {
+    if (vk.nhanVien) allStaffSet.set(normalizeName(vk.nhanVien), vk.nhanVien);
+  });
 
   const staffNamesList = Array.from(allStaffSet.values());
   const shortStaffForTikTok = bonusData.kpiStaffNames.length
@@ -1340,6 +1343,70 @@ function buildDocumentDefinition({
           layout: COMPACT_TABLE_LAYOUT,
         },
         bonusData.thuCuMoi.length
+      )
+    );
+  }
+
+  // 2.6 Vòng/Kiềng Table
+  const vongKiengRows = Array.isArray(bonusData.vongKieng) ? bonusData.vongKieng : [];
+  const totalVongKiengVal = vongKiengRows.reduce((s, r) => s + (r.giaTriBill || 0), 0);
+  const vongKiengTitle = makeSectionTitle(
+    '7.',
+    `Báo cáo Vòng/Kiềng (${vongKiengRows.length} hoá đơn)`,
+    `Tổng giá trị bill Vòng/Kiềng: ${formatVND(totalVongKiengVal)}`,
+    '#312e81'
+  );
+
+  if (vongKiengRows.length === 0) {
+    content.push(
+      makeSectionBlock(
+        vongKiengTitle,
+        {
+          text: 'Chưa có hoá đơn Vòng/Kiềng trong kỳ báo cáo.',
+          fontSize: 8,
+          italics: true,
+          color: SLATE_500,
+          margin: [0, 2, 0, 6],
+        },
+        1
+      )
+    );
+  } else {
+    const vkBody: TableCell[][] = [
+      [
+        headerCell('STT', 'center'),
+        headerCell('Hoá đơn'),
+        headerCell('Khách hàng'),
+        headerCell('Sản phẩm'),
+        headerCell('Giá trị bill', 'right'),
+        headerCell('Nhân viên'),
+      ],
+      ...vongKiengRows.map((r, i) => {
+        const fill = i % 2 === 1 ? ROW_ALT : undefined;
+        return [
+          { text: String(i + 1), alignment: 'center' as const, fontSize: 7.3, color: SLATE_500, fillColor: fill },
+          { text: r.hoaDon || '—', bold: true, fontSize: 7.4, color: NAVY, fillColor: fill },
+          { text: r.khachHang || '—', fontSize: 7.4, color: SLATE_900, fillColor: fill },
+          { text: r.sanPham || '—', fontSize: 7.3, color: SLATE_700, fillColor: fill },
+          { text: formatVND(r.giaTriBill), alignment: 'right' as const, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: fill },
+          { text: r.nhanVien || '—', fontSize: 7.4, color: SLATE_900, fillColor: fill },
+        ];
+      }),
+    ];
+    content.push(
+      makeSectionBlock(
+        vongKiengTitle,
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [24, 120, 150, '*', 95, 118],
+            body: vkBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        vongKiengRows.length
       )
     );
   }

@@ -9,15 +9,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ClipboardList,
-  Cloud,
-  CloudOff,
   Coins,
   FileDown,
   FilePlus2,
+  FolderSearch,
+  Gem,
   Gift,
   Home,
   Loader2,
-  LogOut,
   Pencil,
   Plus,
   Receipt,
@@ -59,11 +58,13 @@ import {
   loadCachedDriveKpiCounts,
   loadCachedSummaryReportForMonth,
   loadLatestCachedSummaryTemplate,
+  mergeStaffIntoSummaryReport,
   pruneExpiredCloudSummaryReports,
   pruneExpiredLocalSummaryReports,
   recalculateSummaryReport,
   saveCachedSummaryReportForMonth,
   saveSummaryReportMonthToCloud,
+  shouldRunDailyDriveKpiScan,
   subscribeSummaryReportMonth,
   type HT23ReportData,
   type LiveKpiChecklistRow,
@@ -76,8 +77,10 @@ import {
   loadBonusMonthOverride,
   loadCachedBonusData,
   resolveBonusMonthInfo,
+  runAutomatedTiktokDriveScan,
   saveBonusMonthOverride,
   saveCachedBonusData,
+  shouldRunDailyTiktokDriveScan,
   type LiveBonusData,
 } from './services/bonusApi';
 import {
@@ -85,21 +88,19 @@ import {
   DEFAULT_SCHEDULE_YEAR,
   loadScheduleLockedForMonth,
   loadWorkScheduleStore,
+  mergeStaffIntoWorkSchedule,
   pruneExpiredLocalWorkSchedules,
   saveScheduleLockedForMonth,
   saveWorkScheduleStore,
   type WorkScheduleStore,
 } from './data/workScheduleData';
-import type { User as FirebaseUser } from 'firebase/auth';
 import {
-  detectMobileAuthEnvironment,
-  formatFirebaseAuthError,
-  signInWithGoogleForSchedule,
-  signOutGoogleForSchedule,
-  subscribeFirebaseAuth,
-} from './firebase';
+  markCloudConnectionHealthy,
+  registerCloudToastHandler,
+  reportCloudConnectionError,
+  useCloudReconnectEpoch,
+} from './services/cloudConnection';
 import {
-  ensureScheduleMembership,
   pruneExpiredCloudWorkSchedules,
   saveWorkScheduleToCloud,
   subscribeWorkScheduleMonth,
@@ -115,7 +116,7 @@ import {
   subscribeBirthdayCustomersFromCloud,
 } from './services/customerCareApi';
 import type { SummarySubTab } from './data/ht23ReportData';
-import type { BonusSubTab } from './data/bonusReportData';
+import { BONUS_STAFF_LIST, type BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
 import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
@@ -146,11 +147,15 @@ import {
   getPermissionsForRole,
   matchesStaffDisplayName,
   type AuthUser,
+  type ManagedAccount,
+  type UserRole,
 } from './types/auth';
 import {
   logoutSession,
+  readCachedDirectorySync,
   readPersistedUserSync,
   restorePersistedSession,
+  subscribeManagedAccountsFromCloud,
   syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
 import { exportCombinedReportPdf } from './services/pdfExport';
@@ -212,6 +217,8 @@ export default function App() {
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [pdfExportModalOpen, setPdfExportModalOpen] = useState(false);
+
+  const cloudReconnectEpoch = useCloudReconnectEpoch();
 
   const permissions = useMemo(
     () => getPermissionsForRole(currentUser?.role || 'staff', currentUser?.code),
@@ -318,10 +325,6 @@ export default function App() {
   const [isScheduleLocked, setIsScheduleLocked] = useState<boolean>(() =>
     loadScheduleLockedForMonth(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
   );
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [isFirebaseAuthReady, setIsFirebaseAuthReady] = useState(false);
-  const [isCloudAuthBusy, setIsCloudAuthBusy] = useState(false);
-  const isCloudAuthBusyRef = useRef(false);
 
   const updateScheduleLocked = useCallback(
     (locked: boolean) => {
@@ -331,27 +334,55 @@ export default function App() {
     [scheduleYear, scheduleMonth]
   );
 
-  useEffect(() => {
-    return subscribeFirebaseAuth((user) => {
-      setFirebaseUser(user);
-      setIsFirebaseAuthReady(true);
-      if (user) {
-        isCloudAuthBusyRef.current = false;
-        setIsCloudAuthBusy(false);
-      }
-    });
-  }, []);
+  // Managed accounts directory (keeps newly created employees synced across all modules)
+  const [managedAccounts, setManagedAccounts] = useState<ManagedAccount[]>(() =>
+    readCachedDirectorySync()
+  );
 
-  // Automatically flush any queued/created accounts up to Cloud Firestore when online or Admin connects Google
+  // Sales staff names for Báo cáo tổng hợp, Báo cáo thưởng, and Quản lý đơn đặt hàng
+  const dynamicSalesStaffNames = useMemo(() => {
+    const list: string[] = [...BONUS_STAFF_LIST];
+    for (const acc of managedAccounts) {
+      if (acc.role !== 'staff') continue;
+      if (acc.code.toUpperCase() === 'HTJ1231') continue;
+      const trimmed = (acc.name || '').trim();
+      if (trimmed && !list.some((existing) => matchesStaffDisplayName(trimmed, existing))) {
+        list.push(trimmed);
+      }
+    }
+    return list;
+  }, [managedAccounts]);
+
+  // Schedule staff members for Lịch làm việc
+  const dynamicScheduleStaffMembers = useMemo(
+    () =>
+      managedAccounts
+        .filter((a) => a.role === 'staff' || a.code.toUpperCase() === 'HTJ1231')
+        .map((a) => ({ code: a.code, name: a.name })),
+    [managedAccounts]
+  );
+
+  const dynamicScheduleStaffMembersRef = useRef(dynamicScheduleStaffMembers);
+  useEffect(() => {
+    dynamicScheduleStaffMembersRef.current = dynamicScheduleStaffMembers;
+  }, [dynamicScheduleStaffMembers]);
+
+  // Automatically flush any queued/created accounts up to Cloud Firestore & subscribe to live account directory changes
   useEffect(() => {
     if (!currentUser) return;
     void syncLocalAccountsToCloudIfNeeded(currentUser);
+    const unsubAccounts = subscribeManagedAccountsFromCloud((accounts) => {
+      setManagedAccounts(accounts);
+    });
     const onOnline = () => {
       void syncLocalAccountsToCloudIfNeeded(currentUser);
     };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [currentUser, firebaseUser]);
+    return () => {
+      unsubAccounts();
+      window.removeEventListener('online', onOnline);
+    };
+  }, [currentUser, cloudReconnectEpoch]);
 
   // Hydrate Birthday Customer Care immediately from localStorage cache; syncs with Firebase Firestore when connected
   const [birthdayCustomers, setBirthdayCustomers] = useState<BirthdayCustomer[]>(() =>
@@ -380,6 +411,13 @@ export default function App() {
     reportDataRef.current = reportData;
   }, [reportData]);
 
+  const bonusDataRef = useRef<LiveBonusData>(bonusData);
+  useEffect(() => {
+    bonusDataRef.current = bonusData;
+  }, [bonusData]);
+
+  const isAutoScanningTiktokDriveRef = useRef<boolean>(false);
+
   // Guards to prevent duplicate Firestore cleanup writes or snapshot feedback loops
   const lastPrunedCloudOrdersSigRef = useRef<string>('');
   const cloudCleanupRanKeyRef = useRef<string>('');
@@ -401,10 +439,25 @@ export default function App() {
     }
   }, []);
 
-  // Always link live "Theo dõi đặt hàng" unreturned orders into Summary Report projections
+  // Automatically merge any newly created employees from Account Management into Lịch làm việc
+  useEffect(() => {
+    setScheduleStore((prev) => {
+      const merged = mergeStaffIntoWorkSchedule(prev, dynamicScheduleStaffMembers);
+      if (merged !== prev) {
+        saveWorkScheduleStore(merged, scheduleYear, scheduleMonth);
+      }
+      return merged;
+    });
+  }, [dynamicScheduleStaffMembers, scheduleYear, scheduleMonth]);
+
+  // Always link live "Theo dõi đặt hàng" unreturned orders and dynamic employees into Summary Report projections
   const liveReportData = useMemo(
-    () => recalculateSummaryReport(reportData, orders),
-    [reportData, orders]
+    () =>
+      recalculateSummaryReport(
+        mergeStaffIntoSummaryReport(reportData, dynamicSalesStaffNames),
+        orders
+      ),
+    [reportData, dynamicSalesStaffNames, orders]
   );
 
   const hasBonusCacheRef = useRef(loadCachedBonusData() !== null);
@@ -420,6 +473,18 @@ export default function App() {
   const showToast = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
   }, []);
+
+  useEffect(() => {
+    registerCloudToastHandler(showToast);
+    return () => registerCloudToastHandler(null);
+  }, [showToast]);
+
+  const notifyCloudListenerError = useCallback(
+    (err: unknown, fallbackMessage: string) => {
+      reportCloudConnectionError(err, fallbackMessage);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -494,12 +559,6 @@ export default function App() {
       setIsSyncingOrders(true);
       setOrdersError(null);
       try {
-        if (permissions.isAdmin && firebaseUser) {
-          await ensureScheduleMembership(firebaseUser, {
-            code: currentUser?.code,
-            name: currentUser?.name,
-          });
-        }
         const cloudOrders = await fetchOrdersFromCloud();
         if (cloudOrders !== null) {
           const nowMonthId = getCurrentMonthIdVN();
@@ -510,53 +569,77 @@ export default function App() {
           const sortedKept = sortOrdersNewestFirst(keptOrders);
           setOrders(sortedKept);
           saveCachedOrders(sortedKept);
-          if (removedCount > 0 && permissions.isAdmin && firebaseUser) {
+          if (removedCount > 0 && permissions.isAdmin) {
             const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
             if (lastPrunedCloudOrdersSigRef.current !== sig) {
               lastPrunedCloudOrdersSigRef.current = sig;
-              void saveOrdersToCloud(sortedKept, {
+              const pruneSave = await saveOrdersToCloud(sortedKept, {
                 code: currentUser?.code,
                 name: currentUser?.name,
               });
+              if (!pruneSave.synced) {
+                reportCloudConnectionError(
+                  new Error(pruneSave.errorMessage || 'sync-failed'),
+                  pruneSave.errorMessage || 'Không thể cập nhật dữ liệu đặt hàng lên đám mây.',
+                  { forceToast: true }
+                );
+              } else {
+                markCloudConnectionHealthy();
+              }
+            } else {
+              markCloudConnectionHealthy();
             }
+          } else {
+            markCloudConnectionHealthy();
           }
           if (options?.notifyIfOffline) {
             showToast(
               'success',
-              removedCount > 0 && permissions.isAdmin && firebaseUser
+              removedCount > 0 && permissions.isAdmin
                 ? `Đã đồng bộ đơn đặt hàng & tự động dọn ${removedCount} đơn đã trả của tháng trước.`
                 : 'Đã đồng bộ dữ liệu đặt hàng mới nhất từ đám mây.'
             );
           }
-        } else if (permissions.isAdmin && firebaseUser && ordersRef.current.length > 0) {
+        } else if (permissions.isAdmin && ordersRef.current.length > 0) {
           const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
             ordersRef.current,
             getCurrentMonthIdVN()
           );
-          await saveOrdersToCloud(keptOrders, {
+          const seedRes = await saveOrdersToCloud(keptOrders, {
             code: currentUser?.code,
             name: currentUser?.name,
           });
-        } else if (options?.notifyIfOffline) {
-          showToast(
-            'success',
-            permissions.isAdmin && !firebaseUser
-              ? 'Đơn đặt hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
-              : 'Đã cập nhật dữ liệu đơn đặt hàng mới nhất.'
-          );
+          if (!seedRes.synced) {
+            reportCloudConnectionError(
+              new Error(seedRes.errorMessage || 'seed-failed'),
+              seedRes.errorMessage || 'Không thể tải lên dữ liệu đặt hàng lên đám mây.',
+              { forceToast: true }
+            );
+          } else {
+            markCloudConnectionHealthy();
+            if (options?.notifyIfOffline) {
+              showToast('success', 'Đã sao lưu dữ liệu đơn đặt hàng lên đám mây.');
+            }
+          }
+        } else {
+          markCloudConnectionHealthy();
+          if (options?.notifyIfOffline) {
+            showToast('success', 'Đã cập nhật dữ liệu đơn đặt hàng mới nhất.');
+          }
         }
       } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Không thể đồng bộ đơn đặt hàng từ đám mây.';
+        const msg = reportCloudConnectionError(
+          err,
+          'Không thể đồng bộ đơn đặt hàng từ đám mây.',
+          { forceToast: Boolean(options?.notifyIfOffline) }
+        );
         setOrdersError(msg);
       } finally {
         setIsLoadingOrders(false);
         setIsSyncingOrders(false);
       }
     },
-    [firebaseUser, permissions.isAdmin, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, currentUser?.code, currentUser?.name, showToast]
   );
 
   const syncDriveKpiCounts = useCallback(
@@ -572,11 +655,24 @@ export default function App() {
         });
         if (outcome.counts) {
           const activeMonth = summaryMonthIdRef.current;
-          setReportData((prev) => {
-            const enriched = applyDriveKpiCountsToReport(prev, outcome.counts!);
-            saveCachedSummaryReportForMonth(activeMonth, enriched);
-            return enriched;
-          });
+          const prevReport = reportDataRef.current;
+          const enriched = applyDriveKpiCountsToReport(prevReport, outcome.counts);
+          reportDataRef.current = enriched;
+          setReportData(enriched);
+          saveCachedSummaryReportForMonth(activeMonth, enriched);
+
+          if (
+            enriched !== prevReport &&
+            permissions.isAdmin &&
+            currentUser &&
+            activeMonth === getCurrentMonthIdVN()
+          ) {
+            void saveSummaryReportMonthToCloud(activeMonth, enriched, {
+              code: currentUser.code,
+              name: currentUser.name,
+            });
+          }
+
           if (options?.notify) {
             showToast('success', 'Đã cập nhật số hình ảnh & thư mục con từ Google Drive.');
           }
@@ -591,7 +687,7 @@ export default function App() {
         setIsSyncingDriveKpi(false);
       }
     },
-    [showToast]
+    [permissions.isAdmin, currentUser, showToast]
   );
 
   const loadSummaryReport = useCallback(
@@ -603,12 +699,6 @@ export default function App() {
       setReportError(null);
 
       try {
-        if (permissions.isAdmin && firebaseUser) {
-          await ensureScheduleMembership(firebaseUser, {
-            code: currentUser?.code,
-            name: currentUser?.name,
-          });
-        }
         const [cloudMonths, cloudReport] = await Promise.all([
           fetchSummaryMonthsIndexFromCloud(),
           fetchSummaryReportMonthFromCloud(targetMonthId),
@@ -629,6 +719,7 @@ export default function App() {
               : cloudReport;
           setReportData(hydrated);
           saveCachedSummaryReportForMonth(targetMonthId, hydrated);
+          markCloudConnectionHealthy();
 
           if (targetMonthId === getCurrentMonthIdVN()) {
             void syncDriveKpiCounts(hydrated.kpiChecklist, {
@@ -645,42 +736,52 @@ export default function App() {
           const currentLocal = reportDataRef.current;
           if (
             permissions.isAdmin &&
-            firebaseUser &&
             currentLocal &&
             currentLocal.monthId === targetMonthId
           ) {
-            await saveSummaryReportMonthToCloud(targetMonthId, currentLocal, {
+            const seedRes = await saveSummaryReportMonthToCloud(targetMonthId, currentLocal, {
               code: currentUser?.code,
               name: currentUser?.name,
             });
+            if (!seedRes.synced) {
+              const errMsg = reportCloudConnectionError(
+                new Error(seedRes.errorMessage || 'seed-failed'),
+                seedRes.errorMessage ||
+                  'Không thể đồng bộ Báo cáo tổng hợp lên đám mây lúc này.',
+                { forceToast: !isBackground }
+              );
+              setReportError(errMsg);
+            } else {
+              markCloudConnectionHealthy();
+              if (!isBackground) {
+                showToast(
+                  'success',
+                  `Đã sao lưu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} lên đám mây.`
+                );
+              }
+            }
+          } else {
+            markCloudConnectionHealthy();
             if (!isBackground) {
               showToast(
                 'success',
-                `Đã sao lưu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)} lên đám mây.`
+                `Đã cập nhật dữ liệu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)}.`
               );
             }
-          } else if (!isBackground) {
-            showToast(
-              'success',
-              permissions.isAdmin
-                ? 'Báo cáo tổng hợp đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
-                : `Đã cập nhật dữ liệu Báo cáo tổng hợp ${formatMonthLabelVN(targetMonthId)}.`
-            );
           }
         }
       } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Không thể đồng bộ Báo cáo tổng hợp từ đám mây.';
-        if (!isBackground) {
-          setReportError(msg);
-        }
+        const msg = reportCloudConnectionError(
+          err,
+          'Không thể đồng bộ Báo cáo tổng hợp từ đám mây.',
+          { forceToast: !isBackground }
+        );
+        setReportError(msg);
       } finally {
         setIsSyncingReport(false);
       }
     },
-    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast, syncDriveKpiCounts]
+    [permissions.isAdmin, currentUser?.code, currentUser?.name, showToast, syncDriveKpiCounts]
   );
 
   const handleChangeSummaryMonth = useCallback((nextMonthId: string) => {
@@ -721,11 +822,6 @@ export default function App() {
         )
       );
 
-      if (!permissions.isAdmin || !firebaseUser) {
-        showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
-        return;
-      }
-
       setIsSavingReport(true);
       const res = await saveSummaryReportMonthToCloud(targetMonthId, recalculated, {
         code: currentUser?.code,
@@ -734,17 +830,18 @@ export default function App() {
       setIsSavingReport(false);
 
       if (res.synced) {
+        markCloudConnectionHealthy();
         showToast('success', `${successMessage} (Đã đồng bộ đám mây)`);
-      } else if (res.reason === 'permission-denied') {
-        showToast(
-          'error',
-          res.errorMessage || 'Tài khoản Google chưa có quyền lưu Báo cáo tổng hợp lên đám mây.'
-        );
       } else {
-        showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
+        reportCloudConnectionError(
+          new Error(res.errorMessage || 'sync-failed'),
+          res.errorMessage ||
+            `${successMessage} Nhưng không thể gửi lên đám mây. Kiểm tra kết nối mạng.`,
+          { forceToast: true }
+        );
       }
     },
-    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [currentUser?.code, currentUser?.name, showToast]
   );
 
   const handleParsedTotalData = useCallback(
@@ -797,10 +894,13 @@ export default function App() {
       });
 
       if (!cloudRes.synced) {
-        showToast(
-          'error',
-          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.'
+        reportCloudConnectionError(
+          new Error(cloudRes.errorMessage || 'sync-failed'),
+          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.',
+          { forceToast: true }
         );
+      } else {
+        markCloudConnectionHealthy();
       }
 
       const excludedNote =
@@ -865,10 +965,13 @@ export default function App() {
       });
 
       if (!cloudRes.synced) {
-        showToast(
-          'error',
-          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.'
+        reportCloudConnectionError(
+          new Error(cloudRes.errorMessage || 'sync-failed'),
+          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.',
+          { forceToast: true }
         );
+      } else {
+        markCloudConnectionHealthy();
       }
 
       const syncNote = cloudRes.synced
@@ -888,12 +991,10 @@ export default function App() {
         if (targetMonthId === summaryMonthIdRef.current) {
           targetReport = reportDataRef.current;
         } else {
-          if (firebaseUser) {
-            try {
-              targetReport = await fetchSummaryReportMonthFromCloud(targetMonthId);
-            } catch {
-              // Fall back to local cache
-            }
+          try {
+            targetReport = await fetchSummaryReportMonthFromCloud(targetMonthId);
+          } catch {
+            // Fall back to local cache
           }
           if (!targetReport) {
             targetReport = loadCachedSummaryReportForMonth(targetMonthId);
@@ -951,7 +1052,6 @@ export default function App() {
     [
       permissions.canExportSummaryPdf,
       isExportingPdf,
-      firebaseUser,
       bonusData,
       bonusMonthOverride,
       currentUser?.name,
@@ -959,28 +1059,68 @@ export default function App() {
     ]
   );
 
-  const loadBonusData = useCallback(async (options?: { background?: boolean }) => {
-    const isBackground = options?.background ?? true;
-    setIsSyncingBonus(true);
-    setBonusError(null);
+  const autoScanKpiTiktokDrive = useCallback(async (sourceBonus?: LiveBonusData) => {
+    if (isAutoScanningTiktokDriveRef.current) return;
+    const targetBonus = sourceBonus || bonusDataRef.current;
+    if (!targetBonus || !Array.isArray(targetBonus.kpiRows) || targetBonus.kpiRows.length === 0) {
+      return;
+    }
 
+    isAutoScanningTiktokDriveRef.current = true;
     try {
-      const freshBonus = await fetchAllBonusSheets();
-      setBonusData(freshBonus);
-      saveCachedBonusData(freshBonus);
-      hasBonusCacheRef.current = true;
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Không thể đồng bộ Báo cáo thưởng từ Google Sheets.';
-      if (!isBackground || !hasBonusCacheRef.current) {
-        setBonusError(msg);
+      const res = await runAutomatedTiktokDriveScan(
+        targetBonus.kpiRows,
+        targetBonus.kpiTiktokSheetName
+      );
+      if (res.scanned && res.records) {
+        setBonusData((prev) => {
+          const next: LiveBonusData = {
+            ...prev,
+            kpiTiktok: res.records || prev.kpiTiktok,
+            kpiTiktokSheetName: res.sheetName || prev.kpiTiktokSheetName,
+            lastSyncedAt: new Date().toISOString(),
+          };
+          bonusDataRef.current = next;
+          saveCachedBonusData(next);
+          return next;
+        });
       }
     } finally {
-      setIsSyncingBonus(false);
+      isAutoScanningTiktokDriveRef.current = false;
     }
   }, []);
+
+  const loadBonusData = useCallback(
+    async (options?: { background?: boolean }) => {
+      const isBackground = options?.background ?? true;
+      setIsSyncingBonus(true);
+      setBonusError(null);
+
+      try {
+        const freshBonus = await fetchAllBonusSheets();
+        bonusDataRef.current = freshBonus;
+        setBonusData(freshBonus);
+        saveCachedBonusData(freshBonus);
+        hasBonusCacheRef.current = true;
+
+        // Automatically run daily TikTok Drive scan if not yet scanned today
+        if (shouldRunDailyTiktokDriveScan(getTodayVN())) {
+          void autoScanKpiTiktokDrive(freshBonus);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể đồng bộ Báo cáo thưởng từ Google Sheets.';
+        if (!isBackground || !hasBonusCacheRef.current) {
+          setBonusError(msg);
+        }
+      } finally {
+        setIsSyncingBonus(false);
+      }
+    },
+    [autoScanKpiTiktokDrive]
+  );
 
   const handleUpdateBonusData = useCallback(
     (updater: (prev: LiveBonusData) => LiveBonusData) => {
@@ -1004,222 +1144,248 @@ export default function App() {
     [scheduleYear, scheduleMonth]
   );
 
-  // Subscribe to real-time Firestore updates for the active schedule month (Staff read-only without Google login; Admin full sync)
+  // Subscribe to real-time Firestore updates for the active schedule month (automatic for all accounts)
   useEffect(() => {
     if (!currentUser) return;
     let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
-
     const targetYear = scheduleYear;
     const targetMonth = scheduleMonth;
 
-    const startSync = async () => {
-      try {
-        if (permissions.isAdmin && firebaseUser) {
-          await ensureScheduleMembership(firebaseUser, {
-            code: currentUser.code,
-            name: currentUser.name,
-          });
+    const unsubscribe = subscribeWorkScheduleMonth(
+      targetYear,
+      targetMonth,
+      (cloudData) => {
+        if (
+          cancelled ||
+          scheduleMonthRef.current.year !== targetYear ||
+          scheduleMonthRef.current.month !== targetMonth
+        ) {
+          return;
         }
-        if (cancelled) return;
-        unsubscribe = subscribeWorkScheduleMonth(
-          targetYear,
-          targetMonth,
-          (cloudData) => {
-            if (
-              cancelled ||
-              scheduleMonthRef.current.year !== targetYear ||
-              scheduleMonthRef.current.month !== targetMonth
-            ) {
-              return;
-            }
-            if (cloudData) {
-              setScheduleStore(cloudData.store);
-              saveWorkScheduleStore(cloudData.store, targetYear, targetMonth);
-              setIsScheduleLocked(cloudData.isLocked);
-              saveScheduleLockedForMonth(targetYear, targetMonth, cloudData.isLocked);
-            }
-          }
-        );
-      } catch {
-        // Keep local cache safely if offline or temporarily unreachable
+        markCloudConnectionHealthy();
+        if (cloudData) {
+          const mergedStore = mergeStaffIntoWorkSchedule(
+            cloudData.store,
+            dynamicScheduleStaffMembersRef.current
+          );
+          setScheduleStore(mergedStore);
+          saveWorkScheduleStore(mergedStore, targetYear, targetMonth);
+          setIsScheduleLocked(cloudData.isLocked);
+          saveScheduleLockedForMonth(targetYear, targetMonth, cloudData.isLocked);
+        }
+      },
+      (err) => {
+        if (!cancelled) {
+          notifyCloudListenerError(
+            err,
+            'Không thể kết nối đồng bộ Lịch phân ca với đám mây.'
+          );
+        }
       }
-    };
+    );
 
-    void startSync();
     return () => {
       cancelled = true;
-      unsubscribe?.();
+      unsubscribe();
     };
-  }, [currentUser, permissions.isAdmin, firebaseUser, scheduleYear, scheduleMonth]);
+  }, [currentUser, scheduleYear, scheduleMonth, cloudReconnectEpoch, notifyCloudListenerError]);
 
-  // Subscribe to real-time Firestore updates for Orders (all logged-in staff read-only; Admin read/write) & Customer Care (Admin only)
+  // Subscribe to real-time Firestore updates for Orders & Customer Care (automatic for all accounts)
   useEffect(() => {
     if (!currentUser) return;
     let cancelled = false;
-    let unsubOrders: (() => void) | null = null;
-    let unsubCustomers: (() => void) | null = null;
     let seededOrders = false;
     let seededCustomers = false;
 
-    const startCloudSync = async () => {
-      try {
-        if (permissions.isAdmin && firebaseUser) {
-          await ensureScheduleMembership(firebaseUser, {
-            code: currentUser.code,
-            name: currentUser.name,
-          });
-        }
+    const unsubOrders = subscribeOrdersFromCloud(
+      (cloudOrders) => {
         if (cancelled) return;
-
-        unsubOrders = subscribeOrdersFromCloud((cloudOrders) => {
-          if (cancelled) return;
-          const nowMonthId = getCurrentMonthIdVN();
-          if (cloudOrders !== null) {
-            const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
-              cloudOrders,
-              nowMonthId
-            );
-            const sortedKept = sortOrdersNewestFirst(keptOrders);
-            if (!isTrackingEditModeRef.current) {
-              setOrders(sortedKept);
-              saveCachedOrders(sortedKept);
-            }
-            if (removedCount > 0 && permissions.isAdmin && firebaseUser) {
-              const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
-              if (lastPrunedCloudOrdersSigRef.current !== sig) {
-                lastPrunedCloudOrdersSigRef.current = sig;
-                void saveOrdersToCloud(sortedKept, {
-                  code: currentUser.code,
-                  name: currentUser.name,
-                });
-              }
-            }
-          } else if (permissions.isAdmin && firebaseUser && !seededOrders && ordersRef.current.length > 0) {
-            seededOrders = true;
-            const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
-              ordersRef.current,
-              nowMonthId
-            );
-            void saveOrdersToCloud(keptOrders, {
-              code: currentUser.code,
-              name: currentUser.name,
-            });
+        setOrdersError(null);
+        markCloudConnectionHealthy();
+        const nowMonthId = getCurrentMonthIdVN();
+        if (cloudOrders !== null) {
+          const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+            cloudOrders,
+            nowMonthId
+          );
+          const sortedKept = sortOrdersNewestFirst(keptOrders);
+          if (!isTrackingEditModeRef.current) {
+            setOrders(sortedKept);
+            saveCachedOrders(sortedKept);
           }
-        });
-
-        if (permissions.isAdmin && firebaseUser) {
-          unsubCustomers = subscribeBirthdayCustomersFromCloud((cloudCustomers) => {
-            if (cancelled) return;
-            if (cloudCustomers !== null) {
-              setBirthdayCustomers(cloudCustomers);
-              saveBirthdayCustomers(cloudCustomers);
-            } else if (!seededCustomers && birthdayCustomersRef.current.length > 0) {
-              seededCustomers = true;
-              void saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
+          if (removedCount > 0 && permissions.isAdmin) {
+            const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
+            if (lastPrunedCloudOrdersSigRef.current !== sig) {
+              lastPrunedCloudOrdersSigRef.current = sig;
+              void saveOrdersToCloud(sortedKept, {
                 code: currentUser.code,
                 name: currentUser.name,
+              }).then((res) => {
+                if (!res.synced && !cancelled) {
+                  notifyCloudListenerError(
+                    new Error(res.errorMessage || 'sync-failed'),
+                    res.errorMessage || 'Không thể đồng bộ đơn đặt hàng lên đám mây.'
+                  );
+                }
               });
+            }
+          }
+        } else if (permissions.isAdmin && !seededOrders && ordersRef.current.length > 0) {
+          seededOrders = true;
+          const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
+            ordersRef.current,
+            nowMonthId
+          );
+          void saveOrdersToCloud(keptOrders, {
+            code: currentUser.code,
+            name: currentUser.name,
+          }).then((res) => {
+            if (!res.synced && !cancelled) {
+              notifyCloudListenerError(
+                new Error(res.errorMessage || 'seed-failed'),
+                res.errorMessage || 'Không thể tải dữ liệu đặt hàng lên đám mây.'
+              );
             }
           });
         }
-      } catch {
-        // Keep local cache safely if offline or temporarily unreachable
+      },
+      (err) => {
+        if (!cancelled) {
+          notifyCloudListenerError(
+            err,
+            'Không thể kết nối đồng bộ Đơn đặt hàng với đám mây.'
+          );
+        }
       }
-    };
+    );
 
-    void startCloudSync();
+    const unsubCustomers = subscribeBirthdayCustomersFromCloud(
+      (cloudCustomers) => {
+        if (cancelled) return;
+        markCloudConnectionHealthy();
+        if (cloudCustomers !== null) {
+          setBirthdayCustomers(cloudCustomers);
+          saveBirthdayCustomers(cloudCustomers);
+        } else if (
+          permissions.isAdmin &&
+          !seededCustomers &&
+          birthdayCustomersRef.current.length > 0
+        ) {
+          seededCustomers = true;
+          void saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
+            code: currentUser.code,
+            name: currentUser.name,
+          }).then((res) => {
+            if (!res.synced && !cancelled) {
+              notifyCloudListenerError(
+                new Error(res.errorMessage || 'seed-failed'),
+                res.errorMessage || 'Không thể tải danh sách khách hàng lên đám mây.'
+              );
+            }
+          });
+        }
+      },
+      (err) => {
+        if (!cancelled) {
+          notifyCloudListenerError(
+            err,
+            'Không thể kết nối đồng bộ Chăm sóc khách hàng với đám mây.'
+          );
+        }
+      }
+    );
+
     return () => {
       cancelled = true;
-      unsubOrders?.();
-      unsubCustomers?.();
+      unsubOrders();
+      unsubCustomers();
     };
-  }, [currentUser, permissions.isAdmin, firebaseUser]);
+  }, [currentUser, permissions.isAdmin, cloudReconnectEpoch, notifyCloudListenerError]);
 
-  // Subscribe to real-time Firestore updates for active Summary Report month (Staff read-only without Google login; Admin read/write)
+  // Subscribe to real-time Firestore updates for active Summary Report month (automatic for all accounts)
   useEffect(() => {
     if (!currentUser) return;
     let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
     let seededReport = false;
     const targetMonthId = summaryMonthId;
 
-    const startSummarySync = async () => {
-      try {
-        if (permissions.isAdmin && firebaseUser) {
-          await ensureScheduleMembership(firebaseUser, {
+    const unsubscribe = subscribeSummaryReportMonth(
+      targetMonthId,
+      (cloudReport) => {
+        if (cancelled || summaryMonthIdRef.current !== targetMonthId) return;
+        setReportError(null);
+        markCloudConnectionHealthy();
+        if (cloudReport) {
+          const hydrated =
+            targetMonthId === getCurrentMonthIdVN()
+              ? applyDriveKpiCountsToReport(cloudReport, loadCachedDriveKpiCounts())
+              : cloudReport;
+          setReportData(hydrated);
+          saveCachedSummaryReportForMonth(targetMonthId, hydrated);
+          setAvailableSummaryMonths((prev) =>
+            Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
+              b.localeCompare(a)
+            )
+          );
+        } else if (
+          permissions.isAdmin &&
+          !seededReport &&
+          reportDataRef.current &&
+          reportDataRef.current.monthId === targetMonthId
+        ) {
+          seededReport = true;
+          void saveSummaryReportMonthToCloud(targetMonthId, reportDataRef.current, {
             code: currentUser.code,
             name: currentUser.name,
+          }).then((res) => {
+            if (!res.synced && !cancelled) {
+              notifyCloudListenerError(
+                new Error(res.errorMessage || 'seed-failed'),
+                res.errorMessage || 'Không thể đồng bộ Báo cáo tổng hợp lên đám mây.'
+              );
+            }
           });
         }
+      },
+      (cloudMonths) => {
         if (cancelled) return;
-
-        unsubscribe = subscribeSummaryReportMonth(
-          targetMonthId,
-          (cloudReport) => {
-            if (cancelled || summaryMonthIdRef.current !== targetMonthId) return;
-            if (cloudReport) {
-              const hydrated =
-                targetMonthId === getCurrentMonthIdVN()
-                  ? applyDriveKpiCountsToReport(cloudReport, loadCachedDriveKpiCounts())
-                  : cloudReport;
-              setReportData(hydrated);
-              saveCachedSummaryReportForMonth(targetMonthId, hydrated);
-              setAvailableSummaryMonths((prev) =>
-                Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
-                  b.localeCompare(a)
-                )
-              );
-            } else if (
-              permissions.isAdmin &&
-              firebaseUser &&
-              !seededReport &&
-              reportDataRef.current &&
-              reportDataRef.current.monthId === targetMonthId
-            ) {
-              seededReport = true;
-              void saveSummaryReportMonthToCloud(targetMonthId, reportDataRef.current, {
-                code: currentUser.code,
-                name: currentUser.name,
-              });
-            }
-          },
-          (cloudMonths) => {
-            if (cancelled) return;
-            setAvailableSummaryMonths((prev) =>
-              Array.from(
-                new Set([
-                  getCurrentMonthIdVN(),
-                  summaryMonthIdRef.current,
-                  ...prev,
-                  ...cloudMonths,
-                  ...listLocalSummaryMonths(),
-                ])
-              ).sort((a, b) => b.localeCompare(a))
-            );
-          }
+        setAvailableSummaryMonths((prev) =>
+          Array.from(
+            new Set([
+              getCurrentMonthIdVN(),
+              summaryMonthIdRef.current,
+              ...prev,
+              ...cloudMonths,
+              ...listLocalSummaryMonths(),
+            ])
+          ).sort((a, b) => b.localeCompare(a))
         );
-      } catch {
-        // Keep local cache safely if offline or temporarily unreachable
+      },
+      (err) => {
+        if (!cancelled) {
+          notifyCloudListenerError(
+            err,
+            'Không thể kết nối đồng bộ Báo cáo tổng hợp với đám mây.'
+          );
+        }
       }
-    };
+    );
 
-    void startSummarySync();
     return () => {
       cancelled = true;
-      unsubscribe?.();
+      unsubscribe();
     };
-  }, [currentUser, permissions.isAdmin, firebaseUser, summaryMonthId]);
+  }, [currentUser, permissions.isAdmin, summaryMonthId, cloudReconnectEpoch, notifyCloudListenerError]);
 
-  // Guarded automatic cloud retention cleanup (runs at most once per month per signed-in Google user & on month rollover):
+  // Guarded automatic cloud retention cleanup (runs at most once per month & on month rollover):
   // 1) Delete Summary Reports >= 2 months older than current month
   // 2) Delete Work Schedules >= 2 months older than current month
   // 3) Delete returned orders (traHang === true) created in previous months
   const runMonthlyCloudCleanup = useCallback(
     async (targetMonthId: string, options?: { force?: boolean }) => {
-      if (!permissions.isAdmin || !firebaseUser) return;
-      const runKey = `${firebaseUser.uid}:${targetMonthId}`;
-      const sentinelStorageKey = `${CLOUD_CLEANUP_SENTINEL_PREFIX}${firebaseUser.uid}`;
+      if (!permissions.isAdmin || !currentUser) return;
+      const runKey = `${currentUser.code}:${targetMonthId}`;
+      const sentinelStorageKey = `${CLOUD_CLEANUP_SENTINEL_PREFIX}ht23_${currentUser.code}`;
 
       if (!options?.force) {
         if (cloudCleanupRanKeyRef.current === runKey) return;
@@ -1235,7 +1401,7 @@ export default function App() {
 
       cloudCleanupRanKeyRef.current = runKey;
 
-      const actor = { code: currentUser?.code, name: currentUser?.name };
+      const actor = { code: currentUser.code, name: currentUser.name };
 
       const [summaryRes, scheduleRes] = await Promise.all([
         pruneExpiredCloudSummaryReports(targetMonthId, actor, 2),
@@ -1302,14 +1468,14 @@ export default function App() {
         showToast('success', `Đã tự động dọn dữ liệu đám mây: ${summaryParts.join(', ')}.`);
       }
     },
-    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, currentUser, showToast]
   );
 
-  // Trigger guarded monthly cloud cleanup when Admin Google cloud sync connects
+  // Trigger guarded monthly cloud cleanup when Admin signs in
   useEffect(() => {
-    if (!permissions.isAdmin || !firebaseUser) return;
+    if (!permissions.isAdmin || !currentUser) return;
     void runMonthlyCloudCleanup(getCurrentMonthIdVN());
-  }, [permissions.isAdmin, firebaseUser, runMonthlyCloudCleanup]);
+  }, [permissions.isAdmin, currentUser, runMonthlyCloudCleanup]);
 
   // Automatic Month Rollover: switches Summary Report to the new month & triggers retention cleanup
   useEffect(() => {
@@ -1356,10 +1522,17 @@ export default function App() {
         ).sort((a, b) => b.localeCompare(a))
       );
 
-      if (permissions.isAdmin && firebaseUser) {
+      if (permissions.isAdmin && currentUser) {
         void saveSummaryReportMonthToCloud(nowMonthId, nextReport, {
-          code: currentUser?.code,
-          name: currentUser?.name,
+          code: currentUser.code,
+          name: currentUser.name,
+        }).then((res) => {
+          if (!res.synced) {
+            showToast(
+              'error',
+              res.errorMessage || 'Không thể đồng bộ Báo cáo tháng mới lên đám mây.'
+            );
+          }
         });
         void runMonthlyCloudCleanup(nowMonthId, { force: true });
       }
@@ -1379,170 +1552,13 @@ export default function App() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast, runMonthlyCloudCleanup]);
-
-  const CLOUD_MANUAL_DISCONNECT_KEY = 'ht23_cloud_manual_disconnect_v1';
-  const CLOUD_AUTOCONNECT_SESSION_KEY = 'ht23_cloud_autoconnect_tried_v1';
-
-  const handleConnectScheduleCloud = useCallback(async () => {
-    if (isCloudAuthBusyRef.current) return;
-
-    const env = detectMobileAuthEnvironment();
-    if (env.isInAppBrowser) {
-      const diagnosis = formatFirebaseAuthError({ code: 'auth/in-app-browser' });
-      showToast('error', diagnosis.message);
-      return;
-    }
-
-    isCloudAuthBusyRef.current = true;
-    setIsCloudAuthBusy(true);
-    try {
-      try {
-        localStorage.removeItem(CLOUD_MANUAL_DISCONNECT_KEY);
-        sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
-      } catch {
-        // Ignore storage errors
-      }
-      const user = await signInWithGoogleForSchedule({ timeoutMs: 45_000 });
-      try {
-        await ensureScheduleMembership(user, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
-      } catch (memberErr) {
-        console.warn('Cloud membership sync warning:', memberErr);
-      }
-      showToast(
-        'success',
-        `Đã kết nối đồng bộ đám mây (${user.email || 'Google'}) cho Báo cáo tổng hợp, Lịch phân ca, Đặt hàng & CSKH.`
-      );
-    } catch (err) {
-      console.error('Firebase Google Sign-In error:', err);
-      const diagnosis = formatFirebaseAuthError(err);
-      if (!diagnosis.isUserCancelled) {
-        showToast('error', diagnosis.message);
-      }
-    } finally {
-      isCloudAuthBusyRef.current = false;
-      setIsCloudAuthBusy(false);
-    }
-  }, [currentUser?.code, currentUser?.name, showToast]);
-
-  // Ensure Staff accounts never keep a stale Google Firebase Auth session from previous logins
-  useEffect(() => {
-    if (currentUser && !permissions.isAdmin && isFirebaseAuthReady && firebaseUser) {
-      void signOutGoogleForSchedule().catch(() => {});
-    }
-  }, [currentUser, permissions.isAdmin, isFirebaseAuthReady, firebaseUser]);
-
-  // Automatically connect Google Cloud sync ONLY for Admin accounts on their first tap (never for staff accounts!)
-  useEffect(() => {
-    if (!currentUser || !permissions.isAdmin || !isFirebaseAuthReady || firebaseUser) return;
-
-    const env = detectMobileAuthEnvironment();
-    if (env.isInAppBrowser) return;
-
-    let manuallyDisconnected = false;
-    let alreadyAttemptedInSession = false;
-    try {
-      manuallyDisconnected = localStorage.getItem(CLOUD_MANUAL_DISCONNECT_KEY) === '1';
-      alreadyAttemptedInSession = sessionStorage.getItem(CLOUD_AUTOCONNECT_SESSION_KEY) === '1';
-    } catch {
-      // Ignore storage access errors
-    }
-
-    if (manuallyDisconnected || alreadyAttemptedInSession) return;
-
-    let cancelled = false;
-
-    const onFirstUserGesture = (event: MouseEvent) => {
-      if (cancelled || isCloudAuthBusyRef.current) return;
-
-      // If the user explicitly clicked a "Kết nối Google" button, let its own onClick handler run with full error feedback
-      const targetEl = event.target as HTMLElement | null;
-      const clickedBtn = targetEl?.closest?.('button');
-      if (clickedBtn && /kết nối google/i.test(clickedBtn.textContent || '')) {
-        return;
-      }
-
-      isCloudAuthBusyRef.current = true;
-      setIsCloudAuthBusy(true);
-      try {
-        sessionStorage.setItem(CLOUD_AUTOCONNECT_SESSION_KEY, '1');
-      } catch {
-        // Ignore storage errors
-      }
-
-      // Invoke signInWithPopup synchronously inside the tap handler to preserve iOS Safari & Chrome user activation
-      void signInWithGoogleForSchedule({ silentAuto: true, timeoutMs: 25_000 })
-        .then(async (user) => {
-          try {
-            localStorage.removeItem(CLOUD_MANUAL_DISCONNECT_KEY);
-          } catch {
-            // Ignore storage errors
-          }
-          try {
-            await ensureScheduleMembership(user, {
-              code: currentUser.code,
-              name: currentUser.name,
-            });
-          } catch (memberErr) {
-            console.warn('Auto cloud membership sync warning:', memberErr);
-          }
-          if (!cancelled) {
-            showToast(
-              'success',
-              `Đã tự động kết nối Google (${user.email || 'Đám mây'}) để đồng bộ dữ liệu.`
-            );
-          }
-        })
-        .catch(() => {
-          // Silent fallback: admin can still tap "Kết nối Google" manually anytime
-        })
-        .finally(() => {
-          isCloudAuthBusyRef.current = false;
-          if (!cancelled) {
-            setIsCloudAuthBusy(false);
-          }
-        });
-    };
-
-    window.addEventListener('click', onFirstUserGesture, { once: true, capture: true });
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener('click', onFirstUserGesture, { capture: true });
-    };
-  }, [currentUser, permissions.isAdmin, isFirebaseAuthReady, firebaseUser, showToast]);
-
-  const handleDisconnectScheduleCloud = useCallback(async () => {
-    if (isCloudAuthBusyRef.current) return;
-    isCloudAuthBusyRef.current = true;
-    setIsCloudAuthBusy(true);
-    try {
-      try {
-        localStorage.setItem(CLOUD_MANUAL_DISCONNECT_KEY, '1');
-      } catch {
-        // Ignore storage errors
-      }
-      await signOutGoogleForSchedule();
-      showToast(
-        'success',
-        'Đã ngắt kết nối tài khoản Google. Dữ liệu vẫn được lưu an toàn trên thiết bị.'
-      );
-    } catch {
-      showToast('error', 'Không thể đăng xuất tài khoản Google lúc này.');
-    } finally {
-      isCloudAuthBusyRef.current = false;
-      setIsCloudAuthBusy(false);
-    }
-  }, [showToast]);
+  }, [permissions.isAdmin, currentUser, showToast, runMonthlyCloudCleanup]);
 
   const handleSaveOfficialSchedule = useCallback(async () => {
     if (isSavingSchedule || isScheduleLocked) return;
     saveWorkScheduleStore(scheduleStore, scheduleYear, scheduleMonth);
 
-    const canLockOnCloud = permissions.isAdmin && Boolean(firebaseUser);
+    const canLockOnCloud = permissions.isAdmin;
 
     setIsSavingSchedule(true);
     const result = await saveWorkScheduleToCloud({
@@ -1556,6 +1572,7 @@ export default function App() {
     setIsSavingSchedule(false);
 
     if (result.synced) {
+      markCloudConnectionHealthy();
       if (canLockOnCloud) {
         updateScheduleLocked(true);
         showToast(
@@ -1569,10 +1586,11 @@ export default function App() {
         );
       }
     } else {
-      showToast(
-        'error',
+      reportCloudConnectionError(
+        new Error(result.errorMessage || 'sync-failed'),
         result.errorMessage ||
-          `Đã lưu tạm lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`
+          `Đã lưu tạm lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`,
+        { forceToast: true }
       );
     }
   }, [
@@ -1582,7 +1600,6 @@ export default function App() {
     scheduleYear,
     scheduleMonth,
     permissions.isAdmin,
-    firebaseUser,
     currentUser?.code,
     currentUser?.name,
     updateScheduleLocked,
@@ -1592,11 +1609,7 @@ export default function App() {
   const handleUnlockSchedule = useCallback(async () => {
     if (!isScheduleLocked || isSavingSchedule) return;
 
-    if (!permissions.isAdmin || !firebaseUser) {
-      updateScheduleLocked(false);
-      showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
-      return;
-    }
+    if (!permissions.isAdmin) return;
 
     setIsSavingSchedule(true);
     const result = await saveWorkScheduleToCloud({
@@ -1609,21 +1622,22 @@ export default function App() {
     });
     setIsSavingSchedule(false);
 
-    if (!result.synced && result.reason === 'permission-denied') {
-      showToast(
-        'error',
-        result.errorMessage || 'Chỉ tài khoản quản trị Google mới có quyền mở khóa lịch trên đám mây.'
+    if (!result.synced) {
+      reportCloudConnectionError(
+        new Error(result.errorMessage || 'sync-failed'),
+        result.errorMessage || 'Không thể mở khóa lịch trên đám mây lúc này. Kiểm tra kết nối mạng.',
+        { forceToast: true }
       );
       return;
     }
 
+    markCloudConnectionHealthy();
     updateScheduleLocked(false);
-    showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca.');
+    showToast('success', 'Đã mở khóa chỉnh sửa lịch phân ca trên đám mây.');
   }, [
     isScheduleLocked,
     isSavingSchedule,
     permissions.isAdmin,
-    firebaseUser,
     scheduleStore,
     scheduleYear,
     scheduleMonth,
@@ -1639,7 +1653,10 @@ export default function App() {
       setScheduleYear(nextYear);
       setScheduleMonth(nextMonth);
       setScheduleStore((prev) =>
-        loadWorkScheduleStore(nextYear, nextMonth, prev.staff)
+        mergeStaffIntoWorkSchedule(
+          loadWorkScheduleStore(nextYear, nextMonth, prev.staff),
+          dynamicScheduleStaffMembersRef.current
+        )
       );
       setIsScheduleLocked(loadScheduleLockedForMonth(nextYear, nextMonth));
     },
@@ -1651,13 +1668,6 @@ export default function App() {
       setBirthdayCustomers(nextCustomers);
       saveBirthdayCustomers(nextCustomers);
 
-      if (!permissions.isAdmin || !firebaseUser) {
-        if (successMessage) {
-          showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
-        }
-        return true;
-      }
-
       setIsSyncingCustomerCare(true);
       const res = await saveBirthdayCustomersToCloud(nextCustomers, {
         code: currentUser?.code,
@@ -1666,96 +1676,225 @@ export default function App() {
       setIsSyncingCustomerCare(false);
 
       if (res.synced) {
+        markCloudConnectionHealthy();
         if (successMessage) {
           showToast('success', `${successMessage} (Đã đồng bộ đám mây)`);
         }
         return true;
       }
 
-      if (res.reason === 'permission-denied') {
-        showToast(
-          'error',
-          res.errorMessage || 'Tài khoản Google chưa có quyền đồng bộ đám mây.'
-        );
-        return false;
-      }
-
-      if (successMessage) {
-        showToast('success', `${successMessage} (Đã lưu trên thiết bị)`);
-      }
-      return true;
+      reportCloudConnectionError(
+        new Error(res.errorMessage || 'sync-failed'),
+        res.errorMessage ||
+          'Chưa đồng bộ được danh sách khách hàng lên đám mây. Kiểm tra kết nối mạng.',
+        { forceToast: true }
+      );
+      return false;
     },
-    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [currentUser?.code, currentUser?.name, showToast]
   );
 
   const loadCustomerCareData = useCallback(
     async (options?: { notifyOnError?: boolean }) => {
-      if (!permissions.isAdmin || !firebaseUser) {
-        if (options?.notifyOnError) {
-          showToast(
-            'success',
-            permissions.isAdmin
-              ? 'Danh sách khách hàng đang lưu trên thiết bị. Bấm "Kết nối Google" để đồng bộ đám mây.'
-              : 'Danh sách khách hàng đang hiển thị từ dữ liệu đã lưu.'
-          );
-        }
-        return;
-      }
-
       setIsSyncingCustomerCare(true);
       try {
-        await ensureScheduleMembership(firebaseUser, {
-          code: currentUser?.code,
-          name: currentUser?.name,
-        });
         const fresh = await fetchBirthdayCustomersFromCloud();
         if (fresh !== null) {
           setBirthdayCustomers(fresh);
           saveBirthdayCustomers(fresh);
+          markCloudConnectionHealthy();
           if (options?.notifyOnError) {
             showToast('success', 'Đã đồng bộ danh sách khách hàng mới nhất từ đám mây.');
           }
-        } else if (birthdayCustomersRef.current.length > 0) {
-          await saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
+        } else if (permissions.isAdmin && birthdayCustomersRef.current.length > 0) {
+          const seedRes = await saveBirthdayCustomersToCloud(birthdayCustomersRef.current, {
             code: currentUser?.code,
             name: currentUser?.name,
           });
+          if (!seedRes.synced) {
+            reportCloudConnectionError(
+              new Error(seedRes.errorMessage || 'sync-failed'),
+              seedRes.errorMessage || 'Chưa đồng bộ được danh sách khách hàng lên đám mây.',
+              { forceToast: true }
+            );
+          } else {
+            markCloudConnectionHealthy();
+            if (options?.notifyOnError) {
+              showToast('success', 'Đã sao lưu danh sách khách hàng lên đám mây.');
+            }
+          }
+        } else {
+          markCloudConnectionHealthy();
           if (options?.notifyOnError) {
-            showToast('success', 'Đã sao lưu danh sách khách hàng lên đám mây.');
+            showToast('success', 'Đã cập nhật danh sách khách hàng mới nhất.');
           }
         }
       } catch (err) {
-        if (options?.notifyOnError) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Không thể đồng bộ danh sách Chăm sóc khách hàng từ đám mây.';
-          showToast('error', msg);
-        }
+        reportCloudConnectionError(
+          err,
+          'Không thể đồng bộ danh sách Chăm sóc khách hàng từ đám mây.',
+          { forceToast: Boolean(options?.notifyOnError) }
+        );
       } finally {
         setIsSyncingCustomerCare(false);
       }
     },
-    [permissions.isAdmin, firebaseUser, currentUser?.code, currentUser?.name, showToast]
+    [permissions.isAdmin, currentUser?.code, currentUser?.name, showToast]
   );
 
-  // Silently sync Bonus Report & Drive KPI counts on app open (Summary Report, Orders & CSKH sync via Firebase)
+  // Automatically sync Bonus Report & run daily Drive scans for both Chỉ tiêu KPI and KPI Tiktok
+  // Runs on app open, on calendar day rollover, every 15 minutes, and when returning to the app
   useEffect(() => {
-    loadBonusData({ background: true });
-    if (summaryMonthIdRef.current === getCurrentMonthIdVN()) {
-      void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
-        forceRefresh: false,
-      });
-    }
-  }, [loadBonusData, syncDriveKpiCounts]);
+    void loadBonusData({ background: true });
+
+    const runScheduledDailyDriveScans = () => {
+      const todayIso = getTodayVN();
+      if (summaryMonthIdRef.current === getCurrentMonthIdVN()) {
+        const needsDailyKpiScan = shouldRunDailyDriveKpiScan(todayIso);
+        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+          forceRefresh: needsDailyKpiScan,
+        });
+      }
+      if (shouldRunDailyTiktokDriveScan(todayIso)) {
+        void autoScanKpiTiktokDrive();
+      }
+    };
+
+    runScheduledDailyDriveScans();
+
+    const intervalId = window.setInterval(() => {
+      const todayIso = getTodayVN();
+      if (
+        summaryMonthIdRef.current === getCurrentMonthIdVN() &&
+        shouldRunDailyDriveKpiScan(todayIso)
+      ) {
+        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+          forceRefresh: true,
+        });
+      }
+      if (shouldRunDailyTiktokDriveScan(todayIso)) {
+        void autoScanKpiTiktokDrive();
+      }
+    }, 15 * 60_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const todayIso = getTodayVN();
+      if (
+        summaryMonthIdRef.current === getCurrentMonthIdVN() &&
+        shouldRunDailyDriveKpiScan(todayIso)
+      ) {
+        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+          forceRefresh: true,
+        });
+      }
+      if (shouldRunDailyTiktokDriveScan(todayIso)) {
+        void autoScanKpiTiktokDrive();
+      }
+    };
+
+    const onOnline = () => {
+      const todayIso = getTodayVN();
+      if (
+        summaryMonthIdRef.current === getCurrentMonthIdVN() &&
+        shouldRunDailyDriveKpiScan(todayIso)
+      ) {
+        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+          forceRefresh: true,
+        });
+      }
+      if (shouldRunDailyTiktokDriveScan(todayIso)) {
+        void autoScanKpiTiktokDrive();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [loadBonusData, syncDriveKpiCounts, autoScanKpiTiktokDrive]);
 
   const staffList = useMemo(() => {
-    const set = new Set<string>();
+    const list: string[] = [...dynamicSalesStaffNames];
     for (const o of orders) {
-      if (o.nhanVien) set.add(o.nhanVien);
+      const trimmed = (o.nhanVien || '').trim();
+      if (trimmed && !list.some((existing) => matchesStaffDisplayName(trimmed, existing))) {
+        list.push(trimmed);
+      }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'));
-  }, [orders]);
+    return list;
+  }, [dynamicSalesStaffNames, orders]);
+
+  const handleAccountDirectoryChanged = useCallback(
+    (
+      nextAccounts: ManagedAccount[],
+      changedAccount?: {
+        code: string;
+        name: string;
+        role: UserRole;
+        action: 'created' | 'updated' | 'deleted';
+      }
+    ) => {
+      setManagedAccounts(nextAccounts);
+
+      if (
+        changedAccount &&
+        changedAccount.role === 'staff' &&
+        (changedAccount.action === 'created' || changedAccount.action === 'updated')
+      ) {
+        const nextSalesNames: string[] = [...BONUS_STAFF_LIST];
+        for (const acc of nextAccounts) {
+          if (acc.role !== 'staff') continue;
+          if (acc.code.toUpperCase() === 'HTJ1231') continue;
+          const trimmed = (acc.name || '').trim();
+          if (
+            trimmed &&
+            !nextSalesNames.some((existing) => matchesStaffDisplayName(trimmed, existing))
+          ) {
+            nextSalesNames.push(trimmed);
+          }
+        }
+
+        const mergedReport = recalculateSummaryReport(
+          mergeStaffIntoSummaryReport(reportDataRef.current, nextSalesNames),
+          ordersRef.current
+        );
+        reportDataRef.current = mergedReport;
+        setReportData(mergedReport);
+        saveCachedSummaryReportForMonth(summaryMonthIdRef.current, mergedReport);
+        if (permissions.isAdmin && currentUser) {
+          void saveSummaryReportMonthToCloud(summaryMonthIdRef.current, mergedReport, {
+            code: currentUser.code,
+            name: currentUser.name,
+          });
+        }
+
+        const nextScheduleMembers = nextAccounts
+          .filter((a) => a.role === 'staff' || a.code.toUpperCase() === 'HTJ1231')
+          .map((a) => ({ code: a.code, name: a.name }));
+
+        setScheduleStore((prev) => {
+          const mergedSchedule = mergeStaffIntoWorkSchedule(prev, nextScheduleMembers);
+          saveWorkScheduleStore(mergedSchedule, scheduleYear, scheduleMonth);
+          if (currentUser) {
+            void saveWorkScheduleToCloud({
+              store: mergedSchedule,
+              year: scheduleYear,
+              month: scheduleMonth,
+              isLocked: isScheduleLocked,
+              updatedByCode: currentUser.code,
+              updatedByName: currentUser.name,
+            });
+          }
+          return mergedSchedule;
+        });
+      }
+    },
+    [permissions.isAdmin, currentUser, scheduleYear, scheduleMonth, isScheduleLocked]
+  );
 
   const unreturnedCount = useMemo(
     () => orders.filter((o) => !o.traHang).length,
@@ -1786,18 +1925,20 @@ export default function App() {
       setIsSyncingOrders(false);
 
       if (res.synced) {
+        markCloudConnectionHealthy();
         if (options?.successMessage) {
           showToast('success', `${options.successMessage} (Đã đồng bộ đám mây)`);
         }
         return true;
       }
 
-      showToast(
-        'error',
+      reportCloudConnectionError(
+        new Error(res.errorMessage || 'sync-failed'),
         res.errorMessage ||
           (options?.successMessage
             ? `${options.successMessage} Nhưng chưa đồng bộ được lên đám mây.`
-            : 'Chưa đồng bộ được dữ liệu đặt hàng lên đám mây.')
+            : 'Chưa đồng bộ được dữ liệu đặt hàng lên đám mây.'),
+        { forceToast: true }
       );
       return false;
     },
@@ -1853,12 +1994,15 @@ export default function App() {
       name: currentUser?.name,
     });
     if (!res.synced) {
-      showToast(
-        'error',
-        res.errorMessage || 'Thay đổi Theo dõi đặt hàng vừa rồi chưa đồng bộ được lên đám mây.'
+      reportCloudConnectionError(
+        new Error(res.errorMessage || 'sync-failed'),
+        res.errorMessage || 'Thay đổi Theo dõi đặt hàng vừa rồi chưa đồng bộ được lên đám mây.',
+        { forceToast: true }
       );
+    } else {
+      markCloudConnectionHealthy();
     }
-  }, [currentUser?.code, currentUser?.name, showToast]);
+  }, [currentUser?.code, currentUser?.name]);
 
   const handleStartEditTracking = () => {
     hasUnsavedTrackingChangesRef.current = false;
@@ -1877,6 +2021,7 @@ export default function App() {
       });
 
       if (res.synced) {
+        markCloudConnectionHealthy();
         hasUnsavedTrackingChangesRef.current = false;
         setIsTrackingEditMode(false);
         showToast(
@@ -1884,9 +2029,10 @@ export default function App() {
           'Đã lưu thay đổi theo dõi đặt hàng lên đám mây và khóa chỉnh sửa.'
         );
       } else {
-        showToast(
-          'error',
-          res.errorMessage || 'Chưa lưu được thay đổi theo dõi đặt hàng lên đám mây. Vui lòng thử lại.'
+        reportCloudConnectionError(
+          new Error(res.errorMessage || 'sync-failed'),
+          res.errorMessage || 'Chưa lưu được thay đổi theo dõi đặt hàng lên đám mây. Vui lòng thử lại.',
+          { forceToast: true }
         );
       }
     } finally {
@@ -2128,13 +2274,9 @@ export default function App() {
             open={accountManagerOpen}
             currentUser={currentUser}
             storeStaff={scheduleStore.staff}
-            cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
-            isCloudAuthBusy={isCloudAuthBusy}
-            onConnectCloud={
-              permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined
-            }
             onClose={() => setAccountManagerOpen(false)}
             onNotify={showToast}
+            onDirectoryChanged={handleAccountDirectoryChanged}
           />
         )}
 
@@ -2175,10 +2317,6 @@ export default function App() {
           isSyncing={isSyncingCustomerCare}
           isAdmin={permissions.canManageCustomerCare}
           canImportExcel={permissions.canImportCustomerCareExcel}
-          cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
-          isCloudAuthBusy={isCloudAuthBusy}
-          onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
-          onDisconnectCloud={permissions.isAdmin ? () => void handleDisconnectScheduleCloud() : undefined}
           onCommitCustomers={handleCommitBirthdayCustomers}
           onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
           onBackHome={() => {
@@ -2260,6 +2398,20 @@ export default function App() {
       icon: ClipboardCheck,
       titlePrefix: 'Nhập liệu',
       titleAccent: 'Báo cáo KPI',
+    },
+    {
+      id: 'kpi_tiktok',
+      label: 'KPI Tiktok',
+      icon: FolderSearch,
+      titlePrefix: 'Báo cáo',
+      titleAccent: 'KPI Tiktok',
+    },
+    {
+      id: 'vong_kieng',
+      label: 'Vòng/Kiềng',
+      icon: Gem,
+      titlePrefix: 'Báo cáo',
+      titleAccent: 'Vòng/Kiềng',
     },
     {
       id: 'voucher_sn',
@@ -2548,7 +2700,7 @@ export default function App() {
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBonus ? 'animate-spin' : ''}`} />
                 </button>
 
-                {permissions.canAddBonusTab(bonusSubTab) && (
+                {bonusSubTab !== 'kpi_tiktok' && permissions.canAddBonusTab(bonusSubTab) && (
                   <button
                     type="button"
                     onClick={() => setBonusAddTrigger((c) => c + 1)}
@@ -2804,58 +2956,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Cloud Sync Bar for Theo dõi đặt hàng (Admin only) */}
-        {activeModule === 'orders' && permissions.isAdmin && (
-          <div className="mb-3 sm:mb-4 rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              {firebaseUser?.email ? (
-                <Cloud className="w-4 h-4 text-[#15803d] shrink-0" />
-              ) : (
-                <CloudOff className="w-4 h-4 text-[#64748b] shrink-0" />
-              )}
-              {firebaseUser?.email ? (
-                <span className="text-[12px] sm:text-[13px] font-semibold text-[#15803d] truncate">
-                  Đang lưu &amp; đồng bộ đám mây ({firebaseUser.email})
-                </span>
-              ) : (
-                <span className="text-[12px] sm:text-[13px] font-medium text-[#475569]">
-                  Đăng nhập Google để lưu và đồng bộ đơn đặt hàng giữa các thiết bị
-                </span>
-              )}
-            </div>
-
-            {firebaseUser?.email ? (
-              <button
-                type="button"
-                disabled={isCloudAuthBusy}
-                onClick={() => void handleDisconnectScheduleCloud()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#475569] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-              >
-                {isCloudAuthBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <LogOut className="w-3.5 h-3.5" />
-                )}
-                <span>Ngắt kết nối</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isCloudAuthBusy}
-                onClick={() => void handleConnectScheduleCloud()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-              >
-                {isCloudAuthBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Cloud className="w-3.5 h-3.5" />
-                )}
-                <span>Kết nối Google</span>
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Active Module Content */}
         <main>
           {activeModule === 'orders' && activeTab === 'entry' && (
@@ -2952,10 +3052,6 @@ export default function App() {
                 onChangeMonth={handleChangeSummaryMonth}
                 onSaveReportUpdates={handleSaveSummaryReport}
                 isSavingReport={isSavingReport}
-                cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
-                isCloudAuthBusy={isCloudAuthBusy}
-                onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
-                onDisconnectCloud={permissions.isAdmin ? () => void handleDisconnectScheduleCloud() : undefined}
                 isSyncingDriveKpi={isSyncingDriveKpi}
                 onRefreshDriveKpi={() =>
                   void syncDriveKpiCounts(liveReportData.kpiChecklist, {
@@ -2977,6 +3073,7 @@ export default function App() {
               canSelectAllStaff={permissions.canSelectAllStaff}
               currentUserName={currentUser.name}
               currentUserCode={currentUser.code}
+              staffOptions={dynamicSalesStaffNames}
               onUpdateBonusData={handleUpdateBonusData}
               onRefreshBonus={() => loadBonusData({ background: true })}
               addModalTrigger={bonusAddTrigger}
@@ -2995,10 +3092,6 @@ export default function App() {
               isScheduleLocked={isScheduleLocked}
               currentUserCode={currentUser.code}
               currentUserName={currentUser.name}
-              cloudUserEmail={permissions.isAdmin ? (firebaseUser?.email ?? null) : null}
-              isCloudAuthBusy={isCloudAuthBusy}
-              onConnectCloud={permissions.isAdmin ? () => void handleConnectScheduleCloud() : undefined}
-              onDisconnectCloud={permissions.isAdmin ? () => void handleDisconnectScheduleCloud() : undefined}
               onUpdateStore={handleUpdateScheduleStore}
               openRegisterTrigger={scheduleRegTrigger}
               openAddStaffTrigger={scheduleAddStaffTrigger}

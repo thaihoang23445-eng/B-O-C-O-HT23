@@ -1,7 +1,6 @@
 import {
   DEFAULT_SCHEDULE_MONTH,
   DEFAULT_SCHEDULE_YEAR,
-  getMonthDays,
   getMonthWeeks,
   type ShiftCode,
   type WeekTabId,
@@ -125,11 +124,8 @@ export async function generateWeeklyScheduleImage(
   }
 
   const monthWeeks = getMonthWeeks(year, month);
-  const monthDays = getMonthDays(year, month);
   const weekDef = monthWeeks.find((w) => w.id === weekId) || monthWeeks[0];
-  const days = monthDays.filter(
-    (d) => d.day >= weekDef.startDay && d.day <= weekDef.endDay
-  );
+  const days = weekDef.days;
   const staffList = store.staff;
 
   const fontStack =

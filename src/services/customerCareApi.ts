@@ -7,7 +7,6 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { BirthdayCustomer, CustomerTier } from '../data/customerCareData';
-import { ensureScheduleMembership } from './scheduleApi';
 import { parseSpreadsheetFile, type CellPrimitive } from './sheetImportApi';
 import { parseSheetDate, toSheetDateValue } from './sheetsApi';
 
@@ -184,7 +183,6 @@ async function readCustomerChunks(chunkCount: number): Promise<BirthdayCustomer[
 export async function fetchBirthdayCustomersFromCloud(): Promise<
   BirthdayCustomer[] | null
 > {
-  if (!auth.currentUser) return null;
   const metaPath = `store_customer_care_meta/${CUSTOMER_CARE_STORE_ID}`;
   try {
     const metaSnap = await getDoc(
@@ -253,16 +251,15 @@ export async function saveBirthdayCustomersToCloud(
   userInfo?: { code?: string; name?: string }
 ): Promise<SaveCustomerCareCloudResult> {
   const user = auth.currentUser;
-  if (!user) {
-    return { synced: false, reason: 'not-signed-in' };
-  }
+  const updatedByCode = sanitizeStaffCode(
+    userInfo?.code || user?.email?.split('@')[0]
+  );
+  const actorUid = user ? user.uid : `staff_${updatedByCode}`;
 
   const metaPath = `store_customer_care_meta/${CUSTOMER_CARE_STORE_ID}`;
   const metaRef = doc(db, 'store_customer_care_meta', CUSTOMER_CARE_STORE_ID);
 
   try {
-    await ensureScheduleMembership(user, userInfo);
-
     const maxItems = CUSTOMER_CHUNK_SIZE * CUSTOMER_MAX_CHUNKS;
     const sanitized = customers
       .slice(0, maxItems)
@@ -294,9 +291,6 @@ export async function saveBirthdayCustomersToCloud(
     );
 
     const batch = writeBatch(db);
-    const updatedByCode = sanitizeStaffCode(
-      userInfo?.code || user.email?.split('@')[0]
-    );
 
     if (!metaSnap.exists()) {
       batch.set(metaRef, {
@@ -305,7 +299,7 @@ export async function saveBirthdayCustomersToCloud(
         totalCount: sanitized.length,
         revision: 1,
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -315,7 +309,7 @@ export async function saveBirthdayCustomersToCloud(
         totalCount: sanitized.length,
         revision: prevRevision + 1,
         updatedByCode,
-        updatedByUid: user.uid,
+        updatedByUid: actorUid,
         updatedAt: serverTimestamp(),
       });
     }
@@ -326,7 +320,7 @@ export async function saveBirthdayCustomersToCloud(
       if (existingChunkSnaps[i]?.exists()) {
         batch.update(chunkRef, {
           items: chunks[i],
-          updatedByUid: user.uid,
+          updatedByUid: actorUid,
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -335,7 +329,7 @@ export async function saveBirthdayCustomersToCloud(
           storeId: CUSTOMER_CARE_STORE_ID,
           chunkIndex: i,
           items: chunks[i],
-          updatedByUid: user.uid,
+          updatedByUid: actorUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -368,7 +362,7 @@ export async function saveBirthdayCustomersToCloud(
         synced: false,
         reason: 'permission-denied',
         errorMessage:
-          'Tài khoản Google này chưa có quyền đồng bộ dữ liệu chăm sóc khách hàng lên đám mây.',
+          'Chưa có quyền đồng bộ dữ liệu chăm sóc khách hàng lên đám mây.',
       };
     }
 
@@ -376,7 +370,7 @@ export async function saveBirthdayCustomersToCloud(
       synced: false,
       reason: 'error',
       errorMessage:
-        'Không thể đồng bộ dữ liệu khách hàng lên đám mây lúc này, dữ liệu đã lưu trên thiết bị.',
+        'Không thể đồng bộ dữ liệu khách hàng lên đám mây lúc này. Dữ liệu đã lưu tạm trên thiết bị.',
     };
   }
 }
