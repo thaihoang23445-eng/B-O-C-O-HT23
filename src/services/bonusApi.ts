@@ -1,4 +1,5 @@
 import { REPORT_SHEET_IMPORT_URL as REPORT_API_URL } from './sheetImportApi';
+import { matchesStaffDisplayName } from '../types/auth';
 import {
   BONUS_KPI_SHORT_STAFF,
   BONUS_STAFF_LIST,
@@ -765,6 +766,154 @@ export function computeTikTokPostCountsForMonth(
     return null;
   }
   return computeTikTokPostCountsByStaff(bonusData, targetShortNames);
+}
+
+export function computeVoucherSnCountsByStaff(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[]
+): number[] {
+  const countLen = targetShortNames.length || BONUS_KPI_SHORT_STAFF.length;
+  const result = new Array<number>(countLen).fill(0);
+  if (!bonusData || !Array.isArray(bonusData.voucherSn)) return result;
+
+  for (const r of bonusData.voucherSn) {
+    const rawStaff = (r.nhanVien || '').trim();
+    if (!rawStaff) continue;
+    for (let i = 0; i < countLen; i++) {
+      const short = targetShortNames[i] || '';
+      if (
+        matchesStaffDisplayName(rawStaff, short) ||
+        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
+      ) {
+        result[i] += 1;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+export function computeVoucherSnCountsForMonth(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (!bonusData || !isValidBonusMonthId(targetMonthId)) return null;
+  const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
+  if (bonusMonthId !== targetMonthId) return null;
+  return computeVoucherSnCountsByStaff(bonusData, targetShortNames);
+}
+
+export function computeThuCuMoiCountsByStaff(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[]
+): number[] {
+  const countLen = targetShortNames.length || BONUS_KPI_SHORT_STAFF.length;
+  const result = new Array<number>(countLen).fill(0);
+  if (!bonusData || !Array.isArray(bonusData.thuCuMoi)) return result;
+
+  for (const r of bonusData.thuCuMoi) {
+    const rawStaff = (r.nhanVien || '').trim();
+    if (!rawStaff) continue;
+    for (let i = 0; i < countLen; i++) {
+      const short = targetShortNames[i] || '';
+      if (
+        matchesStaffDisplayName(rawStaff, short) ||
+        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
+      ) {
+        result[i] += 1;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+export function computeThuCuMoiCountsForMonth(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (!bonusData || !isValidBonusMonthId(targetMonthId)) return null;
+  const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
+  if (bonusMonthId !== targetMonthId) return null;
+  return computeThuCuMoiCountsByStaff(bonusData, targetShortNames);
+}
+
+export function computeVongKiengCountsByStaff(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[]
+): number[] {
+  const countLen = targetShortNames.length || BONUS_KPI_SHORT_STAFF.length;
+  const result = new Array<number>(countLen).fill(0);
+  if (!bonusData || !Array.isArray(bonusData.vongKieng)) return result;
+
+  for (const r of bonusData.vongKieng) {
+    const rawStaff = (r.nhanVien || '').trim();
+    if (!rawStaff) continue;
+    for (let i = 0; i < countLen; i++) {
+      const short = targetShortNames[i] || '';
+      if (
+        matchesStaffDisplayName(rawStaff, short) ||
+        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
+      ) {
+        result[i] += 1;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+export function computeVongKiengCountsForMonth(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (!bonusData || !isValidBonusMonthId(targetMonthId)) return null;
+  const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
+  if (bonusMonthId !== targetMonthId) return null;
+  return computeVongKiengCountsByStaff(bonusData, targetShortNames);
+}
+
+export function computeComboCountsByStaff(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[]
+): number[] {
+  const countLen = targetShortNames.length || BONUS_KPI_SHORT_STAFF.length;
+  const result = new Array<number>(countLen).fill(0);
+  if (!bonusData || !Array.isArray(bonusData.combo)) return result;
+
+  for (const r of bonusData.combo) {
+    const rawStaff = (r.nhanVien || '').trim();
+    if (!rawStaff) continue;
+    for (let i = 0; i < countLen; i++) {
+      const short = targetShortNames[i] || '';
+      if (
+        matchesStaffDisplayName(rawStaff, short) ||
+        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
+      ) {
+        result[i] += (r.slCombo || 1);
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+export function computeComboCountsForMonth(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (!bonusData || !isValidBonusMonthId(targetMonthId)) return null;
+  const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
+  if (bonusMonthId !== targetMonthId) return null;
+  return computeComboCountsByStaff(bonusData, targetShortNames);
 }
 
 function parseVoucherSnSheet(rows: unknown[][]): {

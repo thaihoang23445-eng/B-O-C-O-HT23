@@ -39,6 +39,10 @@ import {
 } from '../services/reportApi';
 import {
   computeTikTokPostCountsForMonth,
+  computeVoucherSnCountsForMonth,
+  computeThuCuMoiCountsForMonth,
+  computeVongKiengCountsForMonth,
+  computeComboCountsForMonth,
   resolveBonusMonthInfo,
   type LiveBonusData,
 } from '../services/bonusApi';
@@ -2317,19 +2321,28 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       {reportData.kpiChecklist.map((rawRow) => {
                         const baseRow = normalizeKpiChecklistRow(rawRow);
                         const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
-                        const liveTikTokCounts = isTikTokPostRow
-                          ? computeTikTokPostCountsForMonth(
-                              bonusData,
-                              reportData.kpiShortNames,
-                              activeMonthId,
-                              bonusMonthOverride
-                            )
+                        const isVoucherSnRow = /voucher\s*sinh\s*nhật/i.test(baseRow.title);
+                        const isThuCuRow = /thu\s*cũ\s*mới/i.test(baseRow.title);
+                        const isVongKiengRow = /vòng|kiềng/i.test(baseRow.title);
+                        const isComboRow = /combo/i.test(baseRow.title);
+
+                        const liveCounts = isTikTokPostRow
+                          ? computeTikTokPostCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                          : isVoucherSnRow
+                          ? computeVoucherSnCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                          : isThuCuRow
+                          ? computeThuCuMoiCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                          : isVongKiengRow
+                          ? computeVongKiengCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                          : isComboRow
+                          ? computeComboCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
                           : null;
-                        const row = liveTikTokCounts
+
+                        const row = liveCounts
                           ? {
                               ...baseRow,
-                              counts: liveTikTokCounts,
-                              total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                              counts: liveCounts,
+                              total: liveCounts.reduce((s, n) => s + n, 0),
                             }
                           : baseRow;
                         const targetPerStaff = extractPerStaffTarget(row.targetDesc);
@@ -2533,19 +2546,28 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       : reportData.kpiChecklist.map((rawRow) => {
                           const baseRow = normalizeKpiChecklistRow(rawRow);
                           const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
-                          const liveTikTokCounts = isTikTokPostRow
-                            ? computeTikTokPostCountsForMonth(
-                                bonusData,
-                                reportData.kpiShortNames,
-                                activeMonthId,
-                                bonusMonthOverride
-                              )
+                          const isVoucherSnRow = /voucher\s*sinh\s*nhật/i.test(baseRow.title);
+                          const isThuCuRow = /thu\s*cũ\s*mới/i.test(baseRow.title);
+                          const isVongKiengRow = /vòng|kiềng/i.test(baseRow.title);
+                          const isComboRow = /combo/i.test(baseRow.title);
+
+                          const liveCounts = isTikTokPostRow
+                            ? computeTikTokPostCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                            : isVoucherSnRow
+                            ? computeVoucherSnCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                            : isThuCuRow
+                            ? computeThuCuMoiCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                            : isVongKiengRow
+                            ? computeVongKiengCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
+                            : isComboRow
+                            ? computeComboCountsForMonth(bonusData, reportData.kpiShortNames, activeMonthId, bonusMonthOverride)
                             : null;
-                          const row = liveTikTokCounts
+
+                          const row = liveCounts
                             ? {
                                 ...baseRow,
-                                counts: liveTikTokCounts,
-                                total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+                                counts: liveCounts,
+                                total: liveCounts.reduce((s, n) => s + n, 0),
                               }
                             : baseRow;
                           const targetPerStaff = extractPerStaffTarget(row.targetDesc);

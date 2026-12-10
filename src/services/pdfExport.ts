@@ -10,6 +10,10 @@ import {
 import {
   computeTikTokPostCountsByStaff,
   computeTikTokPostCountsForMonth,
+  computeVoucherSnCountsForMonth,
+  computeThuCuMoiCountsForMonth,
+  computeVongKiengCountsForMonth,
+  computeComboCountsForMonth,
   resolveBonusMonthInfo,
   type LiveBonusData,
 } from './bonusApi';
@@ -767,19 +771,28 @@ function buildDocumentDefinition({
     reportData.kpiChecklist.forEach((rawRow, rIdx) => {
       const baseRow = normalizeKpiChecklistRow(rawRow);
       const isTikTokPostRow = /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(baseRow.title);
-      const liveTikTokCounts = isTikTokPostRow
-        ? computeTikTokPostCountsForMonth(
-            bonusData,
-            kpiNames,
-            targetMonthId,
-            bonusMonthOverride
-          )
+      const isVoucherSnRow = /voucher\s*sinh\s*nhật/i.test(baseRow.title);
+      const isThuCuRow = /thu\s*cũ\s*mới/i.test(baseRow.title);
+      const isVongKiengRow = /vòng|kiềng/i.test(baseRow.title);
+      const isComboRow = /combo/i.test(baseRow.title);
+
+      const liveCounts = isTikTokPostRow
+        ? computeTikTokPostCountsForMonth(bonusData, kpiNames, targetMonthId, bonusMonthOverride)
+        : isVoucherSnRow
+        ? computeVoucherSnCountsForMonth(bonusData, kpiNames, targetMonthId, bonusMonthOverride)
+        : isThuCuRow
+        ? computeThuCuMoiCountsForMonth(bonusData, kpiNames, targetMonthId, bonusMonthOverride)
+        : isVongKiengRow
+        ? computeVongKiengCountsForMonth(bonusData, kpiNames, targetMonthId, bonusMonthOverride)
+        : isComboRow
+        ? computeComboCountsForMonth(bonusData, kpiNames, targetMonthId, bonusMonthOverride)
         : null;
-      const row = liveTikTokCounts
+
+      const row = liveCounts
         ? {
             ...baseRow,
-            counts: liveTikTokCounts,
-            total: liveTikTokCounts.reduce((s, n) => s + n, 0),
+            counts: liveCounts,
+            total: liveCounts.reduce((s, n) => s + n, 0),
           }
         : baseRow;
 

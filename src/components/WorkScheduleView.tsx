@@ -886,9 +886,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             </button>
           </div>
         ) : (
-          /* Jeweler Monthly Controls: Staff Info Badge + Reset Default + Save & Export Excel */
-          <div className="flex flex-wrap items-center justify-between gap-2 flex-1 min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-[12px] sm:text-[13px] md:text-[14px]">
+          /* Jeweler Monthly Controls: Optimized single-row action bar on mobile + desktop badge */
+          <div className="flex items-center justify-between gap-2 flex-1 min-w-0">
+            <div className="hidden md:inline-flex items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-[13px] md:text-[14px] shrink-0">
               <span className="font-extrabold text-[#0f172a]">{JEWELER_STAFF.name}</span>
               <span className="rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[11.5px] font-extrabold text-[#1d4ed8] tabular-nums">
                 {JEWELER_STAFF.code}
@@ -898,13 +898,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2 w-full md:w-auto md:ml-auto">
               {canEditJewelerShifts && (
                 <button
                   type="button"
                   onClick={handleResetJewelerDefaultShifts}
                   title="Đặt lại mặc định cả tháng: Chủ Nhật nghỉ (OFF), Thứ 2–Thứ 7 làm ca HC2"
-                  className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] font-bold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 sm:px-3.5 text-[11.5px] sm:text-[13px] font-bold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden md:inline">Mặc định (CN OFF · T2–T7 HC2)</span>
@@ -917,13 +917,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 disabled={isSavingJeweler || isJewelerLocked}
                 onClick={() => void handleSaveJewelerSchedule()}
                 title="Lưu phân ca Thợ kim hoàn lên đám mây và khóa chỉnh sửa"
-                className={`h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                className={`flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
                   isJewelerLocked
                     ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
                     : 'bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] disabled:opacity-60 cursor-pointer'
                 }`}
               >
-                <Check className="w-4 h-4 shrink-0" />
+                <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>
                   {isSavingJeweler ? 'Đang lưu...' : isJewelerLocked ? 'Đã lưu' : 'Lưu ca'}
                 </span>
@@ -934,13 +934,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 disabled={!isJewelerLocked || isSavingJeweler}
                 onClick={handleUnlockJewelerSchedule}
                 title="Mở khóa để chỉnh sửa ca làm việc của Thợ kim hoàn"
-                className={`h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                className={`flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
                   isJewelerLocked
                     ? 'bg-[#d97706] hover:bg-[#b45309] active:scale-[0.98] text-white cursor-pointer'
                     : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
                 }`}
               >
-                <Pencil className="w-4 h-4 shrink-0" />
+                <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>Sửa ca</span>
               </button>
 
@@ -949,9 +949,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 disabled={isExportingExcel}
                 onClick={() => void handleExportJewelerMonthlyExcel()}
                 title="Xuất file Excel phân ca Thợ kim hoàn theo tháng đang chọn"
-                className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-60 px-2.5 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span className="sm:hidden">Xuất file</span>
                 <span className="hidden sm:inline">Xuất file Excel</span>
               </button>
@@ -1370,191 +1370,65 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       ) : (
         /* ==================== MỤC PHÂN CA THỢ KIM HOÀN (THEO THÁNG) ==================== */
         <>
-          {/* Shift Legend & Monthly Counters for Thợ kim hoàn */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-[12.5px] md:text-[14px]">
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
-              <span className="text-[#64748b] font-medium whitespace-nowrap">
-                {canEditJewelerShifts
-                  ? 'Đang mở chỉnh sửa — nhấn vào ngày bất kỳ để đổi ca (xong bấm "Lưu ca"):'
-                  : 'Lịch ca đã lưu và khóa chỉnh sửa — bấm "Sửa ca" để mở khóa:'}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] border border-[#bbf7d0] px-2.5 py-0.5 font-semibold text-[#15803d] whitespace-nowrap shrink-0">
-                <strong className="font-extrabold">HC2</strong> Ca hành chính
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] border border-[#d1d5db] px-2.5 py-0.5 font-semibold text-[#334155] whitespace-nowrap shrink-0">
-                <strong className="font-extrabold">OFF</strong> Nghỉ (Excel: N)
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] border border-[#bfdbfe] px-2.5 py-0.5 font-semibold text-[#1d4ed8] whitespace-nowrap shrink-0">
-                <strong className="font-extrabold">S</strong> Sáng (S2)
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] border border-[#fde68a] px-2.5 py-0.5 font-semibold text-[#92400e] whitespace-nowrap shrink-0">
-                <strong className="font-extrabold">C</strong> Chiều (C2)
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#f3e8ff] border border-[#d8b4fe] px-2.5 py-0.5 font-semibold text-[#7e22ce] whitespace-nowrap shrink-0">
-                <strong className="font-extrabold">P</strong> Phép
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#f0fdf4] border border-[#bbf7d0] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-bold text-[#15803d] tabular-nums">
-                HC2: {jewelerMonthStats.hc2Count} ngày
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#f1f5f9] border border-[#cbd5e1] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-bold text-[#334155] tabular-nums">
-                OFF (N): {jewelerMonthStats.offCount} ngày
-              </span>
-              {jewelerMonthStats.otherCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-bold text-[#1d4ed8] tabular-nums">
-                  Ca khác: {jewelerMonthStats.otherCount} ngày
-                </span>
-              )}
-            </div>
+          {/* Compact Shift Legend Strip */}
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-[10.5px] sm:text-[12px] md:text-[14px]">
+            <span className="hidden sm:inline text-[#64748b] font-medium whitespace-nowrap">
+              {canEditJewelerShifts
+                ? 'Đang mở chỉnh sửa — nhấn vào ngày bất kỳ để đổi ca:'
+                : 'Lịch ca đã lưu — bấm "Sửa ca" để mở khóa:'}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] border border-[#bbf7d0] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13px] font-semibold text-[#15803d] whitespace-nowrap shrink-0">
+              <strong className="font-extrabold">HC2</strong> Hành chính
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] border border-[#d1d5db] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13px] font-semibold text-[#334155] whitespace-nowrap shrink-0">
+              <strong className="font-extrabold">OFF</strong> Nghỉ (N)
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] border border-[#bfdbfe] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13px] font-semibold text-[#1d4ed8] whitespace-nowrap shrink-0">
+              <strong className="font-extrabold">S</strong> Sáng
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] border border-[#fde68a] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13px] font-semibold text-[#92400e] whitespace-nowrap shrink-0">
+              <strong className="font-extrabold">C</strong> Chiều
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#f3e8ff] border border-[#d8b4fe] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13px] font-semibold text-[#7e22ce] whitespace-nowrap shrink-0">
+              <strong className="font-extrabold">P</strong> Phép
+            </span>
           </div>
 
-          {/* Horizontal Monthly ERP Table (Matches Excel Export Layout) */}
+          {/* 7-Column Monthly Calendar Grid (Mobile-First, No Horizontal Scroll Needed) */}
           <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#e2e8f0] bg-[#f4f9f1] flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Gem className="w-4 h-4 text-[#15803d] shrink-0" />
-                <h2 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-extrabold text-[#14532d]">
-                  HT23 - Phân ca thợ kim hoàn tháng {selectedMonth}/{selectedYear}
-                </h2>
-              </div>
-              <span className="text-[11.5px] sm:text-[12.5px] font-semibold text-[#166534]">
-                Ca kíp · Ngày phân ca (01/{String(selectedMonth).padStart(2, '0')}/{selectedYear} –{' '}
-                {String(monthDays.length).padStart(2, '0')}/
-                {String(selectedMonth).padStart(2, '0')}/{selectedYear})
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[1650px] md:min-w-[2350px]">
-                <thead>
-                  <tr className="border-b border-[#e2e8f0] bg-[#fcfdff]">
-                    <th className="py-2.5 px-2.5 text-center text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[46px] min-w-[46px]">
-                      STT
-                    </th>
-                    <th className="py-2.5 px-2.5 text-left text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[86px] min-w-[86px]">
-                      Mã NV
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[158px] min-w-[158px] sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0]">
-                      Họ tên NV
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[178px] min-w-[178px]">
-                      Phòng ban
-                    </th>
-                    {monthDays.map((day) => {
-                      const isSunday = day.weekdayLabel === 'Chủ Nhật';
-                      const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
-                      const fullDateStr = `${String(day.day).padStart(2, '0')}/${String(
-                        day.month
-                      ).padStart(2, '0')}/${day.year}`;
-                      return (
-                        <th
-                          key={day.key}
-                          className={`py-2 px-1 text-center align-middle w-[64px] min-w-[62px] border-l border-[#f1f5f9] ${
-                            isSunday
-                              ? 'bg-[#fef2f2]/80'
-                              : day.isWeekend
-                              ? 'bg-[#fefce8]/70'
-                              : 'bg-[#f4f9f1]/60'
-                          }`}
-                        >
-                          <div className="text-[11px] md:text-[12px] font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
-                            {fullDateStr}
-                          </div>
-                          <div
-                            className={`text-[10px] md:text-[11px] font-bold mt-0.5 whitespace-nowrap ${
-                              isSunday ? 'text-[#dc2626]' : 'text-[#64748b]'
-                            }`}
-                          >
-                            {shortWd}
-                          </div>
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="hover:bg-[#f8fafc]/70 transition-colors">
-                    <td className="py-3 px-2.5 text-center text-[13px] md:text-[14px] font-bold text-[#334155] tabular-nums">
-                      1
-                    </td>
-                    <td className="py-3 px-2.5 text-[13px] md:text-[14px] font-extrabold text-[#243b70] tabular-nums whitespace-nowrap">
-                      {JEWELER_STAFF.code}
-                    </td>
-                    <td className="py-3 px-3 text-[13.5px] md:text-[14.5px] font-extrabold text-[#0f172a] sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] whitespace-nowrap">
-                      {JEWELER_STAFF.name}
-                    </td>
-                    <td className="py-3 px-3 text-[12.5px] md:text-[13.5px] font-semibold text-[#475569] whitespace-nowrap">
-                      {STORE_DEPARTMENT_NAME}
-                    </td>
-                    {monthDays.map((day) => {
-                      const code = getJewelerShiftForDay(store.shifts, day);
-                      const isSunday = day.weekdayLabel === 'Chủ Nhật';
-                      const excelCode = mapShiftToExcelCode(code);
-                      return (
-                        <td
-                          key={day.key}
-                          className={`py-2 px-1 text-center align-middle border-l border-[#f1f5f9] ${
-                            isSunday ? 'bg-[#fef2f2]/40' : ''
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            disabled={!canEditJewelerShifts}
-                            onClick={() => handleCycleJewelerShift(day)}
-                            title={`${JEWELER_STAFF.name} · ${day.key}/${day.year} (${day.weekdayLabel}) · Ca: ${code} (Xuất Excel: ${excelCode})${
-                              isJewelerLocked ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''
-                            }`}
-                            className={`w-full h-[36px] md:h-[40px] rounded-[8px] border text-[12px] md:text-[13.5px] font-extrabold transition-all flex flex-col items-center justify-center leading-none ${
-                              canEditJewelerShifts
-                                ? 'active:scale-[0.95] cursor-pointer'
-                                : 'cursor-default opacity-95'
-                            } ${getShiftCellStyle(code)}`}
-                          >
-                            <span>{code}</span>
-                            {code === 'OFF' && (
-                              <span className="text-[9px] font-semibold opacity-75 mt-0.5">
-                                (Excel: N)
-                              </span>
-                            )}
-                          </button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* Interactive 7-Column Monthly Calendar Grid for Quick Editing Without Horizontal Scroll */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="px-3 sm:px-5 py-2 sm:py-3 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <CalendarDays className="w-4 h-4 text-[#243b70] shrink-0" />
-                <h3 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-bold text-[#0f172a]">
-                  Lịch phân ca tháng {selectedMonth}/{selectedYear} · {JEWELER_STAFF.name} (
-                  {JEWELER_STAFF.code})
+                <h3 className="text-[12.5px] sm:text-[14px] md:text-[15.5px] font-extrabold text-[#0f172a] truncate">
+                  Tháng {selectedMonth}/{selectedYear} · {JEWELER_STAFF.name} ({JEWELER_STAFF.code})
                 </h3>
               </div>
-              <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[#64748b]">
-                {canEditJewelerShifts
-                  ? 'Bấm vào ô ngày bất kỳ để chỉnh sửa ca nhanh'
-                  : 'Bấm nút "Sửa ca" ở trên để mở khóa chỉnh sửa'}
-              </span>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="inline-flex items-center rounded-md bg-[#f0fdf4] border border-[#bbf7d0] px-2 py-0.5 text-[10.5px] sm:text-[12px] font-bold text-[#15803d] tabular-nums">
+                  HC2: {jewelerMonthStats.hc2Count}
+                </span>
+                <span className="inline-flex items-center rounded-md bg-[#f1f5f9] border border-[#cbd5e1] px-2 py-0.5 text-[10.5px] sm:text-[12px] font-bold text-[#334155] tabular-nums">
+                  OFF: {jewelerMonthStats.offCount}
+                </span>
+                {jewelerMonthStats.otherCount > 0 && (
+                  <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[10.5px] sm:text-[12px] font-bold text-[#1d4ed8] tabular-nums">
+                    Khác: {jewelerMonthStats.otherCount}
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="p-2.5 sm:p-4">
+            <div className="p-1.5 sm:p-4">
               {/* Weekday Headers (Thứ 2 -> Chủ Nhật) */}
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
+              <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1 sm:mb-2">
                 {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'].map(
                   (wd) => {
                     const isSun = wd === 'Chủ Nhật';
                     return (
                       <div
                         key={wd}
-                        className={`rounded-lg py-1.5 text-center text-[10.5px] sm:text-[12px] md:text-[13px] font-extrabold ${
+                        className={`rounded-lg py-1 sm:py-1.5 text-center text-[10.5px] sm:text-[12px] md:text-[13px] font-extrabold ${
                           isSun
                             ? 'bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]'
                             : 'bg-[#f8fafc] text-[#475569] border border-[#e2e8f0]'
@@ -1568,18 +1442,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 )}
               </div>
 
-              {/* Calendar Day Cells */}
+              {/* Calendar Day Cells (No weekday label inside cells) */}
               {(() => {
                 const firstDow = new Date(
                   Date.UTC(selectedYear, selectedMonth - 1, 1)
                 ).getUTCDay(); // 0=Sun..6=Sat
                 const leadingEmpty = firstDow === 1 ? 0 : firstDow === 0 ? 6 : firstDow - 1;
                 return (
-                  <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                  <div className="grid grid-cols-7 gap-1 sm:gap-2">
                     {Array.from({ length: leadingEmpty }, (_, idx) => (
                       <div
                         key={`empty-${idx}`}
-                        className="rounded-xl border border-dashed border-[#e2e8f0] bg-[#f8fafc]/50 min-h-[62px] sm:min-h-[76px]"
+                        className="rounded-lg sm:rounded-xl border border-dashed border-[#e2e8f0] bg-[#f8fafc]/40 min-h-[56px] sm:min-h-[74px]"
                       />
                     ))}
                     {monthDays.map((day) => {
@@ -1592,9 +1466,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           type="button"
                           disabled={!canEditJewelerShifts}
                           onClick={() => handleCycleJewelerShift(day)}
-                          className={`min-h-[62px] sm:min-h-[76px] rounded-xl border p-1.5 sm:p-2.5 flex flex-col justify-between text-left transition-all ${
+                          title={`${JEWELER_STAFF.name} · ${day.key}/${day.year} (${day.weekdayLabel}) · Ca: ${code} (Excel: ${excelCode})${
+                            isJewelerLocked ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''
+                          }`}
+                          className={`min-h-[56px] sm:min-h-[74px] rounded-lg sm:rounded-xl border p-1 sm:p-2.5 flex flex-col items-center sm:items-start justify-between transition-all ${
                             canEditJewelerShifts
-                              ? 'active:scale-[0.97] cursor-pointer'
+                              ? 'active:scale-[0.96] cursor-pointer'
                               : 'cursor-default opacity-95'
                           } ${
                             isSunday
@@ -1602,32 +1479,26 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                               : 'bg-white border-[#e2e8f0] hover:border-[#94a3b8]'
                           }`}
                         >
-                          <div className="flex items-center justify-between w-full gap-1">
-                            <span
-                              className={`text-[11px] sm:text-[13px] md:text-[14px] font-extrabold tabular-nums ${
-                                isSunday ? 'text-[#dc2626]' : 'text-[#0f172a]'
-                              }`}
-                            >
+                          <span
+                            className={`text-[11px] sm:text-[13px] md:text-[14px] font-extrabold tabular-nums leading-none ${
+                              isSunday ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                            }`}
+                          >
+                            <span className="sm:hidden">{String(day.day).padStart(2, '0')}</span>
+                            <span className="hidden sm:inline">
                               {String(day.day).padStart(2, '0')}/
                               {String(day.month).padStart(2, '0')}
                             </span>
-                            <span
-                              className={`text-[9.5px] sm:text-[11px] font-bold ${
-                                isSunday ? 'text-[#e11d48]' : 'text-[#64748b]'
-                              }`}
-                            >
-                              {SHORT_WEEKDAY_MAP[day.weekdayLabel]}
-                            </span>
-                          </div>
+                          </span>
 
                           <div
-                            className={`mt-1.5 w-full rounded-lg border py-1 sm:py-1.5 px-1 text-center text-[11px] sm:text-[13px] md:text-[14px] font-extrabold leading-none ${getShiftCellStyle(
+                            className={`mt-1 w-full h-[26px] sm:h-[32px] rounded-md sm:rounded-lg border px-0.5 sm:px-1 flex items-center justify-center text-[10.5px] sm:text-[12.5px] md:text-[13.5px] font-extrabold leading-none ${getShiftCellStyle(
                               code
                             )}`}
                           >
-                            {code}
+                            <span>{code}</span>
                             {code === 'OFF' && (
-                              <span className="hidden sm:inline text-[10px] font-semibold opacity-80 ml-1">
+                              <span className="hidden md:inline text-[10px] font-semibold opacity-80 ml-1">
                                 ({excelCode})
                               </span>
                             )}

@@ -73,6 +73,10 @@ import type { CellPrimitive } from './services/sheetImportApi';
 import {
   buildInitialBonusFallback,
   computeTikTokPostCountsByStaff,
+  computeVoucherSnCountsByStaff,
+  computeThuCuMoiCountsByStaff,
+  computeVongKiengCountsByStaff,
+  computeComboCountsByStaff,
   fetchAllBonusSheets,
   loadBonusMonthOverride,
   loadCachedBonusData,
@@ -539,18 +543,35 @@ export default function App() {
       return;
     }
 
-    const liveCounts = computeTikTokPostCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveTikTokCounts = computeTikTokPostCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveVoucherCounts = computeVoucherSnCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveThuCuCounts = computeThuCuMoiCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveVongKiengCounts = computeVongKiengCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveComboCounts = computeComboCountsByStaff(bonusData, baseReport.kpiShortNames);
+
     let changed = false;
     const nextChecklist = baseReport.kpiChecklist.map((row) => {
-      if (!/bài\s*đăng\s*tiktok|video\s*tiktok/i.test(row.title)) return row;
-      const sameLen = row.counts.length === liveCounts.length;
-      const sameVals = sameLen && row.counts.every((v, idx) => v === liveCounts[idx]);
+      let nextCounts: number[] | null = null;
+      if (/bài\s*đăng\s*tiktok|video\s*tiktok/i.test(row.title)) {
+        nextCounts = liveTikTokCounts;
+      } else if (/voucher\s*sinh\s*nhật/i.test(row.title)) {
+        nextCounts = liveVoucherCounts;
+      } else if (/thu\s*cũ\s*mới/i.test(row.title)) {
+        nextCounts = liveThuCuCounts;
+      } else if (/vòng|kiềng/i.test(row.title)) {
+        nextCounts = liveVongKiengCounts;
+      } else if (/combo/i.test(row.title)) {
+        nextCounts = liveComboCounts;
+      }
+      if (!nextCounts) return row;
+      const sameLen = row.counts.length === nextCounts.length;
+      const sameVals = sameLen && row.counts.every((v, idx) => v === nextCounts[idx]);
       if (sameVals) return row;
       changed = true;
       return {
         ...row,
-        counts: liveCounts,
-        total: liveCounts.reduce((s, n) => s + n, 0),
+        counts: nextCounts,
+        total: nextCounts.reduce((s, n) => s + n, 0),
       };
     });
 
