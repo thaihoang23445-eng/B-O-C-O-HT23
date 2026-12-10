@@ -2225,40 +2225,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         {row.sanPham}
                       </div>
                     )}
-
-                    {isAdmin && (
-                      <div className="flex items-center justify-end gap-1 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingRecordId(row.id);
-                            setVkHoaDon(row.hoaDon);
-                            setVkKhachHang(row.khachHang);
-                            setVkSanPham(row.sanPham);
-                            setVkGiaTriBill(
-                              row.giaTriBill > 0 ? row.giaTriBill.toLocaleString('vi-VN') : ''
-                            );
-                            setVkNhanVien(
-                              row.nhanVien || mergedStaffList[0] || BONUS_STAFF_LIST[0]
-                            );
-                            setModalMode('vong_kieng');
-                          }}
-                          className="px-2 py-0.5 rounded bg-[#f1f5f9] text-[10.5px] font-semibold text-[#475569] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Sửa</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deletingRowId === row.id}
-                          onClick={() => void handleDeleteVongKieng(row)}
-                          className="px-2 py-0.5 rounded bg-[#fee2e2] text-[10.5px] font-semibold text-[#dc2626] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Xóa</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
                 ))
               )}
@@ -2274,13 +2240,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 px-3">Sản phẩm</th>
                     <th className="py-3 px-3 text-right">Giá trị bill</th>
                     <th className="py-3 pl-3 pr-5">Nhân viên</th>
-                    {isAdmin && <th className="py-3 pr-4 text-right">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14px]">
                   {filteredVongKieng.length === 0 ? (
                     <tr>
-                      <td colSpan={isAdmin ? 6 : 5} className="py-12 text-center text-[#64748b]">
+                      <td colSpan={5} className="py-12 text-center text-[#64748b]">
                         {vongKiengRecords.length === 0
                           ? 'Chưa có dữ liệu trên sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23.'
                           : 'Không tìm thấy hoá đơn Vòng/Kiềng phù hợp với bộ lọc.'}
@@ -2308,43 +2273,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         <td className="py-3 pl-3 pr-5 font-medium text-[#334155] whitespace-nowrap">
                           {row.nhanVien || <span className="text-[#94a3b8]">—</span>}
                         </td>
-                        {isAdmin && (
-                          <td className="py-3 pr-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingRecordId(row.id);
-                                  setVkHoaDon(row.hoaDon);
-                                  setVkKhachHang(row.khachHang);
-                                  setVkSanPham(row.sanPham);
-                                  setVkGiaTriBill(
-                                    row.giaTriBill > 0
-                                      ? row.giaTriBill.toLocaleString('vi-VN')
-                                      : ''
-                                  );
-                                  setVkNhanVien(
-                                    row.nhanVien || mergedStaffList[0] || BONUS_STAFF_LIST[0]
-                                  );
-                                  setModalMode('vong_kieng');
-                                }}
-                                title="Chỉnh sửa"
-                                className="p-1.5 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingRowId === row.id}
-                                onClick={() => void handleDeleteVongKieng(row)}
-                                title="Xóa"
-                                className="p-1.5 rounded-lg text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        )}
                       </tr>
                     ))
                   )}

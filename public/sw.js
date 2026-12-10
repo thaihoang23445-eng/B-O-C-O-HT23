@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v68-vong-kieng-autosync';
+const CACHE_NAME = 'ql-don-dat-hang-v69-remove-bonus-header-buttons';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

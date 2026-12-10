@@ -1820,6 +1820,18 @@ export default function App() {
     };
   }, [loadBonusData, syncDriveKpiCounts, autoScanKpiTiktokDrive]);
 
+  // Automatically sync Bonus Report sheets from Google Sheets when opening Báo cáo thưởng or switching sub-tabs
+  useEffect(() => {
+    if (activeModule !== 'bonus') return;
+    void loadBonusData({ background: true });
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadBonusData({ background: true });
+      }
+    }, 45_000);
+    return () => window.clearInterval(id);
+  }, [activeModule, bonusSubTab, loadBonusData]);
+
   const staffList = useMemo(() => {
     const list: string[] = [...dynamicSalesStaffNames];
     for (const o of orders) {
@@ -2664,7 +2676,7 @@ export default function App() {
                 </button>
               </nav>
             )}
-            {/* Desktop 6-Tab Pill Switcher + "+ Thêm mới" for Báo cáo thưởng */}
+            {/* Desktop Tab Pill Switcher for Báo cáo thưởng */}
             {activeModule === 'bonus' && (
               <div className="flex items-center gap-2 shrink-0">
                 <nav
@@ -2691,28 +2703,6 @@ export default function App() {
                     );
                   })}
                 </nav>
-
-                <button
-                  type="button"
-                  onClick={() => loadBonusData({ background: false })}
-                  disabled={isSyncingBonus}
-                  aria-label="Đồng bộ báo cáo thưởng"
-                  title="Đồng bộ dữ liệu mới nhất từ Google Sheets"
-                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBonus ? 'animate-spin' : ''}`} />
-                </button>
-
-                {bonusSubTab !== 'kpi_tiktok' && permissions.canAddBonusTab(bonusSubTab) && (
-                  <button
-                    type="button"
-                    onClick={() => setBonusAddTrigger((c) => c + 1)}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
-                    <span>Thêm mới</span>
-                  </button>
-                )}
               </div>
             )}
 
