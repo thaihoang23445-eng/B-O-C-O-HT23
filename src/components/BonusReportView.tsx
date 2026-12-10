@@ -99,11 +99,20 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const allowAllStaff = canSelectAllStaff ?? isAdmin;
   const lockedStaffName = !allowAllStaff ? (currentUserName || '').trim() : '';
 
+  const isManagerRoleLabel = (value?: string | null): boolean => {
+    const clean = (value || '').normalize('NFC').trim().toLowerCase();
+    return clean === 'quản lý cửa hàng' || clean === 'quản lý' || clean === 'admin';
+  };
+
   const mergedStaffList = useMemo(() => {
     const list: string[] = [...BONUS_STAFF_LIST];
     for (const candidate of staffOptions || []) {
       const trimmed = (candidate || '').trim();
-      if (trimmed && !list.some((st) => matchesStaffDisplayName(trimmed, st))) {
+      if (
+        trimmed &&
+        !isManagerRoleLabel(trimmed) &&
+        !list.some((st) => matchesStaffDisplayName(trimmed, st))
+      ) {
         list.push(trimmed);
       }
     }
@@ -111,11 +120,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   }, [staffOptions]);
 
   const entryStaffOptions = useMemo(() => {
-    if (lockedStaffName) return [lockedStaffName];
+    if (lockedStaffName && !isManagerRoleLabel(lockedStaffName)) {
+      return [lockedStaffName];
+    }
     const list: string[] = [...mergedStaffList];
     const trimmedCurrent = (currentUserName || '').trim();
     if (
       trimmedCurrent &&
+      !isManagerRoleLabel(trimmedCurrent) &&
       !list.some((st) => matchesStaffDisplayName(trimmedCurrent, st))
     ) {
       list.push(trimmedCurrent);
@@ -133,7 +145,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     ];
     for (const candidate of candidates) {
       const trimmed = (candidate || '').trim();
-      if (trimmed && !list.some((st) => matchesStaffDisplayName(trimmed, st))) {
+      if (
+        trimmed &&
+        !isManagerRoleLabel(trimmed) &&
+        !list.some((st) => matchesStaffDisplayName(trimmed, st))
+      ) {
         list.push(trimmed);
       }
     }
@@ -1304,7 +1320,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         ...bonusData.voucherStaffOptions,
         ...bonusData.voucherSn.map((r) => r.nhanVien).filter(Boolean),
       ])
-    );
+    ).filter((n) => !isManagerRoleLabel(n));
     return names.map((name, idx) => ({
       name,
       dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
@@ -1332,7 +1348,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         ...bonusData.thuCuStaffOptions,
         ...bonusData.thuCuMoi.map((r) => r.nhanVien).filter(Boolean),
       ])
-    );
+    ).filter((n) => !isManagerRoleLabel(n));
     return names.map((name, idx) => ({
       name,
       dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,

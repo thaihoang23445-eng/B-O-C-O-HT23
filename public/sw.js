@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v69-remove-bonus-header-buttons';
+const CACHE_NAME = 'ql-don-dat-hang-v70-filter-manager-label';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

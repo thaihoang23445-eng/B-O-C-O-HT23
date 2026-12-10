@@ -346,6 +346,8 @@ export default function App() {
       if (acc.role !== 'staff') continue;
       if (acc.code.toUpperCase() === 'HTJ1231') continue;
       const trimmed = (acc.name || '').trim();
+      const lower = trimmed.normalize('NFC').toLowerCase();
+      if (lower === 'quản lý cửa hàng' || lower === 'quản lý' || lower === 'admin') continue;
       if (trimmed && !list.some((existing) => matchesStaffDisplayName(trimmed, existing))) {
         list.push(trimmed);
       }
