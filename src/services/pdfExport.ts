@@ -4,6 +4,7 @@ import { formatVND, getTodayVN } from './sheetsApi';
 import { formatDecimalVN, formatPctVN, formatShortVND } from '../data/ht23ReportData';
 import {
   formatMonthLabelVN,
+  isExcludedTop3mItem,
   normalizeKpiChecklistRow,
   type HT23ReportData,
 } from './reportApi';
@@ -707,19 +708,30 @@ function buildDocumentDefinition({
       ]),
     ];
 
+    const filteredTopGroups3M = reportData.topGroups3M.filter((g) => !isExcludedTop3mItem(g.code));
+    const filteredTopSkus3M = reportData.topSkus3M.filter((g) => !isExcludedTop3mItem(g.code));
+
+    const formatTopMetric = (item: { count: number; revenue?: number }) => {
+      if (!item.revenue && item.count >= 100000) {
+        return `${item.count.toLocaleString('vi-VN')} đ`;
+      }
+      const base = `${item.count.toLocaleString('vi-VN')} món`;
+      return item.revenue && item.revenue > 0 ? `${base} (${formatShortVND(item.revenue)})` : base;
+    };
+
     const topGroup3mBody: TableCell[][] = [
-      [headerCell('Top Nhóm hàng 3 tháng'), headerCell('SL món', 'right')],
-      ...reportData.topGroups3M.slice(0, 8).map((g, i) => [
-        { text: g.code, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
-        { text: String(g.count), alignment: 'right' as const, bold: true, fontSize: 7.5, color: NAVY, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
+      [headerCell('Top Nhóm 3T (Nhóm-Vàng-Màu)'), headerCell('SL bán', 'right')],
+      ...filteredTopGroups3M.slice(0, 10).map((g, i) => [
+        { text: `${i + 1}. ${g.code}`, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
+        { text: formatTopMetric(g), alignment: 'right' as const, bold: true, fontSize: 7.2, color: NAVY, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
       ]),
     ];
 
     const topSku3mBody: TableCell[][] = [
-      [headerCell('Top Mã hàng bán chạy 3T'), headerCell('SL món', 'right')],
-      ...reportData.topSkus3M.slice(0, 8).map((g, i) => [
-        { text: g.code, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
-        { text: String(g.count), alignment: 'right' as const, bold: true, fontSize: 7.5, color: PURPLE_ACCENT, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
+      [headerCell('Top Mã hàng bán chạy 3T'), headerCell('SL bán', 'right')],
+      ...filteredTopSkus3M.slice(0, 12).map((g, i) => [
+        { text: `${i + 1}. ${g.code}`, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
+        { text: formatTopMetric(g), alignment: 'right' as const, bold: true, fontSize: 7.2, color: PURPLE_ACCENT, fillColor: i % 2 === 1 ? ROW_ALT : undefined },
       ]),
     ];
 
@@ -730,24 +742,24 @@ function buildDocumentDefinition({
         makeSectionTitle(
           '3B.',
           'Thống kê Nhóm hàng & Top Sản phẩm bán chạy 3 Tháng',
-          'Tổng hợp nhóm hàng bán đến hiện tại, top nhóm hàng và top mã hàng 3 tháng gần nhất'
+          'Đếm theo số món bán được · Top nhóm ghép Nhóm hàng - Loại vàng - Màu · Không tính 24K & 0K'
         ),
         {
           columnGap: 10,
           columns: [
             {
-              width: '*',
-              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 44], body: topCurBody },
+              width: '28%',
+              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 40], body: topCurBody },
               layout: COMPACT_TABLE_LAYOUT,
             },
             {
-              width: '*',
-              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 44], body: topGroup3mBody },
+              width: '38%',
+              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 68], body: topGroup3mBody },
               layout: COMPACT_TABLE_LAYOUT,
             },
             {
-              width: '*',
-              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 44], body: topSku3mBody },
+              width: '34%',
+              table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 68], body: topSku3mBody },
               layout: COMPACT_TABLE_LAYOUT,
             },
           ],

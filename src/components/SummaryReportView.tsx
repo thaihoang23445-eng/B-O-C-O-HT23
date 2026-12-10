@@ -31,6 +31,7 @@ import {
   getKpiDriveCountMode,
   getMondayToSundayWeekIsoRanges,
   getWeek1MondayIso,
+  isExcludedTop3mItem,
   isValidMonthId,
   normalizeKpiChecklistRow,
   recalculateSummaryReport,
@@ -1901,57 +1902,150 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
 
             {/* Right: Bán chạy 3 tháng gần nhất */}
-            <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-              <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] mb-2.5 sm:mb-4">
-                Bán chạy 3 tháng ({reportData.topSkus3M.length} mã · {reportData.topGroups3M.length} nhóm)
-              </h2>
+            {(() => {
+              const visibleTopSkus3M = reportData.topSkus3M.filter((sku) => !isExcludedTop3mItem(sku.code));
+              const visibleTopGroups3M = reportData.topGroups3M.filter((grp) => !isExcludedTop3mItem(grp.code));
+              const hasLegacyMoneyOnly =
+                visibleTopSkus3M.some((s) => !s.revenue && s.count >= 100000) ||
+                visibleTopGroups3M.some((g) => !g.revenue && g.count >= 100000);
+              const totalTopSkuCount = hasLegacyMoneyOnly
+                ? 0
+                : visibleTopSkus3M.reduce((sum, s) => sum + (s.count || 0), 0);
+              const totalTopGroupCount = hasLegacyMoneyOnly
+                ? 0
+                : visibleTopGroups3M.reduce((sum, g) => sum + (g.count || 0), 0);
 
-              <div className="grid grid-cols-2 gap-2 sm:gap-4">
-                {/* Top SKUs */}
-                <div>
-                  <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b] mb-1.5 sm:mb-2">
-                    Top mã ({reportData.topSkus3M.length})
-                  </p>
-                  <div className="space-y-1 sm:space-y-1.5">
-                    {reportData.topSkus3M.map((sku) => (
-                      <div
-                        key={sku.code}
-                        className="flex items-center justify-between rounded-lg bg-[#f4f7fc] px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[12px] md:text-[14px]"
-                      >
-                        <span className="font-bold text-[#0f172a] font-mono-code text-[10.5px] sm:text-[11.5px] md:text-[13.5px] truncate pr-1">
-                          {sku.code}
-                        </span>
-                        <span className="font-extrabold text-[#243b70] tabular-nums shrink-0">
-                          {sku.count}
-                        </span>
+              return (
+                <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+                  <div className="mb-2.5 sm:mb-4">
+                    <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+                      Bán chạy 3 tháng ({visibleTopSkus3M.length} mã · {visibleTopGroups3M.length} nhóm)
+                    </h2>
+                    <p className="text-[10.5px] sm:text-[11.5px] text-[#64748b] mt-0.5">
+                      Đếm theo SL món bán được · Nhóm = Nhóm hàng - Loại vàng - Màu · Không tính 24K &amp; 0K
+                    </p>
+                  </div>
+
+                  {hasLegacyMoneyOnly && (
+                    <div className="mb-3 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2.5 py-2 text-[11px] sm:text-[12px] text-[#92400e]">
+                      Dữ liệu cũ đang lưu theo tiền (VNĐ). Vui lòng tải lại file <strong>Dữ liệu bán chạy</strong> để hiển thị đủ <strong>số món bán được</strong>, 10+ mã và 7+ nhóm (Nhóm hàng - Loại vàng - Màu).
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    {/* Top SKUs */}
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
+                        <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                          Top mã ({visibleTopSkus3M.length})
+                        </p>
+                        {totalTopSkuCount > 0 && (
+                          <span className="text-[10px] sm:text-[11px] font-bold text-[#243b70] tabular-nums">
+                            {totalTopSkuCount.toLocaleString('vi-VN')} món
+                          </span>
+                        )}
                       </div>
-                    ))}
+                      <div className="space-y-1 sm:space-y-1.5">
+                        {visibleTopSkus3M.map((sku, idx) => {
+                          const isLegacyMoney = !sku.revenue && sku.count >= 100000;
+                          return (
+                            <div
+                              key={sku.code}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-[#f4f7fc] px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-[12px] md:text-[13.5px]"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[10px] font-bold text-[#94a3b8] tabular-nums w-4 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span className="font-bold text-[#0f172a] font-mono-code text-[10.5px] sm:text-[11.5px] md:text-[13px] truncate">
+                                  {sku.code}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0 tabular-nums text-right">
+                                {isLegacyMoney ? (
+                                  <span className="font-extrabold text-[#243b70]">
+                                    {sku.count.toLocaleString('vi-VN')} đ
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="font-extrabold text-[#243b70]">
+                                      {sku.count.toLocaleString('vi-VN')} món
+                                    </span>
+                                    {sku.revenue && sku.revenue > 0 ? (
+                                      <span
+                                        className="text-[10px] sm:text-[11px] font-semibold text-[#64748b]"
+                                        title={formatVND(sku.revenue)}
+                                      >
+                                        · {formatShortVND(sku.revenue)}
+                                      </span>
+                                    ) : null}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Top Product Groups */}
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
+                        <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                          Top nhóm ({visibleTopGroups3M.length})
+                        </p>
+                        {totalTopGroupCount > 0 && (
+                          <span className="text-[10px] sm:text-[11px] font-bold text-[#9333ea] tabular-nums">
+                            {totalTopGroupCount.toLocaleString('vi-VN')} món
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-1 sm:space-y-1.5">
+                        {visibleTopGroups3M.map((grp, idx) => {
+                          const isLegacyMoney = !grp.revenue && grp.count >= 100000;
+                          return (
+                            <div
+                              key={grp.code}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-[#f4f7fc] px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-[12px] md:text-[13.5px]"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[10px] font-bold text-[#94a3b8] tabular-nums w-4 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span className="font-bold text-[#0f172a] text-[10.5px] sm:text-[11.5px] md:text-[13px] truncate" title={grp.code}>
+                                  {grp.code}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0 tabular-nums text-right">
+                                {isLegacyMoney ? (
+                                  <span className="font-extrabold text-[#9333ea]">
+                                    {grp.count.toLocaleString('vi-VN')} đ
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="font-extrabold text-[#9333ea]">
+                                      {grp.count.toLocaleString('vi-VN')} món
+                                    </span>
+                                    {grp.revenue && grp.revenue > 0 ? (
+                                      <span
+                                        className="text-[10px] sm:text-[11px] font-semibold text-[#64748b]"
+                                        title={formatVND(grp.revenue)}
+                                      >
+                                        · {formatShortVND(grp.revenue)}
+                                      </span>
+                                    ) : null}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
-
-                {/* Top Product Groups */}
-                <div>
-                  <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b] mb-1.5 sm:mb-2">
-                    Top nhóm ({reportData.topGroups3M.length})
-                  </p>
-                  <div className="space-y-1 sm:space-y-1.5">
-                    {reportData.topGroups3M.map((grp) => (
-                      <div
-                        key={grp.code}
-                        className="flex items-center justify-between rounded-lg bg-[#f4f7fc] px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[12px] md:text-[14px]"
-                      >
-                        <span className="font-bold text-[#0f172a] text-[10.5px] sm:text-[11.5px] md:text-[13.5px] truncate pr-1">
-                          {grp.code}
-                        </span>
-                        <span className="font-extrabold text-[#9333ea] tabular-nums shrink-0">
-                          {grp.count}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </section>
 
           {/* Section 4: Nhóm hàng bán theo Tuần (Zero-scroll pills on mobile, full 15-group matrix on desktop) */}

@@ -30,6 +30,7 @@ import {
   type TopItemsComputeResult,
 } from '../services/reportApi';
 import { formatVND } from '../services/sheetsApi';
+import { formatShortVND } from '../data/ht23ReportData';
 import type { OrderRecord } from '../types/order';
 
 interface SheetImportBarProps {
@@ -587,34 +588,57 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
 
               {previewCalculation && previewCalculation.ok && previewCalculation.kind === 'ban_chay' && (
                 <div className="rounded-xl border border-[#fed7aa] bg-[#fff7ed] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#c2410c]">
                       <Calculator className="w-4 h-4 shrink-0" />
-                      <span>Thống kê Bán chạy 3 tháng · {previewCalculation.data.matchedRows.toLocaleString('vi-VN')} dòng</span>
+                      <span>
+                        Thống kê Bán chạy 3 tháng · {previewCalculation.data.totalItemsCounted.toLocaleString('vi-VN')} món
+                      </span>
                     </span>
-                    <span className="text-[11.5px] font-bold text-[#c2410c] tabular-nums">
-                      {previewCalculation.data.topSkus.length} mã SKU · {previewCalculation.data.topGroups.length} nhóm
+                    <span className="text-[11px] font-bold text-[#c2410c] tabular-nums">
+                      {previewCalculation.data.topSkus.length} top mã · {previewCalculation.data.topGroups.length} top nhóm
+                      {previewCalculation.data.excluded24k0kRows > 0
+                        ? ` · Đã loại ${previewCalculation.data.excluded24k0kRows.toLocaleString('vi-VN')} dòng 24K/0K`
+                        : ' · Loại trừ 24K & 0K'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
                     <div className="rounded-lg bg-white/90 border border-[#ffedd5] px-3 py-2">
-                      <p className="text-[10.5px] font-bold text-[#64748b] mb-1">Top SKUs ({previewCalculation.data.topSkus.length})</p>
-                      <div className="space-y-0.5 max-h-28 overflow-y-auto">
-                        {previewCalculation.data.topSkus.slice(0, 5).map(s => (
-                          <div key={s.code} className="flex justify-between font-mono text-[11px]">
-                            <span className="text-[#0f172a] font-bold">{s.code}</span>
-                            <span className="text-[#c2410c] font-extrabold">{s.count}</span>
+                      <p className="text-[10.5px] font-bold text-[#64748b] mb-1">
+                        Top mã hàng ({previewCalculation.data.topSkus.length})
+                      </p>
+                      <div className="space-y-0.5 max-h-48 overflow-y-auto pr-1">
+                        {previewCalculation.data.topSkus.map((s, idx) => (
+                          <div key={s.code} className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                            <span className="text-[#0f172a] font-bold truncate">
+                              {idx + 1}. {s.code}
+                            </span>
+                            <span className="text-[#c2410c] font-extrabold tabular-nums shrink-0">
+                              {s.count.toLocaleString('vi-VN')} món
+                              {s.revenue && s.revenue > 0 ? (
+                                <span className="text-[#64748b] font-semibold"> · {formatShortVND(s.revenue)}</span>
+                              ) : null}
+                            </span>
                           </div>
                         ))}
                       </div>
                     </div>
                     <div className="rounded-lg bg-white/90 border border-[#ffedd5] px-3 py-2">
-                      <p className="text-[10.5px] font-bold text-[#64748b] mb-1">Top Nhóm ({previewCalculation.data.topGroups.length})</p>
-                      <div className="space-y-0.5 max-h-28 overflow-y-auto">
-                        {previewCalculation.data.topGroups.slice(0, 5).map(g => (
-                          <div key={g.code} className="flex justify-between text-[11px]">
-                            <span className="text-[#0f172a] font-bold">{g.code}</span>
-                            <span className="text-[#9333ea] font-extrabold">{g.count}</span>
+                      <p className="text-[10.5px] font-bold text-[#64748b] mb-1">
+                        Top nhóm — Nhóm hàng · Loại vàng · Màu ({previewCalculation.data.topGroups.length})
+                      </p>
+                      <div className="space-y-0.5 max-h-48 overflow-y-auto pr-1">
+                        {previewCalculation.data.topGroups.map((g, idx) => (
+                          <div key={g.code} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-[#0f172a] font-bold truncate">
+                              {idx + 1}. {g.code}
+                            </span>
+                            <span className="text-[#9333ea] font-extrabold tabular-nums shrink-0">
+                              {g.count.toLocaleString('vi-VN')} món
+                              {g.revenue && g.revenue > 0 ? (
+                                <span className="text-[#64748b] font-semibold"> · {formatShortVND(g.revenue)}</span>
+                              ) : null}
+                            </span>
                           </div>
                         ))}
                       </div>

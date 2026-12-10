@@ -307,16 +307,14 @@ export const TOP_SKU_3M = [
 ];
 
 export const TOP_GROUP_3M = [
-  { code: 'NC - VV - 14K', count: 43 },
-  { code: '24K - VV - 24K', count: 22 },
-  { code: 'NC - VV - 10K', count: 21 },
-  { code: 'NAM - VV - 10K', count: 16 },
-  { code: 'NO - VT - 14K', count: 16 },
-  { code: 'BT - VV - 14K', count: 15 },
-  { code: 'HOP - - 0K', count: 15 },
-  { code: 'MOIS - D - 0K', count: 12 },
-  { code: 'L - VV - 10K', count: 10 },
-  { code: 'LN - VV - 24K', count: 10 },
+  { code: 'NC - 14K - VV', count: 43 },
+  { code: 'NC - 10K - VV', count: 21 },
+  { code: 'NAM - 10K - VV', count: 16 },
+  { code: 'NO - 14K - VT', count: 16 },
+  { code: 'BT - 14K - VV', count: 15 },
+  { code: 'L - 10K - VV', count: 10 },
+  { code: 'DC - 14K - VV', count: 9 },
+  { code: 'MD - 14K - VT', count: 8 },
 ];
 
 /**

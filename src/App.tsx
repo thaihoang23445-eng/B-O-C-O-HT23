@@ -1222,13 +1222,17 @@ export default function App() {
         void publishActivityNotification({
           module: 'summary',
           actionText: `Vừa nhập Dữ liệu bán chạy 3 tháng`,
-          detail: `${res.topSkus.length} mã SKU · ${res.topGroups.length} nhóm hàng · File: ${fileName}`,
+          detail: `${res.totalItemsCounted.toLocaleString('vi-VN')} mã hàng · ${res.topSkus.length} top mã · ${res.topGroups.length} top nhóm (loại 24K & 0K) · File: ${fileName}`,
           actor: currentUser,
         });
       }
 
       const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : ' · Chưa đồng bộ đám mây';
-      return `Đã thống kê thành công ${res.topSkus.length} mã SKU và ${res.topGroups.length} nhóm bán chạy 3 tháng từ "${fileName}"${syncNote}.`;
+      const excludedNote =
+        res.excluded24k0kRows > 0
+          ? ` (đã loại ${res.excluded24k0kRows.toLocaleString('vi-VN')} dòng 24K/0K)`
+          : ' (không tính 24K & 0K)';
+      return `Đã thống kê ${res.totalItemsCounted.toLocaleString('vi-VN')} mã hàng (${res.topSkus.length} top mã, ${res.topGroups.length} top nhóm)${excludedNote} từ "${fileName}"${syncNote}.`;
     },
     [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name]
   );

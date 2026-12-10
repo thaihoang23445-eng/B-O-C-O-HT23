@@ -124,6 +124,7 @@ export interface LiveProductGroupBar {
 export interface LiveTopItem {
   code: string;
   count: number;
+  revenue?: number;
 }
 
 export interface LiveWeekDayHeader {
@@ -1011,8 +1012,24 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
     weeklyTargets,
     productGroupColumns,
     productGroupsCurrent: Array.isArray(raw.productGroupsCurrent) ? raw.productGroupsCurrent : [],
-    topSkus3M: Array.isArray(raw.topSkus3M) ? raw.topSkus3M : [],
-    topGroups3M: Array.isArray(raw.topGroups3M) ? raw.topGroups3M : [],
+    topSkus3M: Array.isArray(raw.topSkus3M)
+      ? raw.topSkus3M.map((t) => ({
+          code: toText(t?.code),
+          count: Math.max(0, Math.round(toSafeNumber(t?.count))),
+          ...(typeof t?.revenue === 'number' && Number.isFinite(t.revenue) && t.revenue > 0
+            ? { revenue: Math.round(t.revenue) }
+            : {}),
+        }))
+      : [],
+    topGroups3M: Array.isArray(raw.topGroups3M)
+      ? raw.topGroups3M.map((t) => ({
+          code: toText(t?.code),
+          count: Math.max(0, Math.round(toSafeNumber(t?.count))),
+          ...(typeof t?.revenue === 'number' && Number.isFinite(t.revenue) && t.revenue > 0
+            ? { revenue: Math.round(t.revenue) }
+            : {}),
+        }))
+      : [],
     kpiShortNames,
     kpiChecklist,
     ...(Object.keys(extraDailySalesByIso).length > 0 ? { extraDailySalesByIso } : {}),
@@ -1552,6 +1569,8 @@ interface DetectedColumnMap {
   skuCol: number;
   productNameCol: number;
   groupCol: number;
+  goldTypeCol: number;
+  colorCol: number;
   qtyCol: number;
   revenueCol: number;
 }
@@ -1573,12 +1592,17 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     let skuPriority = 0;
     let productNameCol = -1;
     let groupCol = -1;
+    let goldTypeCol = -1;
+    let goldTypePriority = 0;
+    let colorCol = -1;
+    let colorPriority = 0;
     let qtyCol = -1;
     let revenueCol = -1;
     let revenuePriority = 0;
 
     row.forEach((cell, cIdx) => {
-      const h = stripAccentsLower(toText(cell));
+      const rawCellText = toText(cell);
+      const h = stripAccentsLower(rawCellText);
       if (!h) return;
 
       // Date column (prefer accounting/invoice/sales date over generic date)
@@ -1696,6 +1720,7 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         (h.includes('nhom hang') ||
           h.includes('nhom sp') ||
           h.includes('nhom san pham') ||
+          h.includes('quay') ||
           h.includes('loai hang') ||
           h.includes('loai sp') ||
           h.includes('chung loai') ||
@@ -1704,6 +1729,20 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
           h === 'group')
       ) {
         groupCol = cIdx;
+      }
+
+      // Gold type (Loại vàng / Tuổi vàng / Hàm lượng / Nhóm giá)
+      const gTypePrio = getGoldTypeHeaderPriority(h);
+      if (gTypePrio > goldTypePriority) {
+        goldTypePriority = gTypePrio;
+        goldTypeCol = cIdx;
+      }
+
+      // Color (Màu / Màu sắc / Màu vàng)
+      const cPrio = getColorHeaderPriority(rawCellText, h);
+      if (cPrio > colorPriority) {
+        colorPriority = cPrio;
+        colorCol = cIdx;
       }
 
       // Quantity
@@ -1775,6 +1814,8 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         skuCol,
         productNameCol,
         groupCol,
+        goldTypeCol,
+        colorCol,
         qtyCol,
         revenueCol,
       };
@@ -1826,6 +1867,8 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
           skuCol: 2,
           productNameCol: bestMap ? bestMap.productNameCol : -1,
           groupCol: bestMap ? bestMap.groupCol : -1,
+          goldTypeCol: bestMap ? bestMap.goldTypeCol : -1,
+          colorCol: bestMap ? bestMap.colorCol : -1,
           qtyCol: bestMap ? bestMap.qtyCol : -1,
           revenueCol: 6,
         };
@@ -1962,8 +2005,10 @@ export function computeSummaryReportFromSalesRows(
     staffRaw: string;
     sku: string;
     groupCode: string;
+    compositeGroupLabel: string;
     qty: number;
     revenue: number;
+    is24kOr0k: boolean;
   }
 
   const parsedRows: ParsedSaleRow[] = [];
@@ -2007,12 +2052,28 @@ export function computeSummaryReportFromSalesRows(
     const productName =
       colMap.productNameCol >= 0 ? toText(row[colMap.productNameCol]) : '';
     const rawGroup = colMap.groupCol >= 0 ? toText(row[colMap.groupCol]) : '';
+    const rawGoldType = colMap.goldTypeCol >= 0 ? toText(row[colMap.goldTypeCol]) : '';
+    const rawColor = colMap.colorCol >= 0 ? toText(row[colMap.colorCol]) : '';
     const groupCode = extractProductGroupCode(
       rawGroup,
       sku,
       productName,
       currentReport.productGroupColumns
     );
+    const compositeGroupLabel = buildCompositeTopGroupLabel(
+      rawGroup,
+      groupCode,
+      rawGoldType,
+      rawColor
+    );
+    const is24kOr0k =
+      isExcludedTop3mItem(sku) ||
+      isExcludedTop3mItem(rawGroup) ||
+      isExcludedTop3mItem(groupCode) ||
+      isExcludedTop3m24kOr0kValue(rawGoldType) ||
+      isStrictKarat24kOr0kCell(rawGoldType) ||
+      isExcludedTop3m24kOr0kValue(productName) ||
+      rowHasExplicit24kOr0kCell(row, new Set([colMap.dateCol, colMap.billCol, colMap.staffCol, colMap.revenueCol, colMap.qtyCol]));
 
     parsedRows.push({
       isoDate,
@@ -2022,8 +2083,10 @@ export function computeSummaryReportFromSalesRows(
       staffRaw,
       sku,
       groupCode,
+      compositeGroupLabel,
       qty,
       revenue,
+      is24kOr0k,
     });
     monthRowCounts.set(monthId, (monthRowCounts.get(monthId) || 0) + 1);
   }
@@ -2324,33 +2387,47 @@ export function computeSummaryReportFromSalesRows(
       color: GROUP_BAR_PALETTE[idx % GROUP_BAR_PALETTE.length],
     }));
 
-  // Compute Top SKUs & Top Groups across non-excluded rows present in the attached file
-  const skuTotals3M = new Map<string, number>();
-  const groupTotals3M = new Map<string, number>();
+  // Compute Top SKUs & Top Groups (Nhóm hàng - Loại vàng - Màu) by item quantity + revenue, excluding all 24K & 0K products
+  const skuStats3M = new Map<string, { count: number; revenue: number }>();
+  const groupStats3M = new Map<string, { count: number; revenue: number }>();
   for (const r of parsedRows) {
-    if (isExcludedSalesSku(r.sku)) continue;
-    if (r.sku && r.qty > 0) {
-      skuTotals3M.set(r.sku, (skuTotals3M.get(r.sku) || 0) + r.qty);
+    if (isExcludedSalesSku(r.sku) || r.is24kOr0k) continue;
+    const itemQty = r.qty > 0 ? Math.round(r.qty) : 0;
+    if (itemQty <= 0) continue;
+    const rowRev = r.revenue > 0 ? Math.round(r.revenue) : 0;
+    if (r.sku) {
+      const prev = skuStats3M.get(r.sku) || { count: 0, revenue: 0 };
+      skuStats3M.set(r.sku, { count: prev.count + itemQty, revenue: prev.revenue + rowRev });
     }
-    if (r.groupCode && r.qty > 0) {
-      groupTotals3M.set(r.groupCode, (groupTotals3M.get(r.groupCode) || 0) + r.qty);
+    const gLabel = r.compositeGroupLabel || r.groupCode;
+    if (gLabel && !isExcludedTop3mItem(gLabel)) {
+      const prev = groupStats3M.get(gLabel) || { count: 0, revenue: 0 };
+      groupStats3M.set(gLabel, { count: prev.count + itemQty, revenue: prev.revenue + rowRev });
     }
   }
 
   const topSkus3M: LiveTopItem[] =
-    skuTotals3M.size > 0
-      ? Array.from(skuTotals3M.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 10)
-          .map(([code, count]) => ({ code, count: Math.round(count) }))
+    skuStats3M.size > 0
+      ? Array.from(skuStats3M.entries())
+          .sort((a, b) => b[1].count - a[1].count || b[1].revenue - a[1].revenue)
+          .slice(0, 12)
+          .map(([code, stat]) => ({
+            code,
+            count: Math.round(stat.count),
+            ...(stat.revenue > 0 ? { revenue: Math.round(stat.revenue) } : {}),
+          }))
       : baseReport.topSkus3M;
 
   const topGroups3M: LiveTopItem[] =
-    groupTotals3M.size > 0
-      ? Array.from(groupTotals3M.entries())
-          .sort((a, b) => b[1] - a[1])
+    groupStats3M.size > 0
+      ? Array.from(groupStats3M.entries())
+          .sort((a, b) => b[1].count - a[1].count || b[1].revenue - a[1].revenue)
           .slice(0, 10)
-          .map(([code, count]) => ({ code, count: Math.round(count) }))
+          .map(([code, stat]) => ({
+            code,
+            count: Math.round(stat.count),
+            ...(stat.revenue > 0 ? { revenue: Math.round(stat.revenue) } : {}),
+          }))
       : baseReport.topGroups3M;
 
   // Align KPI checklist counts/driveFolders if new staff were added
@@ -3236,12 +3313,18 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
       color: toText(g.color || '#243b70').slice(0, 24),
     })),
     topSkus3M: normalized.topSkus3M.slice(0, 40).map((t) => ({
-      code: toText(t.code).slice(0, 40),
+      code: toText(t.code).slice(0, 80),
       count: Math.max(0, Math.round(toSafeNumber(t.count))),
+      ...(typeof t.revenue === 'number' && Number.isFinite(t.revenue) && t.revenue > 0
+        ? { revenue: Math.round(t.revenue) }
+        : {}),
     })),
     topGroups3M: normalized.topGroups3M.slice(0, 40).map((t) => ({
-      code: toText(t.code).slice(0, 40),
+      code: toText(t.code).slice(0, 80),
       count: Math.max(0, Math.round(toSafeNumber(t.count))),
+      ...(typeof t.revenue === 'number' && Number.isFinite(t.revenue) && t.revenue > 0
+        ? { revenue: Math.round(t.revenue) }
+        : {}),
     })),
     kpiShortNames: normalized.kpiShortNames.slice(0, 40).map((n) => toText(n).slice(0, 40)),
     kpiChecklist: normalized.kpiChecklist.slice(0, 50).map((row, idx) => ({
@@ -3939,54 +4022,591 @@ export async function fetchDriveKpiCounts(
   }
 }
 
+/**
+ * Detects whether a group / gold-type / product text belongs to 24K or 0K.
+ * Carefully avoids false positives on 10K / 14K / 18K / 20K (requires non-digit before 0K and 24K).
+ */
+export function isExcludedTop3m24kOr0kValue(raw: string): boolean {
+  const text = raw.trim().toUpperCase();
+  if (!text) return false;
+  if (/(?:^|[^0-9])24K(?![0-9])/i.test(text)) return true;
+  if (/(?:^|[^0-9])0K(?![0-9])/i.test(text)) return true;
+  return false;
+}
+
+/**
+ * Checks whether a SKU or group code should be excluded from "Bán chạy 3 tháng"
+ * (any 24K / 0K product group or 24K bullion/bar SKU).
+ */
+export function isExcludedTop3mItem(rawCode: string): boolean {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return false;
+  if (isExcludedSalesSku(code)) return true;
+  if (isExcludedTop3m24kOr0kValue(code)) return true;
+  return false;
+}
+
+function isStrictKarat24kOr0kCell(raw: string): boolean {
+  const text = raw.trim().toUpperCase();
+  if (!text) return false;
+  if (isExcludedTop3m24kOr0kValue(text)) return true;
+  if (
+    text === '0' ||
+    text === '24' ||
+    text === '999' ||
+    text === '9999' ||
+    text === '999.9' ||
+    text === '999,9' ||
+    text === 'V999' ||
+    text === 'V9999'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function rowHasExplicit24kOr0kCell(row: CellPrimitive[], skipCols: Set<number>): boolean {
+  for (let c = 0; c < row.length; c++) {
+    if (skipCols.has(c)) continue;
+    const val = toText(row[c]).trim().toUpperCase();
+    if (!val || val.length > 36) continue;
+    if (
+      /^(?:V)?24K[A-Z0-9_-]{0,4}$/.test(val) ||
+      /^(?:V)?0K[A-Z0-9_-]{0,4}$/.test(val) ||
+      /(?:^|[\s\-_/])(?:V)?24K(?=$|[\s\-_/])/.test(val) ||
+      /(?:^|[\s\-_/])(?:V)?0K(?=$|[\s\-_/])/.test(val)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getGoldTypeHeaderPriority(h: string): number {
+  if (!h || h.includes('khach hang') || h.includes('nhan vien')) return 0;
+  if (
+    h === 'loai vang' ||
+    h === 'tuoi vang' ||
+    h === 'ham luong' ||
+    h === 'ham luong vang' ||
+    h === 'karat' ||
+    h === 'tuoi' ||
+    h.includes('loai vang') ||
+    h.includes('tuoi vang') ||
+    h.includes('ham luong')
+  ) {
+    return 4;
+  }
+  if (
+    h === 'chat lieu' ||
+    h.includes('chat lieu') ||
+    h === 'gold' ||
+    h.includes('gold type') ||
+    h.includes('nhom vang') ||
+    h === 'k'
+  ) {
+    return 3;
+  }
+  if (h.includes('nhom gia')) {
+    return 2;
+  }
+  return 0;
+}
+
+function getColorHeaderPriority(rawHeader: string, h: string): number {
+  if (!h) return 0;
+  // Never match model/template headers (Mã mẫu, Mẫu mã, Mẫu in, Tên mẫu, etc.)
+  if (
+    h.includes('ma mau') ||
+    h.includes('mau ma') ||
+    h.includes('mau in') ||
+    h.includes('mau phieu') ||
+    h.includes('mau bao cao') ||
+    h.includes('mau hoa don') ||
+    h.includes('ten mau') ||
+    h.includes('so mau') ||
+    h.includes('khach hang') ||
+    h.includes('nhan vien')
+  ) {
+    return 0;
+  }
+  const rawLower = rawHeader.trim().toLowerCase();
+  if (rawLower.includes('mẫu')) return 0;
+
+  if (
+    rawLower === 'màu' ||
+    rawLower === 'màu vàng' ||
+    rawLower === 'màu sắc' ||
+    rawLower === 'màu kim loại' ||
+    rawLower === 'màu chất liệu' ||
+    h === 'mau vang' ||
+    h === 'mau sac' ||
+    h === 'mau kim loai' ||
+    h === 'mau chat lieu' ||
+    h === 'color' ||
+    h === 'colour'
+  ) {
+    return 4;
+  }
+  if (
+    rawLower.includes('màu') &&
+    !rawLower.includes('màu đá') &&
+    !rawLower.includes('màu da')
+  ) {
+    return 3;
+  }
+  if (
+    h.includes('mau vang') ||
+    h.includes('mau sac') ||
+    h.includes('mau kim loai') ||
+    h.includes('mau sp') ||
+    h.includes('mau san pham') ||
+    h.includes('color')
+  ) {
+    return 2;
+  }
+  // Unaccented exact "mau" could be "màu" or "mẫu" -> priority 1, verified by sample cell values
+  if (h === 'mau') {
+    return 1;
+  }
+  return 0;
+}
+
+function isLikelyColorValue(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '—') return false;
+  const norm = stripAccentsLower(trimmed);
+  if (
+    /^(vv|vt|vh|v|t|h|w|y|r|rg|wg|yg|2m|3m|d|mix|2 mau|3 mau|hai mau)$/.test(norm)
+  ) {
+    return true;
+  }
+  return (
+    norm.includes('vang') ||
+    norm.includes('trang') ||
+    norm.includes('hong') ||
+    norm.includes('den') ||
+    norm.includes('xanh') ||
+    norm.includes('bac') ||
+    norm.includes('white') ||
+    norm.includes('yellow') ||
+    norm.includes('rose') ||
+    norm.includes('pink') ||
+    norm.includes('two tone')
+  );
+}
+
+function normalizeGoldTypeLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '—') return '';
+  const norm = stripAccentsLower(trimmed);
+  if (norm === 'none' || norm === 'n/a' || norm === 'khong') return '';
+
+  const upper = trimmed.toUpperCase();
+  const karatMatch = upper.match(/(?:^|[^0-9A-Z])V?(10|14|18|24|0)K(?:[A-Z])?(?:$|[^0-9A-Z])/);
+  if (karatMatch) {
+    return `${karatMatch[1]}K`;
+  }
+  if (/^(10|14|18|24|0)$/.test(upper)) {
+    return `${upper}K`;
+  }
+  return upper;
+}
+
+function normalizeColorLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '—') return '';
+  const norm = stripAccentsLower(trimmed);
+  if (norm === 'none' || norm === 'n/a' || norm === 'khong') return '';
+  if (trimmed.length <= 4) {
+    return trimmed.toUpperCase();
+  }
+  return trimmed;
+}
+
+/**
+ * Builds composite Top Group label from: Nhóm hàng + Loại vàng + Màu (e.g. "NC - 14K - VV").
+ */
+export function buildCompositeTopGroupLabel(
+  rawGroup: string,
+  groupCode: string,
+  goldTypeRaw: string,
+  colorRaw: string
+): string {
+  const cleanRawGroup = rawGroup.trim();
+  const partGold = normalizeGoldTypeLabel(goldTypeRaw);
+  const partColor = normalizeColorLabel(colorRaw);
+
+  // If no separate gold/color columns were found and rawGroup is already a composite label (e.g. "NC - VV - 14K")
+  if (!partGold && !partColor && cleanRawGroup.includes('-')) {
+    return cleanRawGroup.replace(/\s*-\s*/g, ' - ').toUpperCase();
+  }
+
+  const partGroup = (groupCode || cleanRawGroup).trim().toUpperCase();
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  for (const part of [partGroup, partGold, partColor]) {
+    if (!part) continue;
+    const key = stripAccentsLower(part);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    parts.push(part);
+  }
+  return parts.join(' - ');
+}
+
 export interface TopItemsComputeResult {
   topSkus: LiveTopItem[];
   topGroups: LiveTopItem[];
   matchedRows: number;
+  totalItemsCounted: number;
+  excluded24k0kRows: number;
 }
 
 interface TopItemsColumnMap {
   headerRowIdx: number;
   skuCol: number;
+  barcodeCol: number;
   groupCol: number;
+  goldTypeCol: number;
+  colorCol: number;
+  colorPriority: number;
+  productNameCol: number;
   qtyCol: number;
+  revenueCol: number;
+  goldInspectCols: number[];
+  strictKaratCols: number[];
+  skipFallbackCols: Set<number>;
 }
 
-function detectTopItemsColumns(rows: CellPrimitive[][]): TopItemsColumnMap | null {
-  const maxScan = Math.min(rows.length, 20);
+function detectTopItemsColumns(rows: CellPrimitive[][]): TopItemsColumnMap {
+  const maxScan = Math.min(rows.length, 25);
+  let bestMap: TopItemsColumnMap | null = null;
+  let bestScore = -1;
+
   for (let r = 0; r < maxScan; r++) {
     const row = rows[r];
     if (!Array.isArray(row) || row.length < 2) continue;
+
     let skuCol = -1;
+    let skuPriority = 0;
+    let barcodeCol = -1;
     let groupCol = -1;
+    let groupPriority = 0;
+    let goldTypeCol = -1;
+    let goldTypePriority = 0;
+    let colorCol = -1;
+    let colorPriority = 0;
+    let productNameCol = -1;
     let qtyCol = -1;
+    let qtyPriority = 0;
+    let revenueCol = -1;
+    let revenuePriority = 0;
+    const goldInspectCols: number[] = [];
+    const strictKaratCols: number[] = [];
+    const skipFallbackCols = new Set<number>();
+
     row.forEach((cell, cIdx) => {
-      const h = stripAccentsLower(toText(cell));
+      const rawCellText = toText(cell);
+      const h = stripAccentsLower(rawCellText);
       if (!h) return;
+
+      // Track non-product identifier/money/date columns to ignore in fallback 24K/0K scan
       if (
-        (h.includes('ma hang') || h.includes('ma sp') || h.includes('sku') || h.includes('ma san pham') || h.includes('item')) &&
-        !h.includes('khach hang') && !h.includes('nhan vien') && !h.includes('hoa don')
+        h.includes('ngay') ||
+        h.includes('gio') ||
+        h.includes('hoa don') ||
+        h.includes('so phieu') ||
+        h.includes('chung tu') ||
+        h.includes('khach hang') ||
+        h.includes('dien thoai') ||
+        h.includes('sdt') ||
+        h.includes('nhan vien') ||
+        h.includes('thanh tien') ||
+        h.includes('doanh thu') ||
+        h.includes('don gia') ||
+        h.includes('gia ban') ||
+        h.includes('tien')
       ) {
-        skuCol = cIdx;
+        skipFallbackCols.add(cIdx);
       }
-      if (
-        h.includes('nhom') || h.includes('phan loai') || h.includes('danh muc') || h.includes('nhom hang') || h.includes('group') || h.includes('category')
-      ) {
-        groupCol = cIdx;
+
+      if (h.includes('barcode') || h.includes('ma vach')) {
+        barcodeCol = cIdx;
+        skipFallbackCols.add(cIdx);
       }
+
+      // SKU / Mã hàng (prefer Mã hàng / Mã SP / SKU; never overwrite with Barcode or customer/bill/store codes)
+      const isExcludedCodeHeader =
+        h.includes('khach hang') ||
+        h.includes('nhan vien') ||
+        h.includes('hoa don') ||
+        h.includes('cua hang') ||
+        h.includes('chi nhanh') ||
+        h.includes('kho') ||
+        h.includes('phieu') ||
+        h.includes('nhom') ||
+        h.includes('tuoi') ||
+        h.includes('voucher');
+
+      if (!isExcludedCodeHeader) {
+        let sPrio = 0;
+        if (
+          h === 'ma hang' ||
+          h === 'ma sp' ||
+          h === 'ma san pham' ||
+          h === 'sku' ||
+          h.includes('ma hang') ||
+          h.includes('ma sp') ||
+          h.includes('ma san pham') ||
+          h.includes('item code') ||
+          h.includes('product code')
+        ) {
+          sPrio = 3;
+        } else if (h.includes('ma hh') || h.includes('ma mau') || h.includes('ma model')) {
+          sPrio = 2;
+        } else if (h === 'ma' || h === 'code') {
+          sPrio = 1;
+        }
+        if (sPrio > skuPriority) {
+          skuPriority = sPrio;
+          skuCol = cIdx;
+        }
+      }
+
+      // Product name
       if (
-        h.includes('so luong') || h === 'sl' || h === 'qty' || h.includes('so lg') || h.includes('so luong ban') || h.includes('thanh tien') || h.includes('doanh thu')
+        productNameCol < 0 &&
+        (h.includes('ten hang') || h.includes('ten sp') || h.includes('ten san pham') || h === 'san pham')
       ) {
-        if (qtyCol < 0 || h.includes('so luong') || h === 'sl' || h === 'qty') {
+        productNameCol = cIdx;
+        goldInspectCols.push(cIdx);
+      }
+
+      // Primary Product Group (prefer Nhóm hàng/quầy, Nhóm hàng, Nhóm SP; don't let Nhóm giá/Nhóm KH overwrite it)
+      const isCustomerGroup = h.includes('khach hang') || h.includes('nhan vien');
+      if (!isCustomerGroup) {
+        let gPrio = 0;
+        if (
+          h.includes('nhom hang') ||
+          h.includes('nhom sp') ||
+          h.includes('nhom san pham') ||
+          h.includes('quay')
+        ) {
+          gPrio = 4;
+        } else if (h === 'nhom' || h.includes('chung loai') || h.includes('nganh hang')) {
+          gPrio = 3;
+        } else if (
+          h.includes('loai hang') ||
+          h.includes('loai sp') ||
+          h.includes('phan loai') ||
+          h.includes('danh muc') ||
+          h === 'group' ||
+          h === 'category'
+        ) {
+          gPrio = 2;
+        } else if (h.includes('nhom') && !h.includes('nhom gia')) {
+          gPrio = 1;
+        }
+        if (gPrio > groupPriority) {
+          groupPriority = gPrio;
+          groupCol = cIdx;
+        }
+      }
+
+      // Gold Type (Loại vàng / Tuổi vàng / Hàm lượng / Chất liệu / Nhóm giá)
+      const gTypePrio = getGoldTypeHeaderPriority(h);
+      if (gTypePrio > goldTypePriority) {
+        goldTypePriority = gTypePrio;
+        goldTypeCol = cIdx;
+      }
+
+      // Color (Màu / Màu sắc / Màu vàng)
+      const cPrio = getColorHeaderPriority(rawCellText, h);
+      if (cPrio > colorPriority) {
+        colorPriority = cPrio;
+        colorCol = cIdx;
+      }
+
+      // Columns to inspect for 24K / 0K classification
+      if (
+        !isCustomerGroup &&
+        (h.includes('nhom') ||
+          h.includes('tuoi') ||
+          h.includes('ham luong') ||
+          h.includes('karat') ||
+          h.includes('loai vang') ||
+          h.includes('chat lieu') ||
+          h.includes('loai') ||
+          h === 'ho' ||
+          h.includes('ho hang') ||
+          h.includes('phan loai') ||
+          h.includes('danh muc') ||
+          h.includes('chung loai') ||
+          h.includes('quay'))
+      ) {
+        goldInspectCols.push(cIdx);
+      }
+
+      if (
+        h.includes('tuoi') ||
+        h.includes('ham luong') ||
+        h.includes('karat') ||
+        h.includes('loai vang') ||
+        h.includes('nhom vang') ||
+        h.includes('nhom gia') ||
+        h === 'k'
+      ) {
+        strictKaratCols.push(cIdx);
+      }
+
+      // Quantity column ONLY — strictly NEVER match money/revenue/weight columns!
+      const isNotQty =
+        h.includes('tien') ||
+        h.includes('doanh thu') ||
+        h.includes('doanh so') ||
+        h.includes('gia') ||
+        h.includes('trong luong') ||
+        h.includes('khoi luong') ||
+        h === 'tl' ||
+        h === 'ttl' ||
+        h === 'tlv' ||
+        h.includes('tl da');
+      if (!isNotQty) {
+        let qPrio = 0;
+        if (h === 'so luong' || h === 'so luong ban' || h === 'sl' || h === 'sl ban' || h === 'qty' || h === 'quantity') {
+          qPrio = 3;
+        } else if (h.includes('so luong') || h.includes('so lg')) {
+          qPrio = 2;
+        }
+        if (qPrio > qtyPriority) {
+          qtyPriority = qPrio;
           qtyCol = cIdx;
         }
       }
+
+      // Revenue column (optional — used for displaying revenue alongside item quantity)
+      const isExcludedMoney =
+        h.includes('don gia') ||
+        h.includes('gia ban') ||
+        h.includes('gia niem yet') ||
+        h.includes('nhom gia') ||
+        h.includes('chiet khau') ||
+        h.includes('giam gia') ||
+        h.includes('tien cong') ||
+        h.includes('gia von') ||
+        h.includes('voucher') ||
+        h.includes('thue') ||
+        h.includes('vat') ||
+        h.includes('dat coc') ||
+        h.includes('tam ung');
+
+      if (!isExcludedMoney) {
+        let rPrio = 0;
+        if (
+          h.includes('thuc thu') ||
+          h.includes('thanh tien sau') ||
+          h.includes('sau chiet khau') ||
+          h.includes('sau giam gia') ||
+          h.includes('doanh thu thuan') ||
+          h.includes('tien thanh toan') ||
+          h.includes('tong thanh toan') ||
+          h.includes('phai thu')
+        ) {
+          rPrio = 5;
+        } else if (h.includes('doanh thu') || h.includes('doanh so')) {
+          rPrio = 4;
+        } else if (h.includes('thanh tien') || h.includes('tong tien') || h.includes('gia tri')) {
+          rPrio = 3;
+        } else if (h.includes('tien hang') || h.includes('net amount') || h === 'amount' || h === 'total') {
+          rPrio = 2;
+        }
+        if (rPrio > revenuePriority) {
+          revenuePriority = rPrio;
+          revenueCol = cIdx;
+        }
+      }
     });
-    if (skuCol >= 0 || groupCol >= 0) {
-      return { headerRowIdx: r, skuCol, groupCol, qtyCol };
+
+    const score =
+      (skuCol >= 0 ? 4 : 0) +
+      (groupCol >= 0 ? 3 : 0) +
+      (goldTypeCol >= 0 ? 2 : 0) +
+      (colorCol >= 0 ? 2 : 0) +
+      (qtyCol >= 0 ? 2 : 0) +
+      (revenueCol >= 0 ? 1 : 0) +
+      (goldInspectCols.length > 0 ? 1 : 0);
+
+    if (score > bestScore && (skuCol >= 0 || groupCol >= 0)) {
+      bestScore = score;
+      bestMap = {
+        headerRowIdx: r,
+        skuCol,
+        barcodeCol,
+        groupCol,
+        goldTypeCol,
+        colorCol,
+        colorPriority,
+        productNameCol,
+        qtyCol,
+        revenueCol,
+        goldInspectCols: Array.from(new Set(goldInspectCols)),
+        strictKaratCols: Array.from(new Set(strictKaratCols)),
+        skipFallbackCols,
+      };
     }
   }
-  return { headerRowIdx: 0, skuCol: 0, groupCol: 1, qtyCol: 2 };
+
+  const resolved: TopItemsColumnMap = bestMap || {
+    headerRowIdx: 0,
+    skuCol: 0,
+    barcodeCol: -1,
+    groupCol: 1,
+    goldTypeCol: -1,
+    colorCol: -1,
+    colorPriority: 0,
+    productNameCol: -1,
+    qtyCol: -1,
+    revenueCol: -1,
+    goldInspectCols: [1],
+    strictKaratCols: [],
+    skipFallbackCols: new Set<number>(),
+  };
+
+  // Sanity-check candidate qtyCol: if sample numeric values look like VND money (>= 10,000), reject qtyCol and count 1 per item row
+  if (resolved.qtyCol >= 0) {
+    const sampleNums: number[] = [];
+    const endSample = Math.min(rows.length, resolved.headerRowIdx + 80);
+    for (let r = resolved.headerRowIdx + 1; r < endSample; r++) {
+      const val = toSafeNumber(rows[r]?.[resolved.qtyCol]);
+      if (val > 0) sampleNums.push(val);
+    }
+    if (sampleNums.length > 0) {
+      sampleNums.sort((a, b) => a - b);
+      const median = sampleNums[Math.floor(sampleNums.length / 2)];
+      if (median >= 10000) {
+        resolved.qtyCol = -1;
+      }
+    }
+  }
+
+  // Verify ambiguous unaccented "mau" header via sample cell values so "mẫu" (model) is not mistaken for "màu" (color)
+  if (resolved.colorCol >= 0 && resolved.colorPriority === 1) {
+    let checked = 0;
+    let colorHits = 0;
+    const endSample = Math.min(rows.length, resolved.headerRowIdx + 80);
+    for (let r = resolved.headerRowIdx + 1; r < endSample; r++) {
+      const val = toText(rows[r]?.[resolved.colorCol]).trim();
+      if (!val || val === '-' || val === '—') continue;
+      checked += 1;
+      if (isLikelyColorValue(val)) colorHits += 1;
+    }
+    if (checked > 0 && colorHits / checked < 0.3) {
+      resolved.colorCol = -1;
+    }
+  }
+
+  return resolved;
 }
 
 export function computeTopItemsFromSalesRows(
@@ -3994,56 +4614,144 @@ export function computeTopItemsFromSalesRows(
   currentReport: HT23ReportData
 ): TopItemsComputeResult {
   const colMap = detectTopItemsColumns(rows);
-  const skuCounts = new Map<string, number>();
-  const groupCounts = new Map<string, number>();
+  const skuStats = new Map<string, { count: number; revenue: number }>();
+  const groupStats = new Map<string, { count: number; revenue: number }>();
   let matchedRows = 0;
+  let totalItemsCounted = 0;
+  let excluded24k0kRows = 0;
 
-  const startIdx = colMap ? colMap.headerRowIdx + 1 : 0;
+  const startIdx = colMap.headerRowIdx + 1;
   for (let r = startIdx; r < rows.length; r++) {
     const row = rows[r];
     if (!Array.isArray(row)) continue;
 
-    const sku =
-      colMap && colMap.skuCol >= 0
-        ? toText(row[colMap.skuCol]).toUpperCase()
-        : toText(row[0]).toUpperCase();
-    const rawGroup =
-      colMap && colMap.groupCol >= 0
-        ? toText(row[colMap.groupCol])
-        : toText(row[1]);
-    const qty =
-      colMap && colMap.qtyCol >= 0
-        ? toSafeNumber(row[colMap.qtyCol])
-        : 1;
-    const count = qty !== 0 ? Math.abs(qty) : 1;
-
-    if (!sku && !rawGroup) continue;
-
-    matchedRows++;
-    if (sku) {
-      skuCounts.set(sku, (skuCounts.get(sku) || 0) + count);
+    // Skip summary/total/order-header rows
+    const firstFew = `${toText(row[0])} ${toText(row[1])}`;
+    const firstFewNorm = stripAccentsLower(firstFew);
+    if (
+      firstFewNorm.startsWith('tong') ||
+      firstFewNorm.includes('tong cong') ||
+      firstFewNorm === 'total' ||
+      firstFewNorm === 'cong' ||
+      firstFewNorm.startsWith('don hang')
+    ) {
+      continue;
     }
-    if (rawGroup) {
-      const groupCode = extractProductGroupCode(
-        rawGroup,
-        sku,
-        '',
-        currentReport.productGroupColumns
-      );
-      groupCounts.set(groupCode, (groupCounts.get(groupCode) || 0) + count);
+
+    const sku = colMap.skuCol >= 0 ? toText(row[colMap.skuCol]).trim().toUpperCase() : '';
+    const rawGroup = colMap.groupCol >= 0 ? toText(row[colMap.groupCol]).trim() : '';
+    const rawGoldType = colMap.goldTypeCol >= 0 ? toText(row[colMap.goldTypeCol]).trim() : '';
+    const rawColor = colMap.colorCol >= 0 ? toText(row[colMap.colorCol]).trim() : '';
+    const productName =
+      colMap.productNameCol >= 0 ? toText(row[colMap.productNameCol]).trim() : '';
+
+    // Only count real product lines that have a valid Mã hàng (SKU)
+    if (!sku || sku === '-' || sku === '—') continue;
+
+    // Determine item quantity: strictly count by item quantity (1 per product row if no qty column)
+    let count = 1;
+    if (colMap.qtyCol >= 0) {
+      const rawQtyCell = toText(row[colMap.qtyCol]).trim();
+      if (rawQtyCell !== '') {
+        const qtyVal = toSafeNumber(row[colMap.qtyCol]);
+        if (qtyVal <= 0) continue; // Skip zero or returned/refunded (-1) lines
+        count = Math.round(qtyVal);
+      }
+    }
+
+    const rowRevenue =
+      colMap.revenueCol >= 0 ? Math.max(0, Math.round(toSafeNumber(row[colMap.revenueCol]))) : 0;
+
+    const groupCode = extractProductGroupCode(
+      rawGroup,
+      sku,
+      productName,
+      currentReport.productGroupColumns
+    );
+
+    const compositeGroupLabel = buildCompositeTopGroupLabel(
+      rawGroup,
+      groupCode,
+      rawGoldType,
+      rawColor
+    );
+
+    // Exclude ALL products belonging to 24K or 0K groups
+    let isExcluded24kOr0k =
+      isExcludedTop3mItem(sku) ||
+      isExcludedTop3mItem(rawGroup) ||
+      isExcludedTop3mItem(groupCode) ||
+      isExcludedTop3mItem(compositeGroupLabel) ||
+      isExcludedTop3m24kOr0kValue(rawGoldType) ||
+      isStrictKarat24kOr0kCell(rawGoldType) ||
+      isExcludedTop3m24kOr0kValue(productName);
+
+    if (!isExcluded24kOr0k) {
+      for (const cIdx of colMap.goldInspectCols) {
+        if (isExcludedTop3m24kOr0kValue(toText(row[cIdx]))) {
+          isExcluded24kOr0k = true;
+          break;
+        }
+      }
+    }
+    if (!isExcluded24kOr0k) {
+      for (const cIdx of colMap.strictKaratCols) {
+        if (isStrictKarat24kOr0kCell(toText(row[cIdx]))) {
+          isExcluded24kOr0k = true;
+          break;
+        }
+      }
+    }
+    if (!isExcluded24kOr0k) {
+      const skipSet = new Set<number>(colMap.skipFallbackCols);
+      if (colMap.skuCol >= 0) skipSet.add(colMap.skuCol);
+      if (colMap.barcodeCol >= 0) skipSet.add(colMap.barcodeCol);
+      if (colMap.qtyCol >= 0) skipSet.add(colMap.qtyCol);
+      if (colMap.revenueCol >= 0) skipSet.add(colMap.revenueCol);
+      if (rowHasExplicit24kOr0kCell(row, skipSet)) {
+        isExcluded24kOr0k = true;
+      }
+    }
+
+    if (isExcluded24kOr0k) {
+      excluded24k0kRows += 1;
+      continue;
+    }
+
+    matchedRows += 1;
+    totalItemsCounted += count;
+
+    const prevSku = skuStats.get(sku) || { count: 0, revenue: 0 };
+    skuStats.set(sku, { count: prevSku.count + count, revenue: prevSku.revenue + rowRevenue });
+
+    if (compositeGroupLabel) {
+      const prevGrp = groupStats.get(compositeGroupLabel) || { count: 0, revenue: 0 };
+      groupStats.set(compositeGroupLabel, {
+        count: prevGrp.count + count,
+        revenue: prevGrp.revenue + rowRevenue,
+      });
     }
   }
 
-  const topSkus: LiveTopItem[] = Array.from(skuCounts.entries())
-    .map(([code, count]) => ({ code, count }))
-    .sort((a, b) => b.count - a.count)
+  const topSkus: LiveTopItem[] = Array.from(skuStats.entries())
+    .map(([code, stat]) => ({
+      code,
+      count: Math.round(stat.count),
+      ...(stat.revenue > 0 ? { revenue: Math.round(stat.revenue) } : {}),
+    }))
+    .sort((a, b) => b.count - a.count || (b.revenue || 0) - (a.revenue || 0))
+    .slice(0, 12);
+
+  const topGroups: LiveTopItem[] = Array.from(groupStats.entries())
+    .map(([code, stat]) => ({
+      code,
+      count: Math.round(stat.count),
+      ...(stat.revenue > 0 ? { revenue: Math.round(stat.revenue) } : {}),
+    }))
+    .sort((a, b) => b.count - a.count || (b.revenue || 0) - (a.revenue || 0))
     .slice(0, 10);
 
-  const topGroups: LiveTopItem[] = Array.from(groupCounts.entries())
-    .map(([code, count]) => ({ code, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 6);
-
-  return { topSkus, topGroups, matchedRows };
+  return { topSkus, topGroups, matchedRows, totalItemsCounted, excluded24k0kRows };
 }
+
 
