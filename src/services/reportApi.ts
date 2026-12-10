@@ -3938,3 +3938,112 @@ export async function fetchDriveKpiCounts(
     };
   }
 }
+
+export interface TopItemsComputeResult {
+  topSkus: LiveTopItem[];
+  topGroups: LiveTopItem[];
+  matchedRows: number;
+}
+
+interface TopItemsColumnMap {
+  headerRowIdx: number;
+  skuCol: number;
+  groupCol: number;
+  qtyCol: number;
+}
+
+function detectTopItemsColumns(rows: CellPrimitive[][]): TopItemsColumnMap | null {
+  const maxScan = Math.min(rows.length, 20);
+  for (let r = 0; r < maxScan; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row) || row.length < 2) continue;
+    let skuCol = -1;
+    let groupCol = -1;
+    let qtyCol = -1;
+    row.forEach((cell, cIdx) => {
+      const h = stripAccentsLower(toText(cell));
+      if (!h) return;
+      if (
+        (h.includes('ma hang') || h.includes('ma sp') || h.includes('sku') || h.includes('ma san pham') || h.includes('item')) &&
+        !h.includes('khach hang') && !h.includes('nhan vien') && !h.includes('hoa don')
+      ) {
+        skuCol = cIdx;
+      }
+      if (
+        h.includes('nhom') || h.includes('phan loai') || h.includes('danh muc') || h.includes('nhom hang') || h.includes('group') || h.includes('category')
+      ) {
+        groupCol = cIdx;
+      }
+      if (
+        h.includes('so luong') || h === 'sl' || h === 'qty' || h.includes('so lg') || h.includes('so luong ban') || h.includes('thanh tien') || h.includes('doanh thu')
+      ) {
+        if (qtyCol < 0 || h.includes('so luong') || h === 'sl' || h === 'qty') {
+          qtyCol = cIdx;
+        }
+      }
+    });
+    if (skuCol >= 0 || groupCol >= 0) {
+      return { headerRowIdx: r, skuCol, groupCol, qtyCol };
+    }
+  }
+  return { headerRowIdx: 0, skuCol: 0, groupCol: 1, qtyCol: 2 };
+}
+
+export function computeTopItemsFromSalesRows(
+  rows: CellPrimitive[][],
+  currentReport: HT23ReportData
+): TopItemsComputeResult {
+  const colMap = detectTopItemsColumns(rows);
+  const skuCounts = new Map<string, number>();
+  const groupCounts = new Map<string, number>();
+  let matchedRows = 0;
+
+  const startIdx = colMap ? colMap.headerRowIdx + 1 : 0;
+  for (let r = startIdx; r < rows.length; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+
+    const sku =
+      colMap && colMap.skuCol >= 0
+        ? toText(row[colMap.skuCol]).toUpperCase()
+        : toText(row[0]).toUpperCase();
+    const rawGroup =
+      colMap && colMap.groupCol >= 0
+        ? toText(row[colMap.groupCol])
+        : toText(row[1]);
+    const qty =
+      colMap && colMap.qtyCol >= 0
+        ? toSafeNumber(row[colMap.qtyCol])
+        : 1;
+    const count = qty !== 0 ? Math.abs(qty) : 1;
+
+    if (!sku && !rawGroup) continue;
+
+    matchedRows++;
+    if (sku) {
+      skuCounts.set(sku, (skuCounts.get(sku) || 0) + count);
+    }
+    if (rawGroup) {
+      const groupCode = extractProductGroupCode(
+        rawGroup,
+        sku,
+        '',
+        currentReport.productGroupColumns
+      );
+      groupCounts.set(groupCode, (groupCounts.get(groupCode) || 0) + count);
+    }
+  }
+
+  const topSkus: LiveTopItem[] = Array.from(skuCounts.entries())
+    .map(([code, count]) => ({ code, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+
+  const topGroups: LiveTopItem[] = Array.from(groupCounts.entries())
+    .map(([code, count]) => ({ code, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+
+  return { topSkus, topGroups, matchedRows };
+}
+

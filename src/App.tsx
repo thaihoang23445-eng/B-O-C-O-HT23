@@ -48,6 +48,7 @@ import {
   buildInitialFallbackReport,
   computeSummaryReportFromSalesRows,
   computeTradeInDeductionsFromRows,
+  computeTopItemsFromSalesRows,
   fetchDriveKpiCounts,
   fetchSummaryMonthsIndexFromCloud,
   fetchSummaryReportMonthFromCloud,
@@ -1012,6 +1013,43 @@ export default function App() {
       return `Đã khấu trừ Mua đổi (100%) ${formatMonthLabelVN(targetMonthId)}: Trừ ${formatVND(finalResult.totalDeduction)} → Còn ${formatVND(finalResult.netFinalTotal)}${syncNote}.`;
     },
     [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name, showToast]
+  );
+
+  const handleParsedTopItemsData = useCallback(
+    async (rows: CellPrimitive[][], fileName: string): Promise<string> => {
+      if (!permissions.canImportSummaryReport) {
+        throw new Error('Bạn không có quyền nhập Dữ liệu bán chạy.');
+      }
+      const res = computeTopItemsFromSalesRows(rows, reportDataRef.current);
+      const updatedReport: HT23ReportData = {
+        ...reportDataRef.current,
+        topSkus3M: res.topSkus,
+        topGroups3M: res.topGroups,
+        lastSyncedAt: new Date().toISOString(),
+      };
+      setReportData(updatedReport);
+      reportDataRef.current = updatedReport;
+      saveCachedSummaryReportForMonth(summaryMonthIdRef.current, updatedReport);
+
+      const cloudRes = await saveSummaryReportMonthToCloud(summaryMonthIdRef.current, updatedReport, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+
+      if (!cloudRes.synced) {
+        reportCloudConnectionError(
+          new Error(cloudRes.errorMessage || 'sync-failed'),
+          cloudRes.errorMessage || 'Chưa đồng bộ được Báo cáo tổng hợp lên đám mây.',
+          { forceToast: true }
+        );
+      } else {
+        markCloudConnectionHealthy();
+      }
+
+      const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : ' · Chưa đồng bộ đám mây';
+      return `Đã thống kê thành công ${res.topSkus.length} mã SKU và ${res.topGroups.length} nhóm bán chạy 3 tháng từ "${fileName}"${syncNote}.`;
+    },
+    [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name]
   );
 
   const handleExportPdfForMonth = useCallback(
@@ -3072,6 +3110,7 @@ export default function App() {
                   onError={(msg) => showToast('error', msg)}
                   onParsedTotalData={handleParsedTotalData}
                   onParsedTradeInData={handleParsedTradeInData}
+                  onParsedTopItemsData={handleParsedTopItemsData}
                   onAfterImport={async () => {
                     await loadBonusData({ background: true });
                   }}

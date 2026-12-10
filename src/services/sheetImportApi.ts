@@ -1,7 +1,7 @@
 export const REPORT_SHEET_IMPORT_URL =
   'https://script.google.com/macros/s/AKfycbyhdtGm5WuU9zWHbKz5mIqIoL8X8dhQfoIXt_Cyxw8h8BImeyrzFfBespoKtJfyfnAb/exec';
 
-export type SheetImportKind = 'du_lieu' | 'mua_doi';
+export type SheetImportKind = 'du_lieu' | 'mua_doi' | 'ban_chay';
 
 export interface SheetImportConfig {
   kind: SheetImportKind;
@@ -22,6 +22,12 @@ export const SHEET_IMPORT_CONFIGS: Record<SheetImportKind, SheetImportConfig> = 
     buttonLabel: 'Dữ liệu mua đổi',
     sheetName: 'Mua đổi',
     description: 'Xóa toàn bộ dữ liệu cũ và dán dữ liệu mới vào sheet "Mua đổi" trong Google Sheet BÁO CÁO TỔNG HỢP HT23.',
+  },
+  ban_chay: {
+    kind: 'ban_chay',
+    buttonLabel: 'Dữ liệu bán chạy',
+    sheetName: 'Bán chạy',
+    description: 'Thống kê danh sách Top SKUs và Top Nhóm sản phẩm bán chạy 3 tháng từ file đính kèm.',
   },
 };
 
