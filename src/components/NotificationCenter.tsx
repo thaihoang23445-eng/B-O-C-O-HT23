@@ -251,6 +251,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const inAppOnly = Boolean(pushStatus?.hasInAppOnlyFallback);
   const deviceCount = pushStatus?.cloudDeviceCount || 0;
 
+  if (currentUser.role !== 'admin') {
+    return null;
+  }
+
   return (
     <div ref={containerRef} className="relative shrink-0">
       <button
@@ -328,7 +332,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-[#64748b] truncate">
-                  Theo dõi tức thì mọi tài khoản vừa thao tác trên app
+                  Chỉ Admin xem · Lịch sử tự động xóa sau 3 ngày
                 </p>
               </div>
 

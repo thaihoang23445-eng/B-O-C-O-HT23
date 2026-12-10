@@ -170,6 +170,7 @@ import { exportCombinedReportPdf } from './services/pdfExport';
 import { NotificationCenter } from './components/NotificationCenter';
 import {
   type ActivityNotificationItem,
+  disableWebPushNotifications,
   isOwnPublishedActivity,
   playActivityNotificationChime,
   publishActivityNotification,
@@ -561,9 +562,17 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [liveActivityBanner]);
 
-  // Sync Web Push subscription & subscribe to real-time Cloud Activity Feed when logged in
+  // Sync Web Push subscription & subscribe to real-time Cloud Activity Feed (Admin only)
   useEffect(() => {
     if (!currentUser) return;
+
+    if (currentUser.role !== 'admin') {
+      setActivityFeed([]);
+      setLiveActivityBanner(null);
+      void disableWebPushNotifications(currentUser);
+      return;
+    }
+
     void syncPushSubscriptionOnSession(currentUser);
 
     activityFeedInitializedRef.current = false;
@@ -600,9 +609,9 @@ export default function App() {
     };
   }, [currentUser, cloudReconnectEpoch]);
 
-  // Re-sync Web Push registration when returning to the app (keeps Android/iOS devices healthy in Firestore)
+  // Re-sync Web Push registration when returning to the app (Admin only)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || currentUser.role !== 'admin') return;
     let lastSyncAt = Date.now();
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
@@ -619,7 +628,7 @@ export default function App() {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; module?: string } | null;
-      if (data?.type === 'HT23_PUSH_SUB_CHANGED' && currentUser) {
+      if (data?.type === 'HT23_PUSH_SUB_CHANGED' && currentUser?.role === 'admin') {
         void syncPushSubscriptionOnSession(currentUser);
         return;
       }
@@ -642,7 +651,7 @@ export default function App() {
   }, [currentUser]);
 
   const unreadActivityCount = useMemo(() => {
-    if (!currentUser) return 0;
+    if (!currentUser || currentUser.role !== 'admin') return 0;
     const myCode = currentUser.code.toUpperCase();
     return activityFeed.filter(
       (item) =>
@@ -2583,7 +2592,7 @@ export default function App() {
   };
 
   const renderLiveActivityBanner = () =>
-    liveActivityBanner ? (
+    currentUser.role === 'admin' && liveActivityBanner ? (
       <div className="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 z-50 sm:max-w-sm">
         <div
           role="status"
@@ -2633,18 +2642,19 @@ export default function App() {
       </div>
     ) : null;
 
-  const renderNotificationBell = (variant: 'default' | 'warm' = 'default') => (
-    <NotificationCenter
-      currentUser={currentUser}
-      items={activityFeed}
-      unreadCount={unreadActivityCount}
-      lastReadIso={lastReadNotifIso}
-      variant={variant}
-      onMarkAllRead={handleMarkAllNotificationsRead}
-      onNavigateModule={handleNavigateModuleFromNotification}
-      onNotify={showToast}
-    />
-  );
+  const renderNotificationBell = (variant: 'default' | 'warm' = 'default') =>
+    currentUser.role === 'admin' ? (
+      <NotificationCenter
+        currentUser={currentUser}
+        items={activityFeed}
+        unreadCount={unreadActivityCount}
+        lastReadIso={lastReadNotifIso}
+        variant={variant}
+        onMarkAllRead={handleMarkAllNotificationsRead}
+        onNavigateModule={handleNavigateModuleFromNotification}
+        onNotify={showToast}
+      />
+    ) : null;
 
   // Start Screen (Home Portal)
   if (activeModule === 'home') {

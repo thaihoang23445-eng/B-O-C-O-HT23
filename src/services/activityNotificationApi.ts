@@ -15,10 +15,13 @@ const ACTIVITY_FEED_COLLECTION = 'store_activity_feed';
 const PUSH_SUBSCRIPTIONS_COLLECTION = 'store_push_subscriptions';
 const MAX_ACTIVITY_ITEMS = 60;
 const MAX_PUSH_SUBSCRIPTIONS = 80;
+export const ACTIVITY_RETENTION_DAYS = 3;
+const ACTIVITY_RETENTION_MS = ACTIVITY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const LOCAL_ACTIVITY_CACHE_KEY = 'ht23_activity_feed_cache_v1';
 const LOCAL_LAST_READ_ISO_KEY = 'ht23_activity_last_read_iso_v1';
 const LOCAL_VAPID_KEY_CACHE = 'ht23_push_vapid_public_key_v1';
 const LOCAL_PUSH_PREF_KEY = 'ht23_push_enabled_pref_v1';
+let lastCloudPruneAttemptAt = 0;
 
 export type ActivityModuleKey =
   | 'orders'
@@ -289,6 +292,55 @@ async function removePushSubscriptionsFromCloud(
   }
 }
 
+export function pruneExpiredActivityItems(
+  items: ActivityNotificationItem[],
+  nowMs = Date.now()
+): ActivityNotificationItem[] {
+  const cutoffMs = nowMs - ACTIVITY_RETENTION_MS;
+  return items
+    .filter((item) => {
+      const ts = Date.parse(item.createdAtIso);
+      return !Number.isNaN(ts) && ts >= cutoffMs;
+    })
+    .slice(0, MAX_ACTIVITY_ITEMS);
+}
+
+export async function pruneExpiredActivityFeedInCloud(
+  actor?: { code?: string; name?: string } | null
+): Promise<void> {
+  const nowMs = Date.now();
+  if (nowMs - lastCloudPruneAttemptAt < 60_000) return;
+  lastCloudPruneAttemptAt = nowMs;
+
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+  try {
+    const feedRef = doc(db, ACTIVITY_FEED_COLLECTION, STORE_ID);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(feedRef);
+      if (!snap.exists()) return;
+      const data = snap.data() as { revision?: number; items?: unknown[] };
+      const existingItems = Array.isArray(data.items)
+        ? data.items
+            .map(normalizeActivityItem)
+            .filter((x): x is ActivityNotificationItem => x !== null)
+        : [];
+      const freshItems = pruneExpiredActivityItems(existingItems, nowMs);
+      if (freshItems.length === existingItems.length) return;
+      const nextRevision =
+        typeof data.revision === 'number' && data.revision >= 1 ? data.revision + 1 : 1;
+      tx.update(feedRef, {
+        revision: nextRevision,
+        items: freshItems,
+        updatedByCode: actorCode,
+        updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch {
+    // Non-fatal background retention cleanup
+  }
+}
+
 export function readCachedActivityFeed(): ActivityNotificationItem[] {
   try {
     if (typeof localStorage === 'undefined') return [];
@@ -296,10 +348,14 @@ export function readCachedActivityFeed(): ActivityNotificationItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed
+    const normalized = parsed
       .map(normalizeActivityItem)
-      .filter((x): x is ActivityNotificationItem => x !== null)
-      .slice(0, MAX_ACTIVITY_ITEMS);
+      .filter((x): x is ActivityNotificationItem => x !== null);
+    const fresh = pruneExpiredActivityItems(normalized);
+    if (fresh.length !== normalized.length) {
+      writeCachedActivityFeed(fresh);
+    }
+    return fresh;
   } catch {
     return [];
   }
@@ -308,10 +364,8 @@ export function readCachedActivityFeed(): ActivityNotificationItem[] {
 function writeCachedActivityFeed(items: ActivityNotificationItem[]): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(
-      LOCAL_ACTIVITY_CACHE_KEY,
-      JSON.stringify(items.slice(0, MAX_ACTIVITY_ITEMS))
-    );
+    const fresh = pruneExpiredActivityItems(items);
+    localStorage.setItem(LOCAL_ACTIVITY_CACHE_KEY, JSON.stringify(fresh));
   } catch {
     // ignore storage quota errors
   }
@@ -679,6 +733,14 @@ export async function enableWebPushNotifications(user: AuthUser): Promise<{
   mode: 'web_push' | 'browser_notification' | 'none';
   message: string;
 }> {
+  if (user.role !== 'admin') {
+    return {
+      ok: false,
+      mode: 'none',
+      message: 'Chức năng nhận thông báo chỉ dành cho tài khoản Quản trị viên (Admin).',
+    };
+  }
+
   const { isIos, isStandalone } = detectIosStandalone();
   if (isIos && !isStandalone) {
     return {
@@ -778,6 +840,10 @@ export async function disableWebPushNotifications(user: AuthUser): Promise<void>
  */
 export async function syncPushSubscriptionOnSession(user: AuthUser): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (user.role !== 'admin') {
+    await disableWebPushNotifications(user);
+    return;
+  }
   if (Notification.permission !== 'granted') return;
   try {
     if (localStorage.getItem(LOCAL_PUSH_PREF_KEY) === 'off') return;
@@ -884,6 +950,14 @@ export async function sendRealBackgroundTestPush(
   mode: 'web_push' | 'browser_notification';
   message: string;
 }> {
+  if (user.role !== 'admin') {
+    return {
+      ok: false,
+      delivered: 0,
+      mode: 'browser_notification',
+      message: 'Chức năng thông báo chỉ dành cho tài khoản Quản trị viên (Admin).',
+    };
+  }
   const actorCode = sanitizeCode(user.code);
 
   const dispatchOnce = async (
@@ -1120,10 +1194,10 @@ export async function publishActivityNotification(input: {
             .map(normalizeActivityItem)
             .filter((x): x is ActivityNotificationItem => x !== null)
         : [];
-      const nextItems = [newItem, ...existingItems.filter((x) => x.id !== id)].slice(
-        0,
-        MAX_ACTIVITY_ITEMS
-      );
+      const nextItems = pruneExpiredActivityItems([
+        newItem,
+        ...existingItems.filter((x) => x.id !== id),
+      ]);
       const nextRevision =
         typeof data.revision === 'number' && data.revision >= 1 ? data.revision + 1 : 1;
 
@@ -1137,7 +1211,7 @@ export async function publishActivityNotification(input: {
     });
 
     const cached = readCachedActivityFeed();
-    writeCachedActivityFeed([newItem, ...cached.filter((x) => x.id !== id)].slice(0, MAX_ACTIVITY_ITEMS));
+    writeCachedActivityFeed([newItem, ...cached.filter((x) => x.id !== id)]);
   } catch {
     // Never interrupt primary data-entry flow if activity log write transiently fails
   }
@@ -1148,14 +1222,17 @@ export async function fetchActivityFeedFromCloud(): Promise<ActivityNotification
     const snap = await getDoc(doc(db, ACTIVITY_FEED_COLLECTION, STORE_ID));
     if (!snap.exists()) return readCachedActivityFeed();
     const data = snap.data() as { items?: unknown[] };
-    const list = Array.isArray(data.items)
+    const normalized = Array.isArray(data.items)
       ? data.items
           .map(normalizeActivityItem)
           .filter((x): x is ActivityNotificationItem => x !== null)
-          .slice(0, MAX_ACTIVITY_ITEMS)
       : [];
-    writeCachedActivityFeed(list);
-    return list;
+    const fresh = pruneExpiredActivityItems(normalized);
+    if (fresh.length < normalized.length) {
+      void pruneExpiredActivityFeedInCloud();
+    }
+    writeCachedActivityFeed(fresh);
+    return fresh;
   } catch {
     return readCachedActivityFeed();
   }
@@ -1174,14 +1251,17 @@ export function subscribeActivityFeedFromCloud(
         return;
       }
       const data = snap.data() as { items?: unknown[] };
-      const list = Array.isArray(data.items)
+      const normalized = Array.isArray(data.items)
         ? data.items
             .map(normalizeActivityItem)
             .filter((x): x is ActivityNotificationItem => x !== null)
-            .slice(0, MAX_ACTIVITY_ITEMS)
         : [];
-      writeCachedActivityFeed(list);
-      onUpdate(list);
+      const fresh = pruneExpiredActivityItems(normalized);
+      if (fresh.length < normalized.length) {
+        void pruneExpiredActivityFeedInCloud();
+      }
+      writeCachedActivityFeed(fresh);
+      onUpdate(fresh);
     },
     (err: FirestoreError) => {
       onError?.(new Error(err.message || 'Không thể đồng bộ thông báo hoạt động.'));
