@@ -27,6 +27,8 @@ function resolveStableVapidKeys(): {
     process.env.VAPID_SEED ||
     process.env.GEMINI_API_KEY ||
     process.env.SESSION_SECRET ||
+    process.env.VERCEL_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
     ''
   ).trim();
 

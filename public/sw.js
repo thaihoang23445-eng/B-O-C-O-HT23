@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v77-persistent-push';
+const CACHE_NAME = 'ql-don-dat-hang-v78-ios-push-fix';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

@@ -17,6 +17,7 @@ const CODE_REGEX = /^[A-Z0-9_-]{1,32}$/;
 const ALLOWED_PUSH_HOST_SUFFIXES = [
   'fcm.googleapis.com',
   '.googleapis.com',
+  'push.apple.com',
   '.push.apple.com',
   '.push.services.mozilla.com',
   '.notify.windows.com',
@@ -40,17 +41,23 @@ function isAllowedPushEndpoint(rawEndpoint: string): boolean {
   }
 }
 
-function resolveStableVapidKeys(): { publicKey: string; privateKey: string } {
+function resolveStableVapidKeys(): {
+  publicKey: string;
+  privateKey: string;
+  persistent: boolean;
+} {
   const envPub = (process.env.VAPID_PUBLIC_KEY || '').trim();
   const envPriv = (process.env.VAPID_PRIVATE_KEY || '').trim();
   if (envPub && envPriv) {
-    return { publicKey: envPub, privateKey: envPriv };
+    return { publicKey: envPub, privateKey: envPriv, persistent: true };
   }
 
   const runtimeSeed = (
     process.env.VAPID_SEED ||
     process.env.GEMINI_API_KEY ||
     process.env.SESSION_SECRET ||
+    process.env.VERCEL_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
     ''
   ).trim();
 
@@ -66,6 +73,7 @@ function resolveStableVapidKeys(): { publicKey: string; privateKey: string } {
         return {
           publicKey: ecdh.getPublicKey().toString('base64url'),
           privateKey: privBytes.toString('base64url'),
+          persistent: true,
         };
       } catch {
         // retry next counter
@@ -73,7 +81,55 @@ function resolveStableVapidKeys(): { publicKey: string; privateKey: string } {
     }
   }
 
-  return webpush.generateVAPIDKeys();
+  const generated = webpush.generateVAPIDKeys();
+  return { ...generated, persistent: false };
+}
+
+function resolveVapidSubject(): string {
+  const rawEnv = (process.env.VAPID_SUBJECT || '').trim();
+  if (
+    rawEnv &&
+    (rawEnv.startsWith('https://') || rawEnv.startsWith('mailto:')) &&
+    !rawEnv.includes('example.com') &&
+    !rawEnv.includes('localhost')
+  ) {
+    return rawEnv;
+  }
+  const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (appUrl.startsWith('https://') && !appUrl.includes('localhost')) {
+    return appUrl;
+  }
+  const vercelHost = (
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    ''
+  )
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  if (vercelHost && !vercelHost.includes('localhost')) {
+    return `https://${vercelHost}`;
+  }
+  return 'https://supple-vista-l8spf.web.app';
+}
+
+function extractPushErrorReason(err: unknown): { statusCode: number; reason: string } {
+  const obj = err as { statusCode?: unknown; body?: unknown; message?: unknown } | null;
+  const statusCode = typeof obj?.statusCode === 'number' ? obj.statusCode : 0;
+  let reason = '';
+  if (typeof obj?.body === 'string' && obj.body.trim()) {
+    try {
+      const parsed = JSON.parse(obj.body) as { reason?: unknown; message?: unknown };
+      if (typeof parsed.reason === 'string') reason = parsed.reason;
+      else if (typeof parsed.message === 'string') reason = parsed.message;
+      else reason = obj.body.trim();
+    } catch {
+      reason = obj.body.trim();
+    }
+  } else if (typeof obj?.message === 'string') {
+    reason = obj.message.trim();
+  }
+  return { statusCode, reason: reason.slice(0, 120) };
 }
 
 export default async function handler(
@@ -125,8 +181,7 @@ export default async function handler(
   }
 
   const vapidKeys = resolveStableVapidKeys();
-  const subject =
-    (process.env.VAPID_SUBJECT || '').trim() || 'mailto:ht23-notifications@example.com';
+  const subject = resolveVapidSubject();
   webpush.setVapidDetails(subject, vapidKeys.publicKey, vapidKeys.privateKey);
 
   const incomingSubs = Array.isArray(bodyObj.subscriptions)
@@ -191,6 +246,7 @@ export default async function handler(
   let delivered = 0;
   let failed = 0;
   const expiredEndpoints: string[] = [];
+  const failureDetails: Array<{ statusCode: number; reason: string }> = [];
 
   await Promise.all(
     targets.map(async (target) => {
@@ -199,8 +255,16 @@ export default async function handler(
         delivered += 1;
       } catch (err) {
         failed += 1;
-        const statusCode = (err as { statusCode?: number })?.statusCode;
-        if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
+        const info = extractPushErrorReason(err);
+        if (failureDetails.length < 3) {
+          failureDetails.push(info);
+        }
+        if (
+          info.statusCode === 404 ||
+          info.statusCode === 410 ||
+          info.statusCode === 401 ||
+          info.statusCode === 403
+        ) {
           expiredEndpoints.push(target.endpoint);
         }
       }
@@ -212,6 +276,8 @@ export default async function handler(
     delivered,
     failed,
     totalTargets: targets.length,
+    persistentKeys: vapidKeys.persistent,
     expiredEndpoints,
+    failureDetails,
   });
 }

@@ -365,6 +365,36 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function arrayBufferToBase64Url(buffer: ArrayBuffer | null | undefined): string {
+  if (!buffer) return '';
+  try {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  } catch {
+    return '';
+  }
+}
+
+function doesSubscriptionMatchVapidKey(sub: PushSubscription, expectedPublicKey: string): boolean {
+  const expected = expectedPublicKey.trim().replace(/=+$/g, '');
+  if (!expected) return false;
+  const subKey = arrayBufferToBase64Url(sub.options?.applicationServerKey);
+  if (subKey) {
+    return subKey === expected;
+  }
+  // Fallback if browser omits applicationServerKey in options
+  try {
+    const cached = (localStorage.getItem(LOCAL_VAPID_KEY_CACHE) || '').trim().replace(/=+$/g, '');
+    return Boolean(cached && cached === expected);
+  } catch {
+    return false;
+  }
+}
+
 export interface PushEnvironmentStatus {
   notificationSupported: boolean;
   pushSupported: boolean;
@@ -467,6 +497,102 @@ function extractSubscriptionItem(
   });
 }
 
+async function ensureSyncedPushSubscription(
+  user: AuthUser,
+  forceResubscribe = false
+): Promise<{
+  subItem: CloudPushSubscriptionItem | null;
+  vapidInfo: { enabled: boolean; publicKey: string; persistentKeys: boolean };
+  errorDetail: string;
+}> {
+  const vapidInfo = await fetchServerVapidInfo();
+  if (!vapidInfo.enabled || !vapidInfo.publicKey) {
+    return {
+      subItem: null,
+      vapidInfo,
+      errorDetail: 'Máy chủ đẩy chưa phản hồi khóa VAPID.',
+    };
+  }
+  if (!('PushManager' in window)) {
+    return {
+      subItem: null,
+      vapidInfo,
+      errorDetail: 'Trình duyệt không hỗ trợ PushManager nền.',
+    };
+  }
+  const reg = await getReadyServiceWorkerRegistration();
+  if (!reg) {
+    return {
+      subItem: null,
+      vapidInfo,
+      errorDetail: 'Không thể khởi động Service Worker để nhận tin đẩy nền.',
+    };
+  }
+
+  let sub = await reg.pushManager.getSubscription();
+  const oldEndpoint = sub?.endpoint || '';
+  const keyMatches = sub ? doesSubscriptionMatchVapidKey(sub, vapidInfo.publicKey) : false;
+
+  if (sub && (forceResubscribe || !keyMatches)) {
+    await sub.unsubscribe().catch(() => {});
+    if (oldEndpoint) {
+      void removePushSubscriptionsFromCloud([oldEndpoint], user);
+    }
+    sub = null;
+  }
+
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidInfo.publicKey),
+    });
+  }
+
+  const subItem = extractSubscriptionItem(sub, user);
+  if (!subItem) {
+    return {
+      subItem: null,
+      vapidInfo,
+      errorDetail: 'Thiết bị không tạo được khóa mã hóa Web Push hợp lệ.',
+    };
+  }
+
+  const actorCode = sanitizeCode(user.code);
+  const [savedCloud, serverOk] = await Promise.all([
+    upsertPushSubscriptionInCloud(subItem, user),
+    fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: getSessionHeaders(actorCode),
+      body: JSON.stringify({
+        subscription: {
+          endpoint: subItem.endpoint,
+          keys: { p256dh: subItem.p256dh, auth: subItem.auth },
+        },
+        userName: user.name,
+      }),
+    })
+      .then((r) => r.ok)
+      .catch(() => false),
+  ]);
+
+  if (!savedCloud && !serverOk) {
+    return {
+      subItem: null,
+      vapidInfo,
+      errorDetail: 'Không thể lưu đăng ký thiết bị lên đám mây.',
+    };
+  }
+
+  cachedOwnPushEndpoint = subItem.endpoint;
+  try {
+    localStorage.setItem(LOCAL_VAPID_KEY_CACHE, vapidInfo.publicKey);
+  } catch {
+    // ignore
+  }
+
+  return { subItem, vapidInfo, errorDetail: '' };
+}
+
 export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus> {
   const { isIos, isStandalone } = detectIosStandalone();
   const notificationSupported = typeof window !== 'undefined' && 'Notification' in window;
@@ -479,6 +605,7 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
 
   let ownEndpoint = '';
   let hasRealPushSub = false;
+  let keyMatchesServer = false;
 
   const [vapidInfo, cloudSubs] = await Promise.all([
     fetchServerVapidInfo(),
@@ -494,6 +621,9 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
         ownEndpoint = sub.endpoint;
         cachedOwnPushEndpoint = sub.endpoint;
         hasRealPushSub = true;
+        keyMatchesServer = vapidInfo.enabled
+          ? doesSubscriptionMatchVapidKey(sub, vapidInfo.publicKey)
+          : false;
       }
     } catch {
       // ignore
@@ -511,7 +641,11 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
     ownEndpoint && cloudSubs.some((item) => item.endpoint === ownEndpoint)
   );
   const isBackgroundPushActive =
-    hasRealPushSub && vapidInfo.enabled && permission === 'granted' && !prefOff;
+    hasRealPushSub &&
+    keyMatchesServer &&
+    vapidInfo.enabled &&
+    permission === 'granted' &&
+    !prefOff;
   const hasInAppOnlyFallback =
     !isBackgroundPushActive && permission === 'granted' && !prefOff;
 
@@ -575,80 +709,18 @@ export async function enableWebPushNotifications(user: AuthUser): Promise<{
     // ignore
   }
 
-  const actorCode = sanitizeCode(user.code);
   let failureDetail = '';
-
-  // Register real OS Web Push subscription via Service Worker + stable VAPID + Cloud Firestore
   try {
-    const vapidInfo = await fetchServerVapidInfo();
-    if (!vapidInfo.enabled || !vapidInfo.publicKey) {
-      failureDetail = 'Máy chủ đẩy chưa phản hồi khóa VAPID.';
-    } else if (!('PushManager' in window)) {
-      failureDetail = 'Trình duyệt không hỗ trợ PushManager nền.';
-    } else {
-      const reg = await getReadyServiceWorkerRegistration();
-      if (!reg) {
-        failureDetail = 'Không thể khởi động Service Worker để nhận tin đẩy nền.';
-      } else {
-        const prevKey = localStorage.getItem(LOCAL_VAPID_KEY_CACHE) || '';
-        let sub = await reg.pushManager.getSubscription();
-        const oldEndpoint = sub?.endpoint || '';
-
-        if (sub && prevKey !== vapidInfo.publicKey) {
-          await sub.unsubscribe().catch(() => {});
-          if (oldEndpoint) {
-            void removePushSubscriptionsFromCloud([oldEndpoint], user);
-          }
-          sub = null;
-        }
-
-        if (!sub) {
-          sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapidInfo.publicKey),
-          });
-        }
-
-        const subItem = extractSubscriptionItem(sub, user);
-        if (!subItem) {
-          failureDetail = 'Thiết bị không tạo được khóa mã hóa Web Push hợp lệ.';
-        } else {
-          // Persist to Firestore (source of truth surviving server restarts/scaling) AND warm server cache
-          const [savedCloud, serverOk] = await Promise.all([
-            upsertPushSubscriptionInCloud(subItem, user),
-            fetch('/api/push/subscribe', {
-              method: 'POST',
-              headers: getSessionHeaders(actorCode),
-              body: JSON.stringify({
-                subscription: {
-                  endpoint: subItem.endpoint,
-                  keys: { p256dh: subItem.p256dh, auth: subItem.auth },
-                },
-                userName: user.name,
-              }),
-            })
-              .then((r) => r.ok)
-              .catch(() => false),
-          ]);
-
-          if (savedCloud || serverOk) {
-            cachedOwnPushEndpoint = subItem.endpoint;
-            try {
-              localStorage.setItem(LOCAL_VAPID_KEY_CACHE, vapidInfo.publicKey);
-            } catch {
-              // ignore
-            }
-            return {
-              ok: true,
-              mode: 'web_push',
-              message:
-                'Đã bật Thông báo đẩy nền thành công! Thiết bị sẽ nhận thông báo kể cả khi tắt app hoặc khóa màn hình.',
-            };
-          }
-          failureDetail = 'Không thể lưu đăng ký thiết bị lên đám mây.';
-        }
-      }
+    const { subItem, errorDetail } = await ensureSyncedPushSubscription(user, true);
+    if (subItem) {
+      return {
+        ok: true,
+        mode: 'web_push',
+        message:
+          'Đã bật Thông báo đẩy nền thành công! Thiết bị sẽ nhận thông báo kể cả khi tắt app hoặc khóa màn hình.',
+      };
     }
+    failureDetail = errorDetail;
   } catch (err) {
     failureDetail =
       err instanceof Error && err.message ? err.message : 'Lỗi kết nối dịch vụ Web Push.';
@@ -694,7 +766,7 @@ export async function disableWebPushNotifications(user: AuthUser): Promise<void>
 
 /**
  * Keeps an already-granted Web Push subscription synchronized with Firestore & server
- * (automatically migrates devices after VAPID key stabilization or server cold starts).
+ * (automatically rotates stale subscriptions whenever VAPID keys differ).
  */
 export async function syncPushSubscriptionOnSession(user: AuthUser): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -705,62 +777,8 @@ export async function syncPushSubscriptionOnSession(user: AuthUser): Promise<voi
     // ignore
   }
 
-  const actorCode = sanitizeCode(user.code);
   try {
-    const vapidInfo = await fetchServerVapidInfo();
-    if (!vapidInfo.enabled || !vapidInfo.publicKey || !('PushManager' in window)) return;
-
-    const reg = await getReadyServiceWorkerRegistration();
-    if (!reg) return;
-
-    const prevKey = localStorage.getItem(LOCAL_VAPID_KEY_CACHE) || '';
-    let sub = await reg.pushManager.getSubscription();
-    const oldEndpoint = sub?.endpoint || '';
-
-    if (sub && prevKey !== vapidInfo.publicKey) {
-      await sub.unsubscribe().catch(() => {});
-      if (oldEndpoint) {
-        void removePushSubscriptionsFromCloud([oldEndpoint], user);
-      }
-      sub = null;
-    }
-
-    if (!sub) {
-      sub = await reg.pushManager
-        .subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidInfo.publicKey),
-        })
-        .catch(() => null);
-    }
-    if (!sub) return;
-
-    const subItem = extractSubscriptionItem(sub, user);
-    if (!subItem) return;
-
-    const [savedCloud] = await Promise.all([
-      upsertPushSubscriptionInCloud(subItem, user),
-      fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers: getSessionHeaders(actorCode),
-        body: JSON.stringify({
-          subscription: {
-            endpoint: subItem.endpoint,
-            keys: { p256dh: subItem.p256dh, auth: subItem.auth },
-          },
-          userName: user.name,
-        }),
-      }).catch(() => null),
-    ]);
-
-    if (savedCloud) {
-      cachedOwnPushEndpoint = subItem.endpoint;
-      try {
-        localStorage.setItem(LOCAL_VAPID_KEY_CACHE, vapidInfo.publicKey);
-      } catch {
-        // ignore
-      }
-    }
+    await ensureSyncedPushSubscription(user, false);
   } catch {
     // ignore transient network errors
   }
@@ -846,8 +864,8 @@ export async function showLocalNotificationForActivity(
 }
 
 /**
- * Sends a REAL end-to-end Web Push from the backend through FCM/APNs to this device's Service Worker
- * so the user can lock the screen or minimize the app and verify background delivery.
+ * Sends a REAL end-to-end Web Push from the backend through FCM/APNs to THIS device's Service Worker
+ * (auto-rotating stale keys and retrying once if the push service rejects an expired subscription).
  */
 export async function sendRealBackgroundTestPush(
   user: AuthUser,
@@ -859,58 +877,109 @@ export async function sendRealBackgroundTestPush(
   message: string;
 }> {
   const actorCode = sanitizeCode(user.code);
+
+  const dispatchOnce = async (
+    subItem: CloudPushSubscriptionItem,
+    waitMs: number
+  ): Promise<{
+    httpOk: boolean;
+    delivered: number;
+    persistentKeys: boolean;
+    expiredEndpoints: string[];
+    failureDetails: Array<{ statusCode: number; reason: string }>;
+  }> => {
+    const resp = await fetch('/api/push/broadcast', {
+      method: 'POST',
+      keepalive: true,
+      headers: getSessionHeaders(actorCode),
+      body: JSON.stringify({
+        id: `test_push_${Date.now()}`,
+        actorName: user.name,
+        module: 'home',
+        moduleLabel: 'Kiểm tra đẩy nền',
+        actionText: 'Thông báo đẩy nền HT23 đã đến thành công!',
+        detail: 'Thiết bị này nhận được tin ngay cả khi ẩn app hoặc khóa màn hình.',
+        includeSelf: true,
+        onlyProvidedTargets: true,
+        delayMs: Math.max(0, Math.min(10000, Math.round(waitMs))),
+        subscriptions: [
+          {
+            endpoint: subItem.endpoint,
+            keys: { p256dh: subItem.p256dh, auth: subItem.auth },
+          },
+        ],
+      }),
+    });
+    if (!resp.ok) {
+      return {
+        httpOk: false,
+        delivered: 0,
+        persistentKeys: true,
+        expiredEndpoints: [],
+        failureDetails: [{ statusCode: resp.status, reason: resp.statusText || 'Server error' }],
+      };
+    }
+    const result = (await resp.json()) as {
+      delivered?: number;
+      persistentKeys?: boolean;
+      expiredEndpoints?: string[];
+      failureDetails?: Array<{ statusCode: number; reason: string }>;
+    };
+    return {
+      httpOk: true,
+      delivered: result.delivered || 0,
+      persistentKeys: result.persistentKeys !== false,
+      expiredEndpoints: Array.isArray(result.expiredEndpoints) ? result.expiredEndpoints : [],
+      failureDetails: Array.isArray(result.failureDetails) ? result.failureDetails : [],
+    };
+  };
+
   try {
-    const reg = await getReadyServiceWorkerRegistration();
-    const sub = await reg?.pushManager.getSubscription();
-    const subItem = sub ? extractSubscriptionItem(sub, user) : null;
+    const synced = await ensureSyncedPushSubscription(user, false);
+    if (synced.subItem) {
+      let attempt = await dispatchOnce(synced.subItem, delayMs);
+      if (attempt.expiredEndpoints.length > 0) {
+        void removePushSubscriptionsFromCloud(attempt.expiredEndpoints, user);
+      }
 
-    if (subItem) {
-      const resp = await fetch('/api/push/broadcast', {
-        method: 'POST',
-        keepalive: true,
-        headers: getSessionHeaders(actorCode),
-        body: JSON.stringify({
-          id: `test_push_${Date.now()}`,
-          actorName: user.name,
-          module: 'home',
-          moduleLabel: 'Kiểm tra đẩy nền',
-          actionText: 'Thông báo đẩy nền HT23 đã đến thành công!',
-          detail: 'Thiết bị này nhận được tin ngay cả khi ẩn app hoặc khóa màn hình.',
-          includeSelf: true,
-          delayMs: Math.max(0, Math.min(10000, Math.round(delayMs))),
-          subscriptions: [
-            {
-              endpoint: subItem.endpoint,
-              keys: { p256dh: subItem.p256dh, auth: subItem.auth },
-            },
-          ],
-        }),
-      });
+      // If Apple/FCM rejected a stale key or expired token, auto-resubscribe fresh and retry once immediately
+      if (attempt.delivered === 0 && attempt.httpOk) {
+        const refreshed = await ensureSyncedPushSubscription(user, true);
+        if (refreshed.subItem) {
+          attempt = await dispatchOnce(refreshed.subItem, 0);
+          if (attempt.expiredEndpoints.length > 0) {
+            void removePushSubscriptionsFromCloud(attempt.expiredEndpoints, user);
+          }
+        }
+      }
 
-      if (resp.ok) {
-        const result = (await resp.json()) as {
-          delivered?: number;
-          expiredEndpoints?: string[];
+      if (attempt.delivered > 0) {
+        return {
+          ok: true,
+          delivered: attempt.delivered,
+          mode: 'web_push',
+          message: 'Đã gửi tin đẩy nền thật qua máy chủ thành công!',
         };
-        if (Array.isArray(result.expiredEndpoints) && result.expiredEndpoints.length > 0) {
-          void removePushSubscriptionsFromCloud(result.expiredEndpoints, user);
-        }
-        if ((result.delivered || 0) > 0) {
-          return {
-            ok: true,
-            delivered: result.delivered || 1,
-            mode: 'web_push',
-            message: 'Đã gửi tin đẩy nền thật qua máy chủ thành công!',
-          };
-        }
+      }
+
+      const firstErr = attempt.failureDetails[0];
+      const errTag = firstErr
+        ? ` (Mã ${firstErr.statusCode}${firstErr.reason ? ` · ${firstErr.reason}` : ''})`
+        : '';
+      if (!attempt.persistentKeys) {
         return {
           ok: false,
           delivered: 0,
           mode: 'web_push',
-          message:
-            'Máy chủ đã thử đẩy nhưng thiết bị từ chối nhận. Hãy bấm "Tắt đẩy" rồi "Bật đẩy" lại.',
+          message: `Máy chủ chưa có khóa VAPID cố định nên thiết bị từ chối nhận${errTag}.`,
         };
       }
+      return {
+        ok: false,
+        delivered: 0,
+        mode: 'web_push',
+        message: `Máy chủ đã thử đẩy nhưng thiết bị từ chối nhận${errTag}. Hãy bấm "Tắt đẩy" rồi "Bật đẩy" lại.`,
+      };
     }
   } catch {
     // Fall through to local notification test
@@ -923,7 +992,7 @@ export async function sendRealBackgroundTestPush(
     module: 'home',
     moduleLabel: 'Thông báo trình duyệt',
     actionText: 'Chỉ nhận được thông báo cục bộ khi mở app.',
-    detail: 'Hãy bấm "Bật đẩy nền" để kích hoạt thông báo khi tắt app.',
+    detail: 'Hãy bấm "Bật đẩy" để kích hoạt thông báo khi tắt app.',
     createdAtIso: new Date().toISOString(),
   };
   await showLocalNotificationForActivity(fallbackItem);

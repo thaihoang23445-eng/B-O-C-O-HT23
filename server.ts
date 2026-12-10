@@ -34,7 +34,19 @@ interface AuthenticatedRequest extends Request {
   user?: SessionPayload;
 }
 
-const PORT = Number(process.env.PORT || 3000);
+function resolvePort(): number {
+  const portFlagIdx = process.argv.indexOf('--port');
+  if (portFlagIdx !== -1 && process.argv[portFlagIdx + 1]) {
+    const cliPort = Number(process.argv[portFlagIdx + 1]);
+    if (Number.isInteger(cliPort) && cliPort > 0 && cliPort < 65536) {
+      return cliPort;
+    }
+  }
+  const envPort = Number(process.env.PORT || 3000);
+  return Number.isInteger(envPort) && envPort > 0 && envPort < 65536 ? envPort : 3000;
+}
+
+const PORT = resolvePort();
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 // Ephemeral fallback signing key when SESSION_SECRET is not provided in env
@@ -1436,6 +1448,8 @@ async function startServer(): Promise<void> {
       process.env.VAPID_SEED ||
       process.env.GEMINI_API_KEY ||
       process.env.SESSION_SECRET ||
+      process.env.VERCEL_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
       ''
     ).trim();
 
@@ -1461,8 +1475,24 @@ async function startServer(): Promise<void> {
     return { ...generated, persistent: false };
   };
 
-  const envVapidSubject =
-    (process.env.VAPID_SUBJECT || '').trim() || 'mailto:ht23-notifications@example.com';
+  const resolveVapidSubject = (): string => {
+    const rawEnv = (process.env.VAPID_SUBJECT || '').trim();
+    if (
+      rawEnv &&
+      (rawEnv.startsWith('https://') || rawEnv.startsWith('mailto:')) &&
+      !rawEnv.includes('example.com') &&
+      !rawEnv.includes('localhost')
+    ) {
+      return rawEnv;
+    }
+    const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    if (appUrl.startsWith('https://') && !appUrl.includes('localhost')) {
+      return appUrl;
+    }
+    return 'https://supple-vista-l8spf.web.app';
+  };
+
+  const envVapidSubject = resolveVapidSubject();
 
   const vapidKeys = resolveStableVapidKeys();
   webpush.setVapidDetails(envVapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
@@ -1485,6 +1515,7 @@ async function startServer(): Promise<void> {
   const ALLOWED_PUSH_HOST_SUFFIXES = [
     'fcm.googleapis.com',
     '.googleapis.com',
+    'push.apple.com',
     '.push.apple.com',
     '.push.services.mozilla.com',
     '.notify.windows.com',
@@ -1622,6 +1653,7 @@ async function startServer(): Promise<void> {
     const actionText = String(req.body?.actionText || '').trim().slice(0, 220);
     const detail = String(req.body?.detail || '').trim().slice(0, 260);
     const includeSelf = Boolean(req.body?.includeSelf);
+    const onlyProvidedTargets = Boolean(req.body?.onlyProvidedTargets);
     const rawDelayMs = Number(req.body?.delayMs);
     const delayMs =
       Number.isFinite(rawDelayMs) && rawDelayMs > 0 ? Math.min(10000, Math.round(rawDelayMs)) : 0;
@@ -1638,8 +1670,10 @@ async function startServer(): Promise<void> {
 
     // Merge Firestore-persisted target subscriptions from request with in-memory registry
     const mergedTargets = new Map<string, { endpoint: string; keys: { p256dh: string; auth: string } }>();
-    for (const item of pushSubscriptions.values()) {
-      mergedTargets.set(item.endpoint, { endpoint: item.endpoint, keys: item.keys });
+    if (!onlyProvidedTargets) {
+      for (const item of pushSubscriptions.values()) {
+        mergedTargets.set(item.endpoint, { endpoint: item.endpoint, keys: item.keys });
+      }
     }
 
     const incomingSubs = Array.isArray(req.body?.subscriptions)
@@ -1703,6 +1737,7 @@ async function startServer(): Promise<void> {
     let delivered = 0;
     let failed = 0;
     const expiredEndpoints: string[] = [];
+    const failureDetails: Array<{ statusCode: number; reason: string }> = [];
 
     await Promise.all(
       targets.map(async (target) => {
@@ -1718,7 +1753,24 @@ async function startServer(): Promise<void> {
           delivered += 1;
         } catch (err) {
           failed += 1;
-          const statusCode = (err as { statusCode?: number })?.statusCode;
+          const errObj = err as { statusCode?: unknown; body?: unknown; message?: unknown } | null;
+          const statusCode = typeof errObj?.statusCode === 'number' ? errObj.statusCode : 0;
+          let reason = '';
+          if (typeof errObj?.body === 'string' && errObj.body.trim()) {
+            try {
+              const parsed = JSON.parse(errObj.body) as { reason?: unknown; message?: unknown };
+              if (typeof parsed.reason === 'string') reason = parsed.reason;
+              else if (typeof parsed.message === 'string') reason = parsed.message;
+              else reason = errObj.body.trim();
+            } catch {
+              reason = errObj.body.trim();
+            }
+          } else if (typeof errObj?.message === 'string') {
+            reason = errObj.message.trim();
+          }
+          if (failureDetails.length < 3) {
+            failureDetails.push({ statusCode, reason: reason.slice(0, 120) });
+          }
           if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
             pushSubscriptions.delete(target.endpoint);
             expiredEndpoints.push(target.endpoint);
@@ -1732,7 +1784,9 @@ async function startServer(): Promise<void> {
       delivered,
       failed,
       totalTargets: targets.length,
+      persistentKeys: vapidKeys.persistent,
       expiredEndpoints,
+      failureDetails,
     });
   });
 
@@ -1742,12 +1796,17 @@ async function startServer(): Promise<void> {
   });
 
   // Frontend serving: Vite dev middleware in dev, static dist/ in production
+  let viteServer: { close: () => Promise<void> } | null = null;
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
@@ -1757,9 +1816,22 @@ async function startServer(): Promise<void> {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`HT23 Store App running on http://0.0.0.0:${PORT}`);
   });
+
+  const gracefulShutdown = () => {
+    httpServer.close(() => {
+      void viteServer?.close().finally(() => process.exit(0));
+      if (!viteServer) process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
 }
 
-void startServer();
+startServer().catch((err) => {
+  console.error('Failed to start HT23 Store server:', err);
+  process.exit(1);
+});
