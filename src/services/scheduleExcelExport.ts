@@ -14,10 +14,14 @@ import {
  * - S -> S2
  * - C -> C2
  * - OFF -> N
- * - FULL / HC2 -> HC2
- * - P -> P
+ * - FULL -> D
+ * - HC2 -> HC2
+ * - P -> S2 (staff weekly schedule) | P (jeweler monthly schedule)
  */
-export function mapShiftToExcelCode(code?: ShiftCode | null): string {
+export function mapShiftToExcelCode(
+  code?: ShiftCode | null,
+  mode: 'staff' | 'jeweler' = 'staff'
+): string {
   switch (code) {
     case 'S':
       return 'S2';
@@ -26,10 +30,11 @@ export function mapShiftToExcelCode(code?: ShiftCode | null): string {
     case 'OFF':
       return 'N';
     case 'FULL':
+      return 'D';
     case 'HC2':
       return 'HC2';
     case 'P':
-      return 'P';
+      return mode === 'staff' ? 'S2' : 'P';
     default:
       return '';
   }
@@ -107,7 +112,7 @@ export async function exportWeeklyStaffScheduleExcel(
     STORE_DEPARTMENT_NAME,
     ...weekDef.days.map((d) => {
       const rawCode = store.shifts[`${member.id}__${d.key}`] || '';
-      return mapShiftToExcelCode(rawCode);
+      return mapShiftToExcelCode(rawCode, 'staff');
     }),
   ]);
 
@@ -188,7 +193,7 @@ export async function exportMonthlyJewelerScheduleExcel(
     STORE_DEPARTMENT_NAME,
     ...monthDays.map((d) => {
       const code = getJewelerShiftForDay(store.shifts, d);
-      return mapShiftToExcelCode(code);
+      return mapShiftToExcelCode(code, 'jeweler');
     }),
   ];
 

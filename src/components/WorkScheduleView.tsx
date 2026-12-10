@@ -1527,7 +1527,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     {monthDays.map((day) => {
                       const code = getJewelerShiftForDay(store.shifts, day);
                       const isSunday = day.weekdayLabel === 'Chủ Nhật';
-                      const excelCode = mapShiftToExcelCode(code);
+                      const excelCode = mapShiftToExcelCode(code, 'jeweler');
                       return (
                         <button
                           key={day.key}
