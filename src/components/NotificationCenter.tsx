@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   BarChart3,
   Bell,
@@ -25,7 +26,7 @@ import {
   disableWebPushNotifications,
   enableWebPushNotifications,
   getPushEnvironmentStatus,
-  sendTestNotification,
+  sendRealBackgroundTestPush,
 } from '../services/activityNotificationApi';
 
 interface NotificationCenterProps {
@@ -126,12 +127,19 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const [open, setOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushEnvironmentStatus | null>(null);
   const [isTogglingPush, setIsTogglingPush] = useState(false);
-  const [isTestingPush, setIsTestingPush] = useState(false);
+  const [testCountdown, setTestCountdown] = useState<number | null>(null);
+  const [isSendingTest, setIsSendingTest] = useState(false);
   const [filterModule, setFilterModule] = useState<'all' | ActivityModuleKey>('all');
   const containerRef = useRef<HTMLDivElement>(null);
+  const countdownIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
     void getPushEnvironmentStatus().then(setPushStatus);
+    return () => {
+      if (countdownIntervalRef.current !== null) {
+        window.clearInterval(countdownIntervalRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -167,7 +175,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     if (isTogglingPush) return;
     setIsTogglingPush(true);
     try {
-      if (pushStatus?.isSubscribed) {
+      if (pushStatus?.isBackgroundPushActive) {
         await disableWebPushNotifications(currentUser);
         const next = await getPushEnvironmentStatus();
         setPushStatus(next);
@@ -183,15 +191,43 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     }
   };
 
-  const handleSendTest = async () => {
-    if (isTestingPush) return;
-    setIsTestingPush(true);
-    try {
-      await sendTestNotification(currentUser);
-      onNotify?.('success', 'Đã gửi thử thông báo đẩy lên thiết bị này.');
-    } finally {
-      setIsTestingPush(false);
-    }
+  const handleSendBackgroundTest = () => {
+    if (isSendingTest || testCountdown !== null) return;
+    setTestCountdown(5);
+    setIsSendingTest(true);
+    onNotify?.(
+      'success',
+      'Đã hẹn gửi tin đẩy nền sau 5 giây — bạn có thể thoát app hoặc khóa màn hình ngay!'
+    );
+
+    let remaining = 5;
+    countdownIntervalRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setTestCountdown(remaining);
+        return;
+      }
+      if (countdownIntervalRef.current !== null) {
+        window.clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = null;
+      }
+      setTestCountdown(null);
+    }, 1000);
+
+    // Fire immediately with server-side 5000ms delay so locking/closing the phone won't suspend dispatch
+    void sendRealBackgroundTestPush(currentUser, 5000)
+      .then((res) => {
+        onNotify?.(res.ok ? 'success' : 'error', res.message);
+        void getPushEnvironmentStatus().then(setPushStatus);
+      })
+      .finally(() => {
+        if (countdownIntervalRef.current !== null) {
+          window.clearInterval(countdownIntervalRef.current);
+          countdownIntervalRef.current = null;
+        }
+        setTestCountdown(null);
+        setIsSendingTest(false);
+      });
   };
 
   const handleItemClick = (item: ActivityNotificationItem) => {
@@ -203,7 +239,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   };
 
   const isWarm = variant === 'warm';
-  const pushActive = Boolean(pushStatus?.isSubscribed && pushStatus?.permission === 'granted');
+  const pushActive = Boolean(pushStatus?.isBackgroundPushActive);
+  const inAppOnly = Boolean(pushStatus?.hasInAppOnlyFallback);
+  const deviceCount = pushStatus?.cloudDeviceCount || 0;
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -213,7 +251,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         aria-label="Thông báo hoạt động & Thông báo đẩy"
         title={
           pushActive
-            ? 'Thông báo hoạt động (Đang bật thông báo đẩy)'
+            ? 'Thông báo đẩy nền đang bật (tắt app vẫn nhận)'
+            : inAppOnly
+            ? 'Chỉ nhận thông báo khi mở app (nhấn để bật đẩy nền)'
             : 'Thông báo hoạt động (Nhấn để bật thông báo đẩy)'
         }
         className={`relative inline-flex items-center justify-center min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border transition-colors cursor-pointer shrink-0 ${
@@ -244,6 +284,13 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#16a34a] ring-2 ring-white"
           />
         )}
+
+        {unreadCount === 0 && !pushActive && inAppOnly && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#d97706] ring-2 ring-white"
+          />
+        )}
       </button>
 
       {open && (
@@ -257,7 +304,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           <div
             role="dialog"
             aria-label="Trung tâm thông báo hoạt động"
-            className="fixed sm:absolute inset-x-2.5 top-14 sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 z-50 w-auto sm:w-[410px] max-h-[82vh] sm:max-h-[560px] flex flex-col rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden"
+            className="fixed sm:absolute inset-x-2.5 top-14 sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 z-50 w-auto sm:w-[420px] max-h-[82vh] sm:max-h-[580px] flex flex-col rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden"
           >
             {/* Header */}
             <div className="px-4 py-3 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-2 shrink-0">
@@ -308,23 +355,35 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                       pushActive
                         ? 'bg-[#dcfce7] text-[#15803d]'
+                        : inAppOnly
+                        ? 'bg-[#fef3c7] text-[#b45309]'
                         : 'bg-[#eef2fb] text-[#243b70]'
                     }`}
                   >
                     {pushActive ? (
                       <BellRing className="w-4 h-4" />
+                    ) : inAppOnly ? (
+                      <AlertTriangle className="w-4 h-4" />
                     ) : (
                       <BellOff className="w-4 h-4" />
                     )}
                   </div>
                   <div className="min-w-0">
                     <p className="text-[12.5px] font-bold text-[#0f172a] leading-tight truncate">
-                      {pushActive ? 'Thông báo đẩy đang bật' : 'Thông báo đẩy chưa bật'}
+                      {pushActive
+                        ? 'Đẩy nền đang bật (tắt app vẫn nhận)'
+                        : inAppOnly
+                        ? 'Chỉ báo khi mở app'
+                        : 'Thông báo đẩy chưa bật'}
                     </p>
                     <p className="text-[11px] text-[#64748b] leading-tight truncate">
                       {pushActive
-                        ? 'Nhận thông báo kể cả khi ẩn app'
-                        : 'Bật để nhận tin đẩy về điện thoại/máy tính'}
+                        ? deviceCount > 0
+                          ? `${deviceCount} thiết bị HT23 đang nhận tin đẩy nền`
+                          : 'Đã kết nối kênh đẩy nền về thiết bị'
+                        : inAppOnly
+                        ? 'Chưa kết nối đẩy nền — bấm Bật đẩy để nhận khi khóa máy'
+                        : 'Bật để nhận tin đẩy kể cả khi tắt app'}
                     </p>
                   </div>
                 </div>
@@ -333,13 +392,19 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   {pushActive && (
                     <button
                       type="button"
-                      onClick={() => void handleSendTest()}
-                      disabled={isTestingPush}
-                      title="Gửi thử 1 thông báo đẩy"
-                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2 py-1.5 text-[11px] font-semibold text-[#334155] cursor-pointer disabled:opacity-50"
+                      onClick={handleSendBackgroundTest}
+                      disabled={isSendingTest || testCountdown !== null}
+                      title="Gửi tin đẩy thật sau 5 giây để bạn khóa màn hình / thoát app kiểm tra"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] px-2 py-1.5 text-[11px] font-semibold text-[#334155] cursor-pointer disabled:opacity-60 whitespace-nowrap tabular-nums"
                     >
-                      <Send className="w-3 h-3" />
-                      <span>Thử</span>
+                      {isSendingTest ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Send className="w-3 h-3" />
+                      )}
+                      <span>
+                        {testCountdown !== null ? `${testCountdown}s...` : 'Thử (5s)'}
+                      </span>
                     </button>
                   )}
 
@@ -359,12 +424,22 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 </div>
               </div>
 
+              {testCountdown !== null && (
+                <div className="rounded-lg bg-[#ecfdf5] border border-[#a7f3d0] px-2.5 py-2 text-[11px] text-[#065f46] flex items-start gap-1.5 leading-snug">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#059669]" />
+                  <span>
+                    Hãy <strong>thoát ra màn hình chính hoặc khóa màn hình</strong> ngay — tin đẩy nền sẽ tới sau{' '}
+                    <strong className="tabular-nums">{testCountdown} giây</strong>.
+                  </span>
+                </div>
+              )}
+
               {pushStatus?.needsIosHomeScreenInstall && (
                 <div className="rounded-lg bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] text-[#1e3a8a] flex items-start gap-1.5 leading-snug">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#2563eb]" />
                   <span>
                     Trên iPhone/iPad: bấm nút <strong>Chia sẻ</strong> ở Safari →{' '}
-                    <strong>Thêm vào MH chính</strong>, sau đó mở app từ màn hình chính để nhận thông báo đẩy.
+                    <strong>Thêm vào MH chính</strong>, sau đó mở app từ màn hình chính để nhận thông báo đẩy khi tắt app.
                   </span>
                 </div>
               )}

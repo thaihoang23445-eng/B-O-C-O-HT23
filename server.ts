@@ -1419,16 +1419,52 @@ async function startServer(): Promise<void> {
   }, 4 * 60 * 60 * 1000);
 
   // ==================== WEB PUSH NOTIFICATIONS (VAPID) ====================
-  const envVapidPublic = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const envVapidPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const resolveStableVapidKeys = (): {
+    publicKey: string;
+    privateKey: string;
+    persistent: boolean;
+  } => {
+    const envVapidPublic = (process.env.VAPID_PUBLIC_KEY || '').trim();
+    const envVapidPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
+    if (envVapidPublic && envVapidPrivate) {
+      return { publicKey: envVapidPublic, privateKey: envVapidPrivate, persistent: true };
+    }
+
+    // Derive a deterministic P-256 keypair from a server-side runtime secret so Cloud Run
+    // cold starts, scale-to-zero, and multi-instance replicas always share the exact same VAPID keys.
+    const runtimeSeed = (
+      process.env.VAPID_SEED ||
+      process.env.GEMINI_API_KEY ||
+      process.env.SESSION_SECRET ||
+      ''
+    ).trim();
+
+    if (runtimeSeed) {
+      for (let attempt = 0; attempt < 16; attempt++) {
+        try {
+          const privBytes = crypto
+            .createHmac('sha256', runtimeSeed)
+            .update(`ht23-webpush-vapid-p256-v1:${attempt}`)
+            .digest();
+          const ecdh = crypto.createECDH('prime256v1');
+          ecdh.setPrivateKey(privBytes);
+          const publicKey = ecdh.getPublicKey().toString('base64url');
+          const privateKey = privBytes.toString('base64url');
+          return { publicKey, privateKey, persistent: true };
+        } catch {
+          // Retry with next counter if scalar is out of P-256 curve order
+        }
+      }
+    }
+
+    const generated = webpush.generateVAPIDKeys();
+    return { ...generated, persistent: false };
+  };
+
   const envVapidSubject =
     (process.env.VAPID_SUBJECT || '').trim() || 'mailto:ht23-notifications@example.com';
 
-  const vapidKeys =
-    envVapidPublic && envVapidPrivate
-      ? { publicKey: envVapidPublic, privateKey: envVapidPrivate }
-      : webpush.generateVAPIDKeys();
-
+  const vapidKeys = resolveStableVapidKeys();
   webpush.setVapidDetails(envVapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
 
   interface StoredPushSubscription {
@@ -1507,6 +1543,7 @@ async function startServer(): Promise<void> {
   app.get('/api/push/vapid-public-key', (_req, res) => {
     res.json({
       enabled: true,
+      persistentKeys: vapidKeys.persistent,
       publicKey: vapidKeys.publicKey,
       subscriberCount: pushSubscriptions.size,
     });
@@ -1584,18 +1621,74 @@ async function startServer(): Promise<void> {
     const moduleLabel = String(req.body?.moduleLabel || 'HT23').trim().slice(0, 60);
     const actionText = String(req.body?.actionText || '').trim().slice(0, 220);
     const detail = String(req.body?.detail || '').trim().slice(0, 260);
-    const excludeEndpoint =
-      typeof req.body?.excludeEndpoint === 'string' ? req.body.excludeEndpoint.trim() : '';
+    const includeSelf = Boolean(req.body?.includeSelf);
+    const rawDelayMs = Number(req.body?.delayMs);
+    const delayMs =
+      Number.isFinite(rawDelayMs) && rawDelayMs > 0 ? Math.min(10000, Math.round(rawDelayMs)) : 0;
+    const excludeEndpoint = includeSelf
+      ? ''
+      : typeof req.body?.excludeEndpoint === 'string'
+      ? req.body.excludeEndpoint.trim()
+      : '';
 
     if (!actionText) {
       res.status(400).json({ error: 'Thiếu nội dung thông báo.' });
       return;
     }
 
+    // Merge Firestore-persisted target subscriptions from request with in-memory registry
+    const mergedTargets = new Map<string, { endpoint: string; keys: { p256dh: string; auth: string } }>();
+    for (const item of pushSubscriptions.values()) {
+      mergedTargets.set(item.endpoint, { endpoint: item.endpoint, keys: item.keys });
+    }
+
+    const incomingSubs = Array.isArray(req.body?.subscriptions)
+      ? req.body.subscriptions.slice(0, 80)
+      : [];
+    for (const rawSub of incomingSubs) {
+      if (!rawSub || typeof rawSub !== 'object') continue;
+      const subObj = rawSub as {
+        endpoint?: unknown;
+        p256dh?: unknown;
+        auth?: unknown;
+        keys?: { p256dh?: unknown; auth?: unknown };
+      };
+      const endpoint = typeof subObj.endpoint === 'string' ? subObj.endpoint.trim() : '';
+      const p256dh =
+        typeof subObj.keys?.p256dh === 'string'
+          ? subObj.keys.p256dh.trim()
+          : typeof subObj.p256dh === 'string'
+          ? subObj.p256dh.trim()
+          : '';
+      const authKey =
+        typeof subObj.keys?.auth === 'string'
+          ? subObj.keys.auth.trim()
+          : typeof subObj.auth === 'string'
+          ? subObj.auth.trim()
+          : '';
+      if (
+        isAllowedPushEndpoint(endpoint) &&
+        p256dh.length >= 20 &&
+        p256dh.length <= 256 &&
+        authKey.length >= 10 &&
+        authKey.length <= 128
+      ) {
+        mergedTargets.set(endpoint, { endpoint, keys: { p256dh, auth: authKey } });
+      }
+    }
+
     const title = `${actorName} (${staffCode})`;
     const body = detail
       ? `[${moduleLabel}] ${actionText} — ${detail}`
       : `[${moduleLabel}] ${actionText}`;
+
+    const targets = Array.from(mergedTargets.values()).filter(
+      (s) => !excludeEndpoint || s.endpoint !== excludeEndpoint
+    );
+
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
 
     const payload = JSON.stringify({
       id,
@@ -1607,12 +1700,9 @@ async function startServer(): Promise<void> {
       timestamp: Date.now(),
     });
 
-    const targets = Array.from(pushSubscriptions.values()).filter(
-      (s) => s.endpoint !== excludeEndpoint
-    );
-
     let delivered = 0;
     let failed = 0;
+    const expiredEndpoints: string[] = [];
 
     await Promise.all(
       targets.map(async (target) => {
@@ -1623,20 +1713,27 @@ async function startServer(): Promise<void> {
               keys: target.keys,
             },
             payload,
-            { TTL: 3600, urgency: 'high' }
+            { TTL: 86400, urgency: 'high' }
           );
           delivered += 1;
         } catch (err) {
           failed += 1;
           const statusCode = (err as { statusCode?: number })?.statusCode;
-          if (statusCode === 404 || statusCode === 410 || statusCode === 401) {
+          if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
             pushSubscriptions.delete(target.endpoint);
+            expiredEndpoints.push(target.endpoint);
           }
         }
       })
     );
 
-    res.json({ ok: true, delivered, failed, totalSubscribers: pushSubscriptions.size });
+    res.json({
+      ok: true,
+      delivered,
+      failed,
+      totalTargets: targets.length,
+      expiredEndpoints,
+    });
   });
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html

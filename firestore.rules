@@ -928,6 +928,65 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidPushSubscriptionItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'endpoint',
+          'p256dh',
+          'auth',
+          'userCode',
+          'userName',
+          'updatedAtIso'
+        ]) &&
+        item.keys().hasOnly([
+          'endpoint',
+          'p256dh',
+          'auth',
+          'userCode',
+          'userName',
+          'updatedAtIso'
+        ]) &&
+        item.endpoint is string && item.endpoint.size() >= 16 && item.endpoint.size() <= 2048 && item.endpoint.matches('^https://.*') &&
+        item.p256dh is string && item.p256dh.size() >= 20 && item.p256dh.size() <= 256 &&
+        item.auth is string && item.auth.size() >= 10 && item.auth.size() <= 128 &&
+        item.userCode is string && item.userCode.size() >= 1 && item.userCode.size() <= 32 && item.userCode.matches('^[A-Z0-9_\\-]+$') &&
+        item.userName is string && item.userName.size() >= 1 && item.userName.size() <= 100 &&
+        item.updatedAtIso is string && item.updatedAtIso.size() >= 10 && item.updatedAtIso.size() <= 64;
+    }
+
+    function isValidStorePushSubscriptions(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'revision',
+          'items',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'revision',
+          'items',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.items is list &&
+        data.items.size() <= 80 &&
+        (data.items.size() == 0 || isValidPushSubscriptionItem(data.items[0])) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -1161,6 +1220,20 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
         isValidStoreActivityFeed(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'items', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_push_subscriptions/{storeId} {
+      // Persistent Web Push device registry for HT23 background notifications (bounded to 80 devices)
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStorePushSubscriptions(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStorePushSubscriptions(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'items', 'updatedByCode', 'updatedByUid', 'updatedAt']);

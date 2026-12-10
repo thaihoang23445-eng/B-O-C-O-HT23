@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v76-web-push';
+const CACHE_NAME = 'ql-don-dat-hang-v77-persistent-push';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -196,7 +196,9 @@ self.addEventListener('push', (event) => {
       badge: '/icons/icon-192x192.png',
       tag: data.tag,
       renotify: true,
-      vibrate: [140, 70, 140],
+      silent: false,
+      timestamp: Date.now(),
+      vibrate: [180, 80, 180],
       data: {
         url: data.url,
         module: data.module,

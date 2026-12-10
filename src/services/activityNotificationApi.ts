@@ -12,7 +12,9 @@ import { getAuthToken, readPersistedUserSync } from './authApi';
 
 const STORE_ID = 'ht23';
 const ACTIVITY_FEED_COLLECTION = 'store_activity_feed';
+const PUSH_SUBSCRIPTIONS_COLLECTION = 'store_push_subscriptions';
 const MAX_ACTIVITY_ITEMS = 60;
+const MAX_PUSH_SUBSCRIPTIONS = 80;
 const LOCAL_ACTIVITY_CACHE_KEY = 'ht23_activity_feed_cache_v1';
 const LOCAL_LAST_READ_ISO_KEY = 'ht23_activity_last_read_iso_v1';
 const LOCAL_VAPID_KEY_CACHE = 'ht23_push_vapid_public_key_v1';
@@ -37,6 +39,15 @@ export interface ActivityNotificationItem {
   actionText: string;
   detail: string;
   createdAtIso: string;
+}
+
+export interface CloudPushSubscriptionItem {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userCode: string;
+  userName: string;
+  updatedAtIso: string;
 }
 
 export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
@@ -64,6 +75,7 @@ const VALID_MODULES = new Set<ActivityModuleKey>([
 // Tracks IDs published by THIS browser tab so onSnapshot never double-pings the sender
 const ownPublishedIds = new Set<string>();
 let cachedOwnPushEndpoint: string | null = null;
+let cachedCloudPushSubs: CloudPushSubscriptionItem[] = [];
 let sharedChimeCtx: AudioContext | null = null;
 
 function sanitizeCode(code: string): string {
@@ -126,6 +138,155 @@ function normalizeActivityItem(raw: unknown): ActivityNotificationItem | null {
     detail,
     createdAtIso,
   };
+}
+
+function normalizeCloudPushSub(raw: unknown): CloudPushSubscriptionItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<CloudPushSubscriptionItem>;
+  const endpoint = typeof obj.endpoint === 'string' ? obj.endpoint.trim() : '';
+  const p256dh = typeof obj.p256dh === 'string' ? obj.p256dh.trim() : '';
+  const authKey = typeof obj.auth === 'string' ? obj.auth.trim() : '';
+  const userCode = typeof obj.userCode === 'string' ? sanitizeCode(obj.userCode) : 'STAFF';
+  const userName =
+    typeof obj.userName === 'string' && obj.userName.trim()
+      ? obj.userName.trim().slice(0, 100)
+      : userCode;
+  const updatedAtIso =
+    typeof obj.updatedAtIso === 'string' && obj.updatedAtIso.length >= 10
+      ? obj.updatedAtIso.slice(0, 64)
+      : new Date().toISOString();
+
+  if (
+    !endpoint.startsWith('https://') ||
+    endpoint.length < 16 ||
+    endpoint.length > 2048 ||
+    p256dh.length < 20 ||
+    p256dh.length > 256 ||
+    authKey.length < 10 ||
+    authKey.length > 128
+  ) {
+    return null;
+  }
+
+  return {
+    endpoint,
+    p256dh,
+    auth: authKey,
+    userCode,
+    userName,
+    updatedAtIso,
+  };
+}
+
+export async function fetchCloudPushSubscriptions(): Promise<CloudPushSubscriptionItem[]> {
+  try {
+    const snap = await getDoc(doc(db, PUSH_SUBSCRIPTIONS_COLLECTION, STORE_ID));
+    if (!snap.exists()) {
+      cachedCloudPushSubs = [];
+      return [];
+    }
+    const data = snap.data() as { items?: unknown[] };
+    const list = Array.isArray(data.items)
+      ? data.items
+          .map(normalizeCloudPushSub)
+          .filter((x): x is CloudPushSubscriptionItem => x !== null)
+          .slice(0, MAX_PUSH_SUBSCRIPTIONS)
+      : [];
+    cachedCloudPushSubs = list;
+    return list;
+  } catch {
+    return cachedCloudPushSubs;
+  }
+}
+
+async function upsertPushSubscriptionInCloud(
+  subItem: CloudPushSubscriptionItem,
+  actor?: { code?: string; name?: string } | null
+): Promise<boolean> {
+  const normalized = normalizeCloudPushSub(subItem);
+  if (!normalized) return false;
+  const { actorCode, updatedByUid } = getActorIdentity(actor || { code: normalized.userCode, name: normalized.userName });
+  try {
+    const ref = doc(db, PUSH_SUBSCRIPTIONS_COLLECTION, STORE_ID);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        tx.set(ref, {
+          storeId: STORE_ID,
+          revision: 1,
+          items: [normalized],
+          updatedByCode: actorCode,
+          updatedByUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        cachedCloudPushSubs = [normalized];
+        return;
+      }
+
+      const data = snap.data() as { revision?: number; items?: unknown[] };
+      const existing = Array.isArray(data.items)
+        ? data.items
+            .map(normalizeCloudPushSub)
+            .filter((x): x is CloudPushSubscriptionItem => x !== null)
+        : [];
+      const nextItems = [
+        normalized,
+        ...existing.filter((x) => x.endpoint !== normalized.endpoint),
+      ].slice(0, MAX_PUSH_SUBSCRIPTIONS);
+      const nextRevision =
+        typeof data.revision === 'number' && data.revision >= 1 ? data.revision + 1 : 1;
+
+      tx.update(ref, {
+        revision: nextRevision,
+        items: nextItems,
+        updatedByCode: actorCode,
+        updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
+      cachedCloudPushSubs = nextItems;
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function removePushSubscriptionsFromCloud(
+  endpoints: string[],
+  actor?: { code?: string; name?: string } | null
+): Promise<void> {
+  const endpointSet = new Set(endpoints.map((e) => e.trim()).filter(Boolean));
+  if (endpointSet.size === 0) return;
+
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+  try {
+    const ref = doc(db, PUSH_SUBSCRIPTIONS_COLLECTION, STORE_ID);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return;
+      const data = snap.data() as { revision?: number; items?: unknown[] };
+      const existing = Array.isArray(data.items)
+        ? data.items
+            .map(normalizeCloudPushSub)
+            .filter((x): x is CloudPushSubscriptionItem => x !== null)
+        : [];
+      const nextItems = existing.filter((x) => !endpointSet.has(x.endpoint));
+      if (nextItems.length === existing.length) return;
+      const nextRevision =
+        typeof data.revision === 'number' && data.revision >= 1 ? data.revision + 1 : 1;
+      tx.update(ref, {
+        revision: nextRevision,
+        items: nextItems,
+        updatedByCode: actorCode,
+        updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
+      cachedCloudPushSubs = nextItems;
+    });
+  } catch {
+    // Non-fatal cleanup
+  }
 }
 
 export function readCachedActivityFeed(): ActivityNotificationItem[] {
@@ -211,8 +372,16 @@ export interface PushEnvironmentStatus {
   isIosDevice: boolean;
   isStandalonePwa: boolean;
   needsIosHomeScreenInstall: boolean;
+  /** True ONLY when real OS/ServiceWorker Web Push is active and will deliver when the app is closed. */
+  isBackgroundPushActive: boolean;
+  /** Backwards-compatible alias for isBackgroundPushActive. */
   isSubscribed: boolean;
+  /** True when only in-app / browser notifications work (app must be open). */
+  hasInAppOnlyFallback: boolean;
   pushServerAvailable: boolean;
+  persistentKeys: boolean;
+  cloudDeviceCount: number;
+  ownDeviceRegisteredInCloud: boolean;
 }
 
 export function detectIosStandalone(): { isIos: boolean; isStandalone: boolean } {
@@ -233,20 +402,69 @@ export function detectIosStandalone(): { isIos: boolean; isStandalone: boolean }
 async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
-    const existing = await navigator.serviceWorker.getRegistration('/');
-    if (existing) {
-      if (existing.active) return existing;
+    let existing = await navigator.serviceWorker.getRegistration('/');
+    if (!existing) {
+      existing = await navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .catch(() => undefined);
     } else {
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);
+      void existing.update().catch(() => {});
     }
+    if (existing?.active) return existing;
     const ready = await Promise.race<ServiceWorkerRegistration | null>([
       navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 5000)),
     ]);
     return ready;
   } catch {
     return null;
   }
+}
+
+async function fetchServerVapidInfo(): Promise<{
+  enabled: boolean;
+  publicKey: string;
+  persistentKeys: boolean;
+}> {
+  try {
+    const resp = await fetch('/api/push/vapid-public-key', {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!resp.ok) {
+      return { enabled: false, publicKey: '', persistentKeys: false };
+    }
+    const json = (await resp.json()) as {
+      enabled?: boolean;
+      publicKey?: string;
+      persistentKeys?: boolean;
+    };
+    const publicKey = typeof json.publicKey === 'string' ? json.publicKey.trim() : '';
+    return {
+      enabled: Boolean(json.enabled && publicKey),
+      publicKey,
+      persistentKeys: Boolean(json.persistentKeys),
+    };
+  } catch {
+    return { enabled: false, publicKey: '', persistentKeys: false };
+  }
+}
+
+function extractSubscriptionItem(
+  sub: PushSubscription,
+  user: { code: string; name: string }
+): CloudPushSubscriptionItem | null {
+  const subJson = sub.toJSON();
+  const p256dh = subJson.keys?.p256dh?.trim() || '';
+  const authKey = subJson.keys?.auth?.trim() || '';
+  return normalizeCloudPushSub({
+    endpoint: sub.endpoint,
+    p256dh,
+    auth: authKey,
+    userCode: sanitizeCode(user.code),
+    userName: user.name.trim().slice(0, 100) || sanitizeCode(user.code),
+    updatedAtIso: new Date().toISOString(),
+  });
 }
 
 export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus> {
@@ -259,45 +477,43 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
     ? Notification.permission
     : 'unsupported';
 
-  let isSubscribed = false;
-  let pushServerAvailable = false;
+  let ownEndpoint = '';
+  let hasRealPushSub = false;
+
+  const [vapidInfo, cloudSubs] = await Promise.all([
+    fetchServerVapidInfo(),
+    fetchCloudPushSubscriptions(),
+  ]);
 
   if (pushSupported && permission === 'granted') {
     try {
       const reg = await getReadyServiceWorkerRegistration();
       const sub = await reg?.pushManager.getSubscription();
-      if (sub) {
+      const subJson = sub?.toJSON();
+      if (sub && subJson?.keys?.p256dh && subJson?.keys?.auth) {
+        ownEndpoint = sub.endpoint;
         cachedOwnPushEndpoint = sub.endpoint;
-        isSubscribed = true;
+        hasRealPushSub = true;
       }
     } catch {
       // ignore
     }
   }
 
-  // Fallback preference when running on static hosting with browser Notifications enabled
-  if (!isSubscribed && permission === 'granted') {
-    try {
-      if (localStorage.getItem(LOCAL_PUSH_PREF_KEY) === 'on') {
-        isSubscribed = true;
-      }
-    } catch {
-      // ignore
-    }
-  }
-
+  let prefOff = false;
   try {
-    const resp = await fetch('/api/push/vapid-public-key', {
-      method: 'GET',
-      cache: 'no-store',
-    });
-    if (resp.ok) {
-      const json = (await resp.json()) as { enabled?: boolean; publicKey?: string };
-      pushServerAvailable = Boolean(json.enabled && json.publicKey);
-    }
+    prefOff = localStorage.getItem(LOCAL_PUSH_PREF_KEY) === 'off';
   } catch {
-    pushServerAvailable = false;
+    prefOff = false;
   }
+
+  const ownDeviceRegisteredInCloud = Boolean(
+    ownEndpoint && cloudSubs.some((item) => item.endpoint === ownEndpoint)
+  );
+  const isBackgroundPushActive =
+    hasRealPushSub && vapidInfo.enabled && permission === 'granted' && !prefOff;
+  const hasInAppOnlyFallback =
+    !isBackgroundPushActive && permission === 'granted' && !prefOff;
 
   return {
     notificationSupported,
@@ -306,8 +522,13 @@ export async function getPushEnvironmentStatus(): Promise<PushEnvironmentStatus>
     isIosDevice: isIos,
     isStandalonePwa: isStandalone,
     needsIosHomeScreenInstall: isIos && !isStandalone,
-    isSubscribed,
-    pushServerAvailable,
+    isBackgroundPushActive,
+    isSubscribed: isBackgroundPushActive,
+    hasInAppOnlyFallback,
+    pushServerAvailable: vapidInfo.enabled,
+    persistentKeys: vapidInfo.persistentKeys,
+    cloudDeviceCount: cloudSubs.length,
+    ownDeviceRegisteredInCloud,
   };
 }
 
@@ -322,7 +543,7 @@ export async function enableWebPushNotifications(user: AuthUser): Promise<{
       ok: false,
       mode: 'none',
       message:
-        'Trên iPhone/iPad, hãy bấm Chia sẻ → "Thêm vào MH chính" rồi mở ứng dụng từ màn hình chính để bật thông báo đẩy.',
+        'Trên iPhone/iPad, hãy bấm Chia sẻ → "Thêm vào MH chính" rồi mở ứng dụng từ màn hình chính để nhận thông báo đẩy khi tắt app.',
     };
   }
 
@@ -355,49 +576,65 @@ export async function enableWebPushNotifications(user: AuthUser): Promise<{
   }
 
   const actorCode = sanitizeCode(user.code);
+  let failureDetail = '';
 
-  // Attempt full OS Web Push subscription via Service Worker + VAPID
+  // Register real OS Web Push subscription via Service Worker + stable VAPID + Cloud Firestore
   try {
-    const keyRes = await fetch('/api/push/vapid-public-key', {
-      method: 'GET',
-      cache: 'no-store',
-    });
-    if (keyRes.ok) {
-      const keyData = (await keyRes.json()) as { enabled?: boolean; publicKey?: string };
-      const publicKey = (keyData.publicKey || '').trim();
-      if (keyData.enabled && publicKey && 'PushManager' in window) {
-        const reg = await getReadyServiceWorkerRegistration();
-        if (reg) {
-          const prevKey = localStorage.getItem(LOCAL_VAPID_KEY_CACHE) || '';
-          let sub = await reg.pushManager.getSubscription();
-          if (sub && prevKey && prevKey !== publicKey) {
-            await sub.unsubscribe().catch(() => {});
-            sub = null;
-          }
-          if (!sub) {
-            sub = await reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(publicKey),
-            });
-          }
+    const vapidInfo = await fetchServerVapidInfo();
+    if (!vapidInfo.enabled || !vapidInfo.publicKey) {
+      failureDetail = 'Máy chủ đẩy chưa phản hồi khóa VAPID.';
+    } else if (!('PushManager' in window)) {
+      failureDetail = 'Trình duyệt không hỗ trợ PushManager nền.';
+    } else {
+      const reg = await getReadyServiceWorkerRegistration();
+      if (!reg) {
+        failureDetail = 'Không thể khởi động Service Worker để nhận tin đẩy nền.';
+      } else {
+        const prevKey = localStorage.getItem(LOCAL_VAPID_KEY_CACHE) || '';
+        let sub = await reg.pushManager.getSubscription();
+        const oldEndpoint = sub?.endpoint || '';
 
-          const subJson = sub.toJSON();
-          const saveRes = await fetch('/api/push/subscribe', {
-            method: 'POST',
-            headers: getSessionHeaders(actorCode),
-            body: JSON.stringify({
-              subscription: {
-                endpoint: sub.endpoint,
-                keys: subJson.keys,
-              },
-              userName: user.name,
-            }),
+        if (sub && prevKey !== vapidInfo.publicKey) {
+          await sub.unsubscribe().catch(() => {});
+          if (oldEndpoint) {
+            void removePushSubscriptionsFromCloud([oldEndpoint], user);
+          }
+          sub = null;
+        }
+
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidInfo.publicKey),
           });
+        }
 
-          if (saveRes.ok) {
-            cachedOwnPushEndpoint = sub.endpoint;
+        const subItem = extractSubscriptionItem(sub, user);
+        if (!subItem) {
+          failureDetail = 'Thiết bị không tạo được khóa mã hóa Web Push hợp lệ.';
+        } else {
+          // Persist to Firestore (source of truth surviving server restarts/scaling) AND warm server cache
+          const [savedCloud, serverOk] = await Promise.all([
+            upsertPushSubscriptionInCloud(subItem, user),
+            fetch('/api/push/subscribe', {
+              method: 'POST',
+              headers: getSessionHeaders(actorCode),
+              body: JSON.stringify({
+                subscription: {
+                  endpoint: subItem.endpoint,
+                  keys: { p256dh: subItem.p256dh, auth: subItem.auth },
+                },
+                userName: user.name,
+              }),
+            })
+              .then((r) => r.ok)
+              .catch(() => false),
+          ]);
+
+          if (savedCloud || serverOk) {
+            cachedOwnPushEndpoint = subItem.endpoint;
             try {
-              localStorage.setItem(LOCAL_VAPID_KEY_CACHE, publicKey);
+              localStorage.setItem(LOCAL_VAPID_KEY_CACHE, vapidInfo.publicKey);
             } catch {
               // ignore
             }
@@ -405,21 +642,22 @@ export async function enableWebPushNotifications(user: AuthUser): Promise<{
               ok: true,
               mode: 'web_push',
               message:
-                'Đã bật Thông báo đẩy thành công! Bạn sẽ nhận thông báo ngay khi có nhân viên nhập liệu.',
+                'Đã bật Thông báo đẩy nền thành công! Thiết bị sẽ nhận thông báo kể cả khi tắt app hoặc khóa màn hình.',
             };
           }
+          failureDetail = 'Không thể lưu đăng ký thiết bị lên đám mây.';
         }
       }
     }
-  } catch {
-    // Fall back cleanly to browser-level notifications powered by Firestore real-time feed
+  } catch (err) {
+    failureDetail =
+      err instanceof Error && err.message ? err.message : 'Lỗi kết nối dịch vụ Web Push.';
   }
 
   return {
-    ok: true,
+    ok: false,
     mode: 'browser_notification',
-    message:
-      'Đã bật Thông báo trình duyệt! Bạn sẽ nhận thông báo tức thì khi mở hoặc chạy nền ứng dụng.',
+    message: `Chưa kết nối được đẩy nền (${failureDetail || 'lỗi không xác định'}). Hiện chỉ nhận thông báo khi đang mở app.`,
   };
 }
 
@@ -440,11 +678,14 @@ export async function disableWebPushNotifications(user: AuthUser): Promise<void>
     }
     cachedOwnPushEndpoint = null;
     if (endpoint) {
-      await fetch('/api/push/unsubscribe', {
-        method: 'POST',
-        headers: getSessionHeaders(actorCode),
-        body: JSON.stringify({ endpoint }),
-      }).catch(() => {});
+      await Promise.all([
+        removePushSubscriptionsFromCloud([endpoint], user),
+        fetch('/api/push/unsubscribe', {
+          method: 'POST',
+          headers: getSessionHeaders(actorCode),
+          body: JSON.stringify({ endpoint }),
+        }).catch(() => {}),
+      ]);
     }
   } catch {
     // ignore
@@ -452,8 +693,8 @@ export async function disableWebPushNotifications(user: AuthUser): Promise<void>
 }
 
 /**
- * Keeps an already-granted Web Push subscription synchronized with the server
- * (automatically handles VAPID key rotation after server restarts).
+ * Keeps an already-granted Web Push subscription synchronized with Firestore & server
+ * (automatically migrates devices after VAPID key stabilization or server cold starts).
  */
 export async function syncPushSubscriptionOnSession(user: AuthUser): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -466,50 +707,56 @@ export async function syncPushSubscriptionOnSession(user: AuthUser): Promise<voi
 
   const actorCode = sanitizeCode(user.code);
   try {
-    const keyRes = await fetch('/api/push/vapid-public-key', {
-      method: 'GET',
-      cache: 'no-store',
-    });
-    if (!keyRes.ok) return;
-    const keyData = (await keyRes.json()) as { enabled?: boolean; publicKey?: string };
-    const publicKey = (keyData.publicKey || '').trim();
-    if (!keyData.enabled || !publicKey || !('PushManager' in window)) return;
+    const vapidInfo = await fetchServerVapidInfo();
+    if (!vapidInfo.enabled || !vapidInfo.publicKey || !('PushManager' in window)) return;
 
     const reg = await getReadyServiceWorkerRegistration();
     if (!reg) return;
 
     const prevKey = localStorage.getItem(LOCAL_VAPID_KEY_CACHE) || '';
     let sub = await reg.pushManager.getSubscription();
-    if (sub && prevKey !== publicKey) {
+    const oldEndpoint = sub?.endpoint || '';
+
+    if (sub && prevKey !== vapidInfo.publicKey) {
       await sub.unsubscribe().catch(() => {});
+      if (oldEndpoint) {
+        void removePushSubscriptionsFromCloud([oldEndpoint], user);
+      }
       sub = null;
     }
+
     if (!sub) {
       sub = await reg.pushManager
         .subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
+          applicationServerKey: urlBase64ToUint8Array(vapidInfo.publicKey),
         })
         .catch(() => null);
     }
     if (!sub) return;
 
-    const subJson = sub.toJSON();
-    const saveRes = await fetch('/api/push/subscribe', {
-      method: 'POST',
-      headers: getSessionHeaders(actorCode),
-      body: JSON.stringify({
-        subscription: {
-          endpoint: sub.endpoint,
-          keys: subJson.keys,
-        },
-        userName: user.name,
-      }),
-    });
-    if (saveRes.ok) {
-      cachedOwnPushEndpoint = sub.endpoint;
+    const subItem = extractSubscriptionItem(sub, user);
+    if (!subItem) return;
+
+    const [savedCloud] = await Promise.all([
+      upsertPushSubscriptionInCloud(subItem, user),
+      fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: getSessionHeaders(actorCode),
+        body: JSON.stringify({
+          subscription: {
+            endpoint: subItem.endpoint,
+            keys: { p256dh: subItem.p256dh, auth: subItem.auth },
+          },
+          userName: user.name,
+        }),
+      }).catch(() => null),
+    ]);
+
+    if (savedCloud) {
+      cachedOwnPushEndpoint = subItem.endpoint;
       try {
-        localStorage.setItem(LOCAL_VAPID_KEY_CACHE, publicKey);
+        localStorage.setItem(LOCAL_VAPID_KEY_CACHE, vapidInfo.publicKey);
       } catch {
         // ignore
       }
@@ -580,6 +827,7 @@ export async function showLocalNotificationForActivity(
         icon: '/icons/icon-192x192.png',
         badge: '/icons/icon-192x192.png',
         tag: item.id,
+        silent: false,
         data: {
           url: `/?module=${encodeURIComponent(item.module)}`,
           module: item.module,
@@ -597,26 +845,107 @@ export async function showLocalNotificationForActivity(
   }
 }
 
-export async function sendTestNotification(user: AuthUser): Promise<boolean> {
-  const testItem: ActivityNotificationItem = {
+/**
+ * Sends a REAL end-to-end Web Push from the backend through FCM/APNs to this device's Service Worker
+ * so the user can lock the screen or minimize the app and verify background delivery.
+ */
+export async function sendRealBackgroundTestPush(
+  user: AuthUser,
+  delayMs = 0
+): Promise<{
+  ok: boolean;
+  delivered: number;
+  mode: 'web_push' | 'browser_notification';
+  message: string;
+}> {
+  const actorCode = sanitizeCode(user.code);
+  try {
+    const reg = await getReadyServiceWorkerRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    const subItem = sub ? extractSubscriptionItem(sub, user) : null;
+
+    if (subItem) {
+      const resp = await fetch('/api/push/broadcast', {
+        method: 'POST',
+        keepalive: true,
+        headers: getSessionHeaders(actorCode),
+        body: JSON.stringify({
+          id: `test_push_${Date.now()}`,
+          actorName: user.name,
+          module: 'home',
+          moduleLabel: 'Kiểm tra đẩy nền',
+          actionText: 'Thông báo đẩy nền HT23 đã đến thành công!',
+          detail: 'Thiết bị này nhận được tin ngay cả khi ẩn app hoặc khóa màn hình.',
+          includeSelf: true,
+          delayMs: Math.max(0, Math.min(10000, Math.round(delayMs))),
+          subscriptions: [
+            {
+              endpoint: subItem.endpoint,
+              keys: { p256dh: subItem.p256dh, auth: subItem.auth },
+            },
+          ],
+        }),
+      });
+
+      if (resp.ok) {
+        const result = (await resp.json()) as {
+          delivered?: number;
+          expiredEndpoints?: string[];
+        };
+        if (Array.isArray(result.expiredEndpoints) && result.expiredEndpoints.length > 0) {
+          void removePushSubscriptionsFromCloud(result.expiredEndpoints, user);
+        }
+        if ((result.delivered || 0) > 0) {
+          return {
+            ok: true,
+            delivered: result.delivered || 1,
+            mode: 'web_push',
+            message: 'Đã gửi tin đẩy nền thật qua máy chủ thành công!',
+          };
+        }
+        return {
+          ok: false,
+          delivered: 0,
+          mode: 'web_push',
+          message:
+            'Máy chủ đã thử đẩy nhưng thiết bị từ chối nhận. Hãy bấm "Tắt đẩy" rồi "Bật đẩy" lại.',
+        };
+      }
+    }
+  } catch {
+    // Fall through to local notification test
+  }
+
+  const fallbackItem: ActivityNotificationItem = {
     id: `test_${Date.now()}`,
-    actorCode: sanitizeCode(user.code),
+    actorCode,
     actorName: user.name,
     module: 'home',
-    moduleLabel: 'Thông báo thử nghiệm',
-    actionText: 'Thông báo đẩy HT23 đang hoạt động bình thường!',
-    detail: 'Khi nhân viên thao tác nhập liệu thành công, thiết bị này sẽ nhận thông báo tương tự.',
+    moduleLabel: 'Thông báo trình duyệt',
+    actionText: 'Chỉ nhận được thông báo cục bộ khi mở app.',
+    detail: 'Hãy bấm "Bật đẩy nền" để kích hoạt thông báo khi tắt app.',
     createdAtIso: new Date().toISOString(),
   };
-  await showLocalNotificationForActivity(testItem);
+  await showLocalNotificationForActivity(fallbackItem);
   playActivityNotificationChime();
-  return true;
+  return {
+    ok: false,
+    delivered: 0,
+    mode: 'browser_notification',
+    message: 'Chưa có kênh đẩy nền thật — vừa hiện thử thông báo cục bộ trong app.',
+  };
+}
+
+export async function sendTestNotification(user: AuthUser): Promise<boolean> {
+  const res = await sendRealBackgroundTestPush(user);
+  return res.ok;
 }
 
 /**
  * Publishes a successful data-entry activity to:
- * 1) Cloud Firestore `/store_activity_feed/ht23` (real-time bell feed + local fallback)
- * 2) Backend `/api/push/broadcast` (OS / lock-screen Web Push to all other subscribed devices)
+ * 1) Cloud Firestore `/store_activity_feed/ht23` (real-time bell feed)
+ * 2) Backend `/api/push/broadcast` with ALL Firestore-registered device subscriptions
+ *    so OS / lock-screen Web Push reaches every phone even when the app is closed or server restarted.
  */
 export async function publishActivityNotification(input: {
   module: ActivityModuleKey;
@@ -651,20 +980,40 @@ export async function publishActivityNotification(input: {
     if (first) ownPublishedIds.delete(first);
   }
 
-  // 1) Broadcast OS Web Push to all other subscribed devices (non-blocking)
-  void fetch('/api/push/broadcast', {
-    method: 'POST',
-    headers: getSessionHeaders(actorCode),
-    body: JSON.stringify({
-      id,
-      actorName,
-      module,
-      moduleLabel,
-      actionText: cleanAction,
-      detail,
-      excludeEndpoint: cachedOwnPushEndpoint || '',
-    }),
-  }).catch(() => {});
+  // 1) Broadcast real OS Web Push to ALL persistent Firestore-registered devices (non-blocking)
+  void (async () => {
+    try {
+      const cloudSubs = await fetchCloudPushSubscriptions();
+      const resp = await fetch('/api/push/broadcast', {
+        method: 'POST',
+        headers: getSessionHeaders(actorCode),
+        body: JSON.stringify({
+          id,
+          actorName,
+          module,
+          moduleLabel,
+          actionText: cleanAction,
+          detail,
+          excludeEndpoint: cachedOwnPushEndpoint || '',
+          subscriptions: cloudSubs.map((s) => ({
+            endpoint: s.endpoint,
+            keys: { p256dh: s.p256dh, auth: s.auth },
+          })),
+        }),
+      });
+      if (resp.ok) {
+        const result = (await resp.json()) as { expiredEndpoints?: string[] };
+        if (Array.isArray(result.expiredEndpoints) && result.expiredEndpoints.length > 0) {
+          void removePushSubscriptionsFromCloud(result.expiredEndpoints, {
+            code: actorCode,
+            name: actorName,
+          });
+        }
+      }
+    } catch {
+      // Never block primary data-entry flow on push broadcast errors
+    }
+  })();
 
   // 2) Atomically prepend to Firestore `/store_activity_feed/ht23` (capped at 60 newest items)
   try {

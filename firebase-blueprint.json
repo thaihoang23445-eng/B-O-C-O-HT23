@@ -987,6 +987,71 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StorePushSubscriptions": {
+      "title": "StorePushSubscriptions",
+      "description": "Persistent registry of up to 80 subscribed Web Push devices for store ht23 so background OS push notifications survive Cloud Run scale-to-zero and serverless cold starts.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching document ID (ht23)."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing revision number."
+        },
+        "items": {
+          "type": "array",
+          "description": "Up to 80 active Web Push device subscriptions.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "endpoint": { "type": "string" },
+              "p256dh": { "type": "string" },
+              "auth": { "type": "string" },
+              "userCode": { "type": "string" },
+              "userName": { "type": "string" },
+              "updatedAtIso": { "type": "string" }
+            },
+            "required": [
+              "endpoint",
+              "p256dh",
+              "auth",
+              "userCode",
+              "userName",
+              "updatedAtIso"
+            ]
+          }
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the account that updated the push subscription registry."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the push registry was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "revision",
+        "items",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1085,6 +1150,12 @@
         "$ref": "#/entities/StoreActivityFeed"
       },
       "description": "Real-time activity notification feed for store ht23 (bounded to 60 latest entries)."
+    },
+    "/store_push_subscriptions/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StorePushSubscriptions"
+      },
+      "description": "Persistent Web Push device subscription registry for store ht23 (bounded to 80 devices)."
     }
   }
 }
