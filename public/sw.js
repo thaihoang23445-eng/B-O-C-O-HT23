@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v54-rbac-htj1213-restrictions';
+const CACHE_NAME = 'ql-don-dat-hang-v55-dimmed-other-staff-order-buttons';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

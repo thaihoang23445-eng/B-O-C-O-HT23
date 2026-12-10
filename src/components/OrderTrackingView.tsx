@@ -541,13 +541,14 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 const canModifyThisOrder =
                   canEditAllOrders ||
                   matchesStaffDisplayName(currentUserName, order.nhanVien);
+                const isOtherStaffRow = !canModifyThisOrder;
                 const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
                 const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
                 const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
-                const rowLockedTooltip = !isEditMode
-                  ? lockedTooltip
-                  : !canModifyThisOrder
+                const rowLockedTooltip = isOtherStaffRow
                   ? otherStaffLockedTooltip
+                  : !isEditMode
+                  ? lockedTooltip
                   : '';
 
                 const cardStyle = isDueUnreturned
@@ -619,6 +620,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
                               rowCanEdit
                                 ? 'text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer'
+                                : isOtherStaffRow
+                                ? 'text-[#cbd5e1] opacity-30 cursor-not-allowed'
                                 : 'text-[#cbd5e1] cursor-not-allowed'
                             }`}
                           >
@@ -634,6 +637,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
                             rowCanDelete
                               ? 'text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer'
+                              : isOtherStaffRow
+                              ? 'text-[#cbd5e1] opacity-30 cursor-not-allowed'
                               : 'text-[#cbd5e1] cursor-not-allowed'
                           }`}
                         >
@@ -706,6 +711,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold transition-all ${
                           rowCanUpdateStatus
                             ? 'active:scale-[0.98] cursor-pointer'
+                            : isOtherStaffRow
+                            ? 'cursor-not-allowed opacity-25 grayscale select-none'
                             : 'cursor-not-allowed opacity-75'
                         } ${
                           order.daCoHang
@@ -735,6 +742,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] bg-[#e11d48] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold text-white shadow-xs transition-all ${
                             rowCanUpdateStatus
                               ? 'active:scale-[0.98] cursor-pointer'
+                              : isOtherStaffRow
+                              ? 'cursor-not-allowed opacity-25 grayscale select-none'
                               : 'cursor-not-allowed opacity-75'
                           }`}
                         >
@@ -751,6 +760,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[9px] sm:rounded-[10px] border border-[#e2e8f0] bg-white px-2 sm:px-2.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#475569] transition-colors whitespace-nowrap ${
                               rowCanUpdateStatus
                                 ? 'active:bg-[#f1f5f9] cursor-pointer'
+                                : isOtherStaffRow
+                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
                                 : 'cursor-not-allowed opacity-75'
                             }`}
                           >
@@ -766,6 +777,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                               className={`min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center rounded-[9px] sm:rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#c2410c] transition-colors whitespace-nowrap ${
                                 rowCanUpdateStatus
                                   ? 'active:bg-[#ffedd5] cursor-pointer'
+                                  : isOtherStaffRow
+                                  ? 'opacity-20 grayscale cursor-not-allowed select-none'
                                   : 'opacity-45 cursor-not-allowed'
                               }`}
                             >
@@ -846,13 +859,14 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   const canModifyThisOrder =
                     canEditAllOrders ||
                     matchesStaffDisplayName(currentUserName, order.nhanVien);
+                  const isOtherStaffRow = !canModifyThisOrder;
                   const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
                   const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
                   const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
-                  const rowLockedTooltip = !isEditMode
-                    ? lockedTooltip
-                    : !canModifyThisOrder
+                  const rowLockedTooltip = isOtherStaffRow
                     ? otherStaffLockedTooltip
+                    : !isEditMode
+                    ? lockedTooltip
                     : '';
 
                   const rowBgClass = isDueUnreturned
@@ -921,6 +935,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold transition-all ${
                             rowCanUpdateStatus
                               ? 'cursor-pointer'
+                              : isOtherStaffRow
+                              ? 'cursor-not-allowed opacity-25 grayscale select-none'
                               : 'cursor-not-allowed opacity-75'
                           } ${
                             order.daCoHang
@@ -958,6 +974,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             className={`inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all ${
                               rowCanUpdateStatus
                                 ? 'hover:bg-[#be123c] cursor-pointer'
+                                : isOtherStaffRow
+                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
                                 : 'cursor-not-allowed opacity-75'
                             }`}
                           >
@@ -974,6 +992,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                               className={`inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#475569] transition-colors ${
                                 rowCanUpdateStatus
                                   ? 'hover:bg-[#e2e8f0]/70 cursor-pointer'
+                                  : isOtherStaffRow
+                                  ? 'cursor-not-allowed opacity-25 grayscale select-none'
                                   : 'cursor-not-allowed opacity-75'
                               }`}
                             >
@@ -989,6 +1009,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                 className={`inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors ${
                                   rowCanUpdateStatus
                                     ? 'hover:bg-[#ffedd5] cursor-pointer'
+                                    : isOtherStaffRow
+                                    ? 'opacity-20 grayscale cursor-not-allowed select-none'
                                     : 'opacity-45 cursor-not-allowed'
                                 }`}
                               >
@@ -1027,6 +1049,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                               className={`p-1.5 rounded-lg transition-colors ${
                                 rowCanEdit
                                   ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
+                                  : isOtherStaffRow
+                                  ? 'text-[#cbd5e1] opacity-30 cursor-not-allowed'
                                   : 'text-[#cbd5e1] cursor-not-allowed'
                               }`}
                             >
@@ -1041,6 +1065,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             className={`p-1.5 rounded-lg transition-colors ${
                               rowCanDelete
                                 ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
+                                : isOtherStaffRow
+                                ? 'text-[#cbd5e1] opacity-30 cursor-not-allowed'
                                 : 'text-[#cbd5e1] cursor-not-allowed'
                             }`}
                           >
