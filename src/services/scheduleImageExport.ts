@@ -58,6 +58,13 @@ const SHIFT_STYLES: Record<Exclude<ShiftCode, ''>, ShiftVisualStyle> = {
     label: 'P',
     legendDesc: 'Phép',
   },
+  HC2: {
+    bg: '#dcfce7',
+    border: '#4ade80',
+    text: '#15803d',
+    label: 'HC2',
+    legendDesc: 'Hành chính',
+  },
 };
 
 const SHORT_WEEKDAY_MAP: Record<string, string> = {

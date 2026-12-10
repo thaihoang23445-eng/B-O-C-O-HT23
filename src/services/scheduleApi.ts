@@ -12,13 +12,14 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   DEFAULT_SCHEDULE_MONTH,
   DEFAULT_SCHEDULE_YEAR,
+  isJewelerStaffMember,
   pruneExpiredLocalWorkSchedules,
   type ScheduleStaffMember,
   type ShiftCode,
   type WorkScheduleStore,
 } from '../data/workScheduleData';
 
-const VALID_SHIFTS = new Set<ShiftCode>(['S', 'C', 'OFF', 'FULL', 'P']);
+const VALID_SHIFTS = new Set<ShiftCode>(['S', 'C', 'OFF', 'FULL', 'P', 'HC2']);
 
 export interface CloudWorkScheduleResult {
   store: WorkScheduleStore;
@@ -45,6 +46,10 @@ function normalizeShift(raw: unknown): ShiftCode {
     .trim()
     .toUpperCase();
   if (s === 'F' || s === 'FULL') return 'FULL';
+  if (s === 'HC2' || s === 'HC') return 'HC2';
+  if (s === 'N') return 'OFF';
+  if (s === 'S2') return 'S';
+  if (s === 'C2') return 'C';
   if (s === 'P' || s === 'PHÉP' || s === 'PHEP') return 'P';
   if (s === 'S' || s === 'C' || s === 'OFF') return s;
   return VALID_SHIFTS.has(s as ShiftCode) ? (s as ShiftCode) : '';
@@ -79,6 +84,7 @@ function sanitizeStaffList(staff: ScheduleStaffMember[]): ScheduleStaffMember[] 
       .trim()
       .slice(0, 32);
     if (!id || !name || !code || seen.has(id)) continue;
+    if (isJewelerStaffMember(code, name)) continue;
     seen.add(id);
     result.push({ id, name, code });
   }

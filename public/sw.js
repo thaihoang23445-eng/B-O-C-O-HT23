@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v70-filter-manager-label';
+const CACHE_NAME = 'ql-don-dat-hang-v73-no-auto-excel-on-save';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

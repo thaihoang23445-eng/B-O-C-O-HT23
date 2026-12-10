@@ -1,4 +1,6 @@
-export type ShiftCode = '' | 'S' | 'C' | 'OFF' | 'FULL' | 'P';
+export type ShiftCode = '' | 'S' | 'C' | 'OFF' | 'FULL' | 'P' | 'HC2';
+
+export type ScheduleSubMode = 'staff' | 'jeweler';
 
 export type WeekTabId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'all';
 
@@ -7,6 +9,14 @@ export interface ScheduleStaffMember {
   name: string;
   code: string;
 }
+
+export const STORE_DEPARTMENT_NAME = 'HT23 - 102 Quang Trung';
+
+export const JEWELER_STAFF: ScheduleStaffMember = {
+  id: 'HTJ1266',
+  name: 'Nguyễn Công Hậu',
+  code: 'HTJ1266',
+};
 
 export interface ScheduleDayInfo {
   day: number; // 1..31
@@ -235,6 +245,23 @@ export function buildInitialWorkSchedule(
   };
 }
 
+export function isJewelerStaffMember(code?: string | null, name?: string | null): boolean {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (cleanCode === JEWELER_STAFF.code) return true;
+  const cleanName = normalizeScheduleNameKey(String(name || ''));
+  return cleanName === 'nguyen cong hau';
+}
+
+export function getJewelerShiftForDay(
+  shifts: Record<string, ShiftCode>,
+  day: ScheduleDayInfo
+): Exclude<ShiftCode, ''> {
+  const key = `${JEWELER_STAFF.id}__${day.key}`;
+  const saved = shifts[key];
+  if (saved) return saved;
+  return day.weekdayLabel === 'Chủ Nhật' ? 'OFF' : 'HC2';
+}
+
 export function loadWorkScheduleStore(
   year: number = DEFAULT_SCHEDULE_YEAR,
   month: number = DEFAULT_SCHEDULE_MONTH,
@@ -247,8 +274,11 @@ export function loadWorkScheduleStore(
     if (!parsed || !Array.isArray(parsed.staff) || parsed.staff.length === 0) {
       return buildInitialWorkSchedule(year, month, fallbackStaff);
     }
+    const filteredStaff = parsed.staff.filter(
+      (s) => !isJewelerStaffMember(s.code, s.name)
+    );
     return {
-      staff: parsed.staff,
+      staff: filteredStaff.length > 0 ? filteredStaff : INITIAL_SCHEDULE_STAFF.map((s) => ({ ...s })),
       shifts: parsed.shifts && typeof parsed.shifts === 'object' ? parsed.shifts : {},
       registrations:
         parsed.registrations && typeof parsed.registrations === 'object'
@@ -279,17 +309,28 @@ export function mergeStaffIntoWorkSchedule(
   store: WorkScheduleStore,
   members: Array<{ code: string; name: string }>
 ): WorkScheduleStore {
-  if (!store || !Array.isArray(members) || members.length === 0) {
+  if (!store) {
     return store;
   }
 
   let changed = false;
-  const nextStaff: ScheduleStaffMember[] = store.staff.map((s) => ({ ...s }));
+  const nextStaff: ScheduleStaffMember[] = store.staff
+    .filter((s) => {
+      const excluded = isJewelerStaffMember(s.code, s.name);
+      if (excluded) changed = true;
+      return !excluded;
+    })
+    .map((s) => ({ ...s }));
+
+  if (!Array.isArray(members) || members.length === 0) {
+    return changed ? { ...store, staff: nextStaff } : store;
+  }
 
   for (const raw of members) {
     const code = (raw.code || '').trim().toUpperCase();
     const name = (raw.name || '').trim();
     if (!code || !name) continue;
+    if (isJewelerStaffMember(code, name)) continue;
 
     const codeIdx = nextStaff.findIndex((s) => s.code.trim().toUpperCase() === code);
     if (codeIdx >= 0) {

@@ -86,12 +86,15 @@ import {
 import {
   DEFAULT_SCHEDULE_MONTH,
   DEFAULT_SCHEDULE_YEAR,
+  isJewelerStaffMember,
+  JEWELER_STAFF,
   loadScheduleLockedForMonth,
   loadWorkScheduleStore,
   mergeStaffIntoWorkSchedule,
   pruneExpiredLocalWorkSchedules,
   saveScheduleLockedForMonth,
   saveWorkScheduleStore,
+  type ScheduleSubMode,
   type WorkScheduleStore,
 } from './data/workScheduleData';
 import {
@@ -319,6 +322,7 @@ export default function App() {
   const [scheduleStore, setScheduleStore] = useState<WorkScheduleStore>(() =>
     loadWorkScheduleStore(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
   );
+  const [scheduleSubMode, setScheduleSubMode] = useState<ScheduleSubMode>('staff');
   const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
   const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
@@ -345,6 +349,7 @@ export default function App() {
     for (const acc of managedAccounts) {
       if (acc.role !== 'staff') continue;
       if (acc.code.toUpperCase() === 'HTJ1231') continue;
+      if (isJewelerStaffMember(acc.code, acc.name)) continue;
       const trimmed = (acc.name || '').trim();
       const lower = trimmed.normalize('NFC').toLowerCase();
       if (lower === 'quản lý cửa hàng' || lower === 'quản lý' || lower === 'admin') continue;
@@ -355,11 +360,15 @@ export default function App() {
     return list;
   }, [managedAccounts]);
 
-  // Schedule staff members for Lịch làm việc
+  // Schedule staff members for Lịch làm việc (excludes Thợ kim hoàn HTJ1266)
   const dynamicScheduleStaffMembers = useMemo(
     () =>
       managedAccounts
-        .filter((a) => a.role === 'staff' || a.code.toUpperCase() === 'HTJ1231')
+        .filter(
+          (a) =>
+            (a.role === 'staff' || a.code.toUpperCase() === 'HTJ1231') &&
+            !isJewelerStaffMember(a.code, a.name)
+        )
         .map((a) => ({ code: a.code, name: a.name })),
     [managedAccounts]
   );
@@ -1838,6 +1847,7 @@ export default function App() {
     const list: string[] = [...dynamicSalesStaffNames];
     for (const o of orders) {
       const trimmed = (o.nhanVien || '').trim();
+      if (isJewelerStaffMember(undefined, trimmed)) continue;
       if (trimmed && !list.some((existing) => matchesStaffDisplayName(trimmed, existing))) {
         list.push(trimmed);
       }
@@ -1866,6 +1876,7 @@ export default function App() {
         for (const acc of nextAccounts) {
           if (acc.role !== 'staff') continue;
           if (acc.code.toUpperCase() === 'HTJ1231') continue;
+          if (isJewelerStaffMember(acc.code, acc.name)) continue;
           const trimmed = (acc.name || '').trim();
           if (
             trimmed &&
@@ -1890,7 +1901,11 @@ export default function App() {
         }
 
         const nextScheduleMembers = nextAccounts
-          .filter((a) => a.role === 'staff' || a.code.toUpperCase() === 'HTJ1231')
+          .filter(
+            (a) =>
+              (a.role === 'staff' || a.code.toUpperCase() === 'HTJ1231') &&
+              !isJewelerStaffMember(a.code, a.name)
+          )
           .map((a) => ({ code: a.code, name: a.name }));
 
         setScheduleStore((prev) => {
@@ -2475,8 +2490,14 @@ export default function App() {
     },
     schedule: {
       eyebrow: `HT23 · 102 QUANG TRUNG · THÁNG ${scheduleMonth}/${scheduleYear}`,
-      title: 'Lịch phân ca nhân viên',
-      titleAccent: `(${scheduleStore.staff.length} nhân sự)`,
+      title:
+        permissions.canSelectAllStaff && scheduleSubMode === 'jeweler'
+          ? 'Phân ca Thợ kim hoàn'
+          : 'Lịch phân ca nhân viên',
+      titleAccent:
+        permissions.canSelectAllStaff && scheduleSubMode === 'jeweler'
+          ? `(${JEWELER_STAFF.name} · ${JEWELER_STAFF.code})`
+          : `(${scheduleStore.staff.length} nhân sự)`,
     },
     inventory: {
       eyebrow: 'HT23 · KHO 23 · NHẬP EXCEL · QUÉT QR · ĐỐI CHIẾU KIỂM KÊ',
@@ -2709,7 +2730,7 @@ export default function App() {
             )}
 
             {/* Top Action Pill Buttons for Lịch làm việc (Desktop & Tablet inline) */}
-            {activeModule === 'schedule' && (
+            {activeModule === 'schedule' && scheduleSubMode === 'staff' && (
               <div className="hidden sm:flex items-center gap-2 shrink-0 flex-wrap justify-end">
                 <button
                   type="button"
@@ -2781,7 +2802,7 @@ export default function App() {
         </header>
 
         {/* Mobile Action Bar for Lịch làm việc (single compact row) */}
-        {activeModule === 'schedule' && (
+        {activeModule === 'schedule' && scheduleSubMode === 'staff' && (
           <div className="sm:hidden flex items-center gap-1.5 mb-2.5">
             <button
               type="button"
@@ -3090,6 +3111,8 @@ export default function App() {
               onUpdateStore={handleUpdateScheduleStore}
               openRegisterTrigger={scheduleRegTrigger}
               openAddStaffTrigger={scheduleAddStaffTrigger}
+              scheduleSubMode={scheduleSubMode}
+              onChangeScheduleSubMode={setScheduleSubMode}
               onNotify={showToast}
             />
           )}

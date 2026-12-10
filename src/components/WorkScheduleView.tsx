@@ -1,14 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  FileSpreadsheet,
+  Gem,
   ImageDown,
   Loader2,
   Moon,
   Pencil,
+  RotateCcw,
   Search,
   Share2,
   Sun,
@@ -18,15 +21,24 @@ import {
 } from 'lucide-react';
 import {
   getDefaultWeekForMonth,
+  getJewelerShiftForDay,
   getMonthDays,
   getMonthWeeks,
+  JEWELER_STAFF,
+  STORE_DEPARTMENT_NAME,
   type ScheduleDayInfo,
   type ScheduleStaffMember,
+  type ScheduleSubMode,
   type ShiftCode,
   type WeekTabId,
   type WorkScheduleStore,
 } from '../data/workScheduleData';
 import { saveWorkScheduleToCloud } from '../services/scheduleApi';
+import {
+  exportMonthlyJewelerScheduleExcel,
+  exportWeeklyStaffScheduleExcel,
+  mapShiftToExcelCode,
+} from '../services/scheduleExcelExport';
 import {
   generateWeeklyScheduleImage,
   type WeeklyScheduleImageResult,
@@ -46,10 +58,13 @@ interface WorkScheduleViewProps {
   onUpdateStore: (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => void;
   openRegisterTrigger: number;
   openAddStaffTrigger: number;
+  scheduleSubMode?: ScheduleSubMode;
+  onChangeScheduleSubMode?: (mode: ScheduleSubMode) => void;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
 const SHIFT_CYCLE: ShiftCode[] = ['S', 'C', 'OFF', 'FULL', 'P', ''];
+const JEWELER_SHIFT_CYCLE: Array<Exclude<ShiftCode, ''>> = ['HC2', 'OFF', 'S', 'C', 'P'];
 
 const SHORT_WEEKDAY_MAP: Record<string, string> = {
   'Thứ Hai': 'T2',
@@ -70,6 +85,7 @@ function getShiftCellStyle(code: ShiftCode): string {
     case 'OFF':
       return 'bg-[#e5e7eb] border-[#d1d5db] text-[#334155] hover:bg-[#dcdfe4]';
     case 'FULL':
+    case 'HC2':
       return 'bg-[#dcfce7] border-[#bbf7d0] text-[#15803d] hover:bg-[#cef8dc]';
     case 'P':
       return 'bg-[#f3e8ff] border-[#d8b4fe] text-[#7e22ce] hover:bg-[#e9d5ff]';
@@ -91,10 +107,25 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   onUpdateStore,
   openRegisterTrigger,
   openAddStaffTrigger,
+  scheduleSubMode,
+  onChangeScheduleSubMode,
   onNotify,
 }) => {
   const canEditShifts = isAdmin && !isScheduleLocked;
   const allowAllStaffSelection = canSelectAllStaff;
+  const [isJewelerLocked, setIsJewelerLocked] = useState<boolean>(true);
+  const canEditJewelerShifts = allowAllStaffSelection && !isJewelerLocked;
+
+  const [internalSubMode, setInternalSubMode] = useState<ScheduleSubMode>('staff');
+  const activeSubMode: ScheduleSubMode = allowAllStaffSelection
+    ? scheduleSubMode ?? internalSubMode
+    : 'staff';
+
+  const handleSelectSubMode = (nextMode: ScheduleSubMode) => {
+    if (!allowAllStaffSelection) return;
+    setInternalSubMode(nextMode);
+    onChangeScheduleSubMode?.(nextMode);
+  };
 
   const registerableStaff = useMemo<ScheduleStaffMember[]>(() => {
     if (allowAllStaffSelection) return store.staff;
@@ -559,11 +590,210 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     }
   };
 
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [isSavingJeweler, setIsSavingJeweler] = useState(false);
+
+  const handleExportWeeklyExcel = useCallback(
+    async (explicitWeekId?: Exclude<WeekTabId, 'all'>) => {
+      if (!allowAllStaffSelection || isExportingExcel) return;
+      const targetWeek: Exclude<WeekTabId, 'all'> =
+        explicitWeekId ||
+        (activeWeek === 'all'
+          ? getDefaultWeekForMonth(selectedYear, selectedMonth)
+          : activeWeek);
+      setIsExportingExcel(true);
+      try {
+        const res = await exportWeeklyStaffScheduleExcel(
+          store,
+          targetWeek,
+          selectedYear,
+          selectedMonth
+        );
+        onNotify?.('success', `Đã xuất file Excel: ${res.title}.`);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể xuất file Excel lịch phân ca tuần.';
+        onNotify?.('error', msg);
+      } finally {
+        setIsExportingExcel(false);
+      }
+    },
+    [
+      allowAllStaffSelection,
+      isExportingExcel,
+      activeWeek,
+      selectedYear,
+      selectedMonth,
+      store,
+      onNotify,
+    ]
+  );
+
+  const handleExportJewelerMonthlyExcel = useCallback(async () => {
+    if (!allowAllStaffSelection || isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      const res = await exportMonthlyJewelerScheduleExcel(
+        store,
+        selectedYear,
+        selectedMonth
+      );
+      onNotify?.('success', `Đã xuất file Excel: ${res.title}.`);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể xuất file Excel phân ca Thợ kim hoàn.';
+      onNotify?.('error', msg);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [allowAllStaffSelection, isExportingExcel, store, selectedYear, selectedMonth, onNotify]);
+
+  const handleCycleJewelerShift = (day: ScheduleDayInfo) => {
+    if (!canEditJewelerShifts) return;
+    const key = `${JEWELER_STAFF.id}__${day.key}`;
+    onUpdateStore((prev) => {
+      const current = getJewelerShiftForDay(prev.shifts, day);
+      const idx = JEWELER_SHIFT_CYCLE.indexOf(current);
+      const next =
+        JEWELER_SHIFT_CYCLE[(idx + 1) % JEWELER_SHIFT_CYCLE.length] || 'HC2';
+      return {
+        ...prev,
+        shifts: {
+          ...prev.shifts,
+          [key]: next,
+        },
+      };
+    });
+  };
+
+  const handleResetJewelerDefaultShifts = () => {
+    if (!canEditJewelerShifts) return;
+    onUpdateStore((prev) => {
+      const nextShifts = { ...prev.shifts };
+      for (const day of monthDays) {
+        delete nextShifts[`${JEWELER_STAFF.id}__${day.key}`];
+      }
+      return {
+        ...prev,
+        shifts: nextShifts,
+      };
+    });
+    onNotify?.(
+      'success',
+      `Đã đặt lại mặc định Thợ kim hoàn Tháng ${selectedMonth}/${selectedYear}: Chủ Nhật OFF, Thứ 2–Thứ 7 làm ca HC2.`
+    );
+  };
+
+  const handleUnlockJewelerSchedule = () => {
+    if (!allowAllStaffSelection || !isJewelerLocked || isSavingJeweler) return;
+    setIsJewelerLocked(false);
+    onNotify?.(
+      'success',
+      'Đã mở khóa chỉnh sửa phân ca Thợ kim hoàn. Nhấn vào ngày để đổi ca, sau đó bấm "Lưu ca".'
+    );
+  };
+
+  const handleSaveJewelerSchedule = async () => {
+    if (!allowAllStaffSelection || isSavingJeweler || isJewelerLocked) return;
+    setIsSavingJeweler(true);
+    try {
+      const res = await saveWorkScheduleToCloud({
+        store,
+        year: selectedYear,
+        month: selectedMonth,
+        isLocked: isScheduleLocked,
+        updatedByCode: currentUserCode,
+        updatedByName: currentUserName,
+      });
+      setIsJewelerLocked(true);
+      if (res.synced) {
+        onNotify?.(
+          'success',
+          `Đã lưu phân ca Thợ kim hoàn Tháng ${selectedMonth}/${selectedYear} lên đám mây và khóa chỉnh sửa.`
+        );
+      } else {
+        onNotify?.(
+          'error',
+          res.errorMessage ||
+            `Đã lưu tạm phân ca Thợ kim hoàn Tháng ${selectedMonth}/${selectedYear} trên thiết bị và khóa chỉnh sửa.`
+        );
+      }
+    } finally {
+      setIsSavingJeweler(false);
+    }
+  };
+
+  const jewelerMonthStats = useMemo(() => {
+    let hc2Count = 0;
+    let offCount = 0;
+    let otherCount = 0;
+    for (const d of monthDays) {
+      const code = getJewelerShiftForDay(store.shifts, d);
+      if (code === 'HC2' || code === 'FULL') hc2Count += 1;
+      else if (code === 'OFF') offCount += 1;
+      else otherCount += 1;
+    }
+    return { hc2Count, offCount, otherCount };
+  }, [monthDays, store.shifts]);
+
   const isFullMonth = activeWeek === 'all';
 
   return (
     <div className="space-y-2 sm:space-y-3.5">
-      {/* Top Controls: Month/Year Selector + Search + Export Image */}
+      {/* Sub-mode Switcher for Admin, HTJ1231, HTJ213: Phân ca nhân viên vs Phân ca Thợ kim hoàn */}
+      {allowAllStaffSelection && (
+        <div className="inline-flex items-center gap-1 rounded-xl bg-[#edf1f7] border border-[#dbe3ef] p-1 w-full sm:w-auto overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => handleSelectSubMode('staff')}
+            className={`flex-1 sm:flex-initial min-h-[34px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 sm:px-4 py-1.5 text-[12px] sm:text-[13px] md:text-[14.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+              activeSubMode === 'staff'
+                ? 'bg-[#243b70] text-white shadow-xs'
+                : 'text-[#475569] hover:text-[#0f172a]'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>Lịch phân ca nhân viên</span>
+            <span
+              className={`hidden md:inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                activeSubMode === 'staff'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#dbe4f3] text-[#243b70]'
+              }`}
+            >
+              Theo tuần
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSubMode('jeweler')}
+            className={`flex-1 sm:flex-initial min-h-[34px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 sm:px-4 py-1.5 text-[12px] sm:text-[13px] md:text-[14.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+              activeSubMode === 'jeweler'
+                ? 'bg-[#243b70] text-white shadow-xs'
+                : 'text-[#475569] hover:text-[#0f172a]'
+            }`}
+          >
+            <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>Phân ca Thợ kim hoàn</span>
+            <span
+              className={`hidden md:inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                activeSubMode === 'jeweler'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#dbe4f3] text-[#243b70]'
+              }`}
+            >
+              Theo tháng · HTJ1266
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Top Controls: Month/Year Selector + Search + Export Buttons */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2">
         {/* Month & Year Picker */}
         <div className="inline-flex items-center gap-1 rounded-xl border border-[#cbd5e1] bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)] shrink-0">
@@ -616,76 +846,166 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           </button>
         </div>
 
-        {/* Search Input + Export Image Button */}
-        <div className="flex items-center gap-2 flex-1 min-w-0">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm nhân viên..."
-              className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-8.5 sm:pl-10 pr-3 sm:pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
-            />
-          </div>
+        {activeSubMode === 'staff' ? (
+          /* Staff Weekly Controls: Search Input + Export Excel + Export Image */
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nhân viên..."
+                className="w-full h-[36px] sm:h-[42px] rounded-xl border border-[#e2e8f0] bg-white pl-8.5 sm:pl-10 pr-3 sm:pr-4 text-[13px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none transition-colors"
+              />
+            </div>
 
-          <button
-            type="button"
-            onClick={handleOpenExportImageModal}
-            title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
-            className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ImageDown className="w-4 h-4 shrink-0" />
-            <span className="sm:hidden">Xuất ảnh</span>
-            <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
-          </button>
-        </div>
+            {allowAllStaffSelection && (
+              <button
+                type="button"
+                disabled={isExportingExcel}
+                onClick={() => void handleExportWeeklyExcel()}
+                title="Xuất file Excel lịch phân ca nhân viên theo tuần đang chọn"
+                className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">Xuất file</span>
+                <span className="hidden sm:inline">Xuất file Excel</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleOpenExportImageModal}
+              title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
+              className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ImageDown className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">Xuất ảnh</span>
+              <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
+            </button>
+          </div>
+        ) : (
+          /* Jeweler Monthly Controls: Staff Info Badge + Reset Default + Save & Export Excel */
+          <div className="flex flex-wrap items-center justify-between gap-2 flex-1 min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-[12px] sm:text-[13px] md:text-[14px]">
+              <span className="font-extrabold text-[#0f172a]">{JEWELER_STAFF.name}</span>
+              <span className="rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[11.5px] font-extrabold text-[#1d4ed8] tabular-nums">
+                {JEWELER_STAFF.code}
+              </span>
+              <span className="hidden lg:inline text-[#64748b] font-medium">
+                · {STORE_DEPARTMENT_NAME}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {canEditJewelerShifts && (
+                <button
+                  type="button"
+                  onClick={handleResetJewelerDefaultShifts}
+                  title="Đặt lại mặc định cả tháng: Chủ Nhật nghỉ (OFF), Thứ 2–Thứ 7 làm ca HC2"
+                  className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] font-bold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden md:inline">Mặc định (CN OFF · T2–T7 HC2)</span>
+                  <span className="md:hidden">Mặc định</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={isSavingJeweler || isJewelerLocked}
+                onClick={() => void handleSaveJewelerSchedule()}
+                title="Lưu phân ca Thợ kim hoàn lên đám mây và khóa chỉnh sửa"
+                className={`h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                  isJewelerLocked
+                    ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
+                    : 'bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] disabled:opacity-60 cursor-pointer'
+                }`}
+              >
+                <Check className="w-4 h-4 shrink-0" />
+                <span>
+                  {isSavingJeweler ? 'Đang lưu...' : isJewelerLocked ? 'Đã lưu' : 'Lưu ca'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isJewelerLocked || isSavingJeweler}
+                onClick={handleUnlockJewelerSchedule}
+                title="Mở khóa để chỉnh sửa ca làm việc của Thợ kim hoàn"
+                className={`h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                  isJewelerLocked
+                    ? 'bg-[#d97706] hover:bg-[#b45309] active:scale-[0.98] text-white cursor-pointer'
+                    : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                }`}
+              >
+                <Pencil className="w-4 h-4 shrink-0" />
+                <span>Sửa ca</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isExportingExcel}
+                onClick={() => void handleExportJewelerMonthlyExcel()}
+                title="Xuất file Excel phân ca Thợ kim hoàn theo tháng đang chọn"
+                className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">Xuất file</span>
+                <span className="hidden sm:inline">Xuất file Excel</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Week Selector Segmented Bar (auto-updated for selected month) */}
-      <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {monthWeeks.map((w) => {
-          const active = activeWeek === w.id;
-          return (
+      {activeSubMode === 'staff' ? (
+        <>
+          {/* Week Selector Segmented Bar (auto-updated for selected month) */}
+          <div className="rounded-xl bg-[#edf1f7] p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {monthWeeks.map((w) => {
+              const active = activeWeek === w.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => setActiveWeek(w.id)}
+                  className={`min-h-[30px] sm:min-h-[36px] rounded-[8px] sm:rounded-[9px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    active
+                      ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                      : 'text-[#475569] hover:text-[#0f172a] font-medium'
+                  }`}
+                >
+                  {w.label}
+                </button>
+              );
+            })}
             <button
-              key={w.id}
               type="button"
-              onClick={() => setActiveWeek(w.id)}
-              className={`min-h-[30px] sm:min-h-[36px] rounded-[8px] sm:rounded-[9px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                active
+              onClick={() => setActiveWeek('all')}
+              className={`min-h-[30px] sm:min-h-[36px] rounded-[8px] sm:rounded-[9px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeWeek === 'all'
                   ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
                   : 'text-[#475569] hover:text-[#0f172a] font-medium'
               }`}
             >
-              {w.label}
+              Cả tháng {selectedMonth}
             </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setActiveWeek('all')}
-          className={`min-h-[30px] sm:min-h-[36px] rounded-[8px] sm:rounded-[9px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-            activeWeek === 'all'
-              ? 'bg-white text-[#243b70] font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-              : 'text-[#475569] hover:text-[#0f172a] font-medium'
-          }`}
-        >
-          Cả tháng {selectedMonth}
-        </button>
-      </div>
+          </div>
 
-      {/* Inline Shift Legend (compact single strip on mobile) */}
-      <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-[10.5px] sm:text-[12px] md:text-[14px]">
-        <span className="hidden sm:inline text-[#64748b] font-medium whitespace-nowrap">
-          {canEditShifts
-            ? 'Nhấn vào ô để đổi ca:'
-            : isAdmin && isScheduleLocked
-            ? 'Lịch ca đã lưu và khóa chỉnh sửa — bấm "Sửa ca" để mở khóa:'
-            : 'Ký hiệu ca làm việc (nhấn "Đăng kí ca tuần" để đăng kí ca):'}
-        </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8] whitespace-nowrap shrink-0">
-          <strong className="font-extrabold">S</strong> Sáng
-        </span>
+          {/* Inline Shift Legend (compact single strip on mobile) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-[10.5px] sm:text-[12px] md:text-[14px]">
+            <span className="hidden sm:inline text-[#64748b] font-medium whitespace-nowrap">
+              {canEditShifts
+                ? 'Nhấn vào ô để đổi ca:'
+                : isAdmin && isScheduleLocked
+                ? 'Lịch ca đã lưu và khóa chỉnh sửa — bấm "Sửa ca" để mở khóa:'
+                : 'Ký hiệu ca làm việc (nhấn "Đăng kí ca tuần" để đăng kí ca):'}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#1d4ed8] whitespace-nowrap shrink-0">
+              <strong className="font-extrabold">S</strong> Sáng
+            </span>
         <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#92400e] whitespace-nowrap shrink-0">
           <strong className="font-extrabold">C</strong> Chiều
         </span>
@@ -1046,6 +1366,282 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           </table>
         </div>
       </section>
+        </>
+      ) : (
+        /* ==================== MỤC PHÂN CA THỢ KIM HOÀN (THEO THÁNG) ==================== */
+        <>
+          {/* Shift Legend & Monthly Counters for Thợ kim hoàn */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-[12.5px] md:text-[14px]">
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+              <span className="text-[#64748b] font-medium whitespace-nowrap">
+                {canEditJewelerShifts
+                  ? 'Đang mở chỉnh sửa — nhấn vào ngày bất kỳ để đổi ca (xong bấm "Lưu ca"):'
+                  : 'Lịch ca đã lưu và khóa chỉnh sửa — bấm "Sửa ca" để mở khóa:'}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#dcfce7] border border-[#bbf7d0] px-2.5 py-0.5 font-semibold text-[#15803d] whitespace-nowrap shrink-0">
+                <strong className="font-extrabold">HC2</strong> Ca hành chính
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#e5e7eb] border border-[#d1d5db] px-2.5 py-0.5 font-semibold text-[#334155] whitespace-nowrap shrink-0">
+                <strong className="font-extrabold">OFF</strong> Nghỉ (Excel: N)
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#dbeafe] border border-[#bfdbfe] px-2.5 py-0.5 font-semibold text-[#1d4ed8] whitespace-nowrap shrink-0">
+                <strong className="font-extrabold">S</strong> Sáng (S2)
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#fef3c7] border border-[#fde68a] px-2.5 py-0.5 font-semibold text-[#92400e] whitespace-nowrap shrink-0">
+                <strong className="font-extrabold">C</strong> Chiều (C2)
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#f3e8ff] border border-[#d8b4fe] px-2.5 py-0.5 font-semibold text-[#7e22ce] whitespace-nowrap shrink-0">
+                <strong className="font-extrabold">P</strong> Phép
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#f0fdf4] border border-[#bbf7d0] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-bold text-[#15803d] tabular-nums">
+                HC2: {jewelerMonthStats.hc2Count} ngày
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#f1f5f9] border border-[#cbd5e1] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-bold text-[#334155] tabular-nums">
+                OFF (N): {jewelerMonthStats.offCount} ngày
+              </span>
+              {jewelerMonthStats.otherCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-bold text-[#1d4ed8] tabular-nums">
+                  Ca khác: {jewelerMonthStats.otherCount} ngày
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Horizontal Monthly ERP Table (Matches Excel Export Layout) */}
+          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#e2e8f0] bg-[#f4f9f1] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gem className="w-4 h-4 text-[#15803d] shrink-0" />
+                <h2 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-extrabold text-[#14532d]">
+                  HT23 - Phân ca thợ kim hoàn tháng {selectedMonth}/{selectedYear}
+                </h2>
+              </div>
+              <span className="text-[11.5px] sm:text-[12.5px] font-semibold text-[#166534]">
+                Ca kíp · Ngày phân ca (01/{String(selectedMonth).padStart(2, '0')}/{selectedYear} –{' '}
+                {String(monthDays.length).padStart(2, '0')}/
+                {String(selectedMonth).padStart(2, '0')}/{selectedYear})
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[1650px] md:min-w-[2350px]">
+                <thead>
+                  <tr className="border-b border-[#e2e8f0] bg-[#fcfdff]">
+                    <th className="py-2.5 px-2.5 text-center text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[46px] min-w-[46px]">
+                      STT
+                    </th>
+                    <th className="py-2.5 px-2.5 text-left text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[86px] min-w-[86px]">
+                      Mã NV
+                    </th>
+                    <th className="py-2.5 px-3 text-left text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[158px] min-w-[158px] sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0]">
+                      Họ tên NV
+                    </th>
+                    <th className="py-2.5 px-3 text-left text-[11px] md:text-[12.5px] font-bold uppercase text-[#475569] w-[178px] min-w-[178px]">
+                      Phòng ban
+                    </th>
+                    {monthDays.map((day) => {
+                      const isSunday = day.weekdayLabel === 'Chủ Nhật';
+                      const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
+                      const fullDateStr = `${String(day.day).padStart(2, '0')}/${String(
+                        day.month
+                      ).padStart(2, '0')}/${day.year}`;
+                      return (
+                        <th
+                          key={day.key}
+                          className={`py-2 px-1 text-center align-middle w-[64px] min-w-[62px] border-l border-[#f1f5f9] ${
+                            isSunday
+                              ? 'bg-[#fef2f2]/80'
+                              : day.isWeekend
+                              ? 'bg-[#fefce8]/70'
+                              : 'bg-[#f4f9f1]/60'
+                          }`}
+                        >
+                          <div className="text-[11px] md:text-[12px] font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                            {fullDateStr}
+                          </div>
+                          <div
+                            className={`text-[10px] md:text-[11px] font-bold mt-0.5 whitespace-nowrap ${
+                              isSunday ? 'text-[#dc2626]' : 'text-[#64748b]'
+                            }`}
+                          >
+                            {shortWd}
+                          </div>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="hover:bg-[#f8fafc]/70 transition-colors">
+                    <td className="py-3 px-2.5 text-center text-[13px] md:text-[14px] font-bold text-[#334155] tabular-nums">
+                      1
+                    </td>
+                    <td className="py-3 px-2.5 text-[13px] md:text-[14px] font-extrabold text-[#243b70] tabular-nums whitespace-nowrap">
+                      {JEWELER_STAFF.code}
+                    </td>
+                    <td className="py-3 px-3 text-[13.5px] md:text-[14.5px] font-extrabold text-[#0f172a] sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] whitespace-nowrap">
+                      {JEWELER_STAFF.name}
+                    </td>
+                    <td className="py-3 px-3 text-[12.5px] md:text-[13.5px] font-semibold text-[#475569] whitespace-nowrap">
+                      {STORE_DEPARTMENT_NAME}
+                    </td>
+                    {monthDays.map((day) => {
+                      const code = getJewelerShiftForDay(store.shifts, day);
+                      const isSunday = day.weekdayLabel === 'Chủ Nhật';
+                      const excelCode = mapShiftToExcelCode(code);
+                      return (
+                        <td
+                          key={day.key}
+                          className={`py-2 px-1 text-center align-middle border-l border-[#f1f5f9] ${
+                            isSunday ? 'bg-[#fef2f2]/40' : ''
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={!canEditJewelerShifts}
+                            onClick={() => handleCycleJewelerShift(day)}
+                            title={`${JEWELER_STAFF.name} · ${day.key}/${day.year} (${day.weekdayLabel}) · Ca: ${code} (Xuất Excel: ${excelCode})${
+                              isJewelerLocked ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''
+                            }`}
+                            className={`w-full h-[36px] md:h-[40px] rounded-[8px] border text-[12px] md:text-[13.5px] font-extrabold transition-all flex flex-col items-center justify-center leading-none ${
+                              canEditJewelerShifts
+                                ? 'active:scale-[0.95] cursor-pointer'
+                                : 'cursor-default opacity-95'
+                            } ${getShiftCellStyle(code)}`}
+                          >
+                            <span>{code}</span>
+                            {code === 'OFF' && (
+                              <span className="text-[9px] font-semibold opacity-75 mt-0.5">
+                                (Excel: N)
+                              </span>
+                            )}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Interactive 7-Column Monthly Calendar Grid for Quick Editing Without Horizontal Scroll */}
+          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CalendarDays className="w-4 h-4 text-[#243b70] shrink-0" />
+                <h3 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-bold text-[#0f172a]">
+                  Lịch phân ca tháng {selectedMonth}/{selectedYear} · {JEWELER_STAFF.name} (
+                  {JEWELER_STAFF.code})
+                </h3>
+              </div>
+              <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[#64748b]">
+                {canEditJewelerShifts
+                  ? 'Bấm vào ô ngày bất kỳ để chỉnh sửa ca nhanh'
+                  : 'Bấm nút "Sửa ca" ở trên để mở khóa chỉnh sửa'}
+              </span>
+            </div>
+
+            <div className="p-2.5 sm:p-4">
+              {/* Weekday Headers (Thứ 2 -> Chủ Nhật) */}
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
+                {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'].map(
+                  (wd) => {
+                    const isSun = wd === 'Chủ Nhật';
+                    return (
+                      <div
+                        key={wd}
+                        className={`rounded-lg py-1.5 text-center text-[10.5px] sm:text-[12px] md:text-[13px] font-extrabold ${
+                          isSun
+                            ? 'bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]'
+                            : 'bg-[#f8fafc] text-[#475569] border border-[#e2e8f0]'
+                        }`}
+                      >
+                        <span className="sm:hidden">{SHORT_WEEKDAY_MAP[wd]}</span>
+                        <span className="hidden sm:inline">{wd}</span>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+
+              {/* Calendar Day Cells */}
+              {(() => {
+                const firstDow = new Date(
+                  Date.UTC(selectedYear, selectedMonth - 1, 1)
+                ).getUTCDay(); // 0=Sun..6=Sat
+                const leadingEmpty = firstDow === 1 ? 0 : firstDow === 0 ? 6 : firstDow - 1;
+                return (
+                  <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                    {Array.from({ length: leadingEmpty }, (_, idx) => (
+                      <div
+                        key={`empty-${idx}`}
+                        className="rounded-xl border border-dashed border-[#e2e8f0] bg-[#f8fafc]/50 min-h-[62px] sm:min-h-[76px]"
+                      />
+                    ))}
+                    {monthDays.map((day) => {
+                      const code = getJewelerShiftForDay(store.shifts, day);
+                      const isSunday = day.weekdayLabel === 'Chủ Nhật';
+                      const excelCode = mapShiftToExcelCode(code);
+                      return (
+                        <button
+                          key={day.key}
+                          type="button"
+                          disabled={!canEditJewelerShifts}
+                          onClick={() => handleCycleJewelerShift(day)}
+                          className={`min-h-[62px] sm:min-h-[76px] rounded-xl border p-1.5 sm:p-2.5 flex flex-col justify-between text-left transition-all ${
+                            canEditJewelerShifts
+                              ? 'active:scale-[0.97] cursor-pointer'
+                              : 'cursor-default opacity-95'
+                          } ${
+                            isSunday
+                              ? 'bg-[#fffafb] border-[#fecdd3] hover:border-[#fda4af]'
+                              : 'bg-white border-[#e2e8f0] hover:border-[#94a3b8]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full gap-1">
+                            <span
+                              className={`text-[11px] sm:text-[13px] md:text-[14px] font-extrabold tabular-nums ${
+                                isSunday ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                              }`}
+                            >
+                              {String(day.day).padStart(2, '0')}/
+                              {String(day.month).padStart(2, '0')}
+                            </span>
+                            <span
+                              className={`text-[9.5px] sm:text-[11px] font-bold ${
+                                isSunday ? 'text-[#e11d48]' : 'text-[#64748b]'
+                              }`}
+                            >
+                              {SHORT_WEEKDAY_MAP[day.weekdayLabel]}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`mt-1.5 w-full rounded-lg border py-1 sm:py-1.5 px-1 text-center text-[11px] sm:text-[13px] md:text-[14px] font-extrabold leading-none ${getShiftCellStyle(
+                              code
+                            )}`}
+                          >
+                            {code}
+                            {code === 'OFF' && (
+                              <span className="hidden sm:inline text-[10px] font-semibold opacity-80 ml-1">
+                                ({excelCode})
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* ==================== MODAL: ĐĂNG KÍ CA LÀM VIỆC THEO TUẦN ==================== */}
       {isRegisterOpen && (
