@@ -1763,6 +1763,7 @@ export default function App() {
     runScheduledDailyDriveScans();
 
     const intervalId = window.setInterval(() => {
+      void loadBonusData({ background: true });
       const todayIso = getTodayVN();
       if (
         summaryMonthIdRef.current === getCurrentMonthIdVN() &&
@@ -1779,6 +1780,7 @@ export default function App() {
 
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
+      void loadBonusData({ background: true });
       const todayIso = getTodayVN();
       if (
         summaryMonthIdRef.current === getCurrentMonthIdVN() &&
@@ -1794,6 +1796,7 @@ export default function App() {
     };
 
     const onOnline = () => {
+      void loadBonusData({ background: true });
       const todayIso = getTodayVN();
       if (
         summaryMonthIdRef.current === getCurrentMonthIdVN() &&

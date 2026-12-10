@@ -559,7 +559,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     null
   );
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
-  const [isRefreshingVongKiengSheet, setIsRefreshingVongKiengSheet] = useState(false);
 
   // Combo draft
   const [cHoaDon, setCHoaDon] = useState('');
@@ -834,32 +833,47 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
   };
 
-  const handleRefreshVongKieng = async () => {
-    if (isRefreshingVongKiengSheet) return;
-    setIsRefreshingVongKiengSheet(true);
-    try {
-      const res = await fetchVongKiengSheet();
-      onUpdateBonusData((prev) => ({
-        ...prev,
-        vongKieng: res.records,
-        vongKiengSheetName: res.sheetName,
-        lastSyncedAt: new Date().toISOString(),
-      }));
-      onNotify?.(
-        'success',
-        `Đã tải lại dữ liệu sheet "${res.sheetName}" (${res.records.length} hoá đơn).`
-      );
-    } catch (err) {
-      onNotify?.(
-        'error',
-        err instanceof Error
-          ? err.message
-          : 'Không thể tải dữ liệu sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23.'
-      );
-    } finally {
-      setIsRefreshingVongKiengSheet(false);
-    }
-  };
+  // Automatically sync Vòng/Kiềng from Google Sheet "VÒNG/KIỀNG" when viewing the tab & periodically in background
+  useEffect(() => {
+    if (activeSubTab !== 'vong_kieng') return;
+    let cancelled = false;
+
+    const syncVongKiengSilently = async () => {
+      try {
+        const res = await fetchVongKiengSheet();
+        if (cancelled) return;
+        onUpdateBonusData((prev) => ({
+          ...prev,
+          vongKieng: res.records,
+          vongKiengSheetName: res.sheetName,
+          lastSyncedAt: new Date().toISOString(),
+        }));
+      } catch {
+        // Silent background sync; preserve existing data if offline
+      }
+    };
+
+    void syncVongKiengSilently();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncVongKiengSilently();
+      }
+    }, 45_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncVongKiengSilently();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [activeSubTab, onUpdateBonusData]);
 
   const toggleStaffFilter = (name: string) => {
     setSelectedStaff((prev) => (prev === name ? null : name));
@@ -2086,14 +2100,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
-                      Doanh số Vòng/Kiềng theo nhân viên
-                    </h2>
-                    <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[10.5px] font-bold text-[#1e3a8a]">
-                      Sheet: {bonusData.vongKiengSheetName || 'VÒNG/KIỀNG'}
-                    </span>
-                  </div>
+                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                    Doanh số Vòng/Kiềng theo nhân viên
+                  </h2>
                 </div>
               </div>
 
@@ -2110,17 +2119,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     {formatVND(vongKiengSummary.totalValue)}
                   </strong>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void handleRefreshVongKieng()}
-                  disabled={isRefreshingVongKiengSheet}
-                  className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] disabled:opacity-60 px-2.5 py-1 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] transition-colors cursor-pointer"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${isRefreshingVongKiengSheet ? 'animate-spin' : ''}`}
-                  />
-                  <span>Tải lại sheet</span>
-                </button>
               </div>
             </div>
 

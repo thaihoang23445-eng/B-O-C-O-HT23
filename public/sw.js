@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v67-schedule-cell-align';
+const CACHE_NAME = 'ql-don-dat-hang-v68-vong-kieng-autosync';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
