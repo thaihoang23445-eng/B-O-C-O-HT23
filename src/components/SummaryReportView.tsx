@@ -2120,11 +2120,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       {formatMonthLabelVN(activeMonthId)}
                     </span>
                   </div>
-                  <p className="hidden sm:block text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
-                    {isBonusSameMonth
-                      ? `Đang hiển thị kết quả ${formatMonthLabelVN(activeMonthId)} · Bài đăng TikTok đồng bộ tự động từ Báo cáo thưởng ${formatMonthLabelVN(bonusMonthInfo.monthId)}`
-                      : `Đang hiển thị kết quả riêng của ${formatMonthLabelVN(activeMonthId)} (Báo cáo thưởng hiện đang ở kỳ ${formatMonthLabelVN(bonusMonthInfo.monthId)})`}
-                  </p>
                 </div>
 
                 {/* Controls: Admin Edit/Save + Drive Recount + Legend */}

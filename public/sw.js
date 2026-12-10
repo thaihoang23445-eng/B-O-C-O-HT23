@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v65-auto-daily-drive-scan';
+const CACHE_NAME = 'ql-don-dat-hang-v67-schedule-cell-align';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

@@ -318,9 +318,6 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
               Đính kèm file dữ liệu
               <span className="hidden sm:inline"> (Tự tính Báo cáo tổng hợp &amp; dán Google Sheet)</span>
             </p>
-            <p className="hidden sm:block text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
-              Tải lên Dữ liệu tổng (trừ 12 mã vàng/đầu tư) &amp; Dữ liệu mua đổi (100%) để đồng bộ số liệu mới
-            </p>
           </div>
         </div>
 

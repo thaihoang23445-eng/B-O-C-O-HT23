@@ -819,11 +819,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           key={day.key}
                           className={`py-1.5 md:py-2.5 ${
                             isFullMonth ? 'px-0.5 md:px-1' : 'px-[2px] sm:px-1 md:px-1.5'
-                          } text-center align-middle ${
+                          } text-center align-top ${
                             day.isWeekend ? 'bg-[#fefce8]/45' : ''
                           }`}
                         >
-                          <div className="flex flex-col items-center justify-center">
+                          <div className="flex flex-col items-center justify-start">
                             <button
                               type="button"
                               disabled={!canEditShifts}
@@ -845,12 +845,15 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                             >
                               {code || '—'}
                             </button>
-                            {regCode && (
-                              <span className="mt-0.5 md:mt-1 text-[8px] md:text-[12px] font-bold text-[#243b70] leading-none whitespace-nowrap">
-                                <span className="md:hidden">ĐK:{regCode}</span>
-                                <span className="hidden md:inline">ĐK: {regCode}</span>
-                              </span>
-                            )}
+                            <span
+                              className={`mt-0.5 md:mt-1 h-[10px] md:h-[14px] flex items-center justify-center text-[8px] md:text-[12px] font-bold text-[#243b70] leading-none whitespace-nowrap ${
+                                regCode ? '' : 'invisible select-none pointer-events-none'
+                              }`}
+                              aria-hidden={!regCode}
+                            >
+                              <span className="md:hidden">ĐK:{regCode || '—'}</span>
+                              <span className="hidden md:inline">ĐK: {regCode || '—'}</span>
+                            </span>
                           </div>
                         </td>
                       );

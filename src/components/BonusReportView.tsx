@@ -1408,10 +1408,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   : 'Tự nhận diện từ ngày hoá đơn'}
               </span>
             </div>
-            <p className="text-[11px] sm:text-[12px] text-[#64748b] leading-snug mt-0.5">
-              Dữ liệu Bài đăng TikTok ở tab BC KPI sẽ tự động hiển thị đúng vào Bảng Chỉ tiêu KPI của{' '}
-              <strong className="text-[#334155]">{bonusMonthLabel}</strong>.
-            </p>
           </div>
         </div>
 
@@ -1692,13 +1688,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       Tự động quét Drive hàng ngày
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-[12px] text-[#64748b] leading-snug">
-                    Hệ thống tự động quét hàng ngày 5 link Drive ở dòng &ldquo;Đơn bán TikTok&rdquo; (BC KPI), lấy tên thư mục con có dấu &ldquo;-&rdquo; ghi vào cột A (từ A2) và dán link thư mục tương ứng vào cột E (File đính kèm) sheet{' '}
-                    <strong className="text-[#334155]">
-                      {bonusData.kpiTiktokSheetName || BONUS_SHEET_NAMES.kpiTiktok}
-                    </strong>
-                    .
-                  </p>
                 </div>
               </div>
 
@@ -2105,9 +2094,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       Sheet: {bonusData.vongKiengSheetName || 'VÒNG/KIỀNG'}
                     </span>
                   </div>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    Liên kết trực tiếp với sheet VÒNG/KIỀNG của trang tính BÁO CÁO TỔNG HỢP HT23
-                  </p>
                 </div>
               </div>
 
@@ -2818,9 +2804,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                   Nhập liệu Video TikTok (BC KPI)
                 </h2>
-                <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                  Chọn dòng Link video (1–5), nhân viên, dán link rồi bấm Cập nhật KPI để ghi vào bảng và Google Sheets
-                </p>
               </div>
             </div>
 
