@@ -620,11 +620,11 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       }
       if (q) {
         return (
-          item.barcode.toLowerCase().includes(q) ||
-          item.maHang.toLowerCase().includes(q) ||
-          item.tenHang.toLowerCase().includes(q) ||
-          item.thongTinSp.toLowerCase().includes(q) ||
-          item.ghiChuKiem.toLowerCase().includes(q)
+          (item.barcode || '').toLowerCase().includes(q) ||
+          (item.maHang || '').toLowerCase().includes(q) ||
+          (item.tenHang || '').toLowerCase().includes(q) ||
+          (item.thongTinSp || '').toLowerCase().includes(q) ||
+          (item.ghiChuKiem || '').toLowerCase().includes(q)
         );
       }
       return true;

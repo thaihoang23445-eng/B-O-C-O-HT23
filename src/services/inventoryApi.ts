@@ -228,7 +228,7 @@ function detectColumnsFromHeader(rows: unknown[][]): DetectedColumns {
   for (let r = 0; r < Math.min(rows.length, 25); r++) {
     const row = rows[r];
     if (!Array.isArray(row)) continue;
-    const norm = row.map((c) =>
+    const norm = Array.from(row, (c) =>
       String(c ?? '')
         .normalize('NFC')
         .trim()
@@ -240,15 +240,21 @@ function detectColumnsFromHeader(rows: unknown[][]): DetectedColumns {
     if (barcodeIdx < 0) continue;
 
     // Also inspect the row right above (Huy Thành sheets put "NHÓM GIÁ" one row above)
-    const prevRow = r > 0 && Array.isArray(rows[r - 1])
-      ? rows[r - 1].map((c) => String(c ?? '').normalize('NFC').trim().toUpperCase())
-      : [];
+    const prevRow =
+      r > 0 && Array.isArray(rows[r - 1])
+        ? Array.from(rows[r - 1], (c) =>
+            String(c ?? '')
+              .normalize('NFC')
+              .trim()
+              .toUpperCase()
+          )
+        : [];
 
     const findCol = (candidates: string[], fallback: number): number => {
       for (const cand of candidates) {
-        const idx = norm.findIndex((h) => h === cand || h.includes(cand));
+        const idx = norm.findIndex((h) => Boolean(h) && (h === cand || h.includes(cand)));
         if (idx >= 0) return idx;
-        const pIdx = prevRow.findIndex((h) => h === cand || h.includes(cand));
+        const pIdx = prevRow.findIndex((h) => Boolean(h) && (h === cand || h.includes(cand)));
         if (pIdx >= 0) return pIdx;
       }
       return fallback;
@@ -426,7 +432,7 @@ export async function parseInventoryUploadedFile(file: File): Promise<{
     throw new Error('File Excel không có sheet dữ liệu nào.');
   }
   const ws = wb.Sheets[firstSheetName];
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true });
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: '' });
   return parseInventoryRows(rows, file.name);
 }
 
