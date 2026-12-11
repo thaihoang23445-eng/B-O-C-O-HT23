@@ -78,6 +78,7 @@ import {
   computeThuCuMoiCountsByStaff,
   computeVongKiengCountsByStaff,
   computeComboCountsByStaff,
+  isThuCuMoiKpiTitle,
   fetchAllBonusSheets,
   loadBonusMonthOverride,
   loadCachedBonusData,
@@ -687,7 +688,7 @@ export default function App() {
 
   // Archive live TikTok post counts into the matching month's Summary Report so history is preserved across month changes
   useEffect(() => {
-    if (!bonusData || bonusData.kpiRows.length === 0) return;
+    if (!bonusData) return;
     const targetMonth = bonusMonthInfo.monthId;
     const isViewingTargetMonth = summaryMonthIdRef.current === targetMonth;
     const baseReport = isViewingTargetMonth
@@ -701,7 +702,10 @@ export default function App() {
       return;
     }
 
-    const liveTikTokCounts = computeTikTokPostCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveTikTokCounts =
+      bonusData.kpiRows.length > 0
+        ? computeTikTokPostCountsByStaff(bonusData, baseReport.kpiShortNames)
+        : null;
     const liveVoucherCounts = computeVoucherSnCountsByStaff(bonusData, baseReport.kpiShortNames);
     const liveThuCuCounts = computeThuCuMoiCountsByStaff(bonusData, baseReport.kpiShortNames);
     const liveVongKiengCounts = computeVongKiengCountsByStaff(bonusData, baseReport.kpiShortNames);
@@ -714,7 +718,7 @@ export default function App() {
         nextCounts = liveTikTokCounts;
       } else if (/voucher\s*sinh\s*nhật/i.test(row.title)) {
         nextCounts = liveVoucherCounts;
-      } else if (/thu\s*cũ\s*mới/i.test(row.title)) {
+      } else if (isThuCuMoiKpiTitle(row.title)) {
         nextCounts = liveThuCuCounts;
       } else if (/vòng|kiềng/i.test(row.title)) {
         nextCounts = liveVongKiengCounts;

@@ -1,5 +1,5 @@
 import { REPORT_SHEET_IMPORT_URL as REPORT_API_URL } from './sheetImportApi';
-import { matchesStaffDisplayName } from '../types/auth';
+import { matchesStaffDisplayName, stripVietnameseAccents } from '../types/auth';
 import {
   BONUS_KPI_SHORT_STAFF,
   BONUS_STAFF_LIST,
@@ -768,6 +768,31 @@ export function computeTikTokPostCountsForMonth(
   return computeTikTokPostCountsByStaff(bonusData, targetShortNames);
 }
 
+function stripStaffCodeSuffix(rawStaff: string): string {
+  return rawStaff
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s*[-–]\s*[A-Z]{2,5}\d+\s*$/i, '')
+    .trim();
+}
+
+function matchKpiStaffIndex(rawStaff: string, targetShortNames: string[], countLen: number): number {
+  const cleaned = stripStaffCodeSuffix(rawStaff);
+  if (!cleaned) return -1;
+  for (let i = 0; i < countLen; i++) {
+    const candidate = (targetShortNames[i] || '').trim() || BONUS_KPI_SHORT_STAFF[i] || '';
+    if (!candidate) continue;
+    if (matchesStaffDisplayName(cleaned, candidate)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+export function isThuCuMoiKpiTitle(title?: string | null): boolean {
+  const norm = stripVietnameseAccents(title || '');
+  return /\bthu\s*cu(?:\s*[-–/]\s*|\s+)(?:doi\s*)?moi\b/i.test(norm);
+}
+
 export function computeVoucherSnCountsByStaff(
   bonusData: LiveBonusData | undefined,
   targetShortNames: string[]
@@ -777,17 +802,9 @@ export function computeVoucherSnCountsByStaff(
   if (!bonusData || !Array.isArray(bonusData.voucherSn)) return result;
 
   for (const r of bonusData.voucherSn) {
-    const rawStaff = (r.nhanVien || '').trim();
-    if (!rawStaff) continue;
-    for (let i = 0; i < countLen; i++) {
-      const short = targetShortNames[i] || '';
-      if (
-        matchesStaffDisplayName(rawStaff, short) ||
-        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
-      ) {
-        result[i] += 1;
-        break;
-      }
+    const idx = matchKpiStaffIndex((r.nhanVien || '').trim(), targetShortNames, countLen);
+    if (idx >= 0) {
+      result[idx] += 1;
     }
   }
   return result;
@@ -814,17 +831,9 @@ export function computeThuCuMoiCountsByStaff(
   if (!bonusData || !Array.isArray(bonusData.thuCuMoi)) return result;
 
   for (const r of bonusData.thuCuMoi) {
-    const rawStaff = (r.nhanVien || '').trim();
-    if (!rawStaff) continue;
-    for (let i = 0; i < countLen; i++) {
-      const short = targetShortNames[i] || '';
-      if (
-        matchesStaffDisplayName(rawStaff, short) ||
-        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
-      ) {
-        result[i] += 1;
-        break;
-      }
+    const idx = matchKpiStaffIndex((r.nhanVien || '').trim(), targetShortNames, countLen);
+    if (idx >= 0) {
+      result[idx] += 1;
     }
   }
   return result;
@@ -851,17 +860,9 @@ export function computeVongKiengCountsByStaff(
   if (!bonusData || !Array.isArray(bonusData.vongKieng)) return result;
 
   for (const r of bonusData.vongKieng) {
-    const rawStaff = (r.nhanVien || '').trim();
-    if (!rawStaff) continue;
-    for (let i = 0; i < countLen; i++) {
-      const short = targetShortNames[i] || '';
-      if (
-        matchesStaffDisplayName(rawStaff, short) ||
-        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
-      ) {
-        result[i] += 1;
-        break;
-      }
+    const idx = matchKpiStaffIndex((r.nhanVien || '').trim(), targetShortNames, countLen);
+    if (idx >= 0) {
+      result[idx] += 1;
     }
   }
   return result;
@@ -888,17 +889,9 @@ export function computeComboCountsByStaff(
   if (!bonusData || !Array.isArray(bonusData.combo)) return result;
 
   for (const r of bonusData.combo) {
-    const rawStaff = (r.nhanVien || '').trim();
-    if (!rawStaff) continue;
-    for (let i = 0; i < countLen; i++) {
-      const short = targetShortNames[i] || '';
-      if (
-        matchesStaffDisplayName(rawStaff, short) ||
-        matchesStaffDisplayName(rawStaff, BONUS_KPI_SHORT_STAFF[i])
-      ) {
-        result[i] += (r.slCombo || 1);
-        break;
-      }
+    const idx = matchKpiStaffIndex((r.nhanVien || '').trim(), targetShortNames, countLen);
+    if (idx >= 0) {
+      result[idx] += r.slCombo || 1;
     }
   }
   return result;
@@ -914,6 +907,31 @@ export function computeComboCountsForMonth(
   const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
   if (bonusMonthId !== targetMonthId) return null;
   return computeComboCountsByStaff(bonusData, targetShortNames);
+}
+
+export function computeBonusKpiCountsForRowTitleInMonth(
+  rowTitle: string,
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (/bài\s*đăng\s*tiktok|video\s*tiktok/i.test(rowTitle)) {
+    return computeTikTokPostCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
+  }
+  if (/voucher\s*sinh\s*nhật/i.test(rowTitle)) {
+    return computeVoucherSnCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
+  }
+  if (isThuCuMoiKpiTitle(rowTitle)) {
+    return computeThuCuMoiCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
+  }
+  if (/vòng|kiềng/i.test(rowTitle)) {
+    return computeVongKiengCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
+  }
+  if (/combo/i.test(rowTitle)) {
+    return computeComboCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
+  }
+  return null;
 }
 
 function parseVoucherSnSheet(rows: unknown[][]): {
