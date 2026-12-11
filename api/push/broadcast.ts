@@ -150,7 +150,7 @@ export default async function handler(
     .toUpperCase();
   const sessionToken = String(Array.isArray(rawSession) ? rawSession[0] : rawSession || '').trim();
 
-  if (!CODE_REGEX.test(staffCode) || sessionToken.length < 12 || sessionToken.length > 256) {
+  if (!CODE_REGEX.test(staffCode) || sessionToken.length < 12 || sessionToken.length > 1024) {
     res.status(401).json({ error: 'Thiếu thông tin phiên đăng nhập hợp lệ.' });
     return;
   }
@@ -181,6 +181,37 @@ export default async function handler(
   }
 
   const vapidKeys = resolveStableVapidKeys();
+
+  // Suppress push broadcasts for muted modules (CSKH, Kiểm kê) and Admin actions (except explicit Admin test push)
+  if (!includeSelf) {
+    const isMutedModule = moduleKey === 'customer_care' || moduleKey === 'inventory';
+    let tokenRole = '';
+    const dotIdx = sessionToken.indexOf('.');
+    if (dotIdx > 0) {
+      try {
+        const parsed = JSON.parse(
+          Buffer.from(sessionToken.slice(0, dotIdx), 'base64url').toString('utf8')
+        ) as { role?: unknown };
+        if (typeof parsed?.role === 'string') tokenRole = parsed.role;
+      } catch {
+        // ignore non-JWT session token
+      }
+    }
+    const isAdminActor = tokenRole === 'admin' || staffCode === 'ADMIN';
+    if (isMutedModule || isAdminActor) {
+      res.status(200).json({
+        ok: true,
+        delivered: 0,
+        failed: 0,
+        skipped: true,
+        persistentKeys: vapidKeys.persistent,
+        expiredEndpoints: [],
+        failureDetails: [],
+      });
+      return;
+    }
+  }
+
   const subject = resolveVapidSubject();
   webpush.setVapidDetails(subject, vapidKeys.publicKey, vapidKeys.privateKey);
 

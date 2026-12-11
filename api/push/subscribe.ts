@@ -52,7 +52,7 @@ export default function handler(req: ServerlessRequest, res: ServerlessResponse)
     .toUpperCase();
   const sessionToken = String(Array.isArray(rawSession) ? rawSession[0] : rawSession || '').trim();
 
-  if (!CODE_REGEX.test(staffCode) || sessionToken.length < 12 || sessionToken.length > 256) {
+  if (!CODE_REGEX.test(staffCode) || sessionToken.length < 12 || sessionToken.length > 1024) {
     res.status(401).json({ error: 'Thiếu thông tin phiên đăng nhập hợp lệ.' });
     return;
   }
