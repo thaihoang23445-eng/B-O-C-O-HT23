@@ -1668,6 +1668,29 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    // Suppress push broadcasts for muted modules (CSKH, Kiểm kê) and Admin actions (except explicit Admin test push)
+    if (!includeSelf) {
+      const isMutedModule = moduleKey === 'customer_care' || moduleKey === 'inventory';
+      const sessionHeader = String(req.headers['x-ht23-session'] || '').trim();
+      const verifiedSession = verifyToken(sessionHeader);
+      const isAdminActor =
+        verifiedSession?.role === 'admin' ||
+        staffCode === 'ADMIN' ||
+        readAuthStore().users.some((u) => u.code === staffCode && u.role === 'admin');
+      if (isMutedModule || isAdminActor) {
+        res.json({
+          ok: true,
+          delivered: 0,
+          failed: 0,
+          skipped: true,
+          persistentKeys: vapidKeys.persistent,
+          expiredEndpoints: [],
+          failureDetails: [],
+        });
+        return;
+      }
+    }
+
     // Merge Firestore-persisted target subscriptions from request with in-memory registry
     const mergedTargets = new Map<string, { endpoint: string; keys: { p256dh: string; auth: string } }>();
     if (!onlyProvidedTargets) {

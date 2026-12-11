@@ -493,9 +493,6 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   { id: 'summary', label: 'Báo cáo' },
                   { id: 'bonus', label: 'Thưởng' },
                   { id: 'schedule', label: 'Phân ca' },
-                  { id: 'customer_care', label: 'CSKH' },
-                  { id: 'inventory', label: 'Kiểm kê' },
-                  { id: 'accounts', label: 'Tài khoản' },
                 ] as const
               ).map((tab) => {
                 const active = filterModule === tab.id;
@@ -527,7 +524,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     Chưa có hoạt động nhập liệu nào
                   </p>
                   <p className="mt-1 text-[11.5px] text-[#64748b]">
-                    Khi có tài khoản thêm, sửa, xóa hoặc nhập file ở bất kỳ mục nào, thông báo sẽ hiện ngay tại đây.
+                    Khi nhân viên thêm, sửa, xóa hoặc nhập file (trừ thao tác của Admin, CSKH và Kiểm kê), thông báo sẽ hiện ngay tại đây.
                   </p>
                 </div>
               ) : (

@@ -7,7 +7,7 @@ import {
   type FirestoreError,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import type { AuthUser } from '../types/auth';
+import type { AuthUser, UserRole } from '../types/auth';
 import { getAuthToken, readPersistedUserSync } from './authApi';
 
 const STORE_ID = 'ht23';
@@ -74,6 +74,15 @@ const VALID_MODULES = new Set<ActivityModuleKey>([
   'accounts',
   'home',
 ]);
+
+const SILENT_ACTIVITY_MODULES = new Set<ActivityModuleKey>([
+  'customer_care',
+  'inventory',
+]);
+
+function isVisibleActivityItem(item: ActivityNotificationItem): boolean {
+  return !SILENT_ACTIVITY_MODULES.has(item.module);
+}
 
 // Tracks IDs published by THIS browser tab so onSnapshot never double-pings the sender
 const ownPublishedIds = new Set<string>();
@@ -351,7 +360,7 @@ export function readCachedActivityFeed(): ActivityNotificationItem[] {
     const normalized = parsed
       .map(normalizeActivityItem)
       .filter((x): x is ActivityNotificationItem => x !== null);
-    const fresh = pruneExpiredActivityItems(normalized);
+    const fresh = pruneExpiredActivityItems(normalized).filter(isVisibleActivityItem);
     if (fresh.length !== normalized.length) {
       writeCachedActivityFeed(fresh);
     }
@@ -1108,13 +1117,28 @@ export async function publishActivityNotification(input: {
   moduleLabel?: string;
   actionText: string;
   detail?: string;
-  actor?: { code?: string; name?: string } | null;
+  actor?: { code?: string; name?: string; role?: UserRole } | null;
 }): Promise<void> {
   const cleanAction = input.actionText.trim().slice(0, 220);
   if (!cleanAction) return;
 
-  const { actorCode, actorName, updatedByUid } = getActorIdentity(input.actor);
   const module: ActivityModuleKey = VALID_MODULES.has(input.module) ? input.module : 'home';
+  if (SILENT_ACTIVITY_MODULES.has(module)) {
+    return;
+  }
+
+  const persisted = readPersistedUserSync();
+  const actorRole = input.actor?.role ?? persisted?.role;
+  const rawActorCode = (input.actor?.code || persisted?.code || '').trim().toUpperCase();
+  if (
+    actorRole === 'admin' ||
+    persisted?.role === 'admin' ||
+    (!actorRole && rawActorCode === 'ADMIN')
+  ) {
+    return;
+  }
+
+  const { actorCode, actorName, updatedByUid } = getActorIdentity(input.actor);
   const moduleLabel =
     (typeof input.moduleLabel === 'string' && input.moduleLabel.trim().slice(0, 60)) ||
     ACTIVITY_MODULE_LABELS[module];
@@ -1252,8 +1276,9 @@ export async function fetchActivityFeedFromCloud(): Promise<ActivityNotification
     if (fresh.length < normalized.length) {
       void pruneExpiredActivityFeedInCloud();
     }
-    writeCachedActivityFeed(fresh);
-    return fresh;
+    const visible = fresh.filter(isVisibleActivityItem);
+    writeCachedActivityFeed(visible);
+    return visible;
   } catch {
     return readCachedActivityFeed();
   }
@@ -1281,8 +1306,9 @@ export function subscribeActivityFeedFromCloud(
       if (fresh.length < normalized.length) {
         void pruneExpiredActivityFeedInCloud();
       }
-      writeCachedActivityFeed(fresh);
-      onUpdate(fresh);
+      const visible = fresh.filter(isVisibleActivityItem);
+      writeCachedActivityFeed(visible);
+      onUpdate(visible);
     },
     (err: FirestoreError) => {
       onError?.(new Error(err.message || 'Không thể đồng bộ thông báo hoạt động.'));
