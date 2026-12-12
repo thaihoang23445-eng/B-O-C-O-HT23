@@ -141,6 +141,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [selectedRankWeekIdx, setSelectedRankWeekIdx] = useState<number | null>(null);
   const [selectedRankDayIdx, setSelectedRankDayIdx] = useState<number | null>(null);
   const [showFullMonth, setShowFullMonth] = useState(false);
+  const [activeChartDayIso, setActiveChartDayIso] = useState<string | null>(null);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
   const [targetConfigOpen, setTargetConfigOpen] = useState(false);
   const [isEditingKpi, setIsEditingKpi] = useState(false);
@@ -459,6 +460,20 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     const maxTarget = chartDailyRows.reduce((m, r) => Math.max(m, r.dailyTarget || 0), 0);
     return Math.max(maxSale, maxTarget, 10000000);
   }, [chartDailyRows]);
+
+  const inspectedChartDay = useMemo(() => {
+    if (chartDailyRows.length === 0) return null;
+    if (activeChartDayIso) {
+      const matched = chartDailyRows.find((r) => r.isoDate === activeChartDayIso);
+      if (matched) return matched;
+    }
+    const todayRow = chartDailyRows.find((r) => r.isoDate === reportData.todayIso);
+    if (todayRow) return todayRow;
+    for (let i = chartDailyRows.length - 1; i >= 0; i--) {
+      if (chartDailyRows[i].sales > 0) return chartDailyRows[i];
+    }
+    return chartDailyRows[0];
+  }, [chartDailyRows, activeChartDayIso, reportData.todayIso]);
 
   // Weekly target cards computed from each week's Monday-start ISO range
   const weeklyCards = useMemo(() => {
@@ -994,9 +1009,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 3: Ranking Left + Daily Chart & Table Right */}
-          <section className="grid grid-cols-1 xl:grid-cols-[465px_1fr] gap-2.5 sm:gap-4 items-start">
+          <section className="grid grid-cols-1 xl:grid-cols-[465px_minmax(0,1fr)] gap-2.5 sm:gap-4 items-start">
             {/* Left: Bảng xếp hạng Doanh số Cá nhân */}
-            <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div className="min-w-0 bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
               <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
                 <div className="min-w-0">
                   <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
@@ -1248,8 +1263,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
 
             {/* Right: Doanh số theo từng ngày + Bảng số liệu chi tiết */}
-            <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-5">
+            <div className="min-w-0 overflow-hidden bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
                 <div className="min-w-0">
                   <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                     Doanh số theo từng ngày
@@ -1262,19 +1277,76 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowFullMonth((p) => !p)}
-                  className="rounded-lg border border-[#bfdbfe] bg-white hover:bg-[#eff6ff] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold text-[#243b70] transition-colors cursor-pointer whitespace-nowrap"
+                  className={`rounded-lg border px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    showFullMonth
+                      ? 'border-[#243b70] bg-[#243b70] text-white hover:bg-[#1c2f5c]'
+                      : 'border-[#bfdbfe] bg-white text-[#243b70] hover:bg-[#eff6ff]'
+                  }`}
                 >
                   {showFullMonth
-                    ? '10 ngày'
+                    ? 'Thu gọn (10n)'
                     : `Cả tháng (${reportData.dailySales.length}n)`}
                 </button>
               </div>
 
-              {/* Clean Responsive Bar Chart (10-day view fits mobile width cleanly without horizontal scroll) */}
-              <div className="overflow-x-auto pb-1 sm:pb-2">
+              {/* Active day readout strip for full-month view (keeps 28–31 bars clean & readable inside frame) */}
+              {showFullMonth && inspectedChartDay && (() => {
+                const inspectedPct =
+                  inspectedChartDay.dailyTarget && inspectedChartDay.dailyTarget > 0
+                    ? (inspectedChartDay.sales / inspectedChartDay.dailyTarget) * 100
+                    : null;
+                const inspectedIsToday = inspectedChartDay.isoDate === reportData.todayIso;
+                return (
+                  <div className="mb-3 rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2.5 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] sm:text-[12.5px] tabular-nums">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="inline-block w-2 h-2 rounded-full bg-[#3b5bdb] shrink-0" />
+                      <span className="font-bold text-[#0f172a]">
+                        Ngày {inspectedChartDay.label}
+                      </span>
+                      {inspectedIsToday && (
+                        <span className="rounded bg-[#dbeafe] px-1.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#1d4ed8]">
+                          Hôm nay
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3.5 gap-y-0.5">
+                      <span className="text-[#475569]">
+                        DS:{' '}
+                        <strong className="font-extrabold text-[#243b70]">
+                          {inspectedChartDay.sales > 0 ? formatShortVND(inspectedChartDay.sales) : '0'}
+                        </strong>
+                      </span>
+                      <span className="text-[#64748b]">
+                        Target:{' '}
+                        <strong className="font-semibold text-[#334155]">
+                          {inspectedChartDay.dailyTarget
+                            ? formatShortVND(inspectedChartDay.dailyTarget)
+                            : '—'}
+                        </strong>
+                      </span>
+                      {inspectedPct !== null && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] sm:text-[11px] font-bold ${
+                            inspectedPct >= 100
+                              ? 'bg-[#dcfce7] text-[#15803d]'
+                              : inspectedPct > 0
+                              ? 'bg-[#dbeafe] text-[#1d4ed8]'
+                              : 'bg-[#e2e8f0] text-[#475569]'
+                          }`}
+                        >
+                          {formatPctVN(inspectedPct)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Responsive Bar Chart — Fits 100% inside card frame on both 10-day and Full-Month views */}
+              <div className="w-full pb-1 sm:pb-1.5">
                 <div
-                  className={`relative flex items-end gap-1 sm:gap-3 pt-5 sm:pt-7 pb-6 sm:pb-7 pl-9 sm:pl-12 pr-1 sm:pr-2 h-[185px] sm:h-[270px] ${
-                    showFullMonth ? 'min-w-[820px] sm:min-w-[960px]' : 'w-full sm:min-w-[540px]'
+                  className={`relative w-full flex items-end pt-5 sm:pt-7 pb-6 sm:pb-7 pl-9 sm:pl-12 pr-0.5 sm:pr-1.5 ${
+                    showFullMonth ? 'h-[195px] sm:h-[245px]' : 'h-[185px] sm:h-[265px]'
                   }`}
                 >
                   {/* Y-axis horizontal gridlines */}
@@ -1284,10 +1356,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     return (
                       <div
                         key={ratio}
-                        className="absolute left-9 sm:left-12 right-1 sm:right-2 border-b border-[#f1f5f9] pointer-events-none"
+                        className="absolute left-9 sm:left-12 right-0.5 sm:right-1.5 border-b border-[#f1f5f9] pointer-events-none"
                         style={{ bottom: `calc(24px + ${bottomPct * 0.76}%)` }}
                       >
-                        <span className="absolute -left-9 sm:-left-12 -top-2 w-8 sm:w-10 text-right text-[9.5px] sm:text-[11px] md:text-[12.5px] font-medium text-[#64748b] tabular-nums">
+                        <span className="absolute -left-9 sm:-left-12 -top-2 w-8 sm:w-10 text-right text-[9.5px] sm:text-[11px] md:text-[12px] font-medium text-[#64748b] tabular-nums">
                           {ratio === 0 ? '0' : formatShortVND(yVal)}
                         </span>
                       </div>
@@ -1295,8 +1367,14 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   })}
 
                   {/* Bars */}
-                  <div className="relative z-10 flex-1 h-full flex items-end justify-around gap-0.5 sm:gap-3">
-                    {chartDailyRows.map((row) => {
+                  <div
+                    className={`relative z-10 flex-1 min-w-0 h-full flex items-end ${
+                      showFullMonth
+                        ? 'gap-[2px] sm:gap-[3px] md:gap-1'
+                        : 'justify-around gap-1 sm:gap-2.5'
+                    }`}
+                  >
+                    {chartDailyRows.map((row, rowIdx) => {
                       const barPct =
                         chartMaxY > 0 ? (Math.max(0, row.sales) / chartMaxY) * 100 : 0;
                       const targetPct =
@@ -1304,17 +1382,42 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           ? (row.dailyTarget / chartMaxY) * 100
                           : 0;
                       const isToday = row.isoDate === reportData.todayIso;
+                      const isInspected =
+                        showFullMonth && inspectedChartDay?.isoDate === row.isoDate;
                       const shortDayLabel = row.label.split('-')[0] || row.label;
+                      const numericDay = Number(shortDayLabel) || rowIdx + 1;
+                      const isLastDay = rowIdx === chartDailyRows.length - 1;
+                      const showMobileMonthTick =
+                        numericDay === 1 || numericDay % 5 === 0 || isLastDay;
 
                       return (
-                        <div
+                        <button
                           key={row.label}
-                          className="flex-1 h-full flex flex-col items-center justify-end relative group min-w-0"
+                          type="button"
+                          onMouseEnter={() => {
+                            if (showFullMonth) setActiveChartDayIso(row.isoDate);
+                          }}
+                          onFocus={() => {
+                            if (showFullMonth) setActiveChartDayIso(row.isoDate);
+                          }}
+                          onClick={() => {
+                            if (showFullMonth) setActiveChartDayIso(row.isoDate);
+                          }}
+                          aria-label={`Ngày ${row.label}: Doanh số ${formatVND(row.sales)}${
+                            row.dailyTarget ? `, Target ${formatVND(row.dailyTarget)}` : ''
+                          }`}
+                          className={`flex-1 min-w-0 h-full flex flex-col items-center justify-end relative group cursor-pointer focus:outline-none rounded-t-[4px] transition-colors ${
+                            isInspected ? 'bg-[#eff6ff]/90' : showFullMonth ? 'hover:bg-[#f8fafc]' : ''
+                          }`}
                         >
                           {/* Dashed crimson daily target line for today & upcoming days */}
                           {row.dailyTarget && row.dailyTarget > 0 && (
                             <div
-                              className="absolute left-0.5 right-0.5 sm:left-1 sm:right-1 border-t-2 border-dashed border-[#b91c1c] z-20 pointer-events-none"
+                              className={`absolute border-dashed border-[#b91c1c] z-20 pointer-events-none ${
+                                showFullMonth
+                                  ? 'left-0 right-0 border-t-[1.5px] sm:border-t-2 opacity-85'
+                                  : 'left-0.5 right-0.5 sm:left-1 sm:right-1 border-t-2'
+                              }`}
                               style={{ bottom: `${Math.min(95, targetPct * 0.88)}%` }}
                               title={`Target ngày ${row.label}: ${formatVND(row.dailyTarget)}`}
                             />
@@ -1322,14 +1425,28 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
                           {/* Actual bar */}
                           {row.sales > 0 && (
-                            <div className="w-full max-w-[24px] sm:max-w-[38px] flex flex-col items-center justify-end h-full">
-                              <span className="mb-0.5 sm:mb-1 text-[8.5px] sm:text-[10.5px] md:text-[12px] font-bold text-[#243b70] tabular-nums whitespace-nowrap">
-                                {formatShortVND(row.sales).replace('tr', '')}
-                                <span className="hidden sm:inline">{formatShortVND(row.sales).includes('tr') ? 'tr' : ''}</span>
-                              </span>
+                            <div
+                              className={`w-full flex flex-col items-center justify-end h-full ${
+                                showFullMonth ? 'max-w-[18px]' : 'max-w-[24px] sm:max-w-[38px]'
+                              }`}
+                            >
+                              {!showFullMonth && (
+                                <span className="mb-0.5 sm:mb-1 text-[8.5px] sm:text-[10.5px] md:text-[12px] font-bold text-[#243b70] tabular-nums whitespace-nowrap">
+                                  {formatShortVND(row.sales).replace('tr', '')}
+                                  <span className="hidden sm:inline">
+                                    {formatShortVND(row.sales).includes('tr') ? 'tr' : ''}
+                                  </span>
+                                </span>
+                              )}
                               <div
-                                className={`w-full rounded-t-[4px] sm:rounded-t-[5px] transition-all ${
-                                  isToday
+                                className={`w-full transition-all ${
+                                  showFullMonth
+                                    ? 'rounded-t-[2px] sm:rounded-t-[3px]'
+                                    : 'rounded-t-[4px] sm:rounded-t-[5px]'
+                                } ${
+                                  isInspected
+                                    ? 'bg-[#2563eb] ring-1 ring-[#1d4ed8]/40'
+                                    : isToday
                                     ? 'bg-[#3b5bdb] group-hover:bg-[#243b70]'
                                     : 'bg-[#243b70] group-hover:bg-[#1c2f5c]'
                                 }`}
@@ -1339,21 +1456,51 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             </div>
                           )}
 
-                          <span
-                            className={`absolute -bottom-5 sm:-bottom-6 text-[9.5px] sm:text-[11px] md:text-[12.5px] tabular-nums whitespace-nowrap ${
-                              isToday
-                                ? 'font-bold text-[#243b70]'
-                                : 'font-medium text-[#64748b]'
-                            }`}
-                          >
-                            <span className="sm:hidden">{shortDayLabel}</span>
-                            <span className="hidden sm:inline">{row.label}</span>
-                          </span>
-                        </div>
+                          {showFullMonth ? (
+                            <span
+                              className={`absolute -bottom-5 sm:-bottom-6 tabular-nums whitespace-nowrap leading-none ${
+                                isInspected || isToday
+                                  ? 'font-extrabold text-[#243b70]'
+                                  : 'font-medium text-[#64748b]'
+                              } text-[9px] sm:text-[9.5px] md:text-[10px] ${
+                                showMobileMonthTick ? 'inline' : 'hidden md:inline'
+                              }`}
+                            >
+                              {numericDay}
+                            </span>
+                          ) : (
+                            <span
+                              className={`absolute -bottom-5 sm:-bottom-6 text-[9.5px] sm:text-[11px] md:text-[12.5px] tabular-nums whitespace-nowrap ${
+                                isToday
+                                  ? 'font-bold text-[#243b70]'
+                                  : 'font-medium text-[#64748b]'
+                              }`}
+                            >
+                              <span className="sm:hidden">{shortDayLabel}</span>
+                              <span className="hidden sm:inline">{row.label}</span>
+                            </span>
+                          )}
+                        </button>
                       );
                     })}
                   </div>
                 </div>
+
+                {showFullMonth && (
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] text-[#64748b]">
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-[2px] bg-[#243b70]" />
+                        Doanh số
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-3 border-t-2 border-dashed border-[#b91c1c]" />
+                        Target ngày
+                      </span>
+                    </div>
+                    <span className="text-[#94a3b8]">Chạm cột để xem chi tiết từng ngày</span>
+                  </div>
+                )}
               </div>
 
               {/* Detail Daily Data Table (fits mobile width cleanly without horizontal scroll) */}

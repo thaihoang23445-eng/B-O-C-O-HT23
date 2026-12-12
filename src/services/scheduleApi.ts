@@ -15,6 +15,7 @@ import {
   DEFAULT_SCHEDULE_YEAR,
   isJewelerStaffMember,
   pruneExpiredLocalWorkSchedules,
+  resolveStaffPhone,
   type ScheduleStaffMember,
   type ShiftCode,
   type WorkScheduleStore,
@@ -87,7 +88,8 @@ function sanitizeStaffList(staff: ScheduleStaffMember[]): ScheduleStaffMember[] 
     if (!id || !name || !code || seen.has(id)) continue;
     if (isJewelerStaffMember(code, name)) continue;
     seen.add(id);
-    result.push({ id, name, code });
+    const phone = resolveStaffPhone({ code, name, phone: item.phone });
+    result.push({ id, name, code, phone });
   }
   return result;
 }
@@ -118,6 +120,7 @@ function parseCloudScheduleDoc(data: Record<string, unknown>): CloudWorkSchedule
         id: String(s.id ?? ''),
         name: String(s.name ?? ''),
         code: String(s.code ?? ''),
+        phone: typeof s.phone === 'string' ? s.phone : undefined,
       }))
   );
   if (staff.length === 0) return null;

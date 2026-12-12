@@ -91,10 +91,11 @@ service cloud.firestore {
     function isValidStaffItem(item) {
       return item is map &&
         item.keys().hasAll(['id', 'name', 'code']) &&
-        item.keys().hasOnly(['id', 'name', 'code']) &&
+        item.keys().hasOnly(['id', 'name', 'code', 'phone']) &&
         item.id is string && item.id.size() >= 1 && item.id.size() <= 64 &&
         item.name is string && item.name.size() >= 1 && item.name.size() <= 100 &&
-        item.code is string && item.code.size() >= 1 && item.code.size() <= 32;
+        item.code is string && item.code.size() >= 1 && item.code.size() <= 32 &&
+        (!('phone' in item) || (item.phone is string && item.phone.size() <= 32));
     }
 
     function isValidWorkSchedule(data, monthId) {

@@ -8,6 +8,51 @@ export interface ScheduleStaffMember {
   id: string;
   name: string;
   code: string;
+  phone?: string;
+}
+
+export const DEFAULT_STAFF_PHONES: Record<string, string> = {
+  HTJ1231: '0972975637',
+};
+
+export function sanitizeStaffPhone(raw?: string | null): string {
+  return String(raw ?? '')
+    .replace(/[^0-9+\s.\-()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 32);
+}
+
+export function toDialablePhone(raw?: string | null): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return '';
+  return hasPlus ? `+${digits}` : digits;
+}
+
+export function getDefaultStaffPhone(code?: string | null, name?: string | null): string {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (cleanCode && DEFAULT_STAFF_PHONES[cleanCode]) {
+    return DEFAULT_STAFF_PHONES[cleanCode];
+  }
+  const cleanName = normalizeScheduleNameKey(String(name || ''));
+  if (cleanName === 'lam dao thang') {
+    return DEFAULT_STAFF_PHONES.HTJ1231;
+  }
+  return '';
+}
+
+export function resolveStaffPhone(item: {
+  code?: string;
+  name?: string;
+  phone?: unknown;
+}): string {
+  if (typeof item.phone === 'string') {
+    return sanitizeStaffPhone(item.phone);
+  }
+  return getDefaultStaffPhone(item.code, item.name);
 }
 
 export const STORE_DEPARTMENT_NAME = 'HT23 - 102 Quang Trung';
@@ -16,6 +61,7 @@ export const JEWELER_STAFF: ScheduleStaffMember = {
   id: 'HTJ1266',
   name: 'Nguyễn Công Hậu',
   code: 'HTJ1266',
+  phone: '',
 };
 
 export interface ScheduleDayInfo {
@@ -188,12 +234,12 @@ export const SCHEDULE_WEEKS: ScheduleWeekDef[] = getMonthWeeks(
 );
 
 export const INITIAL_SCHEDULE_STAFF: ScheduleStaffMember[] = [
-  { id: 'HTJ1231', name: 'Lâm Đạo Thắng', code: 'HTJ1231' },
-  { id: 'HTJ213', name: 'Võ Hồng Thu', code: 'HTJ213' },
-  { id: 'HTJ220', name: 'Lê Nguyễn Khả Nhi', code: 'HTJ220' },
-  { id: 'HTJ225', name: 'Nguyễn Thị Trúc Vy', code: 'HTJ225' },
-  { id: 'HTJ577', name: 'Đỗ Khánh Quỳnh', code: 'HTJ577' },
-  { id: 'HTJ1031', name: 'Nguyễn Thị Hà Trang', code: 'HTJ1031' },
+  { id: 'HTJ1231', name: 'Lâm Đạo Thắng', code: 'HTJ1231', phone: '0972975637' },
+  { id: 'HTJ213', name: 'Võ Hồng Thu', code: 'HTJ213', phone: '' },
+  { id: 'HTJ220', name: 'Lê Nguyễn Khả Nhi', code: 'HTJ220', phone: '' },
+  { id: 'HTJ225', name: 'Nguyễn Thị Trúc Vy', code: 'HTJ225', phone: '' },
+  { id: 'HTJ577', name: 'Đỗ Khánh Quỳnh', code: 'HTJ577', phone: '' },
+  { id: 'HTJ1031', name: 'Nguyễn Thị Hà Trang', code: 'HTJ1031', phone: '' },
 ];
 
 const INITIAL_SHIFT_MATRIX: Record<string, ShiftCode[]> = {
@@ -274,9 +320,12 @@ export function loadWorkScheduleStore(
     if (!parsed || !Array.isArray(parsed.staff) || parsed.staff.length === 0) {
       return buildInitialWorkSchedule(year, month, fallbackStaff);
     }
-    const filteredStaff = parsed.staff.filter(
-      (s) => !isJewelerStaffMember(s.code, s.name)
-    );
+    const filteredStaff = parsed.staff
+      .filter((s) => !isJewelerStaffMember(s.code, s.name))
+      .map((s) => ({
+        ...s,
+        phone: resolveStaffPhone(s),
+      }));
     return {
       staff: filteredStaff.length > 0 ? filteredStaff : INITIAL_SCHEDULE_STAFF.map((s) => ({ ...s })),
       shifts: parsed.shifts && typeof parsed.shifts === 'object' ? parsed.shifts : {},
@@ -355,6 +404,7 @@ export function mergeStaffIntoWorkSchedule(
       id: code,
       code,
       name,
+      phone: getDefaultStaffPhone(code, name),
     });
     changed = true;
   }

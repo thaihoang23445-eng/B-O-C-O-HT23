@@ -11,6 +11,7 @@ import {
   Loader2,
   Moon,
   Pencil,
+  Phone,
   RotateCcw,
   Search,
   Share2,
@@ -25,7 +26,10 @@ import {
   getMonthDays,
   getMonthWeeks,
   JEWELER_STAFF,
+  resolveStaffPhone,
+  sanitizeStaffPhone,
   STORE_DEPARTMENT_NAME,
+  toDialablePhone,
   type ScheduleDayInfo,
   type ScheduleStaffMember,
   type ScheduleSubMode,
@@ -174,6 +178,12 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   const [editingStaff, setEditingStaff] = useState<ScheduleStaffMember | null>(null);
   const [staffNameInput, setStaffNameInput] = useState('');
   const [staffCodeInput, setStaffCodeInput] = useState('');
+  const [staffPhoneInput, setStaffPhoneInput] = useState('');
+
+  // Modal: Admin chỉnh sửa nhanh SĐT nhân viên (khả dụng kể cả khi lịch đã khóa)
+  const [phoneModalStaff, setPhoneModalStaff] = useState<ScheduleStaffMember | null>(null);
+  const [phoneDraftInput, setPhoneDraftInput] = useState('');
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
 
   // Modal: Xuất ảnh lịch làm việc tuần
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -259,6 +269,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       setEditingStaff(null);
       setStaffNameInput('');
       setStaffCodeInput('');
+      setStaffPhoneInput('');
       setStaffModalOpen(true);
     }
   }, [openAddStaffTrigger, canEditShifts]);
@@ -292,7 +303,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     if (!q) return store.staff;
     return store.staff.filter(
       (s) =>
-        s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
+        s.name.toLowerCase().includes(q) ||
+        s.code.toLowerCase().includes(q) ||
+        resolveStaffPhone(s).toLowerCase().includes(q)
     );
   }, [store.staff, searchQuery]);
 
@@ -463,13 +476,65 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     setEditingStaff(member);
     setStaffNameInput(member.name);
     setStaffCodeInput(member.code);
+    setStaffPhoneInput(resolveStaffPhone(member));
     setStaffModalOpen(true);
+  };
+
+  const openEditPhoneModal = (member: ScheduleStaffMember) => {
+    if (!isAdmin) return;
+    setPhoneModalStaff(member);
+    setPhoneDraftInput(resolveStaffPhone(member));
+  };
+
+  const handleSavePhoneModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !phoneModalStaff || isSavingPhone) return;
+    const target = phoneModalStaff;
+    const phone = sanitizeStaffPhone(phoneDraftInput);
+
+    const nextStore: WorkScheduleStore = {
+      ...store,
+      staff: store.staff.map((s) =>
+        s.id === target.id ? { ...s, phone } : s
+      ),
+    };
+
+    setIsSavingPhone(true);
+    onUpdateStore(() => nextStore);
+
+    const { synced, errorMessage } = await saveWorkScheduleToCloud({
+      store: nextStore,
+      year: selectedYear,
+      month: selectedMonth,
+      isLocked: isScheduleLocked,
+      updatedByCode: currentUserCode,
+      updatedByName: currentUserName,
+    });
+
+    setIsSavingPhone(false);
+    setPhoneModalStaff(null);
+
+    if (synced) {
+      onNotify?.(
+        'success',
+        phone
+          ? `Đã cập nhật SĐT ${phone} cho ${target.name}.`
+          : `Đã xóa SĐT của ${target.name}.`
+      );
+    } else {
+      onNotify?.(
+        'error',
+        errorMessage ||
+          `Đã cập nhật SĐT cho ${target.name} trên thiết bị, nhưng chưa đồng bộ được lên đám mây.`
+      );
+    }
   };
 
   const handleSaveStaffModal = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = staffNameInput.trim();
     const code = staffCodeInput.trim().toUpperCase();
+    const phone = sanitizeStaffPhone(staffPhoneInput);
     if (!name || !code) {
       onNotify?.('error', 'Vui lòng nhập đầy đủ Họ tên và Mã nhân viên.');
       return;
@@ -480,7 +545,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       nextStore = {
         ...store,
         staff: store.staff.map((s) =>
-          s.id === editingStaff.id ? { ...s, name, code } : s
+          s.id === editingStaff.id ? { ...s, name, code, phone } : s
         ),
       };
     } else {
@@ -489,7 +554,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         : code;
       nextStore = {
         ...store,
-        staff: [...store.staff, { id: newId, name, code }],
+        staff: [...store.staff, { id: newId, name, code, phone }],
       };
     }
 
@@ -1103,8 +1168,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 <th
                   className={`py-2 md:py-3.5 pl-2 md:pl-5 pr-1 md:pr-3 text-[9.5px] md:text-[13px] font-bold uppercase tracking-[0.03em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
                     isFullMonth
-                      ? 'w-[104px] min-w-[104px] md:w-[225px] md:min-w-[225px]'
-                      : 'w-[100px] sm:w-[132px] md:w-[240px] md:min-w-[205px] md:shadow-none'
+                      ? 'w-[116px] min-w-[116px] md:w-[235px] md:min-w-[235px]'
+                      : 'w-[112px] sm:w-[140px] md:w-[245px] md:min-w-[215px] md:shadow-none'
                   }`}
                 >
                   <span className="md:hidden">NHÂN VIÊN</span>
@@ -1172,30 +1237,78 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                         isFullMonth ? '' : 'md:shadow-none'
                       }`}
                     >
-                      {canEditShifts ? (
-                        <button
-                          type="button"
-                          onClick={() => openEditStaffModal(member)}
-                          title={`Bấm để sửa ${member.name}`}
-                          className="text-left w-full cursor-pointer md:cursor-default md:pointer-events-none"
-                        >
-                          <div className="text-[10.5px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-[1.2] whitespace-normal break-words">
-                            {member.name}
+                      {(() => {
+                        const phoneText = resolveStaffPhone(member);
+                        const dialHref = toDialablePhone(phoneText);
+                        return (
+                          <div className="min-w-0">
+                            {canEditShifts ? (
+                              <button
+                                type="button"
+                                onClick={() => openEditStaffModal(member)}
+                                title={`Bấm để sửa ${member.name}`}
+                                className="block text-left w-full cursor-pointer md:cursor-default md:pointer-events-none"
+                              >
+                                <div className="text-[10.5px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-[1.2] whitespace-normal break-words">
+                                  {member.name}
+                                </div>
+                              </button>
+                            ) : (
+                              <div className="text-[10.5px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-[1.2] whitespace-normal break-words">
+                                {member.name}
+                              </div>
+                            )}
+
+                            {/* Dòng SĐT nhân viên (bấm gọi trực tiếp, Admin được quyền chỉnh sửa) */}
+                            {dialHref ? (
+                              <div className="mt-0.5 flex items-center gap-1 min-w-0">
+                                <a
+                                  href={`tel:${dialHref}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  title={`Gọi cho ${member.name}: ${phoneText}`}
+                                  className="inline-flex items-center gap-1 text-[9.5px] sm:text-[11px] md:text-[12.5px] font-semibold text-[#243b70] hover:text-[#1d4ed8] hover:underline tabular-nums leading-tight min-w-0"
+                                >
+                                  <Phone className="w-2.5 h-2.5 md:w-3 md:h-3 shrink-0" />
+                                  <span className="truncate">{phoneText}</span>
+                                </a>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEditPhoneModal(member);
+                                    }}
+                                    title={`Chỉnh sửa SĐT của ${member.name}`}
+                                    aria-label={`Chỉnh sửa SĐT của ${member.name}`}
+                                    className="inline-flex items-center justify-center w-4 h-4 md:w-5 md:h-5 rounded text-[#94a3b8] hover:text-[#243b70] hover:bg-[#eff6ff] transition-colors shrink-0 cursor-pointer"
+                                  >
+                                    <Pencil className="w-2.5 h-2.5 md:w-3 md:h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            ) : isAdmin ? (
+                              <div className="mt-0.5 flex items-center">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditPhoneModal(member);
+                                  }}
+                                  title={`Thêm SĐT cho ${member.name}`}
+                                  className="inline-flex items-center gap-1 text-[9px] sm:text-[10.5px] md:text-[12px] font-medium text-[#94a3b8] hover:text-[#243b70] transition-colors leading-tight cursor-pointer"
+                                >
+                                  <Phone className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Thêm SĐT</span>
+                                </button>
+                              </div>
+                            ) : null}
+
+                            <div className="hidden md:block text-[12.5px] font-medium text-[#64748b] tabular-nums mt-0.5">
+                              {member.code}
+                            </div>
                           </div>
-                          <div className="hidden md:block text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
-                            {member.code}
-                          </div>
-                        </button>
-                      ) : (
-                        <>
-                          <div className="text-[10.5px] sm:text-[12px] md:text-[15px] font-bold text-[#0f172a] leading-[1.2] whitespace-normal break-words">
-                            {member.name}
-                          </div>
-                          <div className="hidden md:block text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
-                            {member.code}
-                          </div>
-                        </>
-                      )}
+                        );
+                      })()}
                     </td>
 
                     {visibleDays.map((day) => {
@@ -1951,6 +2064,21 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 />
               </div>
 
+              <div>
+                <label className="block text-[12px] md:text-[14px] font-semibold text-[#334155] mb-1">
+                  Số điện thoại (tùy chọn)
+                </label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={32}
+                  value={staffPhoneInput}
+                  onChange={(e) => setStaffPhoneInput(e.target.value)}
+                  placeholder="VD: 0972975637"
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[13.5px] md:text-[15.5px] tabular-nums text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                />
+              </div>
+
               <div className="flex items-center justify-between gap-2 pt-2">
                 {editingStaff ? (
                   <button
@@ -1980,6 +2108,79 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     {editingStaff ? 'Cập nhật' : 'Thêm nhân sự'}
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: ADMIN CẬP NHẬT SĐT NHÂN VIÊN ==================== */}
+      {isAdmin && phoneModalStaff && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[1.5px] sm:p-4"
+          onClick={() => !isSavingPhone && setPhoneModalStaff(null)}
+        >
+          <div
+            className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-[#e2e8f0] overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#e2e8f0]">
+              <div className="min-w-0">
+                <h3 className="text-[15px] md:text-[17px] font-bold text-[#0f172a] truncate">
+                  Số điện thoại nhân viên
+                </h3>
+                <p className="text-[12px] text-[#64748b] truncate mt-0.5">
+                  {phoneModalStaff.name} ({phoneModalStaff.code})
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingPhone}
+                onClick={() => setPhoneModalStaff(null)}
+                aria-label="Đóng"
+                className="p-1.5 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePhoneModal} className="p-5 space-y-4">
+              <div>
+                <label className="block text-[12px] md:text-[13.5px] font-semibold text-[#334155] mb-1.5">
+                  Số điện thoại liên hệ
+                </label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoFocus
+                  maxLength={32}
+                  value={phoneDraftInput}
+                  onChange={(e) => setPhoneDraftInput(e.target.value)}
+                  placeholder="VD: 0972975637 (để trống nếu chưa có)"
+                  className="w-full h-[42px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 text-[14px] md:text-[15.5px] tabular-nums text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                />
+                <p className="mt-1.5 text-[11.5px] text-[#64748b]">
+                  Nhân viên có thể bấm trực tiếp vào số điện thoại trên lịch làm việc để gọi ngay.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isSavingPhone}
+                  onClick={() => setPhoneModalStaff(null)}
+                  className="min-h-[40px] rounded-xl border border-[#e2e8f0] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:bg-[#f8fafc] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingPhone}
+                  className="min-h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-5 text-[13px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSavingPhone ? 'Đang lưu...' : 'Lưu SĐT'}</span>
+                </button>
               </div>
             </form>
           </div>

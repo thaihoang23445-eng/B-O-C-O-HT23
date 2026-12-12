@@ -87,7 +87,7 @@
         },
         "staff": {
           "type": "array",
-          "description": "Bounded list (max 60) of store staff objects { id, name, code }."
+          "description": "Bounded list (max 60) of store staff objects { id, name, code, phone? }."
         },
         "shifts": {
           "type": "object",
