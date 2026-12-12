@@ -202,24 +202,57 @@ export function getMonthWeeks(year: number, month: number): ScheduleWeekDef[] {
   return weeks;
 }
 
+export function getTodayVNParts(): { year: number; month: number; day: number; iso: string } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const year = Number(parts.find((p) => p.type === 'year')?.value);
+    const month = Number(parts.find((p) => p.type === 'month')?.value);
+    const day = Number(parts.find((p) => p.type === 'day')?.value);
+    if (year >= 2024 && year <= 2035 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return {
+        year,
+        month,
+        day,
+        iso: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+      };
+    }
+  } catch {
+    // Fallback to device local clock
+  }
+  const now = new Date();
+  const year = Math.min(2035, Math.max(2024, now.getFullYear()));
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
+  return {
+    year,
+    month,
+    day,
+    iso: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+  };
+}
+
+export function getCurrentScheduleMonthYear(): { year: number; month: number } {
+  const { year, month } = getTodayVNParts();
+  return { year, month };
+}
+
 /**
- * Finds the best default week tab for a given month (week containing today if same month/year,
- * w2 for default Dec 2026, otherwise w1).
+ * Finds the best default week tab for a given month: always selects the week
+ * containing today (Asia/Ho_Chi_Minh) if present in the month's weeks, otherwise Week 1.
  */
 export function getDefaultWeekForMonth(
   year: number,
   month: number
 ): Exclude<WeekTabId, 'all'> {
   const weeks = getMonthWeeks(year, month);
-  const now = new Date();
-  if (now.getFullYear() === year && now.getMonth() + 1 === month) {
-    const todayIso = `${year}-${String(month).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const matched = weeks.find((w) => w.days.some((d) => d.iso === todayIso));
-    if (matched) return matched.id;
-  }
-  if (year === DEFAULT_SCHEDULE_YEAR && month === DEFAULT_SCHEDULE_MONTH && weeks[1]) {
-    return weeks[1].id;
-  }
+  const today = getTodayVNParts();
+  const matched = weeks.find((w) => w.days.some((d) => d.iso === today.iso));
+  if (matched) return matched.id;
   return weeks[0]?.id || 'w1';
 }
 

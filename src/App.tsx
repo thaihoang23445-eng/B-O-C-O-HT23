@@ -90,8 +90,7 @@ import {
   type LiveBonusData,
 } from './services/bonusApi';
 import {
-  DEFAULT_SCHEDULE_MONTH,
-  DEFAULT_SCHEDULE_YEAR,
+  getCurrentScheduleMonthYear,
   isJewelerStaffMember,
   JEWELER_STAFF,
   loadScheduleLockedForMonth,
@@ -350,24 +349,27 @@ export default function App() {
     [bonusData, bonusMonthOverride]
   );
 
-  // Multi-month Work Schedule state (defaults to Dec 2026)
-  const [scheduleYear, setScheduleYear] = useState<number>(DEFAULT_SCHEDULE_YEAR);
-  const [scheduleMonth, setScheduleMonth] = useState<number>(DEFAULT_SCHEDULE_MONTH);
-  const scheduleMonthRef = useRef({
-    year: DEFAULT_SCHEDULE_YEAR,
-    month: DEFAULT_SCHEDULE_MONTH,
-  });
-
-  const [scheduleStore, setScheduleStore] = useState<WorkScheduleStore>(() =>
-    loadWorkScheduleStore(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
+  // Multi-month Work Schedule state (defaults to current Vietnam month & current week)
+  const [scheduleYear, setScheduleYear] = useState<number>(
+    () => getCurrentScheduleMonthYear().year
   );
+  const [scheduleMonth, setScheduleMonth] = useState<number>(
+    () => getCurrentScheduleMonthYear().month
+  );
+  const scheduleMonthRef = useRef(getCurrentScheduleMonthYear());
+
+  const [scheduleStore, setScheduleStore] = useState<WorkScheduleStore>(() => {
+    const cur = getCurrentScheduleMonthYear();
+    return loadWorkScheduleStore(cur.year, cur.month);
+  });
   const [scheduleSubMode, setScheduleSubMode] = useState<ScheduleSubMode>('staff');
   const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
   const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
-  const [isScheduleLocked, setIsScheduleLocked] = useState<boolean>(() =>
-    loadScheduleLockedForMonth(DEFAULT_SCHEDULE_YEAR, DEFAULT_SCHEDULE_MONTH)
-  );
+  const [isScheduleLocked, setIsScheduleLocked] = useState<boolean>(() => {
+    const cur = getCurrentScheduleMonthYear();
+    return loadScheduleLockedForMonth(cur.year, cur.month);
+  });
 
   const updateScheduleLocked = useCallback(
     (locked: boolean) => {
@@ -2585,7 +2587,15 @@ export default function App() {
 
   const handleNavigateModuleFromNotification = (mod: AppModule) => {
     setActiveModule(mod);
-    if (mod === 'orders') {
+    if (mod === 'schedule') {
+      const cur = getCurrentScheduleMonthYear();
+      if (
+        scheduleMonthRef.current.year !== cur.year ||
+        scheduleMonthRef.current.month !== cur.month
+      ) {
+        handleChangeScheduleMonthYear(cur.year, cur.month);
+      }
+    } else if (mod === 'orders') {
       hasUnsavedTrackingChangesRef.current = false;
       setIsTrackingEditMode(false);
     } else if (mod === 'summary') {
