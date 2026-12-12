@@ -1503,6 +1503,18 @@ interface PdfMakeRuntime {
 
 let pdfMakeReadyPromise: Promise<PdfMakeRuntime> | null = null;
 
+function isDynamicChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('failed to fetch dynamically imported module') ||
+    lower.includes('importing a module script failed') ||
+    lower.includes('loading chunk') ||
+    lower.includes('chunkloaderror') ||
+    lower.includes('error loading dynamically imported module')
+  );
+}
+
 async function getPdfMakeRuntime(): Promise<PdfMakeRuntime> {
   if (!pdfMakeReadyPromise) {
     pdfMakeReadyPromise = (async () => {
@@ -1528,7 +1540,36 @@ async function getPdfMakeRuntime(): Promise<PdfMakeRuntime> {
       }
 
       return pdfMake;
-    })();
+    })().catch((err) => {
+      // Never poison the cache with a rejected promise
+      pdfMakeReadyPromise = null;
+
+      if (isDynamicChunkLoadError(err) && typeof window !== 'undefined') {
+        try {
+          const guardKey = 'ht23_chunk_reload_ts';
+          const lastTs = Number(sessionStorage.getItem(guardKey) || '0');
+          const now = Date.now();
+          if (!lastTs || now - lastTs > 15_000) {
+            sessionStorage.setItem(guardKey, String(now));
+            window.setTimeout(() => {
+              window.location.reload();
+            }, 350);
+            throw new Error(
+              'Ứng dụng vừa có bản cập nhật mới. Đang tự tải lại trang, vui lòng bấm Xuất PDF lại sau vài giây.'
+            );
+          }
+        } catch (inner) {
+          if (inner instanceof Error && inner.message.includes('bản cập nhật mới')) {
+            throw inner;
+          }
+        }
+        throw new Error(
+          'Không thể tải bộ xuất PDF do ứng dụng đang dùng bản cũ hoặc mất kết nối. Vui lòng tải lại trang (F5) rồi thử lại.'
+        );
+      }
+
+      throw err;
+    });
   }
   return pdfMakeReadyPromise;
 }

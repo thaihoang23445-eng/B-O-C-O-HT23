@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v79-android-push';
+const CACHE_NAME = 'ql-don-dat-hang-v80-chunk-safe';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -121,7 +121,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          const contentType = response.headers.get('content-type') || '';
+          if (response && response.ok && !contentType.includes('text/html')) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
