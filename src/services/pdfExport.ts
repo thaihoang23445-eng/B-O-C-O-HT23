@@ -783,7 +783,8 @@ function buildDocumentDefinition({
         bonusData,
         kpiNames,
         targetMonthId,
-        bonusMonthOverride
+        bonusMonthOverride,
+        baseRow.targetDesc
       );
 
       const row = liveCounts

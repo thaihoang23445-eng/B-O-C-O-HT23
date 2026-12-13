@@ -78,7 +78,9 @@ import {
   computeThuCuMoiCountsByStaff,
   computeVongKiengCountsByStaff,
   computeComboCountsByStaff,
+  computeBill15mCountsByStaff,
   isThuCuMoiKpiTitle,
+  isBill15mKpiTitle,
   fetchAllBonusSheets,
   loadBonusMonthOverride,
   loadCachedBonusData,
@@ -712,6 +714,7 @@ export default function App() {
     const liveThuCuCounts = computeThuCuMoiCountsByStaff(bonusData, baseReport.kpiShortNames);
     const liveVongKiengCounts = computeVongKiengCountsByStaff(bonusData, baseReport.kpiShortNames);
     const liveComboCounts = computeComboCountsByStaff(bonusData, baseReport.kpiShortNames);
+    const liveBill15mCounts = computeBill15mCountsByStaff(bonusData, baseReport.kpiShortNames);
 
     let changed = false;
     const nextChecklist = baseReport.kpiChecklist.map((row) => {
@@ -726,6 +729,8 @@ export default function App() {
         nextCounts = liveVongKiengCounts;
       } else if (/combo/i.test(row.title)) {
         nextCounts = liveComboCounts;
+      } else if (isBill15mKpiTitle(row.title, row.targetDesc)) {
+        nextCounts = liveBill15mCounts;
       }
       if (!nextCounts) return row;
       const sameLen = row.counts.length === nextCounts.length;

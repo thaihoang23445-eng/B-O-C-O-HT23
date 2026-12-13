@@ -629,7 +629,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           bonusData,
           reportData.kpiShortNames,
           activeMonthId,
-          bonusMonthOverride
+          bonusMonthOverride,
+          base.targetDesc
         );
         const counts = liveCounts ? [...liveCounts] : [...base.counts];
         return {
@@ -2560,7 +2561,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           bonusData,
                           reportData.kpiShortNames,
                           activeMonthId,
-                          bonusMonthOverride
+                          bonusMonthOverride,
+                          baseRow.targetDesc
                         );
 
                         const row = liveCounts
@@ -2775,7 +2777,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             bonusData,
                             reportData.kpiShortNames,
                             activeMonthId,
-                            bonusMonthOverride
+                            bonusMonthOverride,
+                            baseRow.targetDesc
                           );
 
                           const row = liveCounts

@@ -432,7 +432,8 @@ function parseBillSheet(rows: unknown[][]): {
     });
   }
 
-  records.sort((a, b) => b.hoaDon.localeCompare(a.hoaDon));
+  const dedupedRecords = dedupeBillRecords(records);
+  dedupedRecords.sort((a, b) => b.hoaDon.localeCompare(a.hoaDon));
 
   const staffSummary: SheetStaffBonusSummary[] = [];
   if (summaryStartCol >= 0) {
@@ -448,7 +449,7 @@ function parseBillSheet(rows: unknown[][]): {
     }
   }
 
-  return { records, staffSummary };
+  return { records: dedupedRecords, staffSummary };
 }
 
 function parseVnttSheet(rows: unknown[][]): VnttRecord[] {
@@ -793,6 +794,51 @@ export function isThuCuMoiKpiTitle(title?: string | null): boolean {
   return /\bthu\s*cu(?:\s*[-–/]\s*|\s+)(?:doi\s*)?moi\b/i.test(norm);
 }
 
+export function isBill15mKpiTitle(title?: string | null, targetDesc?: string | null): boolean {
+  const normTitle = stripVietnameseAccents(title || '').toLowerCase();
+  if (/\bgia\s*tri\s*bill\b/.test(normTitle)) return true;
+  if (
+    /\bbill\b/.test(normTitle) &&
+    /(?:>=?|tu|tren)\s*15\b|\b15\s*(?:tr|trieu|m)\b/.test(normTitle)
+  ) {
+    return true;
+  }
+  const normTarget = stripVietnameseAccents(targetDesc || '').toLowerCase();
+  if (/\bbill\b/.test(normTitle) && /\b15\s*(?:tr|trieu|m)\b/.test(normTarget)) {
+    return true;
+  }
+  return false;
+}
+
+export function dedupeBillRecords(records: BillBonusRecord[]): BillBonusRecord[] {
+  const byInvoice = new Map<string, BillBonusRecord>();
+  const noInvoice: BillBonusRecord[] = [];
+
+  for (const r of records) {
+    const key = (r.hoaDon || '').trim().toLowerCase();
+    if (!key) {
+      noInvoice.push(r);
+      continue;
+    }
+    const existing = byInvoice.get(key);
+    if (!existing) {
+      byInvoice.set(key, r);
+    } else {
+      const mergedMaHang =
+        (r.maHang || '').length > (existing.maHang || '').length ? r.maHang : existing.maHang;
+      const mergedVal = Math.max(existing.giaTriBill || 0, r.giaTriBill || 0);
+      byInvoice.set(key, {
+        ...existing,
+        maHang: mergedMaHang,
+        giaTriBill: mergedVal,
+        nhanVien: existing.nhanVien || r.nhanVien,
+      });
+    }
+  }
+
+  return [...byInvoice.values(), ...noInvoice];
+}
+
 export function computeVoucherSnCountsByStaff(
   bonusData: LiveBonusData | undefined,
   targetShortNames: string[]
@@ -859,7 +905,7 @@ export function computeVongKiengCountsByStaff(
   const result = new Array<number>(countLen).fill(0);
   if (!bonusData || !Array.isArray(bonusData.vongKieng)) return result;
 
-  for (const r of bonusData.vongKieng) {
+  for (const r of dedupeVongKiengRecords(bonusData.vongKieng)) {
     const idx = matchKpiStaffIndex((r.nhanVien || '').trim(), targetShortNames, countLen);
     if (idx >= 0) {
       result[idx] += 1;
@@ -909,12 +955,43 @@ export function computeComboCountsForMonth(
   return computeComboCountsByStaff(bonusData, targetShortNames);
 }
 
+export function computeBill15mCountsByStaff(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[]
+): number[] {
+  const countLen = targetShortNames.length || BONUS_KPI_SHORT_STAFF.length;
+  const result = new Array<number>(countLen).fill(0);
+  if (!bonusData || !Array.isArray(bonusData.bill)) return result;
+
+  for (const r of dedupeBillRecords(bonusData.bill)) {
+    if ((r.giaTriBill || 0) < 15_000_000) continue;
+    const idx = matchKpiStaffIndex((r.nhanVien || '').trim(), targetShortNames, countLen);
+    if (idx >= 0) {
+      result[idx] += 1;
+    }
+  }
+  return result;
+}
+
+export function computeBill15mCountsForMonth(
+  bonusData: LiveBonusData | undefined,
+  targetShortNames: string[],
+  targetMonthId: string,
+  bonusMonthOverride?: string | null
+): number[] | null {
+  if (!bonusData || !isValidBonusMonthId(targetMonthId)) return null;
+  const { monthId: bonusMonthId } = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
+  if (bonusMonthId !== targetMonthId) return null;
+  return computeBill15mCountsByStaff(bonusData, targetShortNames);
+}
+
 export function computeBonusKpiCountsForRowTitleInMonth(
   rowTitle: string,
   bonusData: LiveBonusData | undefined,
   targetShortNames: string[],
   targetMonthId: string,
-  bonusMonthOverride?: string | null
+  bonusMonthOverride?: string | null,
+  rowTargetDesc?: string | null
 ): number[] | null {
   if (/bài\s*đăng\s*tiktok|video\s*tiktok/i.test(rowTitle)) {
     return computeTikTokPostCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
@@ -930,6 +1007,9 @@ export function computeBonusKpiCountsForRowTitleInMonth(
   }
   if (/combo/i.test(rowTitle)) {
     return computeComboCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
+  }
+  if (isBill15mKpiTitle(rowTitle, rowTargetDesc)) {
+    return computeBill15mCountsForMonth(bonusData, targetShortNames, targetMonthId, bonusMonthOverride);
   }
   return null;
 }
@@ -1113,6 +1193,82 @@ async function fetchKpiTiktokSheetSafe(): Promise<{
   }
 }
 
+function parseBillValue(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? Math.round(raw) : 0;
+  }
+  if (typeof raw !== 'string') return 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+
+  // Handle English thousands format like "42,512,000" without spaces
+  if (/^-?\d{1,3}(,\d{3})+$/.test(trimmed)) {
+    return Math.round(Number(trimmed.replace(/,/g, '')) || 0);
+  }
+
+  // Handle TEXTJOIN comma/semicolon/newline-separated item amounts such as "14136000, 7120000, 7120000"
+  const rawParts = trimmed.split(/[,;\n]+/).map((p) => p.trim()).filter(Boolean);
+  const looksLikeJoinedList =
+    rawParts.length >= 2 &&
+    (/[;\n]|,\s+/.test(trimmed) ||
+      rawParts.slice(1).some((p) => p.replace(/\D/g, '').length >= 4));
+
+  if (looksLikeJoinedList) {
+    const sum = rawParts.reduce((acc, part) => acc + Math.round(toNumber(part)), 0);
+    return Number.isFinite(sum) ? sum : 0;
+  }
+
+  return Math.round(toNumber(trimmed));
+}
+
+function countProductTokens(sanPham: string): number {
+  return sanPham
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean).length;
+}
+
+export function dedupeVongKiengRecords(records: VongKiengRecord[]): VongKiengRecord[] {
+  if (!Array.isArray(records) || records.length <= 1) return Array.isArray(records) ? records : [];
+
+  const result: VongKiengRecord[] = [];
+  const indexByInvoice = new Map<string, number>();
+
+  for (const rec of records) {
+    const invoiceKey = (rec.hoaDon || '').trim().toUpperCase();
+    if (!invoiceKey) {
+      result.push(rec);
+      continue;
+    }
+
+    const existingIdx = indexByInvoice.get(invoiceKey);
+    if (existingIdx === undefined) {
+      indexByInvoice.set(invoiceKey, result.length);
+      result.push({ ...rec });
+      continue;
+    }
+
+    const prev = result[existingIdx];
+    const prevCount = countProductTokens(prev.sanPham || '');
+    const nextCount = countProductTokens(rec.sanPham || '');
+    const bestSanPham =
+      nextCount > prevCount ||
+      (nextCount === prevCount && (rec.sanPham || '').length > (prev.sanPham || '').length)
+        ? rec.sanPham
+        : prev.sanPham;
+
+    result[existingIdx] = {
+      ...prev,
+      khachHang: prev.khachHang || rec.khachHang,
+      sanPham: bestSanPham,
+      giaTriBill: Math.max(prev.giaTriBill || 0, rec.giaTriBill || 0),
+      nhanVien: prev.nhanVien || rec.nhanVien,
+    };
+  }
+
+  return result;
+}
+
 export function parseVongKiengSheet(rows: unknown[][]): VongKiengRecord[] {
   if (!rows || rows.length < 2) return [];
 
@@ -1153,7 +1309,7 @@ export function parseVongKiengSheet(rows: unknown[][]): VongKiengRecord[] {
     const khachHang = toText(r[colKhachHang]);
     const sanPham = toText(r[colSanPham]);
     const rawBill = r[colGiaTriBill];
-    const giaTriBill = Math.round(toNumber(rawBill));
+    const giaTriBill = parseBillValue(rawBill);
     const nhanVien = normalizeStaffName(toText(r[colNhanVien]));
 
     // Skip empty rows (such as row 2 under vertically merged A1:A2..E1:E2 headers) or repeated header rows
@@ -1180,7 +1336,7 @@ export function parseVongKiengSheet(rows: unknown[][]): VongKiengRecord[] {
     });
   }
 
-  return records;
+  return dedupeVongKiengRecords(records);
 }
 
 function getPreferredVongKiengSheetNames(): string[] {
@@ -1864,7 +2020,7 @@ export function loadCachedBonusData(): LiveBonusData | null {
     return {
       ...parsed,
       kpiTiktok: Array.isArray(parsed.kpiTiktok) ? parsed.kpiTiktok : [],
-      vongKieng: Array.isArray(parsed.vongKieng) ? parsed.vongKieng : [],
+      vongKieng: Array.isArray(parsed.vongKieng) ? dedupeVongKiengRecords(parsed.vongKieng) : [],
     };
   } catch {
     return null;
