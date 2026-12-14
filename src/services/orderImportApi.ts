@@ -60,6 +60,9 @@ function normalizeKey(s: string): string {
   return s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+const NON_ORDER_LABEL_RE =
+  /^(cộng|tổng(?:\s*cộng|\s*sl|\s*số|\s*tiền)?|sl\s*đặt|số\s*lượng(?:\s*đặt)?|người\s*lập|lập\s*biểu|kế\s*toán|trưởng\s*(?:ca|cửa\s*hàng|phòng)|giám\s*đốc|ký\s*tên|ngày\s+\d+\s+tháng)/i;
+
 function isTakeFromCounter(hangQuayVal: string, moTaSp: string, ghiChu: string): boolean {
   if (hangQuayVal) {
     const l = hangQuayVal.toLowerCase();
@@ -333,13 +336,16 @@ function parseBangKeDatHang(
     if (
       maDonLower === 'mã phiếu' ||
       maDonLower === 'mã đơn' ||
-      /^(cộng|tổng\s*cộng|người\s*lập)/i.test(ngayText) ||
-      /^(cộng|tổng\s*cộng|người\s*lập)/i.test(sttText)
+      NON_ORDER_LABEL_RE.test(ngayText) ||
+      NON_ORDER_LABEL_RE.test(sttText) ||
+      NON_ORDER_LABEL_RE.test(maDon) ||
+      NON_ORDER_LABEL_RE.test(khachHang)
     ) {
       continue;
     }
     if (!maDon && !khachHang && !maHh) continue;
-    // Skip date/signature footer lines that don't have an order code or customer
+    // Skip summary/footer/signature rows that have a lone label in Mã phiếu without customer or product code
+    if (!khachHang && !maHh) continue;
     if (!maDon && !khachHang) continue;
 
     const groupKey = maDon ? normalizeKey(maDon) : `row-${r}-${normalizeKey(khachHang)}`;
@@ -466,6 +472,8 @@ function parseFlatOrderTable(
     const maDon = cMaDon >= 0 ? toCleanText(row[cMaDon]) : '';
     const maHang = cMaHang >= 0 ? toCleanText(row[cMaHang]) : '';
     if (!khachHang && !maDon && !maHang) continue;
+    if (!khachHang && !maHang) continue;
+    if (NON_ORDER_LABEL_RE.test(maDon) || NON_ORDER_LABEL_RE.test(khachHang)) continue;
 
     const tongTien = cTongTien >= 0 ? Math.round(toNumeric(row[cTongTien])) : 0;
     const maDonKey = normalizeKey(maDon);
