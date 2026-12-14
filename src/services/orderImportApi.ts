@@ -459,6 +459,7 @@ function parseFlatOrderTable(
   const cGhiChu = findCol(['ghi chú']);
 
   const result: ImportedOrderDraft[] = [];
+  const seenMaDon = new Set<string>();
   for (let r = headerIdx + 1; r < rows.length; r++) {
     const row = rows[r] || [];
     const khachHang = cKh >= 0 ? toCleanText(row[cKh]) : '';
@@ -467,7 +468,13 @@ function parseFlatOrderTable(
     if (!khachHang && !maDon && !maHang) continue;
 
     const tongTien = cTongTien >= 0 ? Math.round(toNumeric(row[cTongTien])) : 0;
-    const dupMatch = findDuplicateMatch(maDon, khachHang, splitProductCodes(maHang), lookup);
+    const maDonKey = normalizeKey(maDon);
+    const isInFileDuplicate = Boolean(maDonKey && seenMaDon.has(maDonKey));
+    if (maDonKey) seenMaDon.add(maDonKey);
+
+    const dupMatch = isInFileDuplicate
+      ? { isDuplicate: true, duplicateReason: 'ma_don' as const }
+      : findDuplicateMatch(maDon, khachHang, splitProductCodes(maHang), lookup);
     const { ngayLap, ngayHen } = sanitizeOrderDates(
       cNgay >= 0 ? parseSheetDate(row[cNgay]) : '',
       cNgayHen >= 0 ? parseSheetDate(row[cNgayHen]) : '',
