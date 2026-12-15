@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
   Clock,
   Loader2,
   Lock,
+  PackageCheck,
   Pencil,
+  RotateCcw,
   Save,
   Search,
   Trash2,
@@ -38,6 +39,7 @@ interface OrderTrackingViewProps {
   isSavingTracking?: boolean;
   onStartEditTracking: () => void;
   onSaveTracking: () => void;
+  onCancelEditTracking: () => void;
   onToggleHasGoods: (order: OrderRecord) => void;
   onToggleReturned: (order: OrderRecord) => void;
   onPartialReturn: (order: OrderRecord) => void;
@@ -57,6 +59,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   isSavingTracking = false,
   onStartEditTracking,
   onSaveTracking,
+  onCancelEditTracking,
   onToggleHasGoods,
   onToggleReturned,
   onPartialReturn,
@@ -70,6 +73,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const otherStaffLockedTooltip = 'Chỉ được chỉnh sửa dòng đơn hàng của nhân viên mình';
   const [searchQuery, setSearchQuery] = useState('');
   const [staffFilter, setStaffFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState<'active' | 'returned'>('active');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -115,6 +119,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     let noGoods = 0;
     let hasGoodsUnreturned = 0;
     let dueNoGoods = 0;
+    let totalReturned = 0;
 
     for (const o of staffScopedOrders) {
       const isDue = Boolean(o.ngayHen && o.ngayHen <= today);
@@ -122,10 +127,12 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         totalUnreturned += 1;
         if (isDue) dueUnreturned += 1;
         if (o.daCoHang) hasGoodsUnreturned += 1;
-        if (!o.daCoHang && isDue) dueNoGoods += 1;
-      }
-      if (!o.daCoHang) {
-        noGoods += 1;
+        if (!o.daCoHang) {
+          noGoods += 1;
+          if (isDue) dueNoGoods += 1;
+        }
+      } else {
+        totalReturned += 1;
       }
     }
 
@@ -135,51 +142,62 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       noGoods,
       hasGoodsUnreturned,
       dueNoGoods,
+      totalReturned,
     };
   }, [staffScopedOrders, today]);
 
-  const filteredOrders = useMemo(() => {
+  const { activeFilteredOrders, returnedFilteredOrders } = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const activeList: OrderRecord[] = [];
+    const returnedList: OrderRecord[] = [];
 
-    return orders.filter((o) => {
+    for (const o of orders) {
       if (staffFilter !== 'all' && (o.nhanVien || 'Chưa phân công') !== staffFilter) {
-        return false;
+        continue;
+      }
+
+      if (q) {
+        const hay = `${o.maDon} ${o.khachHang} ${o.maHang} ${o.nhanVien} ${o.ghiChu} ${o.loaiDon}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+
+      if (o.traHang) {
+        returnedList.push(o);
+        continue;
       }
 
       const isDue = Boolean(o.ngayHen && o.ngayHen <= today);
       switch (statusFilter) {
         case 'due_unreturned':
-          if (o.traHang || !isDue) return false;
-          break;
-        case 'unreturned':
-          if (o.traHang) return false;
+          if (!isDue) continue;
           break;
         case 'no_goods':
-          if (o.daCoHang) return false;
+          if (o.daCoHang) continue;
           break;
         case 'has_goods_unreturned':
-          if (!o.daCoHang || o.traHang) return false;
+          if (!o.daCoHang) continue;
           break;
         case 'due_no_goods':
-          if (o.traHang || o.daCoHang || !isDue) return false;
-          break;
-        case 'returned':
-          if (!o.traHang) return false;
+          if (o.daCoHang || !isDue) continue;
           break;
         default:
           break;
       }
 
-      if (q) {
-        const hay = `${o.maDon} ${o.khachHang} ${o.maHang} ${o.nhanVien} ${o.ghiChu} ${o.loaiDon}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      activeList.push(o);
+    }
 
-      return true;
-    });
+    return { activeFilteredOrders: activeList, returnedFilteredOrders: returnedList };
   }, [orders, staffFilter, statusFilter, searchQuery, today]);
 
+  const displayedOrders = activeTab === 'returned' ? returnedFilteredOrders : activeFilteredOrders;
+  const returnedTotalValue = useMemo(
+    () => returnedFilteredOrders.reduce((sum, o) => sum + o.tongTien, 0),
+    [returnedFilteredOrders]
+  );
+
   const toggleKpiFilter = (key: TrackingStatusFilter) => {
+    setActiveTab('active');
     setStatusFilter((prev) => (prev === key ? 'all' : key));
   };
 
@@ -364,16 +382,76 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         </button>
       </section>
 
-      {/* Section 3: Bảng theo dõi chi tiết */}
+      {/* Section 3: Bảng theo dõi chi tiết (tách riêng Đơn đang theo dõi & Đơn đã trả) */}
       <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-5 sm:py-4">
+        {/* Top Segmented Tabs: Đang theo dõi vs Đơn đã trả */}
+        <div className="px-3 pt-2.5 sm:px-5 sm:pt-4 border-b border-[#e2e8f0] bg-[#f8fafc]/70 flex flex-wrap items-end justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2" role="tablist" aria-label="Phân loại trạng thái trả hàng">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'active'}
+              onClick={() => setActiveTab('active')}
+              className={`relative inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-xl text-[13px] sm:text-[14px] md:text-[15px] font-bold transition-all cursor-pointer border-b-2 ${
+                activeTab === 'active'
+                  ? 'bg-white text-[#243b70] border-[#243b70] shadow-[0_-1px_2px_rgba(15,23,42,0.04)]'
+                  : 'text-[#64748b] border-transparent hover:text-[#0f172a] hover:bg-white/60'
+              }`}
+            >
+              <span>Đang theo dõi</span>
+              <span
+                className={`inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11px] sm:text-[12px] font-extrabold tabular-nums ${
+                  activeTab === 'active'
+                    ? 'bg-[#243b70] text-white'
+                    : 'bg-[#e2e8f0] text-[#475569]'
+                }`}
+              >
+                {activeFilteredOrders.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'returned'}
+              onClick={() => setActiveTab('returned')}
+              className={`relative inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-xl text-[13px] sm:text-[14px] md:text-[15px] font-bold transition-all cursor-pointer border-b-2 ${
+                activeTab === 'returned'
+                  ? 'bg-white text-[#047857] border-[#059669] shadow-[0_-1px_2px_rgba(15,23,42,0.04)]'
+                  : 'text-[#64748b] border-transparent hover:text-[#047857] hover:bg-white/60'
+              }`}
+            >
+              <PackageCheck className="w-4 h-4 shrink-0" />
+              <span>Đơn đã trả</span>
+              <span
+                className={`inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11px] sm:text-[12px] font-extrabold tabular-nums ${
+                  activeTab === 'returned'
+                    ? 'bg-[#059669] text-white'
+                    : 'bg-[#d1fae5] text-[#047857]'
+                }`}
+              >
+                {returnedFilteredOrders.length}
+              </span>
+            </button>
+          </div>
+
+          {activeTab === 'returned' && returnedFilteredOrders.length > 0 && (
+            <div className="pb-2 text-[12px] sm:text-[13px] font-semibold text-[#047857] tabular-nums">
+              Tổng giá trị đã trả:{' '}
+              <strong className="font-extrabold">{formatVND(returnedTotalValue)}</strong>
+            </div>
+          )}
+        </div>
+
+        {/* Toolbar: Edit/Save + Search & Filters */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-5 sm:py-3.5">
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
             <div className="flex items-center gap-2">
-              <h2 className="text-[14px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
-                Bảng theo dõi chi tiết
+              <h2 className="text-[13.5px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
+                {activeTab === 'returned' ? 'Danh sách đơn đã trả khách' : 'Bảng theo dõi đơn chưa trả'}
               </h2>
-              <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] sm:h-[22px] px-1.5 sm:px-2 rounded-full bg-[#f1f5f9] text-[#475569] text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold tabular-nums">
-                {filteredOrders.length}
+              <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] sm:h-[22px] px-1.5 sm:px-2 rounded-full bg-[#f1f5f9] text-[#475569] text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold tabular-nums">
+                {displayedOrders.length}
               </span>
             </div>
 
@@ -411,6 +489,21 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   )}
                   <span>{isSavingTracking ? 'Đang lưu...' : 'Lưu'}</span>
                 </button>
+
+                <button
+                  type="button"
+                  disabled={!isEditMode || isSavingTracking}
+                  onClick={onCancelEditTracking}
+                  title="Hủy các thay đổi chưa lưu và khóa lại bảng theo dõi"
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    !isEditMode
+                      ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] active:scale-[0.98] text-[#475569] disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hủy</span>
+                </button>
               </div>
             )}
           </div>
@@ -430,7 +523,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             <select
               value={staffFilter}
               onChange={(e) => setStaffFilter(e.target.value)}
-              className="h-[36px] sm:h-[34px] rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3 text-[12.5px] sm:text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className={`h-[36px] sm:h-[34px] rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3 text-[12.5px] sm:text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer ${
+                activeTab === 'returned' ? 'col-span-2 sm:col-span-1' : ''
+              }`}
             >
               <option value="all">Tất cả NV</option>
               {staffList.map((name) => (
@@ -440,19 +535,19 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               ))}
             </select>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as TrackingStatusFilter)}
-              className="h-[36px] sm:h-[34px] rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3 text-[12.5px] sm:text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
-            >
-              <option value="all">Tất cả trạng thái</option>
-              <option value="due_unreturned">Đến hạn chưa trả</option>
-              <option value="unreturned">Chưa trả hàng</option>
-              <option value="no_goods">Chưa có hàng</option>
-              <option value="has_goods_unreturned">Có hàng chưa trả</option>
-              <option value="due_no_goods">Đến hạn chưa có hàng</option>
-              <option value="returned">Đã trả hàng</option>
-            </select>
+            {activeTab === 'active' && (
+              <select
+                value={statusFilter === 'returned' ? 'all' : statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as TrackingStatusFilter)}
+                className="h-[36px] sm:h-[34px] rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 sm:px-3 text-[12.5px] sm:text-[14px] md:text-[14.5px] font-medium text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none cursor-pointer"
+              >
+                <option value="all">Tất cả chưa trả</option>
+                <option value="due_unreturned">Đến hạn chưa trả</option>
+                <option value="no_goods">Chưa có hàng</option>
+                <option value="has_goods_unreturned">Có hàng chưa trả</option>
+                <option value="due_no_goods">Đến hạn chưa có hàng</option>
+              </select>
+            )}
           </div>
         </div>
 
@@ -468,16 +563,22 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             <>
               <Pencil className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
               <span>
-                {canEditAllOrders || !currentUserName.trim() ? (
+                {activeTab === 'returned' ? (
                   <>
-                    Đang ở chế độ chỉnh sửa — Cập nhật các dòng bên dưới rồi bấm{' '}
-                    <strong className="text-[#15803d]">Lưu</strong> để lưu và khóa lại.
+                    Đang mở chỉnh sửa — Bấm <strong className="text-[#0f172a]">Hoàn tác</strong> nếu muốn đưa đơn về lại mục Đang theo dõi, rồi bấm{' '}
+                    <strong className="text-[#15803d]">Lưu</strong> (hoặc bấm <strong className="text-[#dc2626]">Hủy</strong> để hoàn tác).
+                  </>
+                ) : canEditAllOrders || !currentUserName.trim() ? (
+                  <>
+                    Đang mở chỉnh sửa — Bấm <strong className="text-[#047857]">Đã có</strong> khi hàng về, bấm{' '}
+                    <strong className="text-[#243b70]">Trả đủ</strong> khi giao xong cho khách (đơn tự chuyển sang mục Đơn đã trả), rồi bấm{' '}
+                    <strong className="text-[#15803d]">Lưu</strong> (hoặc bấm <strong className="text-[#dc2626]">Hủy</strong> để hoàn tác).
                   </>
                 ) : (
                   <>
-                    Đang ở chế độ chỉnh sửa — Bạn chỉ sửa được đơn hàng của{' '}
-                    <strong className="text-[#0f172a]">{currentUserName.trim()}</strong>, rồi bấm{' '}
-                    <strong className="text-[#15803d]">Lưu</strong> để lưu và khóa lại.
+                    Đang mở chỉnh sửa — Cập nhật đơn của{' '}
+                    <strong className="text-[#0f172a]">{currentUserName.trim()}</strong> rồi bấm{' '}
+                    <strong className="text-[#15803d]">Lưu</strong> để chốt (hoặc bấm <strong className="text-[#dc2626]">Hủy</strong> để hoàn tác).
                   </>
                 )}
               </span>
@@ -486,10 +587,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             <>
               <Lock className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
               <span>
-                Bảng đang khóa chỉnh sửa — Bấm nút <strong className="text-[#b45309]">Sửa</strong> ở trên để chỉnh sửa{' '}
+                Bảng đang khóa — Bấm nút <strong className="text-[#b45309]">Sửa</strong> ở trên để cập nhật trạng thái hàng về / trả hàng{' '}
                 {canEditAllOrders || !currentUserName.trim()
-                  ? 'các dòng bên dưới.'
-                  : `các đơn hàng của ${currentUserName.trim()}.`}
+                  ? 'cho các đơn bên dưới.'
+                  : `cho các đơn của ${currentUserName.trim()}.`}
               </span>
             </>
           )}
@@ -513,13 +614,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 </div>
               ))}
             </div>
-          ) : filteredOrders.length === 0 ? (
+          ) : displayedOrders.length === 0 ? (
             <div className="py-10 px-4 text-center text-[13px] md:text-[15.5px] text-[#94a3b8]">
-              Không có đơn hàng nào khớp với bộ lọc hiện tại
+              {activeTab === 'returned'
+                ? 'Chưa có đơn hàng nào trong mục Đơn đã trả'
+                : 'Không có đơn chưa trả nào khớp với bộ lọc hiện tại'}
             </div>
           ) : (
-            <div className="p-2.5 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-2 sm:gap-3 bg-[#f8fafc]/60">
-              {filteredOrders.map((order) => {
+            <div className="p-2.5 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 bg-[#f8fafc]/60">
+              {displayedOrders.map((order) => {
                 const isDueUnreturned = Boolean(
                   !order.traHang && order.ngayHen && order.ngayHen <= today
                 );
@@ -554,19 +657,19 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 const cardStyle = isDueUnreturned
                   ? 'bg-[#fef2f2] border-[#fecdd3]'
                   : order.traHang
-                  ? 'bg-[#f8fafc] border-[#e2e8f0]'
+                  ? 'bg-white border-[#a7f3d0]'
                   : 'bg-white border-[#e2e8f0]';
 
                 return (
                   <article
                     key={order.id}
-                    className={`rounded-xl sm:rounded-2xl border p-2.5 sm:p-4 space-y-2 sm:space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${cardStyle}`}
+                    className={`rounded-xl sm:rounded-2xl border p-3 sm:p-4 space-y-2.5 sm:space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${cardStyle}`}
                   >
-                    {/* Top Row: Customer + Amount + Quick Edit/Delete */}
+                    {/* Top Row: Customer + Bold Order Code + Amount + Quick Edit/Delete */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h3 className="text-[13.5px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a] leading-snug">
+                          <h3 className="text-[13.5px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a] leading-snug">
                             {order.khachHang}
                           </h3>
                           <span
@@ -579,8 +682,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             {order.loaiDon}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] flex-wrap">
-                          <span className="font-mono-code">{order.maDon || '—'}</span>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] sm:text-[12px] md:text-[13.5px] text-[#64748b] flex-wrap">
+                          <span className="font-mono-code font-bold text-[#0f172a]">
+                            {order.maDon || '—'}
+                          </span>
                           <span>·</span>
                           <span className="tabular-nums">{formatDateVN(order.ngayLap)}</span>
                           {elapsedLabel && (
@@ -677,10 +782,16 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       {(order.ngayNhanHang || order.ngayTra) && (
                         <>
                           <div className="tabular-nums text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                            Nhận: <span className="text-[#334155] font-medium">{formatDateVN(order.ngayNhanHang)}</span>
+                            Nhận hàng:{' '}
+                            <span className="text-[#334155] font-medium">
+                              {formatDateVN(order.ngayNhanHang)}
+                            </span>
                           </div>
                           <div className="text-right tabular-nums text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                            Trả: <span className="text-[#334155] font-medium">{formatDateVN(order.ngayTra)}</span>
+                            Ngày trả:{' '}
+                            <span className="text-[#047857] font-semibold">
+                              {formatDateVN(order.ngayTra)}
+                            </span>
                           </div>
                         </>
                       )}
@@ -688,106 +799,165 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       {(preReturnedCode || order.ghiChu) && (
                         <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-0.5 text-[11.5px] sm:text-[12px] md:text-[14px]">
                           {preReturnedCode && (
-                            <span className="font-semibold text-[#ea580c]">
-                              Trả trước: {preReturnedCode}
+                            <span className="inline-flex items-center rounded-md bg-[#fff7ed] border border-[#fed7aa] px-1.5 py-0.5 text-[11px] font-semibold text-[#c2410c]">
+                              Đã trả trước: {preReturnedCode}
                             </span>
                           )}
                           {order.ghiChu && (
-                            <span className="text-[#64748b] break-words">
-                              {order.ghiChu}
-                            </span>
+                            <span className="text-[#64748b] break-words">{order.ghiChu}</span>
                           )}
                         </div>
                       )}
                     </div>
 
-                    {/* Bottom Touch Action Buttons */}
-                    <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5 sm:pt-1">
-                      <button
-                        type="button"
-                        disabled={!rowCanUpdateStatus}
-                        onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
-                        title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
-                        className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold transition-all ${
-                          rowCanUpdateStatus
-                            ? 'active:scale-[0.98] cursor-pointer'
-                            : isOtherStaffRow
-                            ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                            : 'cursor-not-allowed opacity-75'
-                        } ${
-                          order.daCoHang
-                            ? 'bg-[#10b981] text-white shadow-xs'
-                            : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
-                        }`}
-                      >
-                        {order.daCoHang ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                            <span>Đã có</span>
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                            <span>Chờ hàng</span>
-                          </>
-                        )}
-                      </button>
-
-                      {order.traHang ? (
-                        <button
-                          type="button"
-                          disabled={!rowCanUpdateStatus}
-                          onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
-                          title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
-                          className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-[9px] sm:rounded-[10px] bg-[#e11d48] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-[12.5px] md:text-[14.5px] font-semibold text-white shadow-xs transition-all ${
-                            rowCanUpdateStatus
-                              ? 'active:scale-[0.98] cursor-pointer'
-                              : isOtherStaffRow
-                              ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                              : 'cursor-not-allowed opacity-75'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={2.5} />
-                          <span>Đã trả</span>
-                        </button>
-                      ) : (
-                        <>
+                    {/* Clear Bottom Action Panel */}
+                    {order.traHang ? (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#e2e8f0]/80">
+                        <div className="inline-flex items-center gap-1.5 text-[12px] sm:text-[13px] font-bold text-[#047857]">
+                          <PackageCheck className="w-4 h-4 shrink-0" />
+                          <span>
+                            Đã trả khách
+                            {order.ngayTra ? ` · ${formatDateVN(order.ngayTra)}` : ''}
+                          </span>
+                        </div>
+                        {canUpdateOrderStatus && (
                           <button
                             type="button"
                             disabled={!rowCanUpdateStatus}
                             onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
-                            title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
-                            className={`flex-1 min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[9px] sm:rounded-[10px] border border-[#e2e8f0] bg-white px-2 sm:px-2.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#475569] transition-colors whitespace-nowrap ${
+                            title={
                               rowCanUpdateStatus
-                                ? 'active:bg-[#f1f5f9] cursor-pointer'
+                                ? 'Đưa đơn về lại mục Đang theo dõi'
+                                : rowLockedTooltip
+                            }
+                            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-3 py-1.5 text-[12px] font-bold text-[#475569] transition-colors whitespace-nowrap ${
+                              rowCanUpdateStatus
+                                ? 'hover:bg-[#f1f5f9] hover:text-[#0f172a] active:scale-[0.98] cursor-pointer'
                                 : isOtherStaffRow
                                 ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                                : 'cursor-not-allowed opacity-75'
+                                : 'cursor-not-allowed opacity-55'
                             }`}
                           >
-                            <X className="w-3.5 h-3.5 shrink-0" />
-                            <span>Chưa trả</span>
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            <span>Hoàn tác</span>
                           </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="pt-2 border-t border-black/[0.06]">
+                        <div
+                          className={`grid gap-1.5 sm:gap-2 ${
+                            canUpdateOrderStatus ? 'grid-cols-3' : 'grid-cols-2'
+                          }`}
+                        >
+                          {/* Step 1: Goods arrival status */}
+                          <button
+                            type="button"
+                            disabled={!rowCanUpdateStatus}
+                            onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
+                            title={
+                              rowCanUpdateStatus
+                                ? order.daCoHang
+                                  ? 'Bấm để chuyển về Chờ hàng'
+                                  : 'Bấm xác nhận hàng đã về cửa hàng'
+                                : rowLockedTooltip
+                            }
+                            className={`h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-1.5 text-center transition-all ${
+                              rowCanUpdateStatus
+                                ? 'active:scale-[0.98] cursor-pointer'
+                                : isOtherStaffRow
+                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
+                                : 'cursor-not-allowed opacity-70'
+                            } ${
+                              order.daCoHang
+                                ? 'bg-[#10b981] text-white shadow-xs'
+                                : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
+                            }`}
+                          >
+                            {order.daCoHang ? (
+                              <>
+                                <span className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Đã có</span>
+                                </span>
+                                <span className="text-[10px] font-medium leading-none opacity-90 whitespace-nowrap">
+                                  Đã nhận hàng
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
+                                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Chờ hàng</span>
+                                </span>
+                                <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                  Bấm để nhận
+                                </span>
+                              </>
+                            )}
+                          </button>
+
+                          {/* Step 2: Deliver Full Order */}
+                          <button
+                            type="button"
+                            disabled={!rowCanUpdateStatus}
+                            onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
+                            title={
+                              rowCanUpdateStatus
+                                ? 'Xác nhận đã trả đủ hàng cho khách'
+                                : rowLockedTooltip
+                            }
+                            className={`h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-1.5 text-center transition-all ${
+                              rowCanUpdateStatus
+                                ? 'active:scale-[0.98] cursor-pointer'
+                                : isOtherStaffRow
+                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
+                                : 'cursor-not-allowed opacity-70'
+                            } ${
+                              order.daCoHang
+                                ? 'bg-[#243b70] hover:bg-[#1c2f5c] text-white shadow-xs'
+                                : 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8] hover:bg-[#dbeafe]'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
+                              <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                              <span>Trả đủ</span>
+                            </span>
+                            <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                              Bấm để trả
+                            </span>
+                          </button>
+
+                          {/* Step 3: Partial Return */}
                           {canUpdateOrderStatus && (
                             <button
                               type="button"
                               disabled={!rowCanUpdateStatus}
                               onClick={() => rowCanUpdateStatus && onPartialReturn(order)}
-                              title={rowCanUpdateStatus ? 'Trả 1 phần sản phẩm' : rowLockedTooltip}
-                              className={`min-h-[36px] sm:min-h-[42px] inline-flex items-center justify-center rounded-[9px] sm:rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#c2410c] transition-colors whitespace-nowrap ${
+                              title={
                                 rowCanUpdateStatus
-                                  ? 'active:bg-[#ffedd5] cursor-pointer'
+                                  ? 'Trả trước một phần sản phẩm trong đơn'
+                                  : rowLockedTooltip
+                              }
+                              className={`h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-1.5 text-center text-[#c2410c] transition-colors ${
+                                rowCanUpdateStatus
+                                  ? 'hover:bg-[#ffedd5] active:scale-[0.98] cursor-pointer'
                                   : isOtherStaffRow
                                   ? 'opacity-20 grayscale cursor-not-allowed select-none'
-                                  : 'opacity-45 cursor-not-allowed'
+                                  : 'opacity-50 cursor-not-allowed'
                               }`}
                             >
-                              Trả 1 phần
+                              <span className="text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
+                                Trả 1 phần
+                              </span>
+                              <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                Bấm để trả
+                              </span>
                             </button>
                           )}
-                        </>
-                      )}
-                    </div>
+                        </div>
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -795,9 +965,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           )}
         </div>
 
-        {/* Desktop Full 16-Column Table View (>= xl) */}
+        {/* Desktop Table View (>= xl) */}
         <div className="hidden xl:block overflow-x-auto">
-          <table className="w-full min-w-[1640px] text-left border-collapse">
+          <table className="w-full min-w-[1420px] text-left border-collapse">
             <thead>
               <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[11px] md:text-[12.5px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
                 <th className="py-3 pl-5 pr-2.5 whitespace-nowrap">Ngày lập</th>
@@ -808,36 +978,45 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 <th className="py-3 px-2 text-center whitespace-nowrap">SL</th>
                 <th className="py-3 px-2.5 text-right whitespace-nowrap">Tổng tiền</th>
                 <th className="py-3 px-2.5 whitespace-nowrap">Nhân viên</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Ngày hẹn</th>
-                <th className="py-3 px-2.5 text-center whitespace-nowrap">Có hàng</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Ngày nhận</th>
-                <th className="py-3 px-2.5 text-center whitespace-nowrap">Trả hàng</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Trả trước</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Ngày trả</th>
+                {activeTab === 'active' ? (
+                  <>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Ngày hẹn</th>
+                    <th className="py-3 px-2.5 text-center whitespace-nowrap">Hàng về</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Ngày nhận</th>
+                    <th className="py-3 px-2.5 text-center whitespace-nowrap">Trả hàng khách</th>
+                  </>
+                ) : (
+                  <>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Ngày nhận</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Trạng thái trả</th>
+                  </>
+                )}
                 <th className="py-3 px-2.5 whitespace-nowrap">Ghi chú</th>
                 <th className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#eef2f6] text-[12.5px] md:text-[14.5px]">
+            <tbody className="divide-y divide-[#eef2f6] text-[12.5px] md:text-[14px]">
               {isLoading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
-                    <td colSpan={16} className="py-4 px-5">
+                    <td colSpan={activeTab === 'active' ? 14 : 12} className="py-4 px-5">
                       <div className="h-5 bg-[#f1f5f9] rounded w-full" />
                     </td>
                   </tr>
                 ))
-              ) : filteredOrders.length === 0 ? (
+              ) : displayedOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={16}
+                    colSpan={activeTab === 'active' ? 14 : 12}
                     className="py-14 px-6 text-center text-[13.5px] md:text-[15.5px] text-[#94a3b8]"
                   >
-                    Không có đơn hàng nào khớp với bộ lọc hiện tại
+                    {activeTab === 'returned'
+                      ? 'Chưa có đơn hàng nào trong mục Đơn đã trả'
+                      : 'Không có đơn chưa trả nào khớp với bộ lọc hiện tại'}
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((order) => {
+                displayedOrders.map((order) => {
                   const isDueUnreturned = Boolean(
                     !order.traHang && order.ngayHen && order.ngayHen <= today
                   );
@@ -872,7 +1051,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   const rowBgClass = isDueUnreturned
                     ? 'bg-[#fef2f2] hover:bg-[#fee2e2]/70'
                     : order.traHang
-                    ? 'bg-[#f8fafc] hover:bg-[#f1f5f9]/80'
+                    ? 'bg-white hover:bg-[#f0fdf4]/60'
                     : 'bg-white hover:bg-[#f8fafc]';
 
                   return (
@@ -891,15 +1070,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-2.5 font-mono-code text-[11.5px] md:text-[13.5px] text-[#475569] whitespace-nowrap">
+                      <td className="py-3 px-2.5 font-mono-code text-[12px] md:text-[13.5px] font-bold text-[#0f172a] whitespace-nowrap">
                         {order.maDon || '—'}
                       </td>
-                      <td className="py-3 px-2.5 font-semibold text-[#0f172a] max-w-[140px] leading-snug">
+                      <td className="py-3 px-2.5 font-semibold text-[#0f172a] max-w-[145px] leading-snug">
                         {order.khachHang}
                       </td>
                       <td className="py-3 px-2.5 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] md:text-[13px] font-semibold ${
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] md:text-[12.5px] font-semibold ${
                             order.loaiDon === 'Lấy quầy'
                               ? 'bg-[#f3e8ff] text-[#7e22ce]'
                               : 'bg-[#eff6ff] text-[#2563eb]'
@@ -909,7 +1088,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         </span>
                       </td>
                       <td
-                        className="py-3 px-2.5 text-[#334155] max-w-[145px] truncate"
+                        className="py-3 px-2.5 text-[#334155] max-w-[155px] truncate"
                         title={productCodes}
                       >
                         {productCodes}
@@ -923,123 +1102,205 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       <td className="py-3 px-2.5 text-[#334155] whitespace-nowrap">
                         {order.nhanVien || '—'}
                       </td>
-                      <td className="py-3 px-2.5 text-[#475569] tabular-nums whitespace-nowrap">
-                        {formatDateVN(order.ngayHen)}
-                      </td>
-                      <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={!rowCanUpdateStatus}
-                          onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
-                          title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
-                          className={`inline-flex items-center justify-center gap-1.5 min-w-[78px] rounded-[9px] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold transition-all ${
-                            rowCanUpdateStatus
-                              ? 'cursor-pointer'
-                              : isOtherStaffRow
-                              ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                              : 'cursor-not-allowed opacity-75'
-                          } ${
-                            order.daCoHang
-                              ? rowCanUpdateStatus
-                                ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
-                                : 'bg-[#10b981] text-white shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
-                              : rowCanUpdateStatus
-                              ? 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
-                              : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
-                          }`}
-                        >
-                          {order.daCoHang ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Đã có</span>
-                            </>
-                          ) : (
-                            <>
-                              <Clock className="w-3.5 h-3.5 shrink-0" />
-                              <span>Chờ</span>
-                            </>
+
+                      {activeTab === 'active' ? (
+                        <>
+                          <td className="py-3 px-2.5 tabular-nums whitespace-nowrap">
+                            <span
+                              className={
+                                isDueUnreturned
+                                  ? 'font-bold text-[#dc2626]'
+                                  : 'font-medium text-[#475569]'
+                              }
+                            >
+                              {formatDateVN(order.ngayHen)}
+                            </span>
+                          </td>
+
+                          {/* Hàng về: Nút cố định kích thước + dòng phụ Bấm để nhận */}
+                          <td className="py-3 px-2.5 text-center align-middle whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={!rowCanUpdateStatus}
+                              onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
+                              title={
+                                rowCanUpdateStatus
+                                  ? order.daCoHang
+                                    ? 'Bấm để chuyển về Chờ hàng'
+                                    : 'Bấm xác nhận hàng đã về cửa hàng'
+                                  : rowLockedTooltip
+                              }
+                              className={`w-[106px] h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-2 text-center transition-all ${
+                                rowCanUpdateStatus
+                                  ? 'cursor-pointer'
+                                  : isOtherStaffRow
+                                  ? 'cursor-not-allowed opacity-25 grayscale select-none'
+                                  : 'cursor-not-allowed opacity-70'
+                              } ${
+                                order.daCoHang
+                                  ? rowCanUpdateStatus
+                                    ? 'bg-[#10b981] text-white hover:bg-[#059669] shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
+                                    : 'bg-[#10b981] text-white shadow-[0_1px_2px_rgba(16,185,129,0.2)]'
+                                  : rowCanUpdateStatus
+                                  ? 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e] hover:bg-[#fde68a]'
+                                  : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
+                              }`}
+                            >
+                              {order.daCoHang ? (
+                                <>
+                                  <span className="inline-flex items-center gap-1 text-[12.5px] font-bold leading-none whitespace-nowrap">
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Đã có</span>
+                                  </span>
+                                  <span className="text-[10px] font-medium leading-none opacity-90 whitespace-nowrap">
+                                    Đã nhận hàng
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="inline-flex items-center gap-1 text-[12.5px] font-bold leading-none whitespace-nowrap">
+                                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Chờ hàng</span>
+                                  </span>
+                                  <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                    Bấm để nhận
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          </td>
+
+                          {/* Cột Ngày nhận riêng biệt */}
+                          <td className="py-3 px-2.5 text-[#334155] font-medium tabular-nums align-middle whitespace-nowrap">
+                            {order.ngayNhanHang ? formatDateVN(order.ngayNhanHang) : '—'}
+                          </td>
+
+                          {/* Trả hàng khách: 2 nút cố định cùng kích thước, thẳng hàng tuyệt đối */}
+                          <td className="py-3 px-2.5 text-center align-middle whitespace-nowrap">
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!rowCanUpdateStatus}
+                                onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
+                                title={
+                                  rowCanUpdateStatus
+                                    ? 'Xác nhận trả đủ hàng cho khách (chuyển sang mục Đơn đã trả)'
+                                    : rowLockedTooltip
+                                }
+                                className={`w-[98px] h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-2 text-center transition-all ${
+                                  rowCanUpdateStatus
+                                    ? 'cursor-pointer'
+                                    : isOtherStaffRow
+                                    ? 'cursor-not-allowed opacity-25 grayscale select-none'
+                                    : 'cursor-not-allowed opacity-70'
+                                } ${
+                                  order.daCoHang
+                                    ? rowCanUpdateStatus
+                                      ? 'bg-[#243b70] hover:bg-[#1c2f5c] text-white shadow-xs'
+                                      : 'bg-[#243b70] text-white shadow-xs'
+                                    : rowCanUpdateStatus
+                                    ? 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8] hover:bg-[#dbeafe]'
+                                    : 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1 text-[12.5px] font-bold leading-none whitespace-nowrap">
+                                  <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Trả đủ</span>
+                                </span>
+                                <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                  Bấm để trả
+                                </span>
+                              </button>
+
+                              {canUpdateOrderStatus && (
+                                <button
+                                  type="button"
+                                  disabled={!rowCanUpdateStatus}
+                                  onClick={() => rowCanUpdateStatus && onPartialReturn(order)}
+                                  title={
+                                    rowCanUpdateStatus
+                                      ? 'Trả trước một phần sản phẩm trong đơn'
+                                      : rowLockedTooltip
+                                  }
+                                  className={`w-[98px] h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2 text-center text-[#c2410c] transition-colors ${
+                                    rowCanUpdateStatus
+                                      ? 'hover:bg-[#ffedd5] cursor-pointer'
+                                      : isOtherStaffRow
+                                      ? 'opacity-20 grayscale cursor-not-allowed select-none'
+                                      : 'opacity-45 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <span className="text-[12.5px] font-bold leading-none whitespace-nowrap">
+                                    Trả 1 phần
+                                  </span>
+                                  <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                    Bấm để trả
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="py-3 px-2.5 text-[#475569] tabular-nums align-middle whitespace-nowrap">
+                            {formatDateVN(order.ngayNhanHang)}
+                          </td>
+                          <td className="py-3 px-2.5 align-middle whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-[#ecfdf5] border border-[#a7f3d0] px-2.5 py-1 text-[12px] md:text-[13px] font-bold text-[#047857] tabular-nums">
+                                <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  Đã trả
+                                  {order.ngayTra ? ` · ${formatDateVN(order.ngayTra)}` : ''}
+                                </span>
+                              </span>
+                            </div>
+                          </td>
+                        </>
+                      )}
+
+                      <td
+                        className="py-3 px-2.5 text-[#475569] max-w-[170px] align-middle"
+                        title={order.ghiChu || ''}
+                      >
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                          {preReturnedCode && (
+                            <span
+                              className="inline-flex items-center self-start rounded-md bg-[#fff7ed] border border-[#fed7aa] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#c2410c] max-w-full truncate"
+                              title={`Đã trả trước: ${preReturnedCode}`}
+                            >
+                              Trả trước: {preReturnedCode}
+                            </span>
                           )}
-                        </button>
+                          <span className="truncate">{order.ghiChu || (!preReturnedCode ? '—' : '')}</span>
+                        </div>
                       </td>
-                      <td className="py-3 px-2.5 text-[#475569] tabular-nums whitespace-nowrap">
-                        {formatDateVN(order.ngayNhanHang)}
-                      </td>
-                      <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                        {order.traHang ? (
-                          <button
-                            type="button"
-                            disabled={!rowCanUpdateStatus}
-                            onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
-                            title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
-                            className={`inline-flex items-center justify-center gap-1.5 min-w-[82px] rounded-[9px] bg-[#e11d48] px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-white shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all ${
-                              rowCanUpdateStatus
-                                ? 'hover:bg-[#be123c] cursor-pointer'
-                                : isOtherStaffRow
-                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                                : 'cursor-not-allowed opacity-75'
-                            }`}
-                          >
-                            <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
-                            <span>Đã trả</span>
-                          </button>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5">
+
+                      <td className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {activeTab === 'returned' && canUpdateOrderStatus && (
                             <button
                               type="button"
                               disabled={!rowCanUpdateStatus}
                               onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
-                              title={rowCanUpdateStatus ? undefined : rowLockedTooltip}
-                              className={`inline-flex items-center justify-center gap-1 rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#475569] transition-colors ${
+                              title={
                                 rowCanUpdateStatus
-                                  ? 'hover:bg-[#e2e8f0]/70 cursor-pointer'
+                                  ? 'Hoàn tác — đưa đơn về lại mục Đang theo dõi'
+                                  : rowLockedTooltip
+                              }
+                              className={`inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1 text-[12px] font-bold text-[#475569] transition-colors mr-1 ${
+                                rowCanUpdateStatus
+                                  ? 'hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer'
                                   : isOtherStaffRow
-                                  ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                                  : 'cursor-not-allowed opacity-75'
+                                  ? 'opacity-25 grayscale cursor-not-allowed select-none'
+                                  : 'opacity-50 cursor-not-allowed'
                               }`}
                             >
-                              <X className="w-3 h-3 shrink-0" />
-                              <span>Chưa trả</span>
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <span>Hoàn tác</span>
                             </button>
-                            {canUpdateOrderStatus && (
-                              <button
-                                type="button"
-                                disabled={!rowCanUpdateStatus}
-                                onClick={() => rowCanUpdateStatus && onPartialReturn(order)}
-                                title={rowCanUpdateStatus ? 'Trả 1 phần sản phẩm' : rowLockedTooltip}
-                                className={`inline-flex items-center justify-center rounded-[9px] border border-[#fdba74] bg-[#fff7ed] px-2.5 py-1.5 text-[11.5px] md:text-[13.5px] font-semibold text-[#c2410c] transition-colors ${
-                                  rowCanUpdateStatus
-                                    ? 'hover:bg-[#ffedd5] cursor-pointer'
-                                    : isOtherStaffRow
-                                    ? 'opacity-20 grayscale cursor-not-allowed select-none'
-                                    : 'opacity-45 cursor-not-allowed'
-                                }`}
-                              >
-                                Trả 1 phần
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-2.5 max-w-[170px] whitespace-normal leading-snug">
-                        {preReturnedCode ? (
-                          <span className="font-semibold text-[#ea580c] text-[12px] md:text-[14px] break-words">
-                            {preReturnedCode}
-                          </span>
-                        ) : (
-                          <span className="text-[#ea580c] font-semibold">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-2.5 text-[#475569] tabular-nums whitespace-nowrap">
-                        {formatDateVN(order.ngayTra)}
-                      </td>
-                      <td
-                        className="py-3 px-2.5 text-[#475569] max-w-[140px] truncate"
-                        title={order.ghiChu || ''}
-                      >
-                        {order.ghiChu || '—'}
-                      </td>
-                      <td className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                          )}
                           {canEditOrder && (
                             <button
                               type="button"

@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Target,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   ActiveTab,
@@ -451,6 +452,8 @@ export default function App() {
 
   const isTrackingEditModeRef = useRef<boolean>(isTrackingEditMode);
   const hasUnsavedTrackingChangesRef = useRef<boolean>(false);
+  const trackingEditSnapshotRef = useRef<OrderRecord[] | null>(null);
+  const scheduleEditSnapshotRef = useRef<WorkScheduleStore | null>(null);
   useEffect(() => {
     isTrackingEditModeRef.current = isTrackingEditMode;
   }, [isTrackingEditMode]);
@@ -1434,6 +1437,13 @@ export default function App() {
             cloudData.store,
             dynamicScheduleStaffMembersRef.current
           );
+          if (cloudData.isLocked || !scheduleEditSnapshotRef.current) {
+            scheduleEditSnapshotRef.current = {
+              staff: mergedStore.staff.map((m) => ({ ...m })),
+              shifts: { ...mergedStore.shifts },
+              registrations: { ...mergedStore.registrations },
+            };
+          }
           setScheduleStore(mergedStore);
           saveWorkScheduleStore(mergedStore, targetYear, targetMonth);
           setIsScheduleLocked(cloudData.isLocked);
@@ -1839,6 +1849,11 @@ export default function App() {
 
     if (result.synced) {
       markCloudConnectionHealthy();
+      scheduleEditSnapshotRef.current = {
+        staff: scheduleStore.staff.map((m) => ({ ...m })),
+        shifts: { ...scheduleStore.shifts },
+        registrations: { ...scheduleStore.registrations },
+      };
       if (canLockOnCloud) {
         updateScheduleLocked(true);
         showToast(
@@ -1883,6 +1898,13 @@ export default function App() {
 
     if (!permissions.isAdmin) return;
 
+    // Capture clean pre-edit snapshot so clicking "Hủy" reverts all unsaved changes
+    scheduleEditSnapshotRef.current = {
+      staff: scheduleStore.staff.map((m) => ({ ...m })),
+      shifts: { ...scheduleStore.shifts },
+      registrations: { ...scheduleStore.registrations },
+    };
+
     setIsSavingSchedule(true);
     const result = await saveWorkScheduleToCloud({
       store: scheduleStore,
@@ -1924,17 +1946,83 @@ export default function App() {
     showToast,
   ]);
 
+  const handleCancelEditSchedule = useCallback(async () => {
+    if (isSavingSchedule || isScheduleLocked) return;
+
+    const snapshot = scheduleEditSnapshotRef.current;
+    const restoredStore: WorkScheduleStore = snapshot
+      ? {
+          staff: snapshot.staff.map((m) => ({ ...m })),
+          shifts: { ...snapshot.shifts },
+          registrations: { ...scheduleStore.registrations },
+        }
+      : scheduleStore;
+
+    setScheduleStore(restoredStore);
+    saveWorkScheduleStore(restoredStore, scheduleYear, scheduleMonth);
+
+    if (permissions.isAdmin) {
+      setIsSavingSchedule(true);
+      const result = await saveWorkScheduleToCloud({
+        store: restoredStore,
+        year: scheduleYear,
+        month: scheduleMonth,
+        isLocked: true,
+        updatedByCode: currentUser?.code,
+        updatedByName: currentUser?.name,
+      });
+      setIsSavingSchedule(false);
+
+      if (result.synced) {
+        markCloudConnectionHealthy();
+        updateScheduleLocked(true);
+        showToast(
+          'success',
+          `Đã hủy các thay đổi lịch phân ca Tháng ${scheduleMonth}/${scheduleYear} và khóa chỉnh sửa.`
+        );
+      } else {
+        updateScheduleLocked(true);
+        reportCloudConnectionError(
+          new Error(result.errorMessage || 'sync-failed'),
+          result.errorMessage ||
+            `Đã hủy các thay đổi trên thiết bị, nhưng chưa đồng bộ lại trạng thái khóa Tháng ${scheduleMonth}/${scheduleYear} lên đám mây.`,
+          { forceToast: true }
+        );
+      }
+    } else {
+      showToast('success', 'Đã hủy các thay đổi lịch phân ca chưa lưu.');
+    }
+  }, [
+    isSavingSchedule,
+    isScheduleLocked,
+    scheduleStore,
+    scheduleYear,
+    scheduleMonth,
+    permissions.isAdmin,
+    currentUser?.code,
+    currentUser?.name,
+    updateScheduleLocked,
+    showToast,
+  ]);
+
   const handleChangeScheduleMonthYear = useCallback(
     (nextYear: number, nextMonth: number) => {
       scheduleMonthRef.current = { year: nextYear, month: nextMonth };
+      scheduleEditSnapshotRef.current = null;
       setScheduleYear(nextYear);
       setScheduleMonth(nextMonth);
-      setScheduleStore((prev) =>
-        mergeStaffIntoWorkSchedule(
+      setScheduleStore((prev) => {
+        const nextStore = mergeStaffIntoWorkSchedule(
           loadWorkScheduleStore(nextYear, nextMonth, prev.staff),
           dynamicScheduleStaffMembersRef.current
-        )
-      );
+        );
+        scheduleEditSnapshotRef.current = {
+          staff: nextStore.staff.map((m) => ({ ...m })),
+          shifts: { ...nextStore.shifts },
+          registrations: { ...nextStore.registrations },
+        };
+        return nextStore;
+      });
       setIsScheduleLocked(loadScheduleLockedForMonth(nextYear, nextMonth));
     },
     []
@@ -2321,6 +2409,7 @@ export default function App() {
   const flushPendingTrackingEdits = useCallback(async () => {
     if (!isTrackingEditModeRef.current && !hasUnsavedTrackingChangesRef.current) return;
     setIsTrackingEditMode(false);
+    trackingEditSnapshotRef.current = null;
     if (!hasUnsavedTrackingChangesRef.current) return;
     hasUnsavedTrackingChangesRef.current = false;
     saveCachedOrders(ordersRef.current);
@@ -2346,8 +2435,32 @@ export default function App() {
   }, [currentUser]);
 
   const handleStartEditTracking = () => {
+    trackingEditSnapshotRef.current = ordersRef.current.map((o) => ({ ...o }));
     hasUnsavedTrackingChangesRef.current = false;
     setIsTrackingEditMode(true);
+  };
+
+  const handleCancelEditTracking = () => {
+    if (!isTrackingEditMode || isSavingTracking) return;
+    const hadUnsaved = hasUnsavedTrackingChangesRef.current;
+    const snapshot = trackingEditSnapshotRef.current;
+    if (snapshot) {
+      ordersRef.current = snapshot;
+      setOrders(snapshot);
+      saveCachedOrders(snapshot);
+    }
+    trackingEditSnapshotRef.current = null;
+    hasUnsavedTrackingChangesRef.current = false;
+    setEditTarget(null);
+    setDeleteTarget(null);
+    setPartialReturnTarget(null);
+    setIsTrackingEditMode(false);
+    showToast(
+      'success',
+      hadUnsaved
+        ? 'Đã hủy các thay đổi chưa lưu và khóa chỉnh sửa.'
+        : 'Đã thoát chế độ chỉnh sửa và khóa bảng theo dõi.'
+    );
   };
 
   const handleSaveTracking = async () => {
@@ -2363,6 +2476,7 @@ export default function App() {
 
       if (res.synced) {
         markCloudConnectionHealthy();
+        trackingEditSnapshotRef.current = null;
         hasUnsavedTrackingChangesRef.current = false;
         setIsTrackingEditMode(false);
         showToast(
@@ -2601,6 +2715,7 @@ export default function App() {
         handleChangeScheduleMonthYear(cur.year, cur.month);
       }
     } else if (mod === 'orders') {
+      trackingEditSnapshotRef.current = null;
       hasUnsavedTrackingChangesRef.current = false;
       setIsTrackingEditMode(false);
     } else if (mod === 'summary') {
@@ -3207,6 +3322,21 @@ export default function App() {
                       <Pencil className="w-3.5 h-3.5 shrink-0" />
                       <span>Sửa ca</span>
                     </button>
+
+                    <button
+                      type="button"
+                      disabled={isScheduleLocked || isSavingSchedule}
+                      onClick={() => void handleCancelEditSchedule()}
+                      title="Hủy các chỉnh sửa ca chưa lưu và khóa lại"
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                        isScheduleLocked
+                          ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                          : 'border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] text-[#475569] disabled:opacity-60 cursor-pointer'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5 shrink-0" />
+                      <span>Hủy</span>
+                    </button>
                   </>
                 )}
               </div>
@@ -3271,6 +3401,21 @@ export default function App() {
                 >
                   <Pencil className="w-3.5 h-3.5 shrink-0" />
                   <span>Sửa ca</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isScheduleLocked || isSavingSchedule}
+                  onClick={() => void handleCancelEditSchedule()}
+                  title="Hủy các chỉnh sửa ca chưa lưu và khóa lại"
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[12px] font-bold shadow-xs whitespace-nowrap shrink-0 ${
+                    isScheduleLocked
+                      ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'border border-[#cbd5e1] bg-white active:bg-[#fef2f2] active:border-[#fca5a5] text-[#475569] disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hủy</span>
                 </button>
               </>
             )}
@@ -3425,6 +3570,7 @@ export default function App() {
               isSavingTracking={isSavingTracking}
               onStartEditTracking={handleStartEditTracking}
               onSaveTracking={() => void handleSaveTracking()}
+              onCancelEditTracking={handleCancelEditTracking}
               onToggleHasGoods={handleToggleHasGoods}
               onToggleReturned={handleToggleReturned}
               onPartialReturn={(order) => {

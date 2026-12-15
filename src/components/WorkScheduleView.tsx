@@ -119,6 +119,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   const canEditShifts = isAdmin && !isScheduleLocked;
   const allowAllStaffSelection = canSelectAllStaff;
   const [isJewelerLocked, setIsJewelerLocked] = useState<boolean>(true);
+  const jewelerShiftsSnapshotRef = useRef<Record<string, ShiftCode> | null>(null);
   const canEditJewelerShifts = allowAllStaffSelection && !isJewelerLocked;
 
   const [internalSubMode, setInternalSubMode] = useState<ScheduleSubMode>('staff');
@@ -199,6 +200,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     setActiveWeek(nextDefault);
     setRegWeekId(nextDefault);
     setExportWeekId(nextDefault);
+    setIsJewelerLocked(true);
+    jewelerShiftsSnapshotRef.current = null;
   }, [selectedYear, selectedMonth]);
 
   const handleStepMonth = (delta: number) => {
@@ -817,10 +820,45 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   const handleUnlockJewelerSchedule = () => {
     if (!allowAllStaffSelection || !isJewelerLocked || isSavingJeweler) return;
+    const prefix = `${JEWELER_STAFF.id}__`;
+    const snapshot: Record<string, ShiftCode> = {};
+    for (const [k, v] of Object.entries(store.shifts)) {
+      if (k.startsWith(prefix)) {
+        snapshot[k] = v;
+      }
+    }
+    jewelerShiftsSnapshotRef.current = snapshot;
     setIsJewelerLocked(false);
     onNotify?.(
       'success',
-      'Đã mở khóa chỉnh sửa phân ca Thợ kim hoàn. Nhấn vào ngày để đổi ca, sau đó bấm "Lưu ca".'
+      'Đã mở khóa chỉnh sửa phân ca Thợ kim hoàn. Nhấn vào ngày để đổi ca, sau đó bấm "Lưu ca" hoặc "Hủy".'
+    );
+  };
+
+  const handleCancelJewelerSchedule = () => {
+    if (!allowAllStaffSelection || isJewelerLocked || isSavingJeweler) return;
+    const snapshot = jewelerShiftsSnapshotRef.current;
+    if (snapshot) {
+      const prefix = `${JEWELER_STAFF.id}__`;
+      onUpdateStore((prev) => {
+        const nextShifts: Record<string, ShiftCode> = {};
+        for (const [k, v] of Object.entries(prev.shifts)) {
+          if (!k.startsWith(prefix)) {
+            nextShifts[k] = v;
+          }
+        }
+        Object.assign(nextShifts, snapshot);
+        return {
+          ...prev,
+          shifts: nextShifts,
+        };
+      });
+    }
+    jewelerShiftsSnapshotRef.current = null;
+    setIsJewelerLocked(true);
+    onNotify?.(
+      'success',
+      `Đã hủy các thay đổi phân ca Thợ kim hoàn Tháng ${selectedMonth}/${selectedYear} và khóa chỉnh sửa.`
     );
   };
 
@@ -836,6 +874,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         updatedByCode: currentUserCode,
         updatedByName: currentUserName,
       });
+      jewelerShiftsSnapshotRef.current = null;
       setIsJewelerLocked(true);
       if (res.synced) {
         onNotify?.(
@@ -1075,6 +1114,21 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               >
                 <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>Sửa ca</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isJewelerLocked || isSavingJeweler}
+                onClick={handleCancelJewelerSchedule}
+                title="Hủy các thay đổi phân ca Thợ kim hoàn chưa lưu và khóa lại"
+                className={`flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                  isJewelerLocked
+                    ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                    : 'border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] active:scale-[0.98] text-[#475569] disabled:opacity-60 cursor-pointer'
+                }`}
+              >
+                <X className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>Hủy</span>
               </button>
 
               <button
