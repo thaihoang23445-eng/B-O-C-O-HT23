@@ -596,8 +596,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           )}
         </div>
 
-        {/* Mobile & Tablet Touch Card View (< xl) */}
-        <div className="xl:hidden border-t border-[#eef2f6]">
+        {/* Mobile & Tablet Touch Card View (< lg) */}
+        <div className="lg:hidden border-t border-[#eef2f6]">
           {isLoading ? (
             <div className="p-2.5 sm:p-4 space-y-2.5 sm:space-y-3">
               {Array.from({ length: 4 }).map((_, idx) => (
@@ -965,41 +965,76 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           )}
         </div>
 
-        {/* Desktop Table View (>= xl) */}
-        <div className="hidden xl:block overflow-x-auto">
-          <table className="w-full min-w-[1420px] text-left border-collapse">
+        {/* Desktop Table View (>= lg, fits 100% horizontally without scrolling) */}
+        <div className="hidden lg:block overflow-hidden">
+          <table className="w-full table-fixed text-left border-collapse">
+            <colgroup>
+              {activeTab === 'active' ? (
+                <>
+                  <col className="w-[6.6%]" />
+                  <col className="w-[10.2%]" />
+                  <col className="w-[8.2%]" />
+                  <col className="w-[5.6%]" />
+                  <col className="w-[6.8%]" />
+                  <col className="w-[2.6%]" />
+                  <col className="w-[7.4%]" />
+                  <col className="w-[7.2%]" />
+                  <col className="w-[6.4%]" />
+                  <col className="w-[8.2%]" />
+                  <col className="w-[6.3%]" />
+                  <col className="w-[14.5%]" />
+                  <col className="w-[5.2%]" />
+                  <col className="w-[4.8%]" />
+                </>
+              ) : (
+                <>
+                  <col className="w-[7.5%]" />
+                  <col className="w-[11.5%]" />
+                  <col className="w-[9.5%]" />
+                  <col className="w-[6.2%]" />
+                  <col className="w-[8.5%]" />
+                  <col className="w-[3.0%]" />
+                  <col className="w-[8.5%]" />
+                  <col className="w-[8.5%]" />
+                  <col className="w-[7.3%]" />
+                  <col className="w-[11.5%]" />
+                  <col className="w-[8.0%]" />
+                  <col className="w-[10.0%]" />
+                </>
+              )}
+            </colgroup>
             <thead>
-              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[11px] md:text-[12.5px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
-                <th className="py-3 pl-5 pr-2.5 whitespace-nowrap">Ngày lập</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Mã đơn</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Khách hàng</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Loại</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Mã hàng</th>
-                <th className="py-3 px-2 text-center whitespace-nowrap">SL</th>
-                <th className="py-3 px-2.5 text-right whitespace-nowrap">Tổng tiền</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Nhân viên</th>
+              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[10px] xl:text-[11px] 2xl:text-[12px] font-semibold uppercase tracking-[0.02em] text-[#64748b]">
+                <th className="py-2.5 pl-2.5 xl:pl-3.5 pr-1 whitespace-nowrap">Ngày lập</th>
+                <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Mã đơn</th>
+                <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Khách hàng</th>
+                <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Loại</th>
+                <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Mã hàng</th>
+                <th className="py-2.5 px-0.5 text-center whitespace-nowrap">SL</th>
+                <th className="py-2.5 px-1 xl:px-1.5 text-right whitespace-nowrap">Tổng tiền</th>
+                <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Nhân viên</th>
                 {activeTab === 'active' ? (
                   <>
-                    <th className="py-3 px-2.5 whitespace-nowrap">Ngày hẹn</th>
-                    <th className="py-3 px-2.5 text-center whitespace-nowrap">Hàng về</th>
-                    <th className="py-3 px-2.5 whitespace-nowrap">Ngày nhận</th>
-                    <th className="py-3 px-2.5 text-center whitespace-nowrap">Trả hàng khách</th>
+                    <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Ngày hẹn</th>
+                    <th className="py-2.5 px-1 text-center whitespace-nowrap">Hàng về</th>
+                    <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Ngày nhận</th>
+                    <th className="py-2.5 px-1 text-center whitespace-nowrap">Trả hàng</th>
                   </>
                 ) : (
                   <>
-                    <th className="py-3 px-2.5 whitespace-nowrap">Ngày nhận</th>
-                    <th className="py-3 px-2.5 whitespace-nowrap">Trạng thái trả</th>
+                    <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Ngày nhận</th>
+                    <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Trạng thái trả</th>
                   </>
                 )}
-                <th className="py-3 px-2.5 whitespace-nowrap">Ghi chú</th>
-                <th className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">Thao tác</th>
+                <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Ghi chú</th>
+                <th className="py-2.5 pl-1 pr-2.5 xl:pr-3.5 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#eef2f6] text-[12.5px] md:text-[14px]">
+            <tbody className="divide-y divide-[#eef2f6] text-[11px] xl:text-[12.5px] 2xl:text-[13.5px]">
               {isLoading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
-                    <td colSpan={activeTab === 'active' ? 14 : 12} className="py-4 px-5">
+                    <td colSpan={activeTab === 'active' ? 14 : 12} className="py-4 px-4">
                       <div className="h-5 bg-[#f1f5f9] rounded w-full" />
                     </td>
                   </tr>
@@ -1056,29 +1091,35 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
 
                   return (
                     <tr key={order.id} className={`${rowBgClass} transition-colors`}>
-                      <td className="py-3 pl-5 pr-2.5 text-[#475569] tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 pl-2.5 xl:pl-3.5 pr-1 text-[#475569] tabular-nums whitespace-nowrap">
                         <div>{formatDateVN(order.ngayLap)}</div>
                         {elapsedLabel && (
                           <div
                             title={elapsedTooltip}
-                            className={`mt-0.5 inline-flex items-center gap-1 text-[10.5px] font-medium leading-none tabular-nums ${
+                            className={`mt-0.5 inline-flex items-center gap-0.5 text-[9.5px] xl:text-[10px] font-medium leading-none tabular-nums max-w-full truncate ${
                               isJustEntered ? 'text-[#2563eb]' : 'text-[#94a3b8]'
                             }`}
                           >
                             <Clock className="w-2.5 h-2.5 shrink-0" />
-                            <span>{elapsedLabel}</span>
+                            <span className="truncate">{elapsedLabel}</span>
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-2.5 font-mono-code text-[12px] md:text-[13.5px] font-bold text-[#0f172a] whitespace-nowrap">
+                      <td
+                        className="py-2.5 px-1 xl:px-1.5 font-mono-code text-[10.5px] xl:text-[12px] 2xl:text-[13px] font-bold text-[#0f172a] truncate"
+                        title={order.maDon || ''}
+                      >
                         {order.maDon || '—'}
                       </td>
-                      <td className="py-3 px-2.5 font-semibold text-[#0f172a] max-w-[145px] leading-snug">
+                      <td
+                        className="py-2.5 px-1 xl:px-1.5 font-semibold text-[#0f172a] leading-tight break-words"
+                        title={order.khachHang}
+                      >
                         {order.khachHang}
                       </td>
-                      <td className="py-3 px-2.5 whitespace-nowrap">
+                      <td className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] md:text-[12.5px] font-semibold ${
+                          className={`inline-flex items-center rounded-full px-1.5 xl:px-2 py-0.5 text-[10px] xl:text-[11px] 2xl:text-[12px] font-semibold ${
                             order.loaiDon === 'Lấy quầy'
                               ? 'bg-[#f3e8ff] text-[#7e22ce]'
                               : 'bg-[#eff6ff] text-[#2563eb]'
@@ -1088,24 +1129,27 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         </span>
                       </td>
                       <td
-                        className="py-3 px-2.5 text-[#334155] max-w-[155px] truncate"
+                        className="py-2.5 px-1 xl:px-1.5 text-[#334155] truncate"
                         title={productCodes}
                       >
                         {productCodes}
                       </td>
-                      <td className="py-3 px-2 text-center font-medium text-[#334155] tabular-nums">
+                      <td className="py-2.5 px-0.5 text-center font-medium text-[#334155] tabular-nums">
                         {order.soLuong}
                       </td>
-                      <td className="py-3 px-2.5 text-right font-bold text-[#0f172a] tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 px-1 xl:px-1.5 text-right font-bold text-[#0f172a] tabular-nums whitespace-nowrap">
                         {formatVND(order.tongTien)}
                       </td>
-                      <td className="py-3 px-2.5 text-[#334155] whitespace-nowrap">
+                      <td
+                        className="py-2.5 px-1 xl:px-1.5 text-[#334155] leading-tight break-words"
+                        title={order.nhanVien || ''}
+                      >
                         {order.nhanVien || '—'}
                       </td>
 
                       {activeTab === 'active' ? (
                         <>
-                          <td className="py-3 px-2.5 tabular-nums whitespace-nowrap">
+                          <td className="py-2.5 px-1 xl:px-1.5 tabular-nums whitespace-nowrap">
                             <span
                               className={
                                 isDueUnreturned
@@ -1118,7 +1162,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           </td>
 
                           {/* Hàng về: Nút cố định kích thước + dòng phụ Bấm để nhận */}
-                          <td className="py-3 px-2.5 text-center align-middle whitespace-nowrap">
+                          <td className="py-2.5 px-1 text-center align-middle">
                             <button
                               type="button"
                               disabled={!rowCanUpdateStatus}
@@ -1130,7 +1174,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                     : 'Bấm xác nhận hàng đã về cửa hàng'
                                   : rowLockedTooltip
                               }
-                              className={`w-[106px] h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-2 text-center transition-all ${
+                              className={`w-full max-w-[100px] h-[38px] xl:h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[9px] px-1 text-center transition-all ${
                                 rowCanUpdateStatus
                                   ? 'cursor-pointer'
                                   : isOtherStaffRow
@@ -1148,21 +1192,21 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             >
                               {order.daCoHang ? (
                                 <>
-                                  <span className="inline-flex items-center gap-1 text-[12.5px] font-bold leading-none whitespace-nowrap">
-                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="inline-flex items-center gap-0.5 xl:gap-1 text-[10.5px] xl:text-[12px] font-bold leading-none whitespace-nowrap">
+                                    <CheckCircle2 className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
                                     <span>Đã có</span>
                                   </span>
-                                  <span className="text-[10px] font-medium leading-none opacity-90 whitespace-nowrap">
+                                  <span className="text-[9px] xl:text-[10px] font-medium leading-none opacity-90 whitespace-nowrap">
                                     Đã nhận hàng
                                   </span>
                                 </>
                               ) : (
                                 <>
-                                  <span className="inline-flex items-center gap-1 text-[12.5px] font-bold leading-none whitespace-nowrap">
-                                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="inline-flex items-center gap-0.5 xl:gap-1 text-[10.5px] xl:text-[12px] font-bold leading-none whitespace-nowrap">
+                                    <Clock className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
                                     <span>Chờ hàng</span>
                                   </span>
-                                  <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                  <span className="text-[9px] xl:text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
                                     Bấm để nhận
                                   </span>
                                 </>
@@ -1171,13 +1215,19 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                           </td>
 
                           {/* Cột Ngày nhận riêng biệt */}
-                          <td className="py-3 px-2.5 text-[#334155] font-medium tabular-nums align-middle whitespace-nowrap">
+                          <td className="py-2.5 px-1 xl:px-1.5 text-[#334155] font-medium tabular-nums align-middle whitespace-nowrap">
                             {order.ngayNhanHang ? formatDateVN(order.ngayNhanHang) : '—'}
                           </td>
 
                           {/* Trả hàng khách: 2 nút cố định cùng kích thước, thẳng hàng tuyệt đối */}
-                          <td className="py-3 px-2.5 text-center align-middle whitespace-nowrap">
-                            <div className="inline-flex items-center justify-center gap-1.5">
+                          <td className="py-2.5 px-1 text-center align-middle">
+                            <div
+                              className={
+                                canUpdateOrderStatus
+                                  ? 'grid grid-cols-2 gap-1 max-w-[196px] mx-auto'
+                                  : 'grid grid-cols-1 max-w-[96px] mx-auto'
+                              }
+                            >
                               <button
                                 type="button"
                                 disabled={!rowCanUpdateStatus}
@@ -1187,7 +1237,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                     ? 'Xác nhận trả đủ hàng cho khách (chuyển sang mục Đơn đã trả)'
                                     : rowLockedTooltip
                                 }
-                                className={`w-[98px] h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-2 text-center transition-all ${
+                                className={`w-full h-[38px] xl:h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[9px] px-1 text-center transition-all ${
                                   rowCanUpdateStatus
                                     ? 'cursor-pointer'
                                     : isOtherStaffRow
@@ -1203,11 +1253,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                     : 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]'
                                 }`}
                               >
-                                <span className="inline-flex items-center gap-1 text-[12.5px] font-bold leading-none whitespace-nowrap">
-                                  <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                                <span className="inline-flex items-center gap-0.5 xl:gap-1 text-[10.5px] xl:text-[12px] font-bold leading-none whitespace-nowrap">
+                                  <PackageCheck className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
                                   <span>Trả đủ</span>
                                 </span>
-                                <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                <span className="text-[9px] xl:text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
                                   Bấm để trả
                                 </span>
                               </button>
@@ -1222,7 +1272,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                       ? 'Trả trước một phần sản phẩm trong đơn'
                                       : rowLockedTooltip
                                   }
-                                  className={`w-[98px] h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-2 text-center text-[#c2410c] transition-colors ${
+                                  className={`w-full h-[38px] xl:h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-[9px] border border-[#fdba74] bg-[#fff7ed] px-1 text-center text-[#c2410c] transition-colors ${
                                     rowCanUpdateStatus
                                       ? 'hover:bg-[#ffedd5] cursor-pointer'
                                       : isOtherStaffRow
@@ -1230,10 +1280,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                       : 'opacity-45 cursor-not-allowed'
                                   }`}
                                 >
-                                  <span className="text-[12.5px] font-bold leading-none whitespace-nowrap">
+                                  <span className="text-[10.5px] xl:text-[12px] font-bold leading-none whitespace-nowrap">
                                     Trả 1 phần
                                   </span>
-                                  <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
+                                  <span className="text-[9px] xl:text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
                                     Bấm để trả
                                   </span>
                                 </button>
@@ -1243,31 +1293,29 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         </>
                       ) : (
                         <>
-                          <td className="py-3 px-2.5 text-[#475569] tabular-nums align-middle whitespace-nowrap">
+                          <td className="py-2.5 px-1 xl:px-1.5 text-[#475569] tabular-nums align-middle whitespace-nowrap">
                             {formatDateVN(order.ngayNhanHang)}
                           </td>
-                          <td className="py-3 px-2.5 align-middle whitespace-nowrap">
-                            <div className="inline-flex items-center gap-2">
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-[#ecfdf5] border border-[#a7f3d0] px-2.5 py-1 text-[12px] md:text-[13px] font-bold text-[#047857] tabular-nums">
-                                <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                                <span>
-                                  Đã trả
-                                  {order.ngayTra ? ` · ${formatDateVN(order.ngayTra)}` : ''}
-                                </span>
+                          <td className="py-2.5 px-1 xl:px-1.5 align-middle whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-[#ecfdf5] border border-[#a7f3d0] px-2 py-0.5 text-[10.5px] xl:text-[12px] font-bold text-[#047857] tabular-nums max-w-full truncate">
+                              <PackageCheck className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
+                              <span className="truncate">
+                                Đã trả
+                                {order.ngayTra ? ` · ${formatDateVN(order.ngayTra)}` : ''}
                               </span>
-                            </div>
+                            </span>
                           </td>
                         </>
                       )}
 
                       <td
-                        className="py-3 px-2.5 text-[#475569] max-w-[170px] align-middle"
+                        className="py-2.5 px-1 xl:px-1.5 text-[#475569] align-middle"
                         title={order.ghiChu || ''}
                       >
                         <div className="flex flex-col gap-0.5 min-w-0">
                           {preReturnedCode && (
                             <span
-                              className="inline-flex items-center self-start rounded-md bg-[#fff7ed] border border-[#fed7aa] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#c2410c] max-w-full truncate"
+                              className="inline-flex items-center self-start rounded-md bg-[#fff7ed] border border-[#fed7aa] px-1 py-0.5 text-[9.5px] xl:text-[10px] font-semibold text-[#c2410c] max-w-full truncate"
                               title={`Đã trả trước: ${preReturnedCode}`}
                             >
                               Trả trước: {preReturnedCode}
@@ -1277,8 +1325,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-3 pl-2.5 pr-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                      <td className="py-2.5 pl-1 pr-2.5 xl:pr-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-0.5 xl:gap-1">
                           {activeTab === 'returned' && canUpdateOrderStatus && (
                             <button
                               type="button"
@@ -1289,7 +1337,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                   ? 'Hoàn tác — đưa đơn về lại mục Đang theo dõi'
                                   : rowLockedTooltip
                               }
-                              className={`inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1 text-[12px] font-bold text-[#475569] transition-colors mr-1 ${
+                              className={`inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2 py-1 text-[10.5px] xl:text-[11.5px] font-bold text-[#475569] transition-colors mr-0.5 ${
                                 rowCanUpdateStatus
                                   ? 'hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer'
                                   : isOtherStaffRow
@@ -1297,7 +1345,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                                   : 'opacity-50 cursor-not-allowed'
                               }`}
                             >
-                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <RotateCcw className="w-3 h-3 shrink-0" />
                               <span>Hoàn tác</span>
                             </button>
                           )}
@@ -1307,7 +1355,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                               disabled={!rowCanEdit}
                               onClick={() => rowCanEdit && onEditOrder(order)}
                               title={rowCanEdit ? 'Chỉnh sửa đơn hàng' : rowLockedTooltip}
-                              className={`p-1.5 rounded-lg transition-colors ${
+                              className={`p-1 xl:p-1.5 rounded-lg transition-colors ${
                                 rowCanEdit
                                   ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
                                   : isOtherStaffRow
@@ -1323,7 +1371,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             disabled={!rowCanDelete}
                             onClick={() => rowCanDelete && onDeleteOrder(order)}
                             title={rowCanDelete ? 'Xóa đơn hàng' : rowLockedTooltip}
-                            className={`p-1.5 rounded-lg transition-colors ${
+                            className={`p-1 xl:p-1.5 rounded-lg transition-colors ${
                               rowCanDelete
                                 ? 'text-[#64748b] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer'
                                 : isOtherStaffRow

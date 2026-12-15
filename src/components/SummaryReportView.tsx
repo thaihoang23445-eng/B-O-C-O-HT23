@@ -2267,21 +2267,29 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               })}
             </div>
 
-            {/* Desktop Full 15-Group Matrix (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[1320px] text-left border-collapse">
+            {/* Desktop Full Product-Group Matrix (>= md, fits 100% horizontally on desktop >= lg) */}
+            <div className="hidden md:block overflow-x-auto lg:overflow-x-visible">
+              <table className="w-full min-w-[820px] lg:min-w-0 lg:table-fixed text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                    <th className="py-3 pl-5 pr-3 w-[180px]">Nhân viên</th>
+                  <tr className="border-b border-[#e2e8f0] text-[10px] xl:text-[11px] 2xl:text-[12px] font-bold uppercase tracking-[0.01em] text-[#64748b]">
+                    <th className="py-2.5 pl-3 xl:pl-4 pr-1.5 w-[136px] xl:w-[160px] 2xl:w-[180px]">
+                      Nhân viên
+                    </th>
                     {reportData.productGroupColumns.map((col) => (
-                      <th key={col} className="py-3 px-1.5 text-center">
+                      <th
+                        key={col}
+                        className="py-2.5 px-0.5 text-center truncate"
+                        title={col}
+                      >
                         {col}
                       </th>
                     ))}
-                    <th className="py-3 pl-2 pr-5 text-right w-[110px]">Tổng món</th>
+                    <th className="py-2.5 pl-1 pr-3 xl:pr-4 text-center w-[62px] xl:w-[76px] 2xl:w-[92px] leading-tight">
+                      Tổng món
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[14px] tabular-nums">
+                <tbody className="divide-y divide-[#f1f5f9] text-[11.5px] xl:text-[12.5px] 2xl:text-[13.5px] tabular-nums">
                   {reportData.staff.map((staff) => {
                     const rowTotal = reportData.productGroupColumns.reduce(
                       (s, col) => s + (staff.groupCountsWeek[col] || 0),
@@ -2289,15 +2297,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     );
                     return (
                       <tr key={staff.name} className="hover:bg-[#f8fafc]/70">
-                        <td className="py-3 pl-5 pr-3 font-bold text-[#0f172a] whitespace-nowrap">
+                        <td
+                          className="py-2.5 pl-3 xl:pl-4 pr-1.5 font-bold text-[#0f172a] truncate"
+                          title={staff.name}
+                        >
                           {staff.name}
                         </td>
                         {reportData.productGroupColumns.map((col) => {
                           const cnt = staff.groupCountsWeek[col] || 0;
                           return (
-                            <td key={col} className="py-2 px-1 text-center">
+                            <td key={col} className="py-1.5 px-0.5 text-center">
                               {cnt > 0 ? (
-                                <div className="rounded-lg bg-[#fde8e8] py-1.5 font-bold text-[#0f172a]">
+                                <div className="mx-auto max-w-[38px] rounded-md bg-[#fde8e8] py-1 font-bold text-[#0f172a] leading-none">
                                   {cnt}
                                 </div>
                               ) : (
@@ -2306,8 +2317,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             </td>
                           );
                         })}
-                        <td className="py-2 pl-2 pr-5 text-right">
-                          <div className="rounded-lg bg-[#fde8e8] px-3 py-1.5 font-extrabold text-[#243b70]">
+                        <td className="py-1.5 pl-1 pr-3 xl:pr-4 text-center">
+                          <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#243b70] leading-none">
                             {rowTotal}
                           </div>
                         </td>
@@ -2317,15 +2328,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
                   {/* Summary Footer Row */}
                   <tr className="bg-[#f8fafc] border-t border-[#e2e8f0]">
-                    <td className="py-3 pl-5 pr-3 text-[13.5px] font-extrabold uppercase text-[#0f172a] whitespace-nowrap">
-                      Tổng món theo nhóm hàng
+                    <td
+                      className="py-2.5 pl-3 xl:pl-4 pr-1.5 text-[10.5px] xl:text-[11.5px] 2xl:text-[12.5px] font-extrabold uppercase text-[#0f172a] leading-tight"
+                      title="Tổng món theo nhóm hàng"
+                    >
+                      Tổng nhóm hàng
                     </td>
                     {reportData.productGroupColumns.map((col) => {
                       const cnt = groupTotalsRow.totals[col] || 0;
                       return (
-                        <td key={col} className="py-2.5 px-1 text-center">
+                        <td key={col} className="py-2 px-0.5 text-center">
                           {cnt > 0 ? (
-                            <div className="rounded-lg bg-[#fde8e8] py-1.5 font-extrabold text-[#0f172a]">
+                            <div className="mx-auto max-w-[38px] rounded-md bg-[#fde8e8] py-1 font-extrabold text-[#0f172a] leading-none">
                               {cnt}
                             </div>
                           ) : (
@@ -2334,8 +2348,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         </td>
                       );
                     })}
-                    <td className="py-2.5 pl-2 pr-5 text-right">
-                      <div className="rounded-lg bg-[#fde8e8] px-3 py-1.5 font-extrabold text-[#243b70]">
+                    <td className="py-2 pl-1 pr-3 xl:pr-4 text-center">
+                      <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#243b70] leading-none">
                         {groupTotalsRow.grandTotal}
                       </div>
                     </td>
