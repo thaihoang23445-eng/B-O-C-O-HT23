@@ -429,9 +429,35 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     staffMonthlyTarget,
   ]);
 
+  const effectiveTodayIso = useMemo(() => {
+    if (reportData.dailySales.some((d) => d.isoDate === todayIsoVN)) {
+      return todayIsoVN;
+    }
+    return reportData.todayIso;
+  }, [reportData.dailySales, reportData.todayIso, todayIsoVN]);
+
   // Daily chart rows (entire store or filtered by selectedStaff)
+  // In 10-day mode, always include today (effectiveTodayIso): days [today-9 .. today] (or 1..10 early in month)
   const chartDailyRows = useMemo(() => {
-    const base = showFullMonth ? reportData.dailySales : reportData.dailySales.slice(0, 10);
+    const allDays = reportData.dailySales;
+    let startIdx = 0;
+    let base = allDays;
+
+    if (!showFullMonth && allDays.length > 10) {
+      let anchorIdx = allDays.findIndex((d) => d.isoDate === effectiveTodayIso);
+      if (anchorIdx < 0) {
+        for (let i = allDays.length - 1; i >= 0; i--) {
+          if (allDays[i].sales > 0) {
+            anchorIdx = i;
+            break;
+          }
+        }
+      }
+      if (anchorIdx < 0) anchorIdx = 0;
+      startIdx = Math.max(0, Math.min(anchorIdx - 9, allDays.length - 10));
+      base = allDays.slice(startIdx, startIdx + 10);
+    }
+
     if (!selectedStaff) {
       return base;
     }
@@ -440,15 +466,16 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     if (!staff) return base;
 
     return base.map((d, idx) => {
-      const val = staff.dailySales[idx] ?? 0;
-      const tVal = staff.dailyTargets[idx] ?? 0;
+      const dayIdx = startIdx + idx;
+      const val = staff.dailySales[dayIdx] ?? 0;
+      const tVal = staff.dailyTargets[dayIdx] ?? 0;
       return {
         ...d,
         sales: val,
         dailyTarget: tVal > 0 ? Math.round(tVal) : null,
       };
     });
-  }, [showFullMonth, reportData.dailySales, reportData.staff, selectedStaff]);
+  }, [showFullMonth, reportData.dailySales, reportData.staff, selectedStaff, effectiveTodayIso]);
 
   const chartTotalSales = useMemo(
     () => chartDailyRows.reduce((s, r) => s + r.sales, 0),
@@ -467,13 +494,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       const matched = chartDailyRows.find((r) => r.isoDate === activeChartDayIso);
       if (matched) return matched;
     }
-    const todayRow = chartDailyRows.find((r) => r.isoDate === reportData.todayIso);
+    const todayRow = chartDailyRows.find((r) => r.isoDate === effectiveTodayIso);
     if (todayRow) return todayRow;
     for (let i = chartDailyRows.length - 1; i >= 0; i--) {
       if (chartDailyRows[i].sales > 0) return chartDailyRows[i];
     }
     return chartDailyRows[0];
-  }, [chartDailyRows, activeChartDayIso, reportData.todayIso]);
+  }, [chartDailyRows, activeChartDayIso, effectiveTodayIso]);
 
   // Weekly target cards computed from each week's Monday-start ISO range
   const weeklyCards = useMemo(() => {
@@ -1296,7 +1323,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   inspectedChartDay.dailyTarget && inspectedChartDay.dailyTarget > 0
                     ? (inspectedChartDay.sales / inspectedChartDay.dailyTarget) * 100
                     : null;
-                const inspectedIsToday = inspectedChartDay.isoDate === reportData.todayIso;
+                const inspectedIsToday = inspectedChartDay.isoDate === effectiveTodayIso;
                 return (
                   <div className="mb-3 rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2.5 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] sm:text-[12.5px] tabular-nums">
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -1382,7 +1409,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         row.dailyTarget && chartMaxY > 0
                           ? (row.dailyTarget / chartMaxY) * 100
                           : 0;
-                      const isToday = row.isoDate === reportData.todayIso;
+                      const isToday = row.isoDate === effectiveTodayIso;
                       const isInspected =
                         showFullMonth && inspectedChartDay?.isoDate === row.isoDate;
                       const shortDayLabel = row.label.split('-')[0] || row.label;
@@ -1515,7 +1542,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </span>
                 </div>
 
-                <div className="overflow-x-auto max-h-[260px] sm:max-h-[380px] overflow-y-auto">
+                <div
+                  className={`overflow-x-auto ${
+                    showFullMonth ? 'max-h-[260px] sm:max-h-[380px] overflow-y-auto' : ''
+                  }`}
+                >
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#e2e8f0] text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
@@ -1531,7 +1562,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           row.dailyTarget && row.dailyTarget > 0
                             ? (row.sales / row.dailyTarget) * 100
                             : null;
-                        const isToday = row.isoDate === reportData.todayIso;
+                        const isToday = row.isoDate === effectiveTodayIso;
                         return (
                           <tr
                             key={row.label}
