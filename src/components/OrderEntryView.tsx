@@ -873,10 +873,18 @@ export const OrderEntryView: React.FC<OrderEntryViewProps> = ({
                       </span>
                     </td>
                     <td
-                      className="py-3.5 px-3 text-[#334155] max-w-[180px] truncate"
+                      className="py-3.5 px-3 text-[#334155] max-w-[220px] whitespace-normal break-words leading-snug"
                       title={formatProductCodes(order.maHang)}
                     >
-                      {formatProductCodes(order.maHang)}
+                      <div className="flex flex-col gap-0.5">
+                        {formatProductCodes(order.maHang)
+                          .split(/,\s*/)
+                          .map((code, idx) => (
+                            <span key={`${order.id}-entry-code-${idx}`} className="break-words">
+                              {code}
+                            </span>
+                          ))}
+                      </div>
                     </td>
                     <td className="py-3.5 px-3 text-center text-[#334155] font-medium tabular-nums">
                       {order.soLuong}

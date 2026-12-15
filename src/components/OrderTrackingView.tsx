@@ -972,15 +972,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               {activeTab === 'active' ? (
                 <>
                   <col className="w-[6.6%]" />
-                  <col className="w-[10.2%]" />
-                  <col className="w-[8.2%]" />
-                  <col className="w-[5.6%]" />
-                  <col className="w-[6.8%]" />
+                  <col className="w-[9.8%]" />
+                  <col className="w-[7.8%]" />
+                  <col className="w-[5.3%]" />
+                  <col className="w-[8.6%]" />
                   <col className="w-[2.6%]" />
                   <col className="w-[7.4%]" />
-                  <col className="w-[7.2%]" />
+                  <col className="w-[6.8%]" />
                   <col className="w-[6.4%]" />
-                  <col className="w-[8.2%]" />
+                  <col className="w-[7.9%]" />
                   <col className="w-[6.3%]" />
                   <col className="w-[14.5%]" />
                   <col className="w-[5.2%]" />
@@ -988,15 +988,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 </>
               ) : (
                 <>
-                  <col className="w-[7.5%]" />
-                  <col className="w-[11.5%]" />
-                  <col className="w-[9.5%]" />
-                  <col className="w-[6.2%]" />
-                  <col className="w-[8.5%]" />
-                  <col className="w-[3.0%]" />
-                  <col className="w-[8.5%]" />
-                  <col className="w-[8.5%]" />
                   <col className="w-[7.3%]" />
+                  <col className="w-[11.0%]" />
+                  <col className="w-[9.2%]" />
+                  <col className="w-[6.0%]" />
+                  <col className="w-[10.5%]" />
+                  <col className="w-[3.0%]" />
+                  <col className="w-[8.3%]" />
+                  <col className="w-[8.2%]" />
+                  <col className="w-[7.0%]" />
                   <col className="w-[11.5%]" />
                   <col className="w-[8.0%]" />
                   <col className="w-[10.0%]" />
@@ -1129,10 +1129,16 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         </span>
                       </td>
                       <td
-                        className="py-2.5 px-1 xl:px-1.5 text-[#334155] truncate"
+                        className="py-2.5 px-1 xl:px-1.5 text-[#334155] whitespace-normal break-words leading-snug"
                         title={productCodes}
                       >
-                        {productCodes}
+                        <div className="flex flex-col gap-0.5">
+                          {productCodes.split(/,\s*/).map((code, idx) => (
+                            <span key={`${order.id}-code-${idx}`} className="break-words">
+                              {code}
+                            </span>
+                          ))}
+                        </div>
                       </td>
                       <td className="py-2.5 px-0.5 text-center font-medium text-[#334155] tabular-nums">
                         {order.soLuong}
