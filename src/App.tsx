@@ -53,18 +53,22 @@ import {
   fetchDriveKpiCounts,
   fetchSummaryMonthsIndexFromCloud,
   fetchSummaryReportMonthFromCloud,
+  fetchTotalDataColRCodesFromSheet,
+  findUnreturnedOrdersMatchingColR,
   formatMonthLabelVN,
   getCurrentMonthIdVN,
   isMonthExpiredByOffset,
   listLocalSummaryMonths,
   loadCachedDriveKpiCounts,
   loadCachedSummaryReportForMonth,
+  loadCachedTotalDataColRCodes,
   loadLatestCachedSummaryTemplate,
   mergeStaffIntoSummaryReport,
   pruneExpiredCloudSummaryReports,
   pruneExpiredLocalSummaryReports,
   recalculateSummaryReport,
   saveCachedSummaryReportForMonth,
+  saveCachedTotalDataColRCodes,
   saveSummaryReportMonthToCloud,
   shouldRunDailyDriveKpiScan,
   subscribeSummaryReportMonth,
@@ -305,6 +309,15 @@ export default function App() {
   const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [isTrackingEditMode, setIsTrackingEditMode] = useState(false);
   const [isSavingTracking, setIsSavingTracking] = useState(false);
+  const [isCheckingReturnedOrders, setIsCheckingReturnedOrders] = useState(false);
+  const [returnedCheckMatches, setReturnedCheckMatches] = useState<Record<string, string> | null>(
+    null
+  );
+  const [returnedCheckMeta, setReturnedCheckMeta] = useState<{
+    checkedAt: string;
+    colRCount: number;
+    sourceLabel: string;
+  } | null>(null);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   // Multi-month Cloud Summary Report state (automatically rolls over to current VN calendar month)
@@ -1092,6 +1105,13 @@ export default function App() {
       setSummaryMonthId(targetMonthId);
       setReportData(finalReport);
       saveCachedSummaryReportForMonth(targetMonthId, finalReport);
+      if (finalReport.totalDataColRCodes && finalReport.totalDataColRCodes.length > 0) {
+        saveCachedTotalDataColRCodes({
+          codes: finalReport.totalDataColRCodes,
+          sourceFile: finalReport.totalDataColRSourceFile || fileName || null,
+          updatedAt: finalReport.totalDataColRUpdatedAt || new Date().toISOString(),
+        });
+      }
       setAvailableSummaryMonths((prev) =>
         Array.from(new Set([getCurrentMonthIdVN(), targetMonthId, ...prev])).sort((a, b) =>
           b.localeCompare(a)
@@ -2501,6 +2521,97 @@ export default function App() {
     }
   };
 
+  const handleCheckReturnedOrders = useCallback(async () => {
+    if (!permissions.isAdmin || isCheckingReturnedOrders) return;
+    setIsCheckingReturnedOrders(true);
+    try {
+      const reportCodes = reportDataRef.current.totalDataColRCodes || [];
+      const reportUpdatedAt = reportDataRef.current.totalDataColRUpdatedAt || '';
+      const reportSourceFile =
+        reportDataRef.current.totalDataColRSourceFile ||
+        reportDataRef.current.formulaBreakdown?.salesSourceFile ||
+        'Dữ liệu tổng';
+
+      const cachedColR = loadCachedTotalDataColRCodes();
+      const cachedCodes = cachedColR?.codes || [];
+      const cachedUpdatedAt = cachedColR?.updatedAt || '';
+
+      let colRCodes: string[] = [];
+      let sourceLabel = 'Dữ liệu tổng';
+
+      if (reportCodes.length > 0 && cachedCodes.length > 0) {
+        if (cachedUpdatedAt && (!reportUpdatedAt || cachedUpdatedAt > reportUpdatedAt)) {
+          colRCodes = cachedCodes;
+          sourceLabel = cachedColR?.sourceFile || 'Dữ liệu tổng';
+        } else {
+          colRCodes = reportCodes;
+          sourceLabel = reportSourceFile;
+        }
+      } else if (reportCodes.length > 0) {
+        colRCodes = reportCodes;
+        sourceLabel = reportSourceFile;
+      } else if (cachedCodes.length > 0) {
+        colRCodes = cachedCodes;
+        sourceLabel = cachedColR?.sourceFile || 'Dữ liệu tổng';
+      }
+
+      // Fallback: if no Column R codes were cached locally/in Firestore yet, read live from Google Sheet "Dữ liệu"
+      if (colRCodes.length === 0) {
+        const sheetRes = await fetchTotalDataColRCodesFromSheet();
+        if (sheetRes.codes.length > 0) {
+          colRCodes = sheetRes.codes;
+          sourceLabel = `Sheet "${sheetRes.sheetName}"`;
+          saveCachedTotalDataColRCodes({
+            codes: sheetRes.codes,
+            sourceFile: sourceLabel,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      if (colRCodes.length === 0) {
+        showToast(
+          'error',
+          'Chưa có dữ liệu ở cột R từ file Dữ liệu tổng. Vui lòng up file Dữ liệu tổng ở mục Báo cáo tổng hợp trước.'
+        );
+        return;
+      }
+
+      const matches = findUnreturnedOrdersMatchingColR(ordersRef.current, colRCodes);
+      const matchCount = Object.keys(matches).length;
+      const checkedAt = new Date().toLocaleTimeString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      setReturnedCheckMatches(matches);
+      setReturnedCheckMeta({
+        checkedAt,
+        colRCount: colRCodes.length,
+        sourceLabel,
+      });
+
+      if (matchCount > 0) {
+        showToast(
+          'error',
+          `Phát hiện ${matchCount} đơn trùng cột R (${sourceLabel}) nhưng chưa bấm trả!`
+        );
+      } else {
+        showToast(
+          'success',
+          `Đã đối chiếu với ${colRCodes.length} mã cột R (${sourceLabel}): Không có đơn nào chưa bấm trả.`
+        );
+      }
+    } finally {
+      setIsCheckingReturnedOrders(false);
+    }
+  }, [permissions.isAdmin, isCheckingReturnedOrders, showToast]);
+
+  const handleClearReturnedCheck = useCallback(() => {
+    setReturnedCheckMatches(null);
+    setReturnedCheckMeta(null);
+  }, []);
+
   const applyOrderChange = (
     originalOrder: OrderRecord,
     patch: Partial<OrderRecord>,
@@ -3562,12 +3673,18 @@ export default function App() {
               orders={orders}
               staffList={staffList}
               isLoading={isLoadingOrders}
+              isAdmin={permissions.isAdmin}
               canEditOrder={permissions.canEditOrder}
               canUpdateOrderStatus={permissions.canUpdateOrderStatus}
               canEditAllOrders={permissions.canEditAllOrders}
               currentUserName={currentUser.name}
               isEditMode={isTrackingEditMode}
               isSavingTracking={isSavingTracking}
+              isCheckingReturnedOrders={isCheckingReturnedOrders}
+              returnedCheckMatches={returnedCheckMatches}
+              returnedCheckMeta={returnedCheckMeta}
+              onCheckReturnedOrders={() => void handleCheckReturnedOrders()}
+              onClearReturnedCheck={handleClearReturnedCheck}
               onStartEditTracking={handleStartEditTracking}
               onSaveTracking={() => void handleSaveTracking()}
               onCancelEditTracking={handleCancelEditTracking}

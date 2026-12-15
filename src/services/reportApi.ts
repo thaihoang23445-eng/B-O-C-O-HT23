@@ -19,7 +19,7 @@ import {
 } from '../data/ht23ReportData';
 import type { OrderRecord } from '../types/order';
 import { getTodayVN, parseSheetDate } from './sheetsApi';
-import type { CellPrimitive } from './sheetImportApi';
+import { REPORT_SHEET_IMPORT_URL, type CellPrimitive } from './sheetImportApi';
 
 const SUMMARY_STORE_ID = 'ht23';
 const LEGACY_REPORT_CACHE_KEY = 'ht23_summary_report_cache_v1';
@@ -27,6 +27,8 @@ const MONTH_REPORT_CACHE_PREFIX = 'ht23_summary_report_month_v2_';
 const MONTH_INDEX_CACHE_KEY = 'ht23_summary_report_months_v2';
 const DRIVE_KPI_COUNTS_CACHE_KEY = 'ht23_drive_kpi_counts_v1';
 const DAILY_DRIVE_KPI_SCAN_DATE_KEY = 'ht23_daily_drive_kpi_scan_date_v1';
+const TOTAL_DATA_COL_R_CACHE_KEY = 'ht23_total_data_col_r_cache_v1';
+const TOTAL_DATA_COL_R_INDEX = 17; // Column R (0-based: A=0 .. Q=16, R=17)
 
 export type DriveKpiCountMode = 'images' | 'subfolders_with_images';
 export type DriveKpiCountsMap = Record<string, number>;
@@ -186,7 +188,228 @@ export interface HT23ReportData {
   kpiChecklist: LiveKpiChecklistRow[];
   extraDailySalesByIso?: Record<string, number>; // carryover net store daily sales for previous-month days in Week 1
   formulaBreakdown?: SummaryFormulaBreakdown;
+  totalDataColRCodes?: string[]; // Unique non-empty values from Column R of uploaded "Dữ liệu tổng"
+  totalDataColRSourceFile?: string | null;
+  totalDataColRUpdatedAt?: string | null;
   lastSyncedAt: string | null;
+}
+
+export interface TotalDataColRCache {
+  codes: string[];
+  sourceFile: string | null;
+  updatedAt: string | null;
+}
+
+export function normalizeOrderCodeForMatch(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  return String(raw)
+    .normalize('NFC')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
+const COL_R_HEADER_LABELS = new Set([
+  'ma don',
+  'ma don hang',
+  'ma dat hang',
+  'ma phieu',
+  'ma phieu dat',
+  'ma hoa don',
+  'so phieu',
+  'so don',
+  'phieu dat',
+  'phieu dat hang',
+  'don dat hang',
+  'don hang',
+  'ghi chu',
+  'tong',
+  'tong cong',
+  'total',
+  'stt',
+]);
+
+function isColRHeaderOrNoise(rawText: string): boolean {
+  const norm = rawText
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!norm) return true;
+  if (COL_R_HEADER_LABELS.has(norm)) return true;
+  if (norm.startsWith('tong cong') || norm === 'cong') return true;
+  return false;
+}
+
+/**
+ * Extracts unique non-empty values from Column R (index 17) of a "Dữ liệu tổng" table.
+ */
+export function extractTotalDataColRCodes(
+  rows: unknown[][],
+  startRowIdx = 0
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const start = Math.max(0, startRowIdx);
+  for (let r = start; r < rows.length; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row) || row.length <= TOTAL_DATA_COL_R_INDEX) continue;
+    const rawVal = row[TOTAL_DATA_COL_R_INDEX];
+    if (rawVal === null || rawVal === undefined) continue;
+    const cleaned = String(rawVal).normalize('NFC').trim().slice(0, 80);
+    if (!cleaned || cleaned === '-' || cleaned === '—') continue;
+    if (isColRHeaderOrNoise(cleaned)) continue;
+    const norm = normalizeOrderCodeForMatch(cleaned);
+    if (!norm || norm.length < 3 || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(cleaned);
+    if (out.length >= 4000) break;
+  }
+  return out;
+}
+
+export function saveCachedTotalDataColRCodes(cache: TotalDataColRCache): void {
+  try {
+    const cleanedCodes = Array.isArray(cache.codes)
+      ? cache.codes
+          .map((c) => String(c || '').normalize('NFC').trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 4000)
+      : [];
+    window.localStorage.setItem(
+      TOTAL_DATA_COL_R_CACHE_KEY,
+      JSON.stringify({
+        codes: cleanedCodes,
+        sourceFile: cache.sourceFile || null,
+        updatedAt: cache.updatedAt || null,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadCachedTotalDataColRCodes(): TotalDataColRCache | null {
+  try {
+    const raw = window.localStorage.getItem(TOTAL_DATA_COL_R_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<TotalDataColRCache>;
+    if (!parsed || !Array.isArray(parsed.codes)) return null;
+    return {
+      codes: parsed.codes
+        .map((c) => String(c || '').normalize('NFC').trim())
+        .filter(Boolean),
+      sourceFile: typeof parsed.sourceFile === 'string' ? parsed.sourceFile : null,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fallback live reader: fetches Column R (index 17) directly from the "Dữ liệu" tab
+ * on Google Sheet BÁO CÁO TỔNG HỢP HT23 when no locally/Firestore-saved Column R codes exist yet.
+ */
+export async function fetchTotalDataColRCodesFromSheet(): Promise<{
+  codes: string[];
+  sheetName: string;
+}> {
+  const candidates = ['Dữ liệu', 'Tổng hợp'];
+  let lastError: string | null = null;
+  for (const sheetName of candidates) {
+    try {
+      const url = `${REPORT_SHEET_IMPORT_URL}?sheet=${encodeURIComponent(sheetName)}&_ts=${Date.now()}`;
+      const res = await fetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        continue;
+      }
+      const text = await res.text();
+      const parsed = JSON.parse(text) as unknown;
+      const rows = Array.isArray(parsed)
+        ? (parsed as unknown[][])
+        : parsed && Array.isArray((parsed as { data?: unknown[][] }).data)
+        ? (parsed as { data: unknown[][] }).data
+        : [];
+      if (rows.length === 0) continue;
+      const codes = extractTotalDataColRCodes(rows, 0);
+      if (codes.length > 0) {
+        return { codes, sheetName };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'fetch-error';
+    }
+  }
+  if (lastError) {
+    return { codes: [], sheetName: 'Dữ liệu' };
+  }
+  return { codes: [], sheetName: 'Dữ liệu' };
+}
+
+function isBoundaryChar(ch: string | undefined): boolean {
+  if (!ch) return true;
+  return !/[A-Z0-9]/.test(ch);
+}
+
+/**
+ * Compares unreturned orders' `maDon` against Column R codes from "Dữ liệu tổng".
+ * Returns a map of `{ [orderId]: matchedColRValue }` for every unreturned order that matches.
+ */
+export function findUnreturnedOrdersMatchingColR(
+  orders: OrderRecord[],
+  colRCodes: string[]
+): Record<string, string> {
+  const normToRaw = new Map<string, string>();
+  const normalizedEntries: Array<{ norm: string; raw: string }> = [];
+
+  for (const raw of colRCodes) {
+    const cleaned = String(raw || '').normalize('NFC').trim();
+    const norm = normalizeOrderCodeForMatch(cleaned);
+    if (!norm || norm.length < 3) continue;
+    if (!normToRaw.has(norm)) {
+      normToRaw.set(norm, cleaned);
+      normalizedEntries.push({ norm, raw: cleaned });
+    }
+  }
+
+  const matches: Record<string, string> = {};
+  if (normToRaw.size === 0) return matches;
+
+  for (const order of orders) {
+    if (order.traHang) continue;
+    const normMaDon = normalizeOrderCodeForMatch(order.maDon);
+    if (!normMaDon || normMaDon.length < 3) continue;
+
+    const exact = normToRaw.get(normMaDon);
+    if (exact) {
+      matches[order.id] = exact;
+      continue;
+    }
+
+    // Token-bounded containment fallback for annotated cells in Column R (e.g. "Trả PDH261213-45387")
+    if (normMaDon.length >= 6) {
+      for (const entry of normalizedEntries) {
+        const idx = entry.norm.indexOf(normMaDon);
+        if (idx === -1) continue;
+        const before = entry.norm[idx - 1];
+        const after = entry.norm[idx + normMaDon.length];
+        if (isBoundaryChar(before) && isBoundaryChar(after)) {
+          matches[order.id] = entry.raw;
+          break;
+        }
+      }
+    }
+  }
+
+  return matches;
 }
 
 export interface SaveSummaryCloudResult {
@@ -986,6 +1209,12 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
       : undefined;
 
   const extraDailySalesByIso = sanitizeExtraIsoMap(raw.extraDailySalesByIso, true);
+  const totalDataColRCodes = Array.isArray(raw.totalDataColRCodes)
+    ? raw.totalDataColRCodes
+        .map((c) => toText(c).slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 4000)
+    : undefined;
 
   return {
     monthId,
@@ -1034,6 +1263,13 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
     kpiChecklist,
     ...(Object.keys(extraDailySalesByIso).length > 0 ? { extraDailySalesByIso } : {}),
     ...(formulaBreakdown ? { formulaBreakdown } : {}),
+    ...(totalDataColRCodes && totalDataColRCodes.length > 0
+      ? {
+          totalDataColRCodes,
+          totalDataColRSourceFile: raw.totalDataColRSourceFile ?? null,
+          totalDataColRUpdatedAt: raw.totalDataColRUpdatedAt ?? null,
+        }
+      : {}),
     lastSyncedAt: raw.lastSyncedAt ?? null,
   };
 }
@@ -2461,6 +2697,8 @@ export function computeSummaryReportFromSalesRows(
   const rawTotalBeforeRounded = netAfterSkuRounded + excludedRounded;
   const prevTradeIn = baseReport.formulaBreakdown?.tradeInMatchedRows || 0;
 
+  const extractedColRCodes = extractTotalDataColRCodes(rows, colMap.headerRowIdx + 1);
+
   const draftReport: HT23ReportData = {
     ...baseReport,
     monthId: detectedMonthId,
@@ -2488,6 +2726,13 @@ export function computeSummaryReportFromSalesRows(
       salesUpdatedAt: nowIso,
       tradeInUpdatedAt: baseReport.formulaBreakdown?.tradeInUpdatedAt || null,
     },
+    ...(extractedColRCodes.length > 0
+      ? {
+          totalDataColRCodes: extractedColRCodes,
+          totalDataColRSourceFile: sourceFileName || null,
+          totalDataColRUpdatedAt: nowIso,
+        }
+      : {}),
     lastSyncedAt: nowIso,
   };
 
@@ -3360,6 +3605,17 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
             salesUpdatedAt: normalized.formulaBreakdown.salesUpdatedAt || null,
             tradeInUpdatedAt: normalized.formulaBreakdown.tradeInUpdatedAt || null,
           },
+        }
+      : {}),
+    ...(normalized.totalDataColRCodes && normalized.totalDataColRCodes.length > 0
+      ? {
+          totalDataColRCodes: normalized.totalDataColRCodes
+            .slice(0, 4000)
+            .map((c) => String(c).slice(0, 80)),
+          totalDataColRSourceFile: normalized.totalDataColRSourceFile
+            ? normalized.totalDataColRSourceFile.slice(0, 120)
+            : null,
+          totalDataColRUpdatedAt: normalized.totalDataColRUpdatedAt || null,
         }
       : {}),
     lastSyncedAt: syncedAt,
