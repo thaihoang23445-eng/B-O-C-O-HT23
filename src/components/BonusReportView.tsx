@@ -11,10 +11,12 @@ import {
   Gem,
   Gift,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   Sparkles,
   Trash2,
@@ -640,7 +642,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
   };
 
-  // ==================== VOUCHER SN INLINE FORM STATE ====================
+  // ==================== VOUCHER SN INLINE FORM & EDIT-LOCK STATE ====================
   const [vNgay, setVNgay] = useState(getTodayVN());
   const [vSoHd, setVSoHd] = useState('');
   const [vTenKh, setVTenKh] = useState('');
@@ -649,6 +651,63 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [vNhanVien, setVNhanVien] = useState('');
   const [editingVoucherId, setEditingVoucherId] = useState<string | null>(null);
   const voucherHdRef = useRef<HTMLInputElement>(null);
+
+  const [isVoucherListEditMode, setIsVoucherListEditMode] = useState(false);
+  const [isSavingVoucherList, setIsSavingVoucherList] = useState(false);
+  const voucherEditSnapshotRef = useRef<VoucherSnRecord[] | null>(null);
+  const pendingVoucherUpdatesRef = useRef<
+    Map<string, { original: VoucherSnRecord; updated: VoucherSnRecord }>
+  >(new Map());
+  const pendingVoucherDeletesRef = useRef<VoucherSnRecord[]>([]);
+
+  const resetVoucherForm = () => {
+    setEditingVoucherId(null);
+    setVNgay(getTodayVN());
+    setVSoHd('');
+    setVTenKh('');
+    setVSanPham('');
+    setVThanhTien('');
+    setVNhanVien('');
+  };
+
+  const handleStartEditVoucherList = () => {
+    if (isVoucherListEditMode || isSavingVoucherList) return;
+    voucherEditSnapshotRef.current = bonusData.voucherSn.map((r) => ({ ...r }));
+    pendingVoucherUpdatesRef.current = new Map();
+    pendingVoucherDeletesRef.current = [];
+    setIsVoucherListEditMode(true);
+  };
+
+  const handleCancelEditVoucherList = () => {
+    if (!isVoucherListEditMode || isSavingVoucherList) return;
+    const snapshot = voucherEditSnapshotRef.current;
+    if (snapshot) {
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        voucherSn: snapshot,
+      }));
+    }
+    voucherEditSnapshotRef.current = null;
+    pendingVoucherUpdatesRef.current = new Map();
+    pendingVoucherDeletesRef.current = [];
+    if (editingVoucherId) {
+      resetVoucherForm();
+    }
+    setIsVoucherListEditMode(false);
+    onNotify?.('success', 'Đã hủy các thay đổi chưa lưu và khóa lại danh sách Voucher SN.');
+  };
+
+  const handleBeginEditVoucherRow = (row: VoucherSnRecord) => {
+    if (!isVoucherListEditMode || !isAdmin) return;
+    setEditingVoucherId(row.id);
+    setVNgay(row.ngay);
+    setVSoHd(row.soHd);
+    setVTenKh(row.tenKh);
+    setVSanPham(row.sanPham);
+    setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+    setVNhanVien(row.nhanVien);
+    voucherHdRef.current?.focus();
+  };
 
   const handleSaveVoucherForm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -674,6 +733,30 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       nhanVien: effectiveStaff,
     };
 
+    if (editingVoucherId) {
+      if (!isVoucherListEditMode) {
+        onNotify?.('error', 'Vui lòng bấm nút Sửa ở danh sách để chỉnh sửa phiếu.');
+        return;
+      }
+      if (existingRow) {
+        const prevPending = pendingVoucherUpdatesRef.current.get(editingVoucherId);
+        pendingVoucherUpdatesRef.current.set(editingVoucherId, {
+          original: prevPending ? prevPending.original : { ...existingRow },
+          updated: payload,
+        });
+      }
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        voucherSn: prev.voucherSn.map((r) => (r.id === editingVoucherId ? payload : r)),
+      }));
+      resetVoucherForm();
+      onNotify?.(
+        'success',
+        `Đã cập nhật tạm phiếu ${payload.soHd}. Bấm nút Lưu ở danh sách để chốt lên Google Sheets.`
+      );
+      return;
+    }
+
     const rowValues: Array<string | number> = [
       payload.cuaHang,
       payload.ngay,
@@ -685,113 +768,194 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     ];
 
     setIsSubmittingInline(true);
-
-    if (editingVoucherId) {
-      const res = await updateBonusRowInSheet(
-        BONUS_SHEET_NAMES.voucherSn,
-        existingRow?.rowNumber,
-        rowValues,
-        existingRow
-          ? { col: 2, value: existingRow.soHd, col2: 3, value2: existingRow.tenKh }
-          : undefined
-      );
-      setIsSubmittingInline(false);
-      if (!res.synced) {
-        onNotify?.(
-          'error',
-          res.unsupported
-            ? 'Chưa cập nhật được trên Google Sheets: Apps Script hiện tại chưa có lệnh sửa (update).'
-            : 'Cập nhật phiếu Voucher lên Google Sheets thất bại.'
-        );
-        return;
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      voucherSn: [payload, ...prev.voucherSn],
+    }));
+    const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.voucherSn, rowValues);
+    if (res.synced) {
+      if (isVoucherListEditMode && voucherEditSnapshotRef.current) {
+        voucherEditSnapshotRef.current = [payload, ...voucherEditSnapshotRef.current];
       }
-      onUpdateBonusData((prev) => ({
-        ...prev,
-        voucherSn: prev.voucherSn.map((r) => (r.id === editingVoucherId ? payload : r)),
-      }));
       onRefreshBonus();
-      onNotify?.('success', 'Đã cập nhật phiếu Voucher Sinh Nhật lên Google Sheets.');
+    }
+    setIsSubmittingInline(false);
+    if (res.synced) {
+      onNotify?.('success', 'Đã lưu phiếu Voucher Sinh Nhật lên Google Sheets.');
       void publishActivityNotification({
         module: 'bonus',
-        actionText: `Vừa cập nhật phiếu Voucher Sinh Nhật (${payload.soHd})`,
+        actionText: `Vừa nhập phiếu Voucher Sinh Nhật (${payload.soHd})`,
         detail: `KH: ${payload.tenKh} · NV: ${payload.nhanVien}`,
         actor: { code: currentUserCode, name: currentUserName },
       });
     } else {
-      onUpdateBonusData((prev) => ({
-        ...prev,
-        voucherSn: [payload, ...prev.voucherSn],
-      }));
-      const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.voucherSn, rowValues);
-      if (res.synced) onRefreshBonus();
-      setIsSubmittingInline(false);
-      if (res.synced) {
-        onNotify?.('success', 'Đã lưu phiếu Voucher Sinh Nhật lên Google Sheets.');
-        void publishActivityNotification({
-          module: 'bonus',
-          actionText: `Vừa nhập phiếu Voucher Sinh Nhật (${payload.soHd})`,
-          detail: `KH: ${payload.tenKh} · NV: ${payload.nhanVien}`,
-          actor: { code: currentUserCode, name: currentUserName },
-        });
-      } else {
-        onNotify?.(
-          'error',
-          'Đã lưu tạm phiếu Voucher Sinh Nhật trên thiết bị, nhưng chưa đồng bộ được lên Google Sheets. Vui lòng thử lại.'
-        );
-      }
-    }
-
-    setEditingVoucherId(null);
-    setVSoHd('');
-    setVTenKh('');
-    setVSanPham('');
-    setVThanhTien('');
-    setVNhanVien('');
-  };
-
-  const handleDeleteVoucher = async (row: VoucherSnRecord) => {
-    if (deletingRowId) return;
-
-    setDeletingRowId(row.id);
-    const res = await deleteBonusRowFromSheet(BONUS_SHEET_NAMES.voucherSn, row.rowNumber, 7, {
-      col: 2,
-      value: row.soHd,
-      col2: 3,
-      value2: row.tenKh,
-    });
-    setDeletingRowId(null);
-
-    if (!res.synced) {
       onNotify?.(
         'error',
-        res.unsupported
-          ? 'Chưa xóa được trên Google Sheets: Apps Script của bạn hiện chỉ có lệnh thêm dòng (chưa có lệnh delete). Hãy cập nhật hàm doPost trong Apps Script.'
-          : 'Không thể xóa phiếu trên Google Sheets. Vui lòng thử lại.'
+        'Đã lưu tạm phiếu Voucher Sinh Nhật trên thiết bị, nhưng chưa đồng bộ được lên Google Sheets. Vui lòng thử lại.'
       );
-      return;
+    }
+
+    resetVoucherForm();
+  };
+
+  const handleDeleteVoucher = (row: VoucherSnRecord) => {
+    if (!isVoucherListEditMode || isSavingVoucherList) return;
+
+    const pendingUpdate = pendingVoucherUpdatesRef.current.get(row.id);
+    const originalForDelete = pendingUpdate ? pendingUpdate.original : { ...row };
+    pendingVoucherUpdatesRef.current.delete(row.id);
+    if (!pendingVoucherDeletesRef.current.some((d) => d.id === row.id)) {
+      pendingVoucherDeletesRef.current.push(originalForDelete);
+    }
+
+    if (editingVoucherId === row.id) {
+      resetVoucherForm();
     }
 
     onUpdateBonusData((prev) => ({
       ...prev,
-      voucherSn: prev.voucherSn
-        .filter((v) => v.id !== row.id)
-        .map((v) =>
-          row.rowNumber && v.rowNumber && v.rowNumber > row.rowNumber
-            ? { ...v, rowNumber: v.rowNumber - 1 }
-            : v
-        ),
+      voucherSn: prev.voucherSn.filter((v) => v.id !== row.id),
     }));
-    onRefreshBonus();
-    onNotify?.('success', `Đã xóa phiếu Voucher ${row.soHd} trên Google Sheets.`);
+    onNotify?.(
+      'success',
+      `Đã xóa tạm phiếu Voucher ${row.soHd}. Bấm nút Lưu để chốt hoặc Hủy để hoàn tác.`
+    );
+  };
+
+  const handleSaveVoucherList = async () => {
+    if (!isVoucherListEditMode || isSavingVoucherList) return;
+
+    // If user edited fields in the top form without clicking "Cập nhật" first, fold that edit in before saving
+    if (editingVoucherId) {
+      const effectiveStaff = vNhanVien.trim();
+      if (!vSoHd.trim() || !vTenKh.trim() || !effectiveStaff) {
+        onNotify?.('error', 'Vui lòng nhập đủ Số HĐ, Tên KH và Nhân viên trước khi bấm Lưu.');
+        return;
+      }
+      const existingRow = bonusData.voucherSn.find((r) => r.id === editingVoucherId);
+      if (existingRow) {
+        const payload: VoucherSnRecord = {
+          id: editingVoucherId,
+          rowNumber: existingRow.rowNumber,
+          cuaHang: 'HT23',
+          ngay: vNgay || getTodayVN(),
+          soHd: vSoHd.trim(),
+          tenKh: vTenKh.trim(),
+          sanPham: vSanPham.trim(),
+          thanhTien: parseVndInput(vThanhTien),
+          nhanVien: effectiveStaff,
+        };
+        const prevPending = pendingVoucherUpdatesRef.current.get(editingVoucherId);
+        pendingVoucherUpdatesRef.current.set(editingVoucherId, {
+          original: prevPending ? prevPending.original : { ...existingRow },
+          updated: payload,
+        });
+        onUpdateBonusData((prev) => ({
+          ...prev,
+          voucherSn: prev.voucherSn.map((r) => (r.id === editingVoucherId ? payload : r)),
+        }));
+      }
+      resetVoucherForm();
+    }
+
+    const updates = Array.from(pendingVoucherUpdatesRef.current.entries());
+    const deletes = [...pendingVoucherDeletesRef.current].sort(
+      (a, b) => (b.rowNumber || 0) - (a.rowNumber || 0)
+    );
+
+    if (updates.length === 0 && deletes.length === 0) {
+      voucherEditSnapshotRef.current = null;
+      setIsVoucherListEditMode(false);
+      onNotify?.('success', 'Đã lưu và khóa lại danh sách phiếu Voucher SN.');
+      return;
+    }
+
+    setIsSavingVoucherList(true);
+    let updatedCount = 0;
+    let deletedCount = 0;
+    let failedCount = 0;
+    let unsupportedError = false;
+    const failedDeletes: VoucherSnRecord[] = [];
+
+    for (const [id, entry] of updates) {
+      const { original, updated } = entry;
+      const rowValues: Array<string | number> = [
+        updated.cuaHang,
+        updated.ngay,
+        updated.soHd,
+        updated.tenKh,
+        updated.sanPham,
+        updated.thanhTien,
+        updated.nhanVien,
+      ];
+      const res = await updateBonusRowInSheet(
+        BONUS_SHEET_NAMES.voucherSn,
+        original.rowNumber,
+        rowValues,
+        { col: 2, value: original.soHd, col2: 3, value2: original.tenKh }
+      );
+      if (res.synced) {
+        updatedCount += 1;
+        pendingVoucherUpdatesRef.current.delete(id);
+      } else {
+        failedCount += 1;
+        if (res.unsupported) unsupportedError = true;
+      }
+    }
+
+    for (const row of deletes) {
+      const res = await deleteBonusRowFromSheet(BONUS_SHEET_NAMES.voucherSn, row.rowNumber, 7, {
+        col: 2,
+        value: row.soHd,
+        col2: 3,
+        value2: row.tenKh,
+      });
+      if (res.synced) {
+        deletedCount += 1;
+      } else {
+        failedCount += 1;
+        if (res.unsupported) unsupportedError = true;
+        failedDeletes.push(row);
+      }
+    }
+
+    pendingVoucherDeletesRef.current = failedDeletes;
+    setIsSavingVoucherList(false);
+
+    if (updatedCount > 0 || deletedCount > 0) {
+      onRefreshBonus();
+    }
+
+    if (failedCount > 0) {
+      onNotify?.(
+        'error',
+        unsupportedError
+          ? 'Một số thay đổi chưa đồng bộ được: Apps Script hiện tại chưa hỗ trợ lệnh sửa/xóa.'
+          : `Có ${failedCount} thao tác chưa đồng bộ được lên Google Sheets. Vui lòng thử bấm Lưu lại hoặc Hủy.`
+      );
+      return;
+    }
+
+    voucherEditSnapshotRef.current = null;
+    pendingVoucherUpdatesRef.current = new Map();
+    pendingVoucherDeletesRef.current = [];
+    setIsVoucherListEditMode(false);
+
+    const summaryParts: string[] = [];
+    if (updatedCount > 0) summaryParts.push(`sửa ${updatedCount} phiếu`);
+    if (deletedCount > 0) summaryParts.push(`xóa ${deletedCount} phiếu`);
+    const summaryText = summaryParts.join(', ');
+
+    onNotify?.('success', `Đã lưu thay đổi (${summaryText}) Voucher Sinh Nhật lên Google Sheets.`);
     void publishActivityNotification({
       module: 'bonus',
-      actionText: `Vừa xóa phiếu Voucher Sinh Nhật (${row.soHd})`,
-      detail: `KH: ${row.tenKh} · NV: ${row.nhanVien}`,
+      actionText: `Vừa cập nhật danh sách Voucher Sinh Nhật (${summaryText})`,
+      detail: `Cửa hàng: HT23`,
       actor: { code: currentUserCode, name: currentUserName },
     });
   };
 
-  // ==================== THU CŨ MỚI INLINE FORM STATE ====================
+  // ==================== THU CŨ MỚI INLINE FORM & EDIT-LOCK STATE ====================
   const [tHoaDonDoi, setTHoaDonDoi] = useState('');
   const [tKhachHang, setTKhachHang] = useState('');
   const [tSanPhamMoi, setTSanPhamMoi] = useState('');
@@ -799,6 +963,61 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [tNhanVien, setTNhanVien] = useState('');
   const [editingThuCuId, setEditingThuCuId] = useState<string | null>(null);
   const thuCuHdRef = useRef<HTMLInputElement>(null);
+
+  const [isThuCuListEditMode, setIsThuCuListEditMode] = useState(false);
+  const [isSavingThuCuList, setIsSavingThuCuList] = useState(false);
+  const thuCuEditSnapshotRef = useRef<ThuCuMoiRecord[] | null>(null);
+  const pendingThuCuUpdatesRef = useRef<
+    Map<string, { original: ThuCuMoiRecord; updated: ThuCuMoiRecord }>
+  >(new Map());
+  const pendingThuCuDeletesRef = useRef<ThuCuMoiRecord[]>([]);
+
+  const resetThuCuForm = () => {
+    setEditingThuCuId(null);
+    setTHoaDonDoi('');
+    setTKhachHang('');
+    setTSanPhamMoi('');
+    setTThanhTien('');
+    setTNhanVien('');
+  };
+
+  const handleStartEditThuCuList = () => {
+    if (isThuCuListEditMode || isSavingThuCuList) return;
+    thuCuEditSnapshotRef.current = bonusData.thuCuMoi.map((r) => ({ ...r }));
+    pendingThuCuUpdatesRef.current = new Map();
+    pendingThuCuDeletesRef.current = [];
+    setIsThuCuListEditMode(true);
+  };
+
+  const handleCancelEditThuCuList = () => {
+    if (!isThuCuListEditMode || isSavingThuCuList) return;
+    const snapshot = thuCuEditSnapshotRef.current;
+    if (snapshot) {
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        thuCuMoi: snapshot,
+      }));
+    }
+    thuCuEditSnapshotRef.current = null;
+    pendingThuCuUpdatesRef.current = new Map();
+    pendingThuCuDeletesRef.current = [];
+    if (editingThuCuId) {
+      resetThuCuForm();
+    }
+    setIsThuCuListEditMode(false);
+    onNotify?.('success', 'Đã hủy các thay đổi chưa lưu và khóa lại danh sách Thu cũ mới.');
+  };
+
+  const handleBeginEditThuCuRow = (row: ThuCuMoiRecord) => {
+    if (!isThuCuListEditMode || !isAdmin) return;
+    setEditingThuCuId(row.id);
+    setTHoaDonDoi(row.hoaDonDoi);
+    setTKhachHang(row.khachHang);
+    setTSanPhamMoi(row.sanPhamMoi);
+    setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
+    setTNhanVien(row.nhanVien);
+    thuCuHdRef.current?.focus();
+  };
 
   const handleSaveThuCuForm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -823,6 +1042,30 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       nhanVien: effectiveStaff,
     };
 
+    if (editingThuCuId) {
+      if (!isThuCuListEditMode) {
+        onNotify?.('error', 'Vui lòng bấm nút Sửa ở danh sách để chỉnh sửa phiếu.');
+        return;
+      }
+      if (existingRow) {
+        const prevPending = pendingThuCuUpdatesRef.current.get(editingThuCuId);
+        pendingThuCuUpdatesRef.current.set(editingThuCuId, {
+          original: prevPending ? prevPending.original : { ...existingRow },
+          updated: payload,
+        });
+      }
+      onUpdateBonusData((prev) => ({
+        ...prev,
+        thuCuMoi: prev.thuCuMoi.map((r) => (r.id === editingThuCuId ? payload : r)),
+      }));
+      resetThuCuForm();
+      onNotify?.(
+        'success',
+        `Đã cập nhật tạm phiếu ${payload.hoaDonDoi}. Bấm nút Lưu ở danh sách để chốt lên Google Sheets.`
+      );
+      return;
+    }
+
     const rowValues: Array<string | number> = [
       payload.cuaHang,
       payload.hoaDonDoi,
@@ -833,111 +1076,216 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     ];
 
     setIsSubmittingInline(true);
-
-    if (editingThuCuId) {
-      const res = await updateBonusRowInSheet(
-        BONUS_SHEET_NAMES.thuCuMoi,
-        existingRow?.rowNumber,
-        rowValues,
-        existingRow
-          ? { col: 1, value: existingRow.hoaDonDoi, col2: 2, value2: existingRow.khachHang }
-          : undefined
-      );
-      setIsSubmittingInline(false);
-      if (!res.synced) {
-        onNotify?.(
-          'error',
-          res.unsupported
-            ? 'Chưa cập nhật được trên Google Sheets: Apps Script hiện tại chưa có lệnh sửa (update).'
-            : 'Cập nhật phiếu Thu cũ đổi mới lên Google Sheets thất bại.'
-        );
-        return;
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      thuCuMoi: [payload, ...prev.thuCuMoi],
+    }));
+    const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.thuCuMoi, rowValues);
+    if (res.synced) {
+      if (isThuCuListEditMode && thuCuEditSnapshotRef.current) {
+        thuCuEditSnapshotRef.current = [payload, ...thuCuEditSnapshotRef.current];
       }
-      onUpdateBonusData((prev) => ({
-        ...prev,
-        thuCuMoi: prev.thuCuMoi.map((r) => (r.id === editingThuCuId ? payload : r)),
-      }));
       onRefreshBonus();
-      onNotify?.('success', 'Đã cập nhật phiếu Thu cũ đổi mới lên Google Sheets.');
+    }
+    setIsSubmittingInline(false);
+    if (res.synced) {
+      onNotify?.('success', 'Đã lưu phiếu Thu cũ đổi mới lên Google Sheets.');
       void publishActivityNotification({
         module: 'bonus',
-        actionText: `Vừa cập nhật phiếu Thu cũ đổi mới (${payload.hoaDonDoi})`,
+        actionText: `Vừa nhập phiếu Thu cũ đổi mới (${payload.hoaDonDoi})`,
         detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
         actor: { code: currentUserCode, name: currentUserName },
       });
     } else {
-      onUpdateBonusData((prev) => ({
-        ...prev,
-        thuCuMoi: [payload, ...prev.thuCuMoi],
-      }));
-      const res = await postBonusRowToSheet(BONUS_SHEET_NAMES.thuCuMoi, rowValues);
-      if (res.synced) onRefreshBonus();
-      setIsSubmittingInline(false);
-      if (res.synced) {
-        onNotify?.('success', 'Đã lưu phiếu Thu cũ đổi mới lên Google Sheets.');
-        void publishActivityNotification({
-          module: 'bonus',
-          actionText: `Vừa nhập phiếu Thu cũ đổi mới (${payload.hoaDonDoi})`,
-          detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
-          actor: { code: currentUserCode, name: currentUserName },
-        });
-      } else {
-        onNotify?.(
-          'error',
-          'Đã lưu tạm phiếu Thu cũ đổi mới trên thiết bị, nhưng chưa đồng bộ được lên Google Sheets. Vui lòng thử lại.'
-        );
-      }
-    }
-
-    setEditingThuCuId(null);
-    setTHoaDonDoi('');
-    setTKhachHang('');
-    setTSanPhamMoi('');
-    setTThanhTien('');
-    setTNhanVien('');
-  };
-
-  const handleDeleteThuCu = async (row: ThuCuMoiRecord) => {
-    if (deletingRowId) return;
-
-    setDeletingRowId(row.id);
-    const res = await deleteBonusRowFromSheet(BONUS_SHEET_NAMES.thuCuMoi, row.rowNumber, 6, {
-      col: 1,
-      value: row.hoaDonDoi,
-      col2: 2,
-      value2: row.khachHang,
-    });
-    setDeletingRowId(null);
-
-    if (!res.synced) {
       onNotify?.(
         'error',
-        res.unsupported
-          ? 'Chưa xóa được trên Google Sheets: Apps Script của bạn hiện chỉ có lệnh thêm dòng (chưa có lệnh delete). Hãy cập nhật hàm doPost trong Apps Script.'
-          : 'Không thể xóa phiếu trên Google Sheets. Vui lòng thử lại.'
+        'Đã lưu tạm phiếu Thu cũ đổi mới trên thiết bị, nhưng chưa đồng bộ được lên Google Sheets. Vui lòng thử lại.'
       );
-      return;
+    }
+
+    resetThuCuForm();
+  };
+
+  const handleDeleteThuCu = (row: ThuCuMoiRecord) => {
+    if (!isThuCuListEditMode || isSavingThuCuList) return;
+
+    const pendingUpdate = pendingThuCuUpdatesRef.current.get(row.id);
+    const originalForDelete = pendingUpdate ? pendingUpdate.original : { ...row };
+    pendingThuCuUpdatesRef.current.delete(row.id);
+    if (!pendingThuCuDeletesRef.current.some((d) => d.id === row.id)) {
+      pendingThuCuDeletesRef.current.push(originalForDelete);
+    }
+
+    if (editingThuCuId === row.id) {
+      resetThuCuForm();
     }
 
     onUpdateBonusData((prev) => ({
       ...prev,
-      thuCuMoi: prev.thuCuMoi
-        .filter((t) => t.id !== row.id)
-        .map((t) =>
-          row.rowNumber && t.rowNumber && t.rowNumber > row.rowNumber
-            ? { ...t, rowNumber: t.rowNumber - 1 }
-            : t
-        ),
+      thuCuMoi: prev.thuCuMoi.filter((t) => t.id !== row.id),
     }));
-    onRefreshBonus();
-    onNotify?.('success', `Đã xóa phiếu Thu cũ mới ${row.hoaDonDoi} trên Google Sheets.`);
+    onNotify?.(
+      'success',
+      `Đã xóa tạm phiếu Thu cũ mới ${row.hoaDonDoi}. Bấm nút Lưu để chốt hoặc Hủy để hoàn tác.`
+    );
+  };
+
+  const handleSaveThuCuList = async () => {
+    if (!isThuCuListEditMode || isSavingThuCuList) return;
+
+    if (editingThuCuId) {
+      const effectiveStaff = tNhanVien.trim();
+      if (!tHoaDonDoi.trim() || !tKhachHang.trim() || !effectiveStaff) {
+        onNotify?.('error', 'Vui lòng nhập đủ Hoá đơn đổi, Khách hàng và Nhân viên trước khi bấm Lưu.');
+        return;
+      }
+      const existingRow = bonusData.thuCuMoi.find((r) => r.id === editingThuCuId);
+      if (existingRow) {
+        const payload: ThuCuMoiRecord = {
+          id: editingThuCuId,
+          rowNumber: existingRow.rowNumber,
+          cuaHang: 'HT23',
+          hoaDonDoi: tHoaDonDoi.trim(),
+          khachHang: tKhachHang.trim(),
+          sanPhamMoi: tSanPhamMoi.trim(),
+          thanhTien: parseVndInput(tThanhTien),
+          nhanVien: effectiveStaff,
+        };
+        const prevPending = pendingThuCuUpdatesRef.current.get(editingThuCuId);
+        pendingThuCuUpdatesRef.current.set(editingThuCuId, {
+          original: prevPending ? prevPending.original : { ...existingRow },
+          updated: payload,
+        });
+        onUpdateBonusData((prev) => ({
+          ...prev,
+          thuCuMoi: prev.thuCuMoi.map((r) => (r.id === editingThuCuId ? payload : r)),
+        }));
+      }
+      resetThuCuForm();
+    }
+
+    const updates = Array.from(pendingThuCuUpdatesRef.current.entries());
+    const deletes = [...pendingThuCuDeletesRef.current].sort(
+      (a, b) => (b.rowNumber || 0) - (a.rowNumber || 0)
+    );
+
+    if (updates.length === 0 && deletes.length === 0) {
+      thuCuEditSnapshotRef.current = null;
+      setIsThuCuListEditMode(false);
+      onNotify?.('success', 'Đã lưu và khóa lại danh sách phiếu Thu cũ mới.');
+      return;
+    }
+
+    setIsSavingThuCuList(true);
+    let updatedCount = 0;
+    let deletedCount = 0;
+    let failedCount = 0;
+    let unsupportedError = false;
+    const failedDeletes: ThuCuMoiRecord[] = [];
+
+    for (const [id, entry] of updates) {
+      const { original, updated } = entry;
+      const rowValues: Array<string | number> = [
+        updated.cuaHang,
+        updated.hoaDonDoi,
+        updated.khachHang,
+        updated.sanPhamMoi,
+        updated.thanhTien,
+        updated.nhanVien,
+      ];
+      const res = await updateBonusRowInSheet(
+        BONUS_SHEET_NAMES.thuCuMoi,
+        original.rowNumber,
+        rowValues,
+        { col: 1, value: original.hoaDonDoi, col2: 2, value2: original.khachHang }
+      );
+      if (res.synced) {
+        updatedCount += 1;
+        pendingThuCuUpdatesRef.current.delete(id);
+      } else {
+        failedCount += 1;
+        if (res.unsupported) unsupportedError = true;
+      }
+    }
+
+    for (const row of deletes) {
+      const res = await deleteBonusRowFromSheet(BONUS_SHEET_NAMES.thuCuMoi, row.rowNumber, 6, {
+        col: 1,
+        value: row.hoaDonDoi,
+        col2: 2,
+        value2: row.khachHang,
+      });
+      if (res.synced) {
+        deletedCount += 1;
+      } else {
+        failedCount += 1;
+        if (res.unsupported) unsupportedError = true;
+        failedDeletes.push(row);
+      }
+    }
+
+    pendingThuCuDeletesRef.current = failedDeletes;
+    setIsSavingThuCuList(false);
+
+    if (updatedCount > 0 || deletedCount > 0) {
+      onRefreshBonus();
+    }
+
+    if (failedCount > 0) {
+      onNotify?.(
+        'error',
+        unsupportedError
+          ? 'Một số thay đổi chưa đồng bộ được: Apps Script hiện tại chưa hỗ trợ lệnh sửa/xóa.'
+          : `Có ${failedCount} thao tác chưa đồng bộ được lên Google Sheets. Vui lòng thử bấm Lưu lại hoặc Hủy.`
+      );
+      return;
+    }
+
+    thuCuEditSnapshotRef.current = null;
+    pendingThuCuUpdatesRef.current = new Map();
+    pendingThuCuDeletesRef.current = [];
+    setIsThuCuListEditMode(false);
+
+    const summaryParts: string[] = [];
+    if (updatedCount > 0) summaryParts.push(`sửa ${updatedCount} phiếu`);
+    if (deletedCount > 0) summaryParts.push(`xóa ${deletedCount} phiếu`);
+    const summaryText = summaryParts.join(', ');
+
+    onNotify?.('success', `Đã lưu thay đổi (${summaryText}) Thu cũ đổi mới lên Google Sheets.`);
     void publishActivityNotification({
       module: 'bonus',
-      actionText: `Vừa xóa phiếu Thu cũ đổi mới (${row.hoaDonDoi})`,
-      detail: `KH: ${row.khachHang} · NV: ${row.nhanVien}`,
+      actionText: `Vừa cập nhật danh sách Thu cũ đổi mới (${summaryText})`,
+      detail: `Cửa hàng: HT23`,
       actor: { code: currentUserCode, name: currentUserName },
     });
   };
+
+  // Auto-revert uncommitted list edits if user navigates away from Voucher SN or Thu cũ mới sub-tab
+  useEffect(() => {
+    if (activeSubTab !== 'voucher_sn' && isVoucherListEditMode && !isSavingVoucherList) {
+      const snapshot = voucherEditSnapshotRef.current;
+      if (snapshot) {
+        onUpdateBonusData((prev) => ({ ...prev, voucherSn: snapshot }));
+      }
+      voucherEditSnapshotRef.current = null;
+      pendingVoucherUpdatesRef.current = new Map();
+      pendingVoucherDeletesRef.current = [];
+      if (editingVoucherId) resetVoucherForm();
+      setIsVoucherListEditMode(false);
+    }
+    if (activeSubTab !== 'thu_cu_moi' && isThuCuListEditMode && !isSavingThuCuList) {
+      const snapshot = thuCuEditSnapshotRef.current;
+      if (snapshot) {
+        onUpdateBonusData((prev) => ({ ...prev, thuCuMoi: snapshot }));
+      }
+      thuCuEditSnapshotRef.current = null;
+      pendingThuCuUpdatesRef.current = new Map();
+      pendingThuCuDeletesRef.current = [];
+      if (editingThuCuId) resetThuCuForm();
+      setIsThuCuListEditMode(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSubTab]);
 
   // ==================== ADD / EDIT MODAL FOR COMBO, BILL, VNTT, VÒNG/KIỀNG ====================
   const [modalMode, setModalMode] = useState<'combo' | 'bill' | 'vntt' | 'vong_kieng' | null>(
@@ -3766,34 +4114,32 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {activeSubTab === 'voucher_sn' && (
         <>
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-            <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
               <div className="flex items-center gap-2 sm:gap-3">
                 <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
                   <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
                   <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
-                    Nhập phiếu Voucher Sinh Nhật
+                    {editingVoucherId
+                      ? 'Đang chỉnh sửa phiếu Voucher Sinh Nhật'
+                      : 'Nhập phiếu Voucher Sinh Nhật'}
                   </h2>
                   <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
+                    {editingVoucherId
+                      ? 'Chỉnh thông tin phiếu rồi bấm Cập nhật tạm, sau đó bấm Lưu ở danh sách để chốt'
+                      : 'Điền thông tin bên dưới để ghi trực tiếp vào bảng tính'}
                   </p>
                 </div>
               </div>
               {editingVoucherId && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingVoucherId(null);
-                    setVSoHd('');
-                    setVTenKh('');
-                    setVSanPham('');
-                    setVThanhTien('');
-                    setVNhanVien('');
-                  }}
-                  className="text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  onClick={resetVoucherForm}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] px-3 py-1 text-[12px] md:text-[13.5px] font-bold text-[#475569] transition-colors cursor-pointer"
                 >
-                  Hủy sửa
+                  <X className="w-3.5 h-3.5" />
+                  <span>Hủy sửa dòng này</span>
                 </button>
               )}
             </div>
@@ -3894,11 +4240,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </div>
                 <button
                   type="submit"
-                  disabled={isSubmittingInline}
+                  disabled={isSubmittingInline || isSavingVoucherList}
                   className="h-[36px] sm:h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[12px] sm:text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>{editingVoucherId ? 'Cập nhật' : 'Lưu phiếu'}</span>
+                  {editingVoucherId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  <span>{editingVoucherId ? 'Cập nhật tạm' : 'Lưu phiếu'}</span>
                 </button>
               </div>
             </form>
@@ -3907,16 +4253,94 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', voucherStaffPills)}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
                 <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách phiếu Voucher SN đã nhập
                 </h3>
+                <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] sm:h-[22px] px-1.5 sm:px-2 rounded-full bg-[#f1f5f9] text-[#475569] text-[11px] sm:text-[12px] md:text-[13px] font-semibold tabular-nums shrink-0">
+                  {filteredVoucherSn.length}
+                </span>
               </div>
-              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
-                {filteredVoucherSn.length} bản ghi
-              </span>
+
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isVoucherListEditMode || isSavingVoucherList}
+                  onClick={handleStartEditVoucherList}
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    isVoucherListEditMode
+                      ? 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'bg-[#d97706] hover:bg-[#b45309] active:scale-[0.98] text-white cursor-pointer'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sửa</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isVoucherListEditMode || isSavingVoucherList}
+                  onClick={() => void handleSaveVoucherList()}
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    !isVoucherListEditMode
+                      ? 'bg-[#15803d]/50 text-white/90 opacity-55 cursor-not-allowed'
+                      : 'bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] text-white disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  {isSavingVoucherList ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{isSavingVoucherList ? 'Đang lưu...' : 'Lưu'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isVoucherListEditMode || isSavingVoucherList}
+                  onClick={handleCancelEditVoucherList}
+                  title="Hủy các thay đổi chưa lưu và khóa lại danh sách"
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    !isVoucherListEditMode
+                      ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] active:scale-[0.98] text-[#475569] disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hủy</span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`px-3 sm:px-5 py-1.5 border-b text-[11.5px] sm:text-[12px] md:text-[13px] font-medium flex items-center gap-1.5 ${
+                isVoucherListEditMode
+                  ? 'bg-[#fffbeb] border-[#fde68a] text-[#b45309]'
+                  : 'bg-[#f8fafc] border-[#eef2f6] text-[#64748b]'
+              }`}
+            >
+              {isVoucherListEditMode ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Đang mở chỉnh sửa — Chọn sửa hoặc xóa dòng bên dưới, sau đó bấm{' '}
+                    <strong className="font-bold text-[#15803d]">Lưu</strong> để đồng bộ Google
+                    Sheets (hoặc bấm <strong className="font-bold text-[#dc2626]">Hủy</strong> để
+                    hoàn tác).
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-[#94a3b8]" />
+                  <span>
+                    Danh sách đang khóa để tránh bấm nhầm — Bấm nút{' '}
+                    <strong className="font-bold text-[#d97706]">Sửa</strong> ở trên để mở khóa sửa
+                    / xóa phiếu.
+                  </span>
+                </>
+              )}
             </div>
 
             {filteredVoucherSn.length === 0 ? (
@@ -3927,60 +4351,78 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               <>
                 {/* Mobile Compact Card View */}
                 <div className="md:hidden divide-y divide-[#eef2f6]">
-                  {filteredVoucherSn.map((row) => (
-                    <div key={row.id} className="px-3 py-2.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
-                            {row.soHd}
-                          </span>
-                          <span className="text-[10.5px] text-[#64748b] tabular-nums shrink-0">
-                            {formatDateVN(row.ngay)}
+                  {filteredVoucherSn.map((row) => {
+                    const isRowBeingEdited = editingVoucherId === row.id;
+                    return (
+                      <div
+                        key={row.id}
+                        className={`px-3 py-2.5 space-y-1 transition-colors ${
+                          isRowBeingEdited ? 'bg-[#fffbeb]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                              {row.soHd}
+                            </span>
+                            <span className="text-[10.5px] text-[#64748b] tabular-nums shrink-0">
+                              {formatDateVN(row.ngay)}
+                            </span>
+                          </div>
+                          <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                            {formatVND(row.thanhTien)}
                           </span>
                         </div>
-                        <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
-                          {formatVND(row.thanhTien)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                        <span className="font-semibold text-[#0f172a] truncate">{row.tenKh}</span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[11px] font-medium text-[#475569]">{row.nhanVien}</span>
-                          {isAdmin && (
+                        <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                          <span className="font-semibold text-[#0f172a] truncate">{row.tenKh}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] font-medium text-[#475569]">
+                              {row.nhanVien}
+                            </span>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                disabled={!isVoucherListEditMode || isSavingVoucherList}
+                                onClick={() => handleBeginEditVoucherRow(row)}
+                                title={
+                                  isVoucherListEditMode
+                                    ? 'Chỉnh sửa'
+                                    : 'Bấm nút Sửa ở trên để mở khóa chỉnh sửa'
+                                }
+                                className={`p-1 rounded-md border transition-colors ${
+                                  isVoucherListEditMode
+                                    ? 'text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border-[#e2e8f0] cursor-pointer'
+                                    : 'text-[#cbd5e1] bg-[#f8fafc] border-[#eef2f6] opacity-50 cursor-not-allowed'
+                                }`}
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingVoucherId(row.id);
-                                setVNgay(row.ngay);
-                                setVSoHd(row.soHd);
-                                setVTenKh(row.tenKh);
-                                setVSanPham(row.sanPham);
-                                setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                                setVNhanVien(row.nhanVien);
-                                voucherHdRef.current?.focus();
-                              }}
-                              title="Chỉnh sửa"
-                              className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
+                              disabled={!isVoucherListEditMode || isSavingVoucherList}
+                              onClick={() => handleDeleteVoucher(row)}
+                              title={
+                                isVoucherListEditMode
+                                  ? 'Xóa phiếu'
+                                  : 'Bấm nút Sửa ở trên để mở khóa xóa phiếu'
+                              }
+                              className={`p-1 rounded-md border transition-colors ${
+                                isVoucherListEditMode
+                                  ? 'text-[#ef4444] bg-[#fef2f2] border-[#fecaca] cursor-pointer'
+                                  : 'text-[#cbd5e1] bg-[#f8fafc] border-[#eef2f6] opacity-50 cursor-not-allowed'
+                              }`}
                             >
-                              <Pencil className="w-3 h-3" />
+                              <Trash2 className="w-3 h-3" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={deletingRowId === row.id}
-                            onClick={() => void handleDeleteVoucher(row)}
-                            title="Xóa"
-                            className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca] disabled:opacity-40"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                          </div>
                         </div>
+                        {row.sanPham && (
+                          <div className="text-[10.5px] text-[#64748b] truncate">{row.sanPham}</div>
+                        )}
                       </div>
-                      {row.sanPham && (
-                        <div className="text-[10.5px] text-[#64748b] truncate">{row.sanPham}</div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <div className="hidden md:block overflow-x-auto">
@@ -3994,61 +4436,77 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         <th className="py-3 px-3">Sản phẩm</th>
                         <th className="py-3 px-3 text-right">Thành tiền</th>
                         <th className="py-3 px-4">Nhân viên</th>
-                        <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                        <th className="py-3 pl-3 pr-5 text-right w-[90px]">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
-                      {filteredVoucherSn.map((row) => (
-                        <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                          <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
-                            {row.cuaHang}
-                          </td>
-                          <td className="py-3 px-3 tabular-nums text-[#334155]">
-                            {formatDateVN(row.ngay)}
-                          </td>
-                          <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155]">
-                            {row.soHd}
-                          </td>
-                          <td className="py-3 px-3 font-semibold text-[#0f172a]">{row.tenKh}</td>
-                          <td className="py-3 px-3 text-[#334155]">{row.sanPham || '—'}</td>
-                          <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums">
-                            {formatVND(row.thanhTien)}
-                          </td>
-                          <td className="py-3 px-4 font-medium text-[#334155]">{row.nhanVien}</td>
-                          <td className="py-3 pl-3 pr-5 text-right">
-                            <div className="inline-flex items-center gap-2">
-                              {isAdmin && (
+                      {filteredVoucherSn.map((row) => {
+                        const isRowBeingEdited = editingVoucherId === row.id;
+                        return (
+                          <tr
+                            key={row.id}
+                            className={`transition-colors ${
+                              isRowBeingEdited ? 'bg-[#fffbeb]' : 'hover:bg-[#f8fafc]/80'
+                            }`}
+                          >
+                            <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
+                              {row.cuaHang}
+                            </td>
+                            <td className="py-3 px-3 tabular-nums text-[#334155]">
+                              {formatDateVN(row.ngay)}
+                            </td>
+                            <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155]">
+                              {row.soHd}
+                            </td>
+                            <td className="py-3 px-3 font-semibold text-[#0f172a]">{row.tenKh}</td>
+                            <td className="py-3 px-3 text-[#334155]">{row.sanPham || '—'}</td>
+                            <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums">
+                              {formatVND(row.thanhTien)}
+                            </td>
+                            <td className="py-3 px-4 font-medium text-[#334155]">{row.nhanVien}</td>
+                            <td className="py-3 pl-3 pr-5 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={!isVoucherListEditMode || isSavingVoucherList}
+                                    onClick={() => handleBeginEditVoucherRow(row)}
+                                    title={
+                                      isVoucherListEditMode
+                                        ? 'Chỉnh sửa'
+                                        : 'Bấm nút Sửa ở trên để mở khóa chỉnh sửa'
+                                    }
+                                    className={`p-1 rounded-md transition-colors ${
+                                      isVoucherListEditMode
+                                        ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
+                                        : 'text-[#cbd5e1] opacity-50 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setEditingVoucherId(row.id);
-                                    setVNgay(row.ngay);
-                                    setVSoHd(row.soHd);
-                                    setVTenKh(row.tenKh);
-                                    setVSanPham(row.sanPham);
-                                    setVThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                                    setVNhanVien(row.nhanVien);
-                                    voucherHdRef.current?.focus();
-                                  }}
-                                  title="Chỉnh sửa"
-                                  className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                                  disabled={!isVoucherListEditMode || isSavingVoucherList}
+                                  onClick={() => handleDeleteVoucher(row)}
+                                  title={
+                                    isVoucherListEditMode
+                                      ? 'Xóa phiếu'
+                                      : 'Bấm nút Sửa ở trên để mở khóa xóa phiếu'
+                                  }
+                                  className={`p-1 rounded-md transition-colors ${
+                                    isVoucherListEditMode
+                                      ? 'text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer'
+                                      : 'text-[#cbd5e1] opacity-50 cursor-not-allowed'
+                                  }`}
                                 >
-                                  <Pencil className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={deletingRowId === row.id}
-                                onClick={() => void handleDeleteVoucher(row)}
-                                title="Xóa"
-                                className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -4062,34 +4520,32 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {activeSubTab === 'thu_cu_moi' && (
         <>
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-            <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
               <div className="flex items-center gap-2 sm:gap-3">
                 <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
                   <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div>
                   <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
-                    Nhập phiếu Thu Cũ Đổi Mới
+                    {editingThuCuId
+                      ? 'Đang chỉnh sửa phiếu Thu Cũ Đổi Mới'
+                      : 'Nhập phiếu Thu Cũ Đổi Mới'}
                   </h2>
                   <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    Điền thông tin bên dưới để ghi trực tiếp vào bảng tính
+                    {editingThuCuId
+                      ? 'Chỉnh thông tin phiếu rồi bấm Cập nhật tạm, sau đó bấm Lưu ở danh sách để chốt'
+                      : 'Điền thông tin bên dưới để ghi trực tiếp vào bảng tính'}
                   </p>
                 </div>
               </div>
               {editingThuCuId && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingThuCuId(null);
-                    setTHoaDonDoi('');
-                    setTKhachHang('');
-                    setTSanPhamMoi('');
-                    setTThanhTien('');
-                    setTNhanVien('');
-                  }}
-                  className="text-[11.5px] sm:text-[12px] md:text-[14px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                  onClick={resetThuCuForm}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] px-3 py-1 text-[12px] md:text-[13.5px] font-bold text-[#475569] transition-colors cursor-pointer"
                 >
-                  Hủy sửa
+                  <X className="w-3.5 h-3.5" />
+                  <span>Hủy sửa dòng này</span>
                 </button>
               )}
             </div>
@@ -4179,11 +4635,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </div>
                 <button
                   type="submit"
-                  disabled={isSubmittingInline}
+                  disabled={isSubmittingInline || isSavingThuCuList}
                   className="col-span-2 lg:col-span-1 h-[38px] sm:h-[42px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 text-white text-[12.5px] sm:text-[13px] md:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>{editingThuCuId ? 'Cập nhật phiếu' : 'Lưu phiếu'}</span>
+                  {editingThuCuId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  <span>{editingThuCuId ? 'Cập nhật tạm' : 'Lưu phiếu'}</span>
                 </button>
               </div>
             </form>
@@ -4192,16 +4648,94 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', thuCuStaffPills)}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9333ea] shrink-0" />
                 <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
                   Danh sách phiếu Thu cũ mới đã nhập
                 </h3>
+                <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] sm:h-[22px] px-1.5 sm:px-2 rounded-full bg-[#f1f5f9] text-[#475569] text-[11px] sm:text-[12px] md:text-[13px] font-semibold tabular-nums shrink-0">
+                  {filteredThuCu.length}
+                </span>
               </div>
-              <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b] tabular-nums shrink-0">
-                {filteredThuCu.length} bản ghi
-              </span>
+
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isThuCuListEditMode || isSavingThuCuList}
+                  onClick={handleStartEditThuCuList}
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    isThuCuListEditMode
+                      ? 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'bg-[#d97706] hover:bg-[#b45309] active:scale-[0.98] text-white cursor-pointer'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sửa</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isThuCuListEditMode || isSavingThuCuList}
+                  onClick={() => void handleSaveThuCuList()}
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    !isThuCuListEditMode
+                      ? 'bg-[#15803d]/50 text-white/90 opacity-55 cursor-not-allowed'
+                      : 'bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] text-white disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  {isSavingThuCuList ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{isSavingThuCuList ? 'Đang lưu...' : 'Lưu'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isThuCuListEditMode || isSavingThuCuList}
+                  onClick={handleCancelEditThuCuList}
+                  title="Hủy các thay đổi chưa lưu và khóa lại danh sách"
+                  className={`min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                    !isThuCuListEditMode
+                      ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      : 'border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] active:scale-[0.98] text-[#475569] disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hủy</span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`px-3 sm:px-5 py-1.5 border-b text-[11.5px] sm:text-[12px] md:text-[13px] font-medium flex items-center gap-1.5 ${
+                isThuCuListEditMode
+                  ? 'bg-[#fffbeb] border-[#fde68a] text-[#b45309]'
+                  : 'bg-[#f8fafc] border-[#eef2f6] text-[#64748b]'
+              }`}
+            >
+              {isThuCuListEditMode ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Đang mở chỉnh sửa — Chọn sửa hoặc xóa dòng bên dưới, sau đó bấm{' '}
+                    <strong className="font-bold text-[#15803d]">Lưu</strong> để đồng bộ Google
+                    Sheets (hoặc bấm <strong className="font-bold text-[#dc2626]">Hủy</strong> để
+                    hoàn tác).
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-[#94a3b8]" />
+                  <span>
+                    Danh sách đang khóa để tránh bấm nhầm — Bấm nút{' '}
+                    <strong className="font-bold text-[#d97706]">Sửa</strong> ở trên để mở khóa sửa
+                    / xóa phiếu.
+                  </span>
+                </>
+              )}
             </div>
 
             {/* Mobile Compact Card View */}
@@ -4211,54 +4745,75 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   Chưa có dữ liệu phù hợp với bộ lọc hiện tại.
                 </div>
               ) : (
-                filteredThuCu.map((row) => (
-                  <div key={row.id} className="px-3 py-2.5 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
-                        {row.hoaDonDoi}
-                      </span>
-                      <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
-                        {formatVND(row.thanhTien)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                      <span className="font-semibold text-[#0f172a] truncate">{row.khachHang}</span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[11px] font-medium text-[#475569]">{row.nhanVien}</span>
-                        {isAdmin && (
+                filteredThuCu.map((row) => {
+                  const isRowBeingEdited = editingThuCuId === row.id;
+                  return (
+                    <div
+                      key={row.id}
+                      className={`px-3 py-2.5 space-y-1 transition-colors ${
+                        isRowBeingEdited ? 'bg-[#fffbeb]' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-code text-[11.5px] font-bold text-[#1e3a8a] truncate">
+                          {row.hoaDonDoi}
+                        </span>
+                        <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
+                          {formatVND(row.thanhTien)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <span className="font-semibold text-[#0f172a] truncate">
+                          {row.khachHang}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-medium text-[#475569]">
+                            {row.nhanVien}
+                          </span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              disabled={!isThuCuListEditMode || isSavingThuCuList}
+                              onClick={() => handleBeginEditThuCuRow(row)}
+                              title={
+                                isThuCuListEditMode
+                                  ? 'Chỉnh sửa'
+                                  : 'Bấm nút Sửa ở trên để mở khóa chỉnh sửa'
+                              }
+                              className={`p-1 rounded-md border transition-colors ${
+                                isThuCuListEditMode
+                                  ? 'text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border-[#e2e8f0] cursor-pointer'
+                                  : 'text-[#cbd5e1] bg-[#f8fafc] border-[#eef2f6] opacity-50 cursor-not-allowed'
+                              }`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingThuCuId(row.id);
-                              setTHoaDonDoi(row.hoaDonDoi);
-                              setTKhachHang(row.khachHang);
-                              setTSanPhamMoi(row.sanPhamMoi);
-                              setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                              setTNhanVien(row.nhanVien);
-                              thuCuHdRef.current?.focus();
-                            }}
-                            title="Chỉnh sửa"
-                            className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] bg-[#f8fafc] border border-[#e2e8f0]"
+                            disabled={!isThuCuListEditMode || isSavingThuCuList}
+                            onClick={() => handleDeleteThuCu(row)}
+                            title={
+                              isThuCuListEditMode
+                                ? 'Xóa phiếu'
+                                : 'Bấm nút Sửa ở trên để mở khóa xóa phiếu'
+                            }
+                            className={`p-1 rounded-md border transition-colors ${
+                              isThuCuListEditMode
+                                ? 'text-[#ef4444] bg-[#fef2f2] border-[#fecaca] cursor-pointer'
+                                : 'text-[#cbd5e1] bg-[#f8fafc] border-[#eef2f6] opacity-50 cursor-not-allowed'
+                            }`}
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Trash2 className="w-3 h-3" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={deletingRowId === row.id}
-                          onClick={() => void handleDeleteThuCu(row)}
-                          title="Xóa"
-                          className="p-1 rounded-md text-[#ef4444] bg-[#fef2f2] border border-[#fecaca] disabled:opacity-40"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        </div>
                       </div>
+                      {row.sanPhamMoi && (
+                        <div className="text-[10.5px] text-[#64748b] truncate">{row.sanPhamMoi}</div>
+                      )}
                     </div>
-                    {row.sanPhamMoi && (
-                      <div className="text-[10.5px] text-[#64748b] truncate">{row.sanPhamMoi}</div>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -4272,7 +4827,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <th className="py-3 px-3">Sản phẩm mới</th>
                     <th className="py-3 px-3 text-right">Thành tiền</th>
                     <th className="py-3 px-4">Nhân viên</th>
-                    <th className="py-3 pl-3 pr-5 text-right w-[80px]">Sửa</th>
+                    <th className="py-3 pl-3 pr-5 text-right w-[90px]">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] md:text-[14.5px]">
@@ -4283,57 +4838,74 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    filteredThuCu.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                        <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
-                          {row.cuaHang}
-                        </td>
-                        <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
-                          {row.hoaDonDoi}
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
-                          {row.khachHang}
-                        </td>
-                        <td className="py-3 px-3 text-[#334155]">{row.sanPhamMoi}</td>
-                        <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
-                          {formatVND(row.thanhTien)}
-                        </td>
-                        <td className="py-3 px-4 font-medium text-[#334155] whitespace-nowrap">
-                          {row.nhanVien}
-                        </td>
-                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            {isAdmin && (
+                    filteredThuCu.map((row) => {
+                      const isRowBeingEdited = editingThuCuId === row.id;
+                      return (
+                        <tr
+                          key={row.id}
+                          className={`transition-colors ${
+                            isRowBeingEdited ? 'bg-[#fffbeb]' : 'hover:bg-[#f8fafc]/80'
+                          }`}
+                        >
+                          <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
+                            {row.cuaHang}
+                          </td>
+                          <td className="py-3 px-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
+                            {row.hoaDonDoi}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-[#0f172a] whitespace-nowrap">
+                            {row.khachHang}
+                          </td>
+                          <td className="py-3 px-3 text-[#334155]">{row.sanPhamMoi}</td>
+                          <td className="py-3 px-3 text-right font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                            {formatVND(row.thanhTien)}
+                          </td>
+                          <td className="py-3 px-4 font-medium text-[#334155] whitespace-nowrap">
+                            {row.nhanVien}
+                          </td>
+                          <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={!isThuCuListEditMode || isSavingThuCuList}
+                                  onClick={() => handleBeginEditThuCuRow(row)}
+                                  title={
+                                    isThuCuListEditMode
+                                      ? 'Chỉnh sửa'
+                                      : 'Bấm nút Sửa ở trên để mở khóa chỉnh sửa'
+                                  }
+                                  className={`p-1 rounded-md transition-colors ${
+                                    isThuCuListEditMode
+                                      ? 'text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer'
+                                      : 'text-[#cbd5e1] opacity-50 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setEditingThuCuId(row.id);
-                                  setTHoaDonDoi(row.hoaDonDoi);
-                                  setTKhachHang(row.khachHang);
-                                  setTSanPhamMoi(row.sanPhamMoi);
-                                  setTThanhTien(row.thanhTien.toLocaleString('vi-VN'));
-                                  setTNhanVien(row.nhanVien);
-                                  thuCuHdRef.current?.focus();
-                                }}
-                                title="Chỉnh sửa"
-                                className="p-1 rounded-md text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                                disabled={!isThuCuListEditMode || isSavingThuCuList}
+                                onClick={() => handleDeleteThuCu(row)}
+                                title={
+                                  isThuCuListEditMode
+                                    ? 'Xóa phiếu'
+                                    : 'Bấm nút Sửa ở trên để mở khóa xóa phiếu'
+                                }
+                                className={`p-1 rounded-md transition-colors ${
+                                  isThuCuListEditMode
+                                    ? 'text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] cursor-pointer'
+                                    : 'text-[#cbd5e1] opacity-50 cursor-not-allowed'
+                                }`}
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={deletingRowId === row.id}
-                              onClick={() => void handleDeleteThuCu(row)}
-                              title="Xóa"
-                              className="p-1 rounded-md text-[#ef4444] hover:text-[#dc2626] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
