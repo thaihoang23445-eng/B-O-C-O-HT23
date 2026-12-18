@@ -58,7 +58,7 @@ type PreviewComputeResult =
   | { kind: 'error'; ok: false; message: string };
 
 const PREFERRED_SHEET_NAMES: Record<SheetImportKind, string[]> = {
-  du_lieu: ['Tổng hợp', 'Tong hop', 'Dữ liệu tổng', 'Du lieu tong', 'Dữ liệu', 'Du lieu', 'Data'],
+  du_lieu: ['Tổng hợp', 'Tong hop', 'Dữ liệu tổng', 'Du lieu tong', 'BÁN HÀNG', 'Ban hang', 'Dữ liệu', 'Du lieu', 'Data'],
   mua_doi: ['Mua đổi', 'Mua doi', 'Mua-doi'],
   ban_chay: ['Bán chạy', 'Ban chay', 'Top', 'Bestseller'],
 };
@@ -530,7 +530,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                     </div>
                     <div className="rounded-lg bg-white/85 border border-[#dbeafe] px-2.5 py-1.5">
                       <p className="text-[10.5px] text-[#64748b]">
-                        Trừ 12 mã ({previewCalculation.data.excludedRows} dòng)
+                        Trừ V24K trừ C, LN ({previewCalculation.data.excludedRows} dòng)
                       </p>
                       <p className="font-bold text-[#dc2626] tabular-nums">
                         −{formatVND(previewCalculation.data.excludedRevenue)}

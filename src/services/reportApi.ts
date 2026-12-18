@@ -146,7 +146,7 @@ export interface LiveKpiChecklistRow {
 }
 
 export interface SummaryFormulaBreakdown {
-  formulaVersion: number; // 2 = excludes 12 gold/investment SKUs + deducts Mua đổi (K=100)
+  formulaVersion: number; // 2 = legacy 12 SKUs + Mua đổi; 3 = excludes Nhóm giá V24K (keeps Nhóm hàng C, LN) + Mua đổi (K=100)
   rawTotalBeforeSkuExclusion: number;
   excludedSkuRows: number;
   excludedSkuAmount: number;
@@ -1797,6 +1797,22 @@ export function isExcludedSalesSku(rawSku: string): boolean {
   return false;
 }
 
+/**
+ * Revenue exclusion rule for "Báo cáo tổng hợp":
+ * Exclude all sales rows where Price Group (Nhóm giá - Col I) is "V24K",
+ * EXCEPT rows where Product Group (Nhóm hàng - Col F) is "C" or "LN".
+ */
+export function isExcludedSalesRowByPriceGroup(
+  rawPriceGroup: string,
+  rawProductGroup: string
+): boolean {
+  const priceGroup = rawPriceGroup.trim().toUpperCase();
+  if (priceGroup !== 'V24K') return false;
+  const productGroup = rawProductGroup.trim().toUpperCase();
+  if (productGroup === 'C' || productGroup === 'LN') return false;
+  return true;
+}
+
 interface DetectedColumnMap {
   headerRowIdx: number;
   dateCol: number;
@@ -1805,6 +1821,7 @@ interface DetectedColumnMap {
   skuCol: number;
   productNameCol: number;
   groupCol: number;
+  priceGroupCol: number;
   goldTypeCol: number;
   colorCol: number;
   qtyCol: number;
@@ -1828,6 +1845,9 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     let skuPriority = 0;
     let productNameCol = -1;
     let groupCol = -1;
+    let groupPriority = 0;
+    let priceGroupCol = -1;
+    let priceGroupPriority = 0;
     let goldTypeCol = -1;
     let goldTypePriority = 0;
     let colorCol = -1;
@@ -1950,21 +1970,49 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         productNameCol = cIdx;
       }
 
-      // Product group / category
-      if (
-        groupCol < 0 &&
-        (h.includes('nhom hang') ||
+      // Product group / category (Nhóm hàng - Col F; prioritize Nhóm hàng and never let Nhóm giá overwrite it)
+      const isCustomerOrStaffGroup = h.includes('khach hang') || h.includes('nhan vien');
+      if (!isCustomerOrStaffGroup && !h.includes('nhom gia') && !h.includes('bang gia')) {
+        let gPrio = 0;
+        if (
+          h === 'nhom hang' ||
+          h === 'nhom sp' ||
+          h === 'nhom san pham' ||
+          h.includes('nhom hang') ||
           h.includes('nhom sp') ||
-          h.includes('nhom san pham') ||
+          h.includes('nhom san pham')
+        ) {
+          gPrio = 4;
+        } else if (h === 'nhom' || h === 'category' || h === 'group') {
+          gPrio = 3;
+        } else if (
           h.includes('quay') ||
           h.includes('loai hang') ||
           h.includes('loai sp') ||
-          h.includes('chung loai') ||
-          h === 'nhom' ||
-          h === 'category' ||
-          h === 'group')
+          h.includes('chung loai')
+        ) {
+          gPrio = 2;
+        }
+        if (gPrio > groupPriority) {
+          groupPriority = gPrio;
+          groupCol = cIdx;
+        }
+      }
+
+      // Price group (Nhóm giá - Col I, e.g. V24K, V18K, V14K, V10K)
+      let pPrio = 0;
+      if (h === 'nhom gia' || h === 'nhom bang gia' || h === 'price group') {
+        pPrio = 4;
+      } else if (
+        h.includes('nhom gia') ||
+        h.includes('nhom bang gia') ||
+        h.includes('price group')
       ) {
-        groupCol = cIdx;
+        pPrio = 3;
+      }
+      if (pPrio > priceGroupPriority) {
+        priceGroupPriority = pPrio;
+        priceGroupCol = cIdx;
       }
 
       // Gold type (Loại vàng / Tuổi vàng / Hàm lượng / Nhóm giá)
@@ -2050,6 +2098,7 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         skuCol,
         productNameCol,
         groupCol,
+        priceGroupCol,
         goldTypeCol,
         colorCol,
         qtyCol,
@@ -2103,6 +2152,7 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
           skuCol: 2,
           productNameCol: bestMap ? bestMap.productNameCol : -1,
           groupCol: bestMap ? bestMap.groupCol : -1,
+          priceGroupCol: bestMap ? bestMap.priceGroupCol : -1,
           goldTypeCol: bestMap ? bestMap.goldTypeCol : -1,
           colorCol: bestMap ? bestMap.colorCol : -1,
           qtyCol: bestMap ? bestMap.qtyCol : -1,
@@ -2130,6 +2180,76 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     }
     if (skuLikeCount >= 2) {
       bestMap.skuCol = 2;
+    }
+  }
+
+  // Fallback value-based detection for Price Group (Nhóm giá - Col I [8]) when header is missing/abbreviated
+  if (bestMap && bestMap.priceGroupCol < 0) {
+    const endSample = Math.min(rows.length, bestMap.headerRowIdx + 100);
+    const takenCols = new Set([
+      bestMap.dateCol,
+      bestMap.billCol,
+      bestMap.staffCol,
+      bestMap.skuCol,
+      bestMap.groupCol,
+      bestMap.qtyCol,
+      bestMap.revenueCol,
+    ]);
+    const isPriceGroupToken = (v: string) =>
+      /^(?:V(?:24|18|14|10|0)K|V9999?|V999)$/i.test(v.trim());
+
+    let detectedPriceCol = -1;
+    let bestHits = 0;
+    // Prefer Col I (index 8) first if it has V24K/V18K/V14K/V10K values
+    if (!takenCols.has(8)) {
+      let colIHits = 0;
+      for (let r = bestMap.headerRowIdx + 1; r < endSample; r++) {
+        if (isPriceGroupToken(toText(rows[r]?.[8]))) colIHits += 1;
+      }
+      if (colIHits >= 2) {
+        detectedPriceCol = 8;
+        bestHits = colIHits;
+      }
+    }
+    if (detectedPriceCol < 0) {
+      const maxCols = rows[bestMap.headerRowIdx]?.length || 30;
+      for (let c = 0; c < Math.min(maxCols, 35); c++) {
+        if (takenCols.has(c)) continue;
+        let hits = 0;
+        for (let r = bestMap.headerRowIdx + 1; r < endSample; r++) {
+          if (isPriceGroupToken(toText(rows[r]?.[c]))) hits += 1;
+        }
+        if (hits >= 2 && hits > bestHits) {
+          bestHits = hits;
+          detectedPriceCol = c;
+        }
+      }
+    }
+    if (detectedPriceCol >= 0) {
+      bestMap.priceGroupCol = detectedPriceCol;
+    }
+  }
+
+  // Fallback for Product Group (Nhóm hàng - Col F [5]) if header wasn't matched
+  if (
+    bestMap &&
+    bestMap.groupCol < 0 &&
+    bestMap.dateCol !== 5 &&
+    bestMap.staffCol !== 5 &&
+    bestMap.revenueCol !== 5 &&
+    bestMap.skuCol !== 5 &&
+    bestMap.priceGroupCol !== 5
+  ) {
+    let groupLikeCount = 0;
+    const endSample = Math.min(rows.length, bestMap.headerRowIdx + 60);
+    for (let r = bestMap.headerRowIdx + 1; r < endSample; r++) {
+      const val = toText(rows[r]?.[5]).trim().toUpperCase();
+      if (/^[A-Z]{1,6}$/.test(val)) {
+        groupLikeCount += 1;
+      }
+    }
+    if (groupLikeCount >= 2) {
+      bestMap.groupCol = 5;
     }
   }
 
@@ -2240,6 +2360,8 @@ export function computeSummaryReportFromSalesRows(
     billId: string;
     staffRaw: string;
     sku: string;
+    rawGroup: string;
+    priceGroup: string;
     groupCode: string;
     compositeGroupLabel: string;
     qty: number;
@@ -2289,6 +2411,10 @@ export function computeSummaryReportFromSalesRows(
       colMap.productNameCol >= 0 ? toText(row[colMap.productNameCol]) : '';
     const rawGroup = colMap.groupCol >= 0 ? toText(row[colMap.groupCol]) : '';
     const rawGoldType = colMap.goldTypeCol >= 0 ? toText(row[colMap.goldTypeCol]) : '';
+    const priceGroup =
+      colMap.priceGroupCol >= 0
+        ? toText(row[colMap.priceGroupCol])
+        : rawGoldType;
     const rawColor = colMap.colorCol >= 0 ? toText(row[colMap.colorCol]) : '';
     const groupCode = extractProductGroupCode(
       rawGroup,
@@ -2308,6 +2434,7 @@ export function computeSummaryReportFromSalesRows(
       isExcludedTop3mItem(groupCode) ||
       isExcludedTop3m24kOr0kValue(rawGoldType) ||
       isStrictKarat24kOr0kCell(rawGoldType) ||
+      isExcludedTop3m24kOr0kValue(priceGroup) ||
       isExcludedTop3m24kOr0kValue(productName) ||
       rowHasExplicit24kOr0kCell(row, new Set([colMap.dateCol, colMap.billCol, colMap.staffCol, colMap.revenueCol, colMap.qtyCol]));
 
@@ -2318,6 +2445,8 @@ export function computeSummaryReportFromSalesRows(
       billId,
       staffRaw,
       sku,
+      rawGroup,
+      priceGroup,
       groupCode,
       compositeGroupLabel,
       qty,
@@ -2487,7 +2616,7 @@ export function computeSummaryReportFromSalesRows(
 
   // Carryover previous-month rows inside Week 1 (does NOT affect monthly storeActual or formulaBreakdown)
   for (const r of carryoverRows) {
-    if (isExcludedSalesSku(r.sku)) continue;
+    if (isExcludedSalesRowByPriceGroup(r.priceGroup, r.rawGroup)) continue;
     const sIdx = resolveOrAddStaff(r.staffRaw);
     if (sIdx < 0) continue;
 
@@ -2511,8 +2640,8 @@ export function computeSummaryReportFromSalesRows(
     const sIdx = resolveOrAddStaff(r.staffRaw);
     if (sIdx < 0) continue;
 
-    // Apply exact Google Sheets SKU exclusion formula (VNTT*, THANTAIPHAT*, KIM*, MOC*, THUY*, HOA*, THO*, *LNKIM*..*LNTHO*)
-    if (isExcludedSalesSku(r.sku)) {
+    // Exclude all rows with Price Group (Col I) = "V24K", EXCEPT Product Group (Col F) = "C" or "LN"
+    if (isExcludedSalesRowByPriceGroup(r.priceGroup, r.rawGroup)) {
       excludedRows += 1;
       excludedRevenue += r.revenue;
       continue;
@@ -2713,7 +2842,7 @@ export function computeSummaryReportFromSalesRows(
     kpiShortNames,
     kpiChecklist,
     formulaBreakdown: {
-      formulaVersion: 2,
+      formulaVersion: 3,
       rawTotalBeforeSkuExclusion: rawTotalBeforeRounded,
       excludedSkuRows: excludedRows,
       excludedSkuAmount: excludedRounded,
@@ -3060,7 +3189,10 @@ export function computeTradeInDeductionsFromRows(
     staff: staffList,
     dailySales,
     formulaBreakdown: {
-      formulaVersion: prevBreakdown?.formulaVersion === 2 ? 2 : 1,
+      formulaVersion:
+        prevBreakdown?.formulaVersion && prevBreakdown.formulaVersion >= 2
+          ? prevBreakdown.formulaVersion
+          : 1,
       rawTotalBeforeSkuExclusion:
         prevBreakdown?.rawTotalBeforeSkuExclusion ?? totalGrossAcrossStaff,
       excludedSkuRows: prevBreakdown?.excludedSkuRows ?? 0,

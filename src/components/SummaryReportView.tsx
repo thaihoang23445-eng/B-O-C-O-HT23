@@ -857,21 +857,36 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </span>
                 </div>
 
-                {reportData.formulaBreakdown?.formulaVersion === 2 ? (
+                {reportData.formulaBreakdown?.formulaVersion &&
+                reportData.formulaBreakdown.formulaVersion >= 2 ? (
                   <div className="mt-2 rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1.5 text-[10.5px] sm:text-[11.5px] text-[#475569] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                     <span>
-                      Gốc: <strong className="text-[#0f172a]">{formatVND(reportData.formulaBreakdown.rawTotalBeforeSkuExclusion)}</strong>
+                      Gốc:{' '}
+                      <strong className="text-[#0f172a]">
+                        {formatVND(reportData.formulaBreakdown.rawTotalBeforeSkuExclusion)}
+                      </strong>
                     </span>
                     <span className="text-[#94a3b8]">−</span>
                     <span>
-                      12 mã ({reportData.formulaBreakdown.excludedSkuRows} dòng):{' '}
-                      <strong className="text-[#dc2626]">{formatVND(reportData.formulaBreakdown.excludedSkuAmount)}</strong>
+                      {reportData.formulaBreakdown.formulaVersion >= 3
+                        ? `V24K trừ C, LN (${reportData.formulaBreakdown.excludedSkuRows} dòng):`
+                        : `12 mã cũ (${reportData.formulaBreakdown.excludedSkuRows} dòng):`}{' '}
+                      <strong className="text-[#dc2626]">
+                        {formatVND(reportData.formulaBreakdown.excludedSkuAmount)}
+                      </strong>
                     </span>
                     <span className="text-[#94a3b8]">−</span>
                     <span>
                       Mua đổi 100%:{' '}
-                      <strong className="text-[#7c3aed]">{formatVND(reportData.formulaBreakdown.tradeInDeductionAmount)}</strong>
+                      <strong className="text-[#7c3aed]">
+                        {formatVND(reportData.formulaBreakdown.tradeInDeductionAmount)}
+                      </strong>
                     </span>
+                    {reportData.formulaBreakdown.formulaVersion === 2 && (
+                      <span className="text-[#b45309] font-semibold">
+                        · Tải lại Dữ liệu tổng để áp dụng công thức trừ V24K (giữ C, LN)
+                      </span>
+                    )}
                     {!reportData.formulaBreakdown.tradeInUpdatedAt && (
                       <span className="text-[#b45309] font-semibold">
                         · Chưa nạp file Mua đổi
@@ -880,7 +895,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </div>
                 ) : storeActual > 0 ? (
                   <div className="mt-2 rounded-lg bg-[#fffbeb] border border-[#fde68a] px-2.5 py-1.5 text-[10.5px] sm:text-[11.5px] text-[#92400e]">
-                    Số liệu này được lưu từ bản cũ (chưa trừ 12 mã vàng/đầu tư &amp; Mua đổi). Vui lòng tải lại{' '}
+                    Số liệu này được lưu từ bản cũ (chưa trừ V24K trừ C, LN &amp; Mua đổi). Vui lòng tải lại{' '}
                     <strong>Dữ liệu tổng</strong> và <strong>Dữ liệu mua đổi</strong> để cập nhật số mới.
                   </div>
                 ) : null}
