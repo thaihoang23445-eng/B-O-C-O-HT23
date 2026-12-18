@@ -868,8 +868,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     </span>
                     <span className="text-[#94a3b8]">−</span>
                     <span>
-                      {reportData.formulaBreakdown.formulaVersion >= 3
-                        ? `V24K trừ C, LN (${reportData.formulaBreakdown.excludedSkuRows} dòng):`
+                      {reportData.formulaBreakdown.formulaVersion >= 4
+                        ? `V24K trừ C/LN/VONG/KIENG (${reportData.formulaBreakdown.excludedSkuRows} dòng):`
+                        : reportData.formulaBreakdown.formulaVersion === 3
+                        ? `V24K trừ C/LN cũ (${reportData.formulaBreakdown.excludedSkuRows} dòng):`
                         : `12 mã cũ (${reportData.formulaBreakdown.excludedSkuRows} dòng):`}{' '}
                       <strong className="text-[#dc2626]">
                         {formatVND(reportData.formulaBreakdown.excludedSkuAmount)}
@@ -882,9 +884,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         {formatVND(reportData.formulaBreakdown.tradeInDeductionAmount)}
                       </strong>
                     </span>
-                    {reportData.formulaBreakdown.formulaVersion === 2 && (
+                    {reportData.formulaBreakdown.formulaVersion < 4 && (
                       <span className="text-[#b45309] font-semibold">
-                        · Tải lại Dữ liệu tổng để áp dụng công thức trừ V24K (giữ C, LN)
+                        · Tải lại Dữ liệu tổng để áp dụng công thức trừ V24K (giữ C, LN, VONG, KIENG)
                       </span>
                     )}
                     {!reportData.formulaBreakdown.tradeInUpdatedAt && (
@@ -895,7 +897,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </div>
                 ) : storeActual > 0 ? (
                   <div className="mt-2 rounded-lg bg-[#fffbeb] border border-[#fde68a] px-2.5 py-1.5 text-[10.5px] sm:text-[11.5px] text-[#92400e]">
-                    Số liệu này được lưu từ bản cũ (chưa trừ V24K trừ C, LN &amp; Mua đổi). Vui lòng tải lại{' '}
+                    Số liệu này được lưu từ bản cũ (chưa trừ V24K trừ C/LN/VONG/KIENG &amp; Mua đổi). Vui lòng tải lại{' '}
                     <strong>Dữ liệu tổng</strong> và <strong>Dữ liệu mua đổi</strong> để cập nhật số mới.
                   </div>
                 ) : null}

@@ -146,7 +146,7 @@ export interface LiveKpiChecklistRow {
 }
 
 export interface SummaryFormulaBreakdown {
-  formulaVersion: number; // 2 = legacy 12 SKUs + Mua đổi; 3 = excludes Nhóm giá V24K (keeps Nhóm hàng C, LN) + Mua đổi (K=100)
+  formulaVersion: number; // 2 = legacy 12 SKUs; 3 = V24K trừ C/LN; 4 = V24K trừ C/LN & mã VONG/KIENG + Mua đổi (K=100)
   rawTotalBeforeSkuExclusion: number;
   excludedSkuRows: number;
   excludedSkuAmount: number;
@@ -1800,16 +1800,21 @@ export function isExcludedSalesSku(rawSku: string): boolean {
 /**
  * Revenue exclusion rule for "Báo cáo tổng hợp":
  * Exclude all sales rows where Price Group (Nhóm giá - Col I) is "V24K",
- * EXCEPT rows where Product Group (Nhóm hàng - Col F) is "C" or "LN".
+ * EXCEPT:
+ *  - Product Group (Nhóm hàng - Col F) is "C" or "LN"
+ *  - Product Code / Name (Col D) starts with "VONG" or "KIENG"
  */
 export function isExcludedSalesRowByPriceGroup(
   rawPriceGroup: string,
-  rawProductGroup: string
+  rawProductGroup: string,
+  rawSku = ''
 ): boolean {
   const priceGroup = rawPriceGroup.trim().toUpperCase();
   if (priceGroup !== 'V24K') return false;
   const productGroup = rawProductGroup.trim().toUpperCase();
   if (productGroup === 'C' || productGroup === 'LN') return false;
+  const skuNorm = stripAccentsLower(rawSku);
+  if (skuNorm.startsWith('vong') || skuNorm.startsWith('kieng')) return false;
   return true;
 }
 
@@ -2162,24 +2167,30 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
     }
   }
 
-  // If header matched Date & Revenue but SKU header wasn't recognized, check Col C (index 2) as fallback
-  if (
-    bestMap &&
-    bestMap.skuCol < 0 &&
-    bestMap.dateCol !== 2 &&
-    bestMap.staffCol !== 2 &&
-    bestMap.revenueCol !== 2
-  ) {
-    let skuLikeCount = 0;
+  // If header matched Date & Revenue but SKU header wasn't recognized, check Col D (3) and Col C (2) as fallback
+  if (bestMap && bestMap.skuCol < 0) {
     const endSample = Math.min(rows.length, bestMap.headerRowIdx + 35);
-    for (let r = bestMap.headerRowIdx + 1; r < endSample; r++) {
-      const val = toText(rows[r]?.[2]);
-      if (/^[A-Za-z]{2,}[A-Za-z0-9._-]{2,}$/.test(val)) {
-        skuLikeCount += 1;
+    for (const candidateCol of [3, 2]) {
+      if (
+        bestMap.dateCol === candidateCol ||
+        bestMap.staffCol === candidateCol ||
+        bestMap.revenueCol === candidateCol ||
+        bestMap.groupCol === candidateCol ||
+        bestMap.priceGroupCol === candidateCol
+      ) {
+        continue;
       }
-    }
-    if (skuLikeCount >= 2) {
-      bestMap.skuCol = 2;
+      let skuLikeCount = 0;
+      for (let r = bestMap.headerRowIdx + 1; r < endSample; r++) {
+        const val = toText(rows[r]?.[candidateCol]);
+        if (/^[A-Za-z]{2,}[A-Za-z0-9._-]{2,}$/.test(val)) {
+          skuLikeCount += 1;
+        }
+      }
+      if (skuLikeCount >= 2) {
+        bestMap.skuCol = candidateCol;
+        break;
+      }
     }
   }
 
@@ -2616,7 +2627,7 @@ export function computeSummaryReportFromSalesRows(
 
   // Carryover previous-month rows inside Week 1 (does NOT affect monthly storeActual or formulaBreakdown)
   for (const r of carryoverRows) {
-    if (isExcludedSalesRowByPriceGroup(r.priceGroup, r.rawGroup)) continue;
+    if (isExcludedSalesRowByPriceGroup(r.priceGroup, r.rawGroup, r.sku)) continue;
     const sIdx = resolveOrAddStaff(r.staffRaw);
     if (sIdx < 0) continue;
 
@@ -2640,8 +2651,8 @@ export function computeSummaryReportFromSalesRows(
     const sIdx = resolveOrAddStaff(r.staffRaw);
     if (sIdx < 0) continue;
 
-    // Exclude all rows with Price Group (Col I) = "V24K", EXCEPT Product Group (Col F) = "C" or "LN"
-    if (isExcludedSalesRowByPriceGroup(r.priceGroup, r.rawGroup)) {
+    // Exclude rows with Price Group (Col I) = "V24K", EXCEPT Product Group (Col F) = "C"/"LN" or Col D starting with VONG/KIENG
+    if (isExcludedSalesRowByPriceGroup(r.priceGroup, r.rawGroup, r.sku)) {
       excludedRows += 1;
       excludedRevenue += r.revenue;
       continue;
@@ -2842,7 +2853,7 @@ export function computeSummaryReportFromSalesRows(
     kpiShortNames,
     kpiChecklist,
     formulaBreakdown: {
-      formulaVersion: 3,
+      formulaVersion: 4,
       rawTotalBeforeSkuExclusion: rawTotalBeforeRounded,
       excludedSkuRows: excludedRows,
       excludedSkuAmount: excludedRounded,

@@ -530,7 +530,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                     </div>
                     <div className="rounded-lg bg-white/85 border border-[#dbeafe] px-2.5 py-1.5">
                       <p className="text-[10.5px] text-[#64748b]">
-                        Trừ V24K trừ C, LN ({previewCalculation.data.excludedRows} dòng)
+                        Trừ V24K trừ C/LN/VONG/KIENG ({previewCalculation.data.excludedRows} dòng)
                       </p>
                       <p className="font-bold text-[#dc2626] tabular-nums">
                         −{formatVND(previewCalculation.data.excludedRevenue)}

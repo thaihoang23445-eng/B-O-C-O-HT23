@@ -1141,7 +1141,7 @@ export default function App() {
 
       const excludedNote =
         finalResult.excludedRows > 0
-          ? `, đã trừ ${finalResult.excludedRows} dòng V24K giữ C/LN (${formatVND(finalResult.excludedRevenue)})`
+          ? `, đã trừ ${finalResult.excludedRows} dòng V24K giữ C/LN/VONG/KIENG (${formatVND(finalResult.excludedRevenue)})`
           : '';
       const syncNote = cloudRes.synced
         ? ' · Đã đồng bộ đám mây'
