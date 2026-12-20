@@ -336,6 +336,7 @@ export function formatPctVN(pct: number): string {
   return `${pct.toFixed(1).replace('.', ',')}%`;
 }
 
-export function formatDecimalVN(num: number): string {
-  return String(num).replace('.', ',');
+export function formatDecimalVN(num: number, decimals = 2): string {
+  const safe = Number.isFinite(num) ? num : 0;
+  return safe.toFixed(decimals).replace('.', ',');
 }

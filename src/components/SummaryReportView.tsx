@@ -856,51 +856,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     )}
                   </span>
                 </div>
-
-                {reportData.formulaBreakdown?.formulaVersion &&
-                reportData.formulaBreakdown.formulaVersion >= 2 ? (
-                  <div className="mt-2 rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1.5 text-[10.5px] sm:text-[11.5px] text-[#475569] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                    <span>
-                      Gốc:{' '}
-                      <strong className="text-[#0f172a]">
-                        {formatVND(reportData.formulaBreakdown.rawTotalBeforeSkuExclusion)}
-                      </strong>
-                    </span>
-                    <span className="text-[#94a3b8]">−</span>
-                    <span>
-                      {reportData.formulaBreakdown.formulaVersion >= 4
-                        ? `V24K trừ C/LN/VONG/KIENG (${reportData.formulaBreakdown.excludedSkuRows} dòng):`
-                        : reportData.formulaBreakdown.formulaVersion === 3
-                        ? `V24K trừ C/LN cũ (${reportData.formulaBreakdown.excludedSkuRows} dòng):`
-                        : `12 mã cũ (${reportData.formulaBreakdown.excludedSkuRows} dòng):`}{' '}
-                      <strong className="text-[#dc2626]">
-                        {formatVND(reportData.formulaBreakdown.excludedSkuAmount)}
-                      </strong>
-                    </span>
-                    <span className="text-[#94a3b8]">−</span>
-                    <span>
-                      Mua đổi 100%:{' '}
-                      <strong className="text-[#7c3aed]">
-                        {formatVND(reportData.formulaBreakdown.tradeInDeductionAmount)}
-                      </strong>
-                    </span>
-                    {reportData.formulaBreakdown.formulaVersion < 4 && (
-                      <span className="text-[#b45309] font-semibold">
-                        · Tải lại Dữ liệu tổng để áp dụng công thức trừ V24K (giữ C, LN, VONG, KIENG)
-                      </span>
-                    )}
-                    {!reportData.formulaBreakdown.tradeInUpdatedAt && (
-                      <span className="text-[#b45309] font-semibold">
-                        · Chưa nạp file Mua đổi
-                      </span>
-                    )}
-                  </div>
-                ) : storeActual > 0 ? (
-                  <div className="mt-2 rounded-lg bg-[#fffbeb] border border-[#fde68a] px-2.5 py-1.5 text-[10.5px] sm:text-[11.5px] text-[#92400e]">
-                    Số liệu này được lưu từ bản cũ (chưa trừ V24K trừ C/LN/VONG/KIENG &amp; Mua đổi). Vui lòng tải lại{' '}
-                    <strong>Dữ liệu tổng</strong> và <strong>Dữ liệu mua đổi</strong> để cập nhật số mới.
-                  </div>
-                ) : null}
               </div>
 
               {/* Right 3 Metric Sub-Cards (3-col compact row on mobile) */}
@@ -957,7 +912,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
               <div className="flex items-center gap-2 min-w-0">
                 <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
-                  Target hôm nay theo nhân viên
+                  Target tháng và ngày theo nhân viên
                 </h2>
                 {selectedStaff && (
                   <button
@@ -1022,7 +977,16 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <div className="mt-1.5 sm:mt-3 pt-1.5 sm:pt-2.5 border-t border-[#eef2f6] space-y-0.5 sm:space-y-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px]">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[#64748b]">
-                          <span className="sm:hidden">Target:</span>
+                          <span className="sm:hidden">T.Tháng:</span>
+                          <span className="hidden sm:inline">Target tháng:</span>
+                        </span>
+                        <span className="font-bold text-[#243b70] tabular-nums">
+                          {formatShortVND(targetForStaff)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[#64748b]">
+                          <span className="sm:hidden">T.Ngày:</span>
                           <span className="hidden sm:inline">Target hôm nay:</span>
                         </span>
                         <span className="font-bold text-[#0f172a] tabular-nums">

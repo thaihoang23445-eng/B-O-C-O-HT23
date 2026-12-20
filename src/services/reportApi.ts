@@ -1886,9 +1886,11 @@ function detectSalesColumns(rows: CellPrimitive[][]): DetectedColumnMap | null {
         }
       }
 
-      // Invoice / Bill number
+      // Invoice / Bill number (exclude date headers like "Ngày hoá đơn" / "Ngày chứng từ")
       if (
         billCol < 0 &&
+        !h.includes('ngay') &&
+        !h.includes('date') &&
         (h.includes('hoa don') ||
           h.includes('chung tu') ||
           h === 'so hd' ||
@@ -2382,6 +2384,7 @@ export function computeSummaryReportFromSalesRows(
 
   const parsedRows: ParsedSaleRow[] = [];
   const monthRowCounts = new Map<string, number>();
+  let currentOrderBillId = '';
 
   for (let r = colMap.headerRowIdx + 1; r < rows.length; r++) {
     const row = rows[r];
@@ -2396,6 +2399,23 @@ export function computeSummaryReportFromSalesRows(
       firstFewNorm === 'total' ||
       firstFewNorm === 'cong'
     ) {
+      currentOrderBillId = '';
+      continue;
+    }
+
+    // ERP "Dữ liệu" export groups item rows beneath a header row: ["Đơn hàng", "261201-HT23-333314", ...]
+    const firstCellNorm = stripAccentsLower(toText(row[0]));
+    const dateCellNorm = colMap.dateCol !== 0 ? stripAccentsLower(toText(row[colMap.dateCol])) : firstCellNorm;
+    if (
+      firstCellNorm === 'don hang' ||
+      firstCellNorm.startsWith('don hang') ||
+      dateCellNorm === 'don hang' ||
+      dateCellNorm.startsWith('don hang')
+    ) {
+      const candidateFromCol1 = toText(row[1]);
+      const candidateFromNext = colMap.dateCol >= 0 ? toText(row[colMap.dateCol + 1]) : '';
+      const candidateFromBill = colMap.billCol >= 0 ? toText(row[colMap.billCol]) : '';
+      currentOrderBillId = candidateFromBill || candidateFromCol1 || candidateFromNext || '';
       continue;
     }
 
@@ -2413,10 +2433,11 @@ export function computeSummaryReportFromSalesRows(
 
     const day = Number(isoDate.slice(8, 10)) || 1;
     const staffRaw = colMap.staffCol >= 0 ? toText(row[colMap.staffCol]) : '';
+    const explicitBillId = colMap.billCol >= 0 ? toText(row[colMap.billCol]) : '';
     const billId =
-      colMap.billCol >= 0 && toText(row[colMap.billCol])
-        ? toText(row[colMap.billCol])
-        : `${isoDate}__${staffRaw || 'store'}__${r}`;
+      explicitBillId ||
+      currentOrderBillId ||
+      `${isoDate}__${staffRaw || 'store'}__${r}`;
     const sku = colMap.skuCol >= 0 ? toText(row[colMap.skuCol]).toUpperCase() : '';
     const productName =
       colMap.productNameCol >= 0 ? toText(row[colMap.productNameCol]) : '';

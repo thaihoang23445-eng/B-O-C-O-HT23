@@ -162,26 +162,17 @@ function makeSectionTitle(
   };
 }
 
-const MAX_UNBREAKABLE_TABLE_ROWS = 14;
-
 /**
- * Keeps a section's heading and content together on one page whenever the table fits within a page.
- * For very long tables (> 14 rows), starts cleanly at the top of a new page so rows never get stranded at the bottom of the prior page.
+ * Flows each section's heading and content continuously right after the previous section,
+ * avoiding forced page breaks and large empty gaps between sections.
  */
 function makeSectionBlock(
   titleBlock: Content,
   bodyContent: Content | Content[],
-  rowCount: number
+  _rowCount: number
 ): Content {
   const bodyItems = Array.isArray(bodyContent) ? bodyContent : [bodyContent];
-  if (rowCount <= MAX_UNBREAKABLE_TABLE_ROWS) {
-    return {
-      unbreakable: true,
-      stack: [titleBlock, ...bodyItems],
-    };
-  }
   return {
-    pageBreak: 'before',
     stack: [titleBlock, ...bodyItems],
   };
 }
@@ -732,7 +723,6 @@ function buildDocumentDefinition({
     ];
 
     content.push({
-      unbreakable: true,
       margin: [0, 8, 0, 0],
       stack: [
         makeSectionTitle(
@@ -1002,8 +992,7 @@ function buildDocumentDefinition({
   ]);
 
   content.push({
-    pageBreak: 'before',
-    unbreakable: true,
+    margin: [0, 14, 0, 0],
     stack: [
       part2Banner,
       makeSectionTitle(

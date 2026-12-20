@@ -1124,7 +1124,7 @@ export function parseKpiTiktokSheet(rows: unknown[][]): KpiTiktokRecord[] {
       hoaDon,
       khachHang: toText(r[colKhachHang]),
       sanPham: toText(r[colSanPham]),
-      thanhTien: Math.round(toNumber(r[colThanhTien])),
+      thanhTien: Math.round(parseBillValue(r[colThanhTien])),
       fileDinhKem: toText(r[colFile]),
       nhanVien: normalizeStaffName(toText(r[colNhanVien])),
       cuaHang: toText(r[colCuaHang]),
