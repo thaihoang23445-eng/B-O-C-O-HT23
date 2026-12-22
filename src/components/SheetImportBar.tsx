@@ -22,12 +22,14 @@ import {
   computeSummaryReportFromSalesRows,
   computeTradeInDeductionsFromRows,
   computeTopItemsFromSalesRows,
+  computeSlowMovingFromInventoryRows,
   formatMonthLabelVN,
   loadCachedSummaryReportForMonth,
   type HT23ReportData,
   type SalesFileComputeResult,
   type TradeInFileComputeResult,
   type TopItemsComputeResult,
+  type SlowMovingComputeResult,
 } from '../services/reportApi';
 import { formatVND } from '../services/sheetsApi';
 import { formatShortVND } from '../data/ht23ReportData';
@@ -42,6 +44,7 @@ interface SheetImportBarProps {
   onParsedTotalData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
   onParsedTradeInData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
   onParsedTopItemsData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
+  onParsedInventoryData?: (rows: CellPrimitive[][], fileName: string) => Promise<string | void> | string | void;
   onAfterImport: () => Promise<void> | void;
 }
 
@@ -55,12 +58,14 @@ type PreviewComputeResult =
   | { kind: 'du_lieu'; ok: true; data: SalesFileComputeResult }
   | { kind: 'mua_doi'; ok: true; data: TradeInFileComputeResult }
   | { kind: 'ban_chay'; ok: true; data: TopItemsComputeResult }
+  | { kind: 'ton_kho'; ok: true; data: SlowMovingComputeResult }
   | { kind: 'error'; ok: false; message: string };
 
 const PREFERRED_SHEET_NAMES: Record<SheetImportKind, string[]> = {
   du_lieu: ['Tổng hợp', 'Tong hop', 'Dữ liệu tổng', 'Du lieu tong', 'BÁN HÀNG', 'Ban hang', 'Dữ liệu', 'Du lieu', 'Data'],
   mua_doi: ['Mua đổi', 'Mua doi', 'Mua-doi'],
   ban_chay: ['Bán chạy', 'Ban chay', 'Top', 'Bestseller'],
+  ton_kho: ['Tồn kho', 'Ton kho', 'Hàng tồn', 'Hang ton', 'Báo cáo tồn', 'Bao cao ton', 'Inventory'],
 };
 
 export const SheetImportBar: React.FC<SheetImportBarProps> = ({
@@ -72,11 +77,13 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
   onParsedTotalData,
   onParsedTradeInData,
   onParsedTopItemsData,
+  onParsedInventoryData,
   onAfterImport,
 }) => {
   const totalInputRef = useRef<HTMLInputElement | null>(null);
   const tradeInputRef = useRef<HTMLInputElement | null>(null);
   const bestsellerInputRef = useRef<HTMLInputElement | null>(null);
+  const inventoryInputRef = useRef<HTMLInputElement | null>(null);
 
   const [parsingKind, setParsingKind] = useState<SheetImportKind | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
@@ -176,9 +183,16 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
           }
         }
         return { kind: 'mua_doi', ok: true, data: first };
-      } else {
+      } else if (pendingImport.kind === 'ban_chay') {
         const res = computeTopItemsFromSalesRows(pendingImport.parsed.rows, reportData);
         return { kind: 'ban_chay', ok: true, data: res };
+      } else {
+        const res = computeSlowMovingFromInventoryRows(
+          pendingImport.parsed.rows,
+          reportData,
+          pendingImport.fileName
+        );
+        return { kind: 'ton_kho', ok: true, data: res };
       }
     } catch (err) {
       return {
@@ -205,14 +219,17 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
         ? 'Đang phân tích file Dữ liệu tổng & tính toán chỉ số Báo cáo tổng hợp...'
         : pendingImport.kind === 'mua_doi'
         ? 'Đang phân tích file Mua đổi (tỷ lệ 100%) & khấu trừ vào Báo cáo tổng hợp...'
-        : 'Đang thống kê Top SKUs và Top Nhóm sản phẩm bán chạy 3 tháng...'
+        : pendingImport.kind === 'ban_chay'
+        ? 'Đang thống kê Top SKUs và Top Nhóm sản phẩm bán chạy 3 tháng...'
+        : 'Đang đối chiếu Dữ liệu tồn kho với lịch sử bán 3 tháng để lọc hàng bán chậm...'
     );
 
     let cloudSummaryNote = '';
     const hasLocalParser =
       (pendingImport.kind === 'du_lieu' && Boolean(onParsedTotalData)) ||
       (pendingImport.kind === 'mua_doi' && Boolean(onParsedTradeInData)) ||
-      (pendingImport.kind === 'ban_chay' && Boolean(onParsedTopItemsData));
+      (pendingImport.kind === 'ban_chay' && Boolean(onParsedTopItemsData)) ||
+      (pendingImport.kind === 'ton_kho' && Boolean(onParsedInventoryData));
 
     try {
       if (pendingImport.kind === 'du_lieu' && onParsedTotalData) {
@@ -273,6 +290,31 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             calcErr instanceof Error
               ? calcErr.message
               : 'Không thể thống kê bán chạy từ file đính kèm.';
+          setCalcErrorBanner(calcMsg);
+          onError(calcMsg);
+          return;
+        }
+      } else if (pendingImport.kind === 'ton_kho' && onParsedInventoryData) {
+        try {
+          const note = await onParsedInventoryData(
+            pendingImport.parsed.rows,
+            pendingImport.fileName
+          );
+          if (typeof note === 'string' && note) {
+            cloudSummaryNote = note;
+          }
+          setPendingImport(null);
+          onSuccess(
+            cloudSummaryNote ||
+              `Đã thống kê Sản phẩm bán chậm & Tồn kho từ "${pendingImport.fileName}".`
+          );
+          await onAfterImport();
+          return;
+        } catch (calcErr) {
+          const calcMsg =
+            calcErr instanceof Error
+              ? calcErr.message
+              : 'Không thể phân tích file tồn kho đính kèm.';
           setCalcErrorBanner(calcMsg);
           onError(calcMsg);
           return;
@@ -379,6 +421,13 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             className="hidden"
             onChange={(e) => void handleFileChosen('ban_chay', e)}
           />
+          <input
+            ref={inventoryInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv,.ods"
+            className="hidden"
+            onChange={(e) => void handleFileChosen('ton_kho', e)}
+          />
 
           <button
             type="button"
@@ -424,6 +473,21 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
             )}
             <span>Dữ liệu bán chạy</span>
           </button>
+
+          <button
+            type="button"
+            disabled={parsingKind !== null || isUploading}
+            onClick={() => inventoryInputRef.current?.click()}
+            title='Đính kèm file Báo cáo danh sách hàng tồn để đối chiếu & thống kê Sản phẩm bán chậm'
+            className="min-h-[34px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl border border-[#99f6e4] bg-[#f0fdfa] hover:bg-[#ccfbf1] active:scale-[0.98] disabled:opacity-60 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12.5px] md:text-[13.5px] font-bold text-[#0f766e] transition-all cursor-pointer whitespace-nowrap"
+          >
+            {parsingKind === 'ton_kho' ? (
+              <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
+            ) : (
+              <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            )}
+            <span>Dữ liệu tồn kho</span>
+          </button>
         </div>
       </div>
 
@@ -445,10 +509,12 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                   <h3 className="text-[15.5px] md:text-[17px] font-extrabold text-[#0f172a] leading-tight">
                     {pendingImport.kind === 'ban_chay'
                       ? 'Xác nhận thống kê Dữ liệu bán chạy'
+                      : pendingImport.kind === 'ton_kho'
+                      ? 'Xác nhận phân tích Hàng tồn & Sản phẩm bán chậm'
                       : `Xác nhận dán ${SHEET_IMPORT_CONFIGS[pendingImport.kind].buttonLabel}`}
                   </h3>
                   <p className="text-[12px] text-[#64748b] truncate">
-                    {pendingImport.kind === 'ban_chay' ? (
+                    {pendingImport.kind === 'ban_chay' || pendingImport.kind === 'ton_kho' ? (
                       <>Xử lý trực tiếp trên ứng dụng &amp; lưu đám mây (không dán vào Google Sheet)</>
                     ) : (
                       <>
@@ -647,6 +713,102 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                 </div>
               )}
 
+              {previewCalculation && previewCalculation.ok && previewCalculation.kind === 'ton_kho' && (() => {
+                const sm = previewCalculation.data.slowMovingReport;
+                return (
+                  <div className="rounded-xl border border-[#99f6e4] bg-[#f0fdfa] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#0f766e]">
+                        <Calculator className="w-4 h-4 shrink-0" />
+                        <span>
+                          Phân tích Tồn kho ({sm.reportDate.split('-').reverse().join('/')})
+                        </span>
+                      </span>
+                      <span className="text-[11px] font-bold text-[#0f766e] tabular-nums">
+                        {sm.excluded24k0kItems > 0
+                          ? `Đã loại ${sm.excluded24k0kItems.toLocaleString('vi-VN')} SP 24K/0K`
+                          : 'Loại trừ 24K & 0K'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#475569]">{sm.salesBasisLabel}</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
+                      <div className="rounded-lg bg-white/90 border border-[#ccfbf1] px-2.5 py-1.5">
+                        <p className="text-[10.5px] text-[#64748b]">Tổng tồn (trừ 24K/0K)</p>
+                        <p className="font-extrabold text-[#0f172a] tabular-nums">
+                          {sm.totalStockItems.toLocaleString('vi-VN')} SP
+                        </p>
+                        <p className="text-[10px] text-[#64748b]">{sm.totalStockSkus} mã hàng</p>
+                      </div>
+                      <div className="rounded-lg bg-white/90 border border-[#fecdd3] px-2.5 py-1.5">
+                        <p className="text-[10.5px] text-[#be123c]">Tồn chết (Bán = 0)</p>
+                        <p className="font-extrabold text-[#dc2626] tabular-nums">
+                          {sm.deadStockItems.toLocaleString('vi-VN')} SP
+                        </p>
+                        <p className="text-[10px] text-[#64748b]">{sm.deadStockSkus} mã hàng</p>
+                      </div>
+                      <div className="rounded-lg bg-white/90 border border-[#fed7aa] px-2.5 py-1.5">
+                        <p className="text-[10.5px] text-[#c2410c]">Bán chậm (vòng quay thấp)</p>
+                        <p className="font-extrabold text-[#ea580c] tabular-nums">
+                          {sm.slowStockItems.toLocaleString('vi-VN')} SP
+                        </p>
+                        <p className="text-[10px] text-[#64748b]">{sm.slowStockSkus} mã hàng</p>
+                      </div>
+                      <div className="rounded-lg bg-[#0f766e] px-2.5 py-1.5 text-white">
+                        <p className="text-[10.5px] text-white/80">Tồn lâu &gt; 90 ngày</p>
+                        <p className="font-extrabold tabular-nums">
+                          {sm.agedOver90Items.toLocaleString('vi-VN')} SP
+                        </p>
+                        <p className="text-[10px] text-white/80">{sm.slowGroups.length} nhóm hàng</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                      <div className="rounded-lg bg-white/90 border border-[#ccfbf1] px-3 py-2">
+                        <p className="text-[10.5px] font-bold text-[#64748b] mb-1">
+                          Top mã chậm nhất ({Math.min(10, sm.slowSkus.length)})
+                        </p>
+                        <div className="space-y-0.5 max-h-44 overflow-y-auto pr-1">
+                          {sm.slowSkus.slice(0, 10).map((s, idx) => (
+                            <div key={s.sku} className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                              <span className="text-[#0f172a] font-bold truncate">
+                                {idx + 1}. {s.sku}
+                              </span>
+                              <span className="text-[#dc2626] font-extrabold tabular-nums shrink-0">
+                                {s.stockCount} tồn
+                                <span className="text-[#64748b] font-semibold">
+                                  {' '}· bán {s.sold3M}
+                                  {s.maxStockAgeDays > 0 ? ` · ${s.maxStockAgeDays}n` : ''}
+                                </span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/90 border border-[#ccfbf1] px-3 py-2">
+                        <p className="text-[10.5px] font-bold text-[#64748b] mb-1">
+                          Top nhóm chậm nhất ({Math.min(7, sm.slowGroups.length)})
+                        </p>
+                        <div className="space-y-0.5 max-h-44 overflow-y-auto pr-1">
+                          {sm.slowGroups.slice(0, 7).map((g, idx) => (
+                            <div key={g.groupLabel} className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-[#0f172a] font-bold truncate">
+                                {idx + 1}. {g.groupLabel}
+                              </span>
+                              <span className="text-[#c2410c] font-extrabold tabular-nums shrink-0">
+                                {g.stockCount} tồn
+                                <span className="text-[#64748b] font-semibold">
+                                  {' '}· bán {g.sold3M}
+                                  {g.maxStockAgeDays > 0 ? ` · ${g.maxStockAgeDays}n` : ''}
+                                </span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {(calcErrorBanner || (previewCalculation && !previewCalculation.ok)) && (
                 <div className="rounded-xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[#be123c]">
                   <AlertTriangle className="w-4 h-4 text-[#e11d48] shrink-0 mt-0.5" />
@@ -657,7 +819,7 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
               )}
 
               {/* Warning Banner */}
-              {pendingImport.kind !== 'ban_chay' && (
+              {pendingImport.kind !== 'ban_chay' && pendingImport.kind !== 'ton_kho' && (
                 <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[#92400e]">
                   <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
                   <span>
@@ -788,6 +950,8 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                     <span>
                       {pendingImport.kind === 'ban_chay'
                         ? 'Cập nhật mục Bán chạy 3 tháng'
+                        : pendingImport.kind === 'ton_kho'
+                        ? 'Cập nhật mục Sản phẩm bán chậm'
                         : 'Cập nhật báo cáo & Dán Sheet'}
                     </span>
                   </>

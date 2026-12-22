@@ -50,6 +50,8 @@ import {
   computeSummaryReportFromSalesRows,
   computeTradeInDeductionsFromRows,
   computeTopItemsFromSalesRows,
+  computeSlowMovingFromInventoryRows,
+  reconcileSlowMovingWithSales,
   fetchDriveKpiCounts,
   fetchSummaryMonthsIndexFromCloud,
   fetchSummaryReportMonthFromCloud,
@@ -1230,10 +1232,23 @@ export default function App() {
         throw new Error('Bạn không có quyền nhập Dữ liệu bán chạy.');
       }
       const res = computeTopItemsFromSalesRows(rows, reportDataRef.current);
+      const salesLabel = `Dữ liệu bán chạy (${fileName})`;
+      const reconciledSlowMoving = reportDataRef.current.slowMovingReport
+        ? reconcileSlowMovingWithSales(
+            reportDataRef.current.slowMovingReport,
+            res.skuCounts,
+            res.groupCounts,
+            salesLabel
+          )
+        : undefined;
       const updatedReport: HT23ReportData = {
         ...reportDataRef.current,
         topSkus3M: res.topSkus,
         topGroups3M: res.topGroups,
+        sales3mSkuCounts: res.skuCounts,
+        sales3mGroupCounts: res.groupCounts,
+        sales3mSourceLabel: salesLabel,
+        ...(reconciledSlowMoving ? { slowMovingReport: reconciledSlowMoving } : {}),
         lastSyncedAt: new Date().toISOString(),
       };
       setReportData(updatedReport);
@@ -1267,6 +1282,49 @@ export default function App() {
           ? ` (đã loại ${res.excluded24k0kRows.toLocaleString('vi-VN')} dòng 24K/0K)`
           : ' (không tính 24K & 0K)';
       return `Đã thống kê ${res.totalItemsCounted.toLocaleString('vi-VN')} mã hàng (${res.topSkus.length} top mã, ${res.topGroups.length} top nhóm)${excludedNote} từ "${fileName}"${syncNote}.`;
+    },
+    [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name]
+  );
+
+  const handleParsedInventoryData = useCallback(
+    async (rows: CellPrimitive[][], fileName: string): Promise<string> => {
+      if (!permissions.canImportSummaryReport) {
+        throw new Error('Bạn không có quyền nhập Dữ liệu tồn kho.');
+      }
+      const res = computeSlowMovingFromInventoryRows(rows, reportDataRef.current, fileName);
+      const sm = res.slowMovingReport;
+      const updatedReport: HT23ReportData = {
+        ...reportDataRef.current,
+        slowMovingReport: sm,
+        lastSyncedAt: new Date().toISOString(),
+      };
+      setReportData(updatedReport);
+      reportDataRef.current = updatedReport;
+      saveCachedSummaryReportForMonth(summaryMonthIdRef.current, updatedReport);
+
+      const cloudRes = await saveSummaryReportMonthToCloud(summaryMonthIdRef.current, updatedReport, {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      });
+
+      if (!cloudRes.synced) {
+        reportCloudConnectionError(
+          new Error(cloudRes.errorMessage || 'sync-failed'),
+          cloudRes.errorMessage || 'Chưa đồng bộ được phân tích Hàng tồn lên đám mây.',
+          { forceToast: true }
+        );
+      } else {
+        markCloudConnectionHealthy();
+        void publishActivityNotification({
+          module: 'summary',
+          actionText: `Vừa nhập Dữ liệu tồn kho & Sản phẩm bán chậm`,
+          detail: `${sm.totalStockItems.toLocaleString('vi-VN')} SP tồn · ${sm.deadStockSkus} mã bán = 0 · ${sm.slowStockSkus} mã bán chậm · File: ${fileName}`,
+          actor: currentUser,
+        });
+      }
+
+      const syncNote = cloudRes.synced ? ' · Đã đồng bộ đám mây' : ' · Chưa đồng bộ đám mây';
+      return `Đã phân tích ${sm.totalStockItems.toLocaleString('vi-VN')} SP tồn (${sm.deadStockSkus} mã bán = 0, ${sm.slowStockSkus} mã bán chậm, ${sm.agedOver90Items} SP tồn > 90 ngày) từ "${fileName}"${syncNote}.`;
     },
     [permissions.canImportSummaryReport, currentUser?.code, currentUser?.name]
   );
@@ -3728,6 +3786,7 @@ export default function App() {
                   onParsedTotalData={handleParsedTotalData}
                   onParsedTradeInData={handleParsedTradeInData}
                   onParsedTopItemsData={handleParsedTopItemsData}
+                  onParsedInventoryData={handleParsedInventoryData}
                   onAfterImport={async () => {
                     await loadBonusData({ background: true });
                   }}

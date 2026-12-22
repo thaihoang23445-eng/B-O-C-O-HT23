@@ -160,6 +160,61 @@ export interface SummaryFormulaBreakdown {
   tradeInUpdatedAt?: string | null;
 }
 
+export interface SlowMovingSkuItem {
+  sku: string;
+  groupLabel: string;
+  groupCode: string;
+  goldType: string;
+  color: string;
+  stockCount: number;
+  sold3M: number;
+  sellThroughPct: number;
+  oldestImportDate: string; // YYYY-MM-DD or ''
+  maxStockAgeDays: number;
+  avgStockAgeDays: number;
+  sizes?: string;
+  info?: string;
+  status: 'dead' | 'slow';
+}
+
+export interface SlowMovingGroupItem {
+  groupLabel: string;
+  groupCode: string;
+  stockCount: number;
+  skuCount: number;
+  deadSkuCount: number;
+  sold3M: number;
+  sellThroughPct: number;
+  maxStockAgeDays: number;
+  avgStockAgeDays: number;
+}
+
+export interface SlowMovingReportData {
+  reportDate: string; // YYYY-MM-DD
+  sourceFile: string | null;
+  updatedAt: string;
+  salesBasisLabel: string;
+  salesBasisTotalSold: number;
+  hasFullSalesMap: boolean;
+  totalStockItems: number;
+  totalStockSkus: number;
+  deadStockItems: number;
+  deadStockSkus: number;
+  slowStockItems: number;
+  slowStockSkus: number;
+  agedOver90Items: number;
+  excluded24k0kItems: number;
+  slowSkus: SlowMovingSkuItem[];
+  slowGroups: SlowMovingGroupItem[];
+}
+
+export interface SlowMovingComputeResult {
+  slowMovingReport: SlowMovingReportData;
+  matchedRows: number;
+  excluded24k0kRows: number;
+  skippedSoldRows: number;
+}
+
 export interface HT23ReportData {
   monthId: string; // YYYY-MM
   year: number;
@@ -184,6 +239,10 @@ export interface HT23ReportData {
   productGroupsCurrent: LiveProductGroupBar[];
   topSkus3M: LiveTopItem[];
   topGroups3M: LiveTopItem[];
+  sales3mSkuCounts?: Record<string, number>;
+  sales3mGroupCounts?: Record<string, number>;
+  sales3mSourceLabel?: string | null;
+  slowMovingReport?: SlowMovingReportData;
   kpiShortNames: string[];
   kpiChecklist: LiveKpiChecklistRow[];
   extraDailySalesByIso?: Record<string, number>; // carryover net store daily sales for previous-month days in Week 1
@@ -1259,6 +1318,18 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
             : {}),
         }))
       : [],
+    ...(raw.sales3mSkuCounts && typeof raw.sales3mSkuCounts === 'object'
+      ? {
+          sales3mSkuCounts: sanitizeCountMap(raw.sales3mSkuCounts, 1500),
+          ...(raw.sales3mSourceLabel ? { sales3mSourceLabel: toText(raw.sales3mSourceLabel) } : {}),
+        }
+      : {}),
+    ...(raw.sales3mGroupCounts && typeof raw.sales3mGroupCounts === 'object'
+      ? { sales3mGroupCounts: sanitizeCountMap(raw.sales3mGroupCounts, 250) }
+      : {}),
+    ...(raw.slowMovingReport && typeof raw.slowMovingReport === 'object'
+      ? { slowMovingReport: normalizeSlowMovingReport(raw.slowMovingReport) }
+      : {}),
     kpiShortNames,
     kpiChecklist,
     ...(Object.keys(extraDailySalesByIso).length > 0 ? { extraDailySalesByIso } : {}),
@@ -2860,6 +2931,34 @@ export function computeSummaryReportFromSalesRows(
 
   const extractedColRCodes = extractTotalDataColRCodes(rows, colMap.headerRowIdx + 1);
 
+  // Build fallback full sales counts map from Dữ liệu tổng if no dedicated Dữ liệu bán chạy map exists yet
+  const fallbackSkuCounts: Record<string, number> = {};
+  skuStats3M.forEach((stat, code) => {
+    if (code && stat.count > 0) fallbackSkuCounts[code] = Math.round(stat.count);
+  });
+  const fallbackGroupCounts: Record<string, number> = {};
+  groupStats3M.forEach((stat, code) => {
+    if (code && stat.count > 0) fallbackGroupCounts[code] = Math.round(stat.count);
+  });
+  const hasExistingBanChayMap =
+    Boolean(baseReport.sales3mSkuCounts && Object.keys(baseReport.sales3mSkuCounts).length > 0) &&
+    Boolean(baseReport.sales3mSourceLabel && baseReport.sales3mSourceLabel.toLowerCase().includes('bán chạy'));
+  const nextSales3mSkuCounts = hasExistingBanChayMap
+    ? baseReport.sales3mSkuCounts
+    : Object.keys(fallbackSkuCounts).length > 0
+    ? fallbackSkuCounts
+    : baseReport.sales3mSkuCounts;
+  const nextSales3mGroupCounts = hasExistingBanChayMap
+    ? baseReport.sales3mGroupCounts
+    : Object.keys(fallbackGroupCounts).length > 0
+    ? fallbackGroupCounts
+    : baseReport.sales3mGroupCounts;
+  const nextSales3mSourceLabel = hasExistingBanChayMap
+    ? baseReport.sales3mSourceLabel
+    : Object.keys(fallbackSkuCounts).length > 0
+    ? `Dữ liệu tổng${sourceFileName ? ` (${sourceFileName})` : ''}`
+    : baseReport.sales3mSourceLabel;
+
   const draftReport: HT23ReportData = {
     ...baseReport,
     monthId: detectedMonthId,
@@ -2871,6 +2970,13 @@ export function computeSummaryReportFromSalesRows(
     productGroupsCurrent,
     topSkus3M,
     topGroups3M,
+    ...(nextSales3mSkuCounts && Object.keys(nextSales3mSkuCounts).length > 0
+      ? {
+          sales3mSkuCounts: nextSales3mSkuCounts,
+          sales3mGroupCounts: nextSales3mGroupCounts || {},
+          sales3mSourceLabel: nextSales3mSourceLabel || null,
+        }
+      : {}),
     kpiShortNames,
     kpiChecklist,
     formulaBreakdown: {
@@ -3782,6 +3888,20 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
           totalDataColRUpdatedAt: normalized.totalDataColRUpdatedAt || null,
         }
       : {}),
+    ...(normalized.sales3mSkuCounts && Object.keys(normalized.sales3mSkuCounts).length > 0
+      ? {
+          sales3mSkuCounts: sanitizeCountMap(normalized.sales3mSkuCounts, 1500),
+          sales3mGroupCounts: sanitizeCountMap(normalized.sales3mGroupCounts || {}, 250),
+          sales3mSourceLabel: normalized.sales3mSourceLabel
+            ? normalized.sales3mSourceLabel.slice(0, 140)
+            : null,
+        }
+      : {}),
+    ...(normalized.slowMovingReport
+      ? {
+          slowMovingReport: compactSlowMovingForFirestore(normalized.slowMovingReport),
+        }
+      : {}),
     lastSyncedAt: syncedAt,
   };
 }
@@ -4630,6 +4750,9 @@ function normalizeGoldTypeLabel(raw: string): string {
   if (/^(10|14|18|24|0)$/.test(upper)) {
     return `${upper}K`;
   }
+  if (/^(996|999|999\.9|9999|99\.9|99\.99)$/.test(upper)) {
+    return '24K';
+  }
   return upper;
 }
 
@@ -4638,6 +4761,21 @@ function normalizeColorLabel(raw: string): string {
   if (!trimmed || trimmed === '-' || trimmed === '—') return '';
   const norm = stripAccentsLower(trimmed);
   if (norm === 'none' || norm === 'n/a' || norm === 'khong') return '';
+  if (norm === 'vang' || norm === 'vang vang' || norm === 'yellow' || norm === 'yg' || norm === 'v' || norm === 'vv') {
+    return 'VV';
+  }
+  if (norm === 'trang' || norm === 'vang trang' || norm === 'white' || norm === 'wg' || norm === 't' || norm === 'vt') {
+    return 'VT';
+  }
+  if (norm === 'hong' || norm === 'vang hong' || norm === 'rose' || norm === 'pink' || norm === 'rg' || norm === 'h' || norm === 'vh') {
+    return 'VH';
+  }
+  if (norm === '2 mau' || norm === 'hai mau' || norm === 'two tone' || norm === '2m') {
+    return '2M';
+  }
+  if (norm === '3 mau' || norm === 'ba mau' || norm === '3m') {
+    return '3M';
+  }
   if (trimmed.length <= 4) {
     return trimmed.toUpperCase();
   }
@@ -4678,6 +4816,8 @@ export function buildCompositeTopGroupLabel(
 export interface TopItemsComputeResult {
   topSkus: LiveTopItem[];
   topGroups: LiveTopItem[];
+  skuCounts: Record<string, number>;
+  groupCounts: Record<string, number>;
   matchedRows: number;
   totalItemsCounted: number;
   excluded24k0kRows: number;
@@ -5171,7 +5311,834 @@ export function computeTopItemsFromSalesRows(
     .sort((a, b) => b.count - a.count || (b.revenue || 0) - (a.revenue || 0))
     .slice(0, 10);
 
-  return { topSkus, topGroups, matchedRows, totalItemsCounted, excluded24k0kRows };
+  const skuCounts: Record<string, number> = {};
+  skuStats.forEach((stat, code) => {
+    if (code && stat.count > 0) skuCounts[code] = Math.round(stat.count);
+  });
+
+  const groupCounts: Record<string, number> = {};
+  groupStats.forEach((stat, code) => {
+    if (code && stat.count > 0) groupCounts[code] = Math.round(stat.count);
+  });
+
+  return {
+    topSkus,
+    topGroups,
+    skuCounts,
+    groupCounts,
+    matchedRows,
+    totalItemsCounted,
+    excluded24k0kRows,
+  };
 }
+
+// ==================== SLOW-MOVING INVENTORY ANALYTICS (CÁCH 2) ====================
+
+function sanitizeCountMap(raw: unknown, maxKeys: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const entries = Object.entries(raw as Record<string, unknown>)
+    .map(([k, v]) => [toText(k).toUpperCase().slice(0, 80), Math.max(0, Math.round(toSafeNumber(v)))] as const)
+    .filter(([k, v]) => Boolean(k) && v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxKeys);
+  for (const [k, v] of entries) {
+    out[k] = v;
+  }
+  return out;
+}
+
+function normalizeSlowMovingReport(raw: Partial<SlowMovingReportData>): SlowMovingReportData {
+  const slowSkus: SlowMovingSkuItem[] = Array.isArray(raw.slowSkus)
+    ? raw.slowSkus
+        .filter((s) => s && toText(s.sku))
+        .slice(0, 150)
+        .map((s) => ({
+          sku: toText(s.sku).toUpperCase().slice(0, 64),
+          groupLabel: toText(s.groupLabel).slice(0, 80),
+          groupCode: toText(s.groupCode).toUpperCase().slice(0, 24),
+          goldType: toText(s.goldType).slice(0, 24),
+          color: toText(s.color).slice(0, 24),
+          stockCount: Math.max(0, Math.round(toSafeNumber(s.stockCount))),
+          sold3M: Math.max(0, Math.round(toSafeNumber(s.sold3M))),
+          sellThroughPct: Math.max(0, Math.min(100, roundDecimal(toSafeNumber(s.sellThroughPct), 1))),
+          oldestImportDate: toText(s.oldestImportDate).slice(0, 16),
+          maxStockAgeDays: Math.max(0, Math.round(toSafeNumber(s.maxStockAgeDays))),
+          avgStockAgeDays: Math.max(0, Math.round(toSafeNumber(s.avgStockAgeDays))),
+          ...(toText(s.sizes) ? { sizes: toText(s.sizes).slice(0, 60) } : {}),
+          ...(toText(s.info) ? { info: toText(s.info).slice(0, 100) } : {}),
+          status: s.status === 'dead' ? 'dead' : 'slow',
+        }))
+    : [];
+
+  const slowGroups: SlowMovingGroupItem[] = Array.isArray(raw.slowGroups)
+    ? raw.slowGroups
+        .filter((g) => g && toText(g.groupLabel))
+        .slice(0, 80)
+        .map((g) => ({
+          groupLabel: toText(g.groupLabel).slice(0, 80),
+          groupCode: toText(g.groupCode).toUpperCase().slice(0, 24),
+          stockCount: Math.max(0, Math.round(toSafeNumber(g.stockCount))),
+          skuCount: Math.max(0, Math.round(toSafeNumber(g.skuCount))),
+          deadSkuCount: Math.max(0, Math.round(toSafeNumber(g.deadSkuCount))),
+          sold3M: Math.max(0, Math.round(toSafeNumber(g.sold3M))),
+          sellThroughPct: Math.max(0, Math.min(100, roundDecimal(toSafeNumber(g.sellThroughPct), 1))),
+          maxStockAgeDays: Math.max(0, Math.round(toSafeNumber(g.maxStockAgeDays))),
+          avgStockAgeDays: Math.max(0, Math.round(toSafeNumber(g.avgStockAgeDays))),
+        }))
+    : [];
+
+  return {
+    reportDate: toText(raw.reportDate).slice(0, 16) || getTodayVN(),
+    sourceFile: raw.sourceFile ? toText(raw.sourceFile).slice(0, 120) : null,
+    updatedAt: toText(raw.updatedAt) || new Date().toISOString(),
+    salesBasisLabel: toText(raw.salesBasisLabel).slice(0, 160) || 'Đối chiếu Bán chạy 3 tháng',
+    salesBasisTotalSold: Math.max(0, Math.round(toSafeNumber(raw.salesBasisTotalSold))),
+    hasFullSalesMap: Boolean(raw.hasFullSalesMap),
+    totalStockItems: Math.max(0, Math.round(toSafeNumber(raw.totalStockItems))),
+    totalStockSkus: Math.max(0, Math.round(toSafeNumber(raw.totalStockSkus))),
+    deadStockItems: Math.max(0, Math.round(toSafeNumber(raw.deadStockItems))),
+    deadStockSkus: Math.max(0, Math.round(toSafeNumber(raw.deadStockSkus))),
+    slowStockItems: Math.max(0, Math.round(toSafeNumber(raw.slowStockItems))),
+    slowStockSkus: Math.max(0, Math.round(toSafeNumber(raw.slowStockSkus))),
+    agedOver90Items: Math.max(0, Math.round(toSafeNumber(raw.agedOver90Items))),
+    excluded24k0kItems: Math.max(0, Math.round(toSafeNumber(raw.excluded24k0kItems))),
+    slowSkus,
+    slowGroups,
+  };
+}
+
+function compactSlowMovingForFirestore(report: SlowMovingReportData): SlowMovingReportData {
+  const normalized = normalizeSlowMovingReport(report);
+  return {
+    ...normalized,
+    slowSkus: normalized.slowSkus.slice(0, 120),
+    slowGroups: normalized.slowGroups.slice(0, 60),
+  };
+}
+
+function diffDaysIso(startIso: string, endIso: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startIso) || !/^\d{4}-\d{2}-\d{2}$/.test(endIso)) return 0;
+  const s = new Date(`${startIso}T00:00:00Z`).getTime();
+  const e = new Date(`${endIso}T00:00:00Z`).getTime();
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return 0;
+  return Math.max(0, Math.round((e - s) / 86_400_000));
+}
+
+function extractInventoryReportDate(rows: CellPrimitive[][]): string {
+  const scanLimit = Math.min(rows.length, 10);
+  for (let r = 0; r < scanLimit; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+    for (let c = 0; c < Math.min(row.length, 14); c++) {
+      const text = toText(row[c]);
+      if (!text) continue;
+      // Match "Ngày 22/12/2026" or "22/12/2026"
+      const dmy = text.match(/(?:ng[àa]y\s*)?(\d{1,2})[/-](\d{1,2})[/-](20\d{2})/i);
+      if (dmy) {
+        const d = Number(dmy[1]);
+        const m = Number(dmy[2]);
+        const y = Number(dmy[3]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+      }
+      const iso = text.match(/(20\d{2})-(\d{2})-(\d{2})/);
+      if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    }
+  }
+  return getTodayVN();
+}
+
+interface InventoryColumnMap {
+  headerRowIdx: number;
+  sttCol: number;
+  importDateCol: number;
+  soldDateCol: number;
+  barcodeCol: number;
+  skuCol: number;
+  sizeCol: number;
+  goldTypeCol: number;
+  colorCol: number;
+  storeCol: number;
+  counterCol: number;
+  groupCol: number;
+  infoCol: number;
+  qtyCol: number;
+}
+
+function detectInventoryColumns(rows: CellPrimitive[][]): InventoryColumnMap | null {
+  const scanLimit = Math.min(rows.length, 30);
+  let best: (InventoryColumnMap & { score: number }) | null = null;
+
+  for (let r = 0; r < scanLimit; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+    const prevRow = r > 0 && Array.isArray(rows[r - 1]) ? rows[r - 1] : [];
+
+    let sttCol = -1;
+    let importDateCol = -1;
+    let soldDateCol = -1;
+    let barcodeCol = -1;
+    let skuCol = -1;
+    let sizeCol = -1;
+    let goldTypeCol = -1;
+    let colorCol = -1;
+    let storeCol = -1;
+    let counterCol = -1;
+    let groupCol = -1;
+    let infoCol = -1;
+    let qtyCol = -1;
+
+    const maxCols = Math.max(row.length, prevRow.length);
+    for (let c = 0; c < maxCols; c++) {
+      const cell = toText(row[c]);
+      const prevCell = toText(prevRow[c]);
+      const h = stripAccentsLower(cell);
+      const hp = stripAccentsLower(prevCell);
+      const combined = `${hp} ${h}`.trim();
+      if (!combined) continue;
+
+      if (sttCol < 0 && (h === 'stt' || h === 'tt')) sttCol = c;
+      if (importDateCol < 0 && (h.includes('ngay nhap') || h === 'n.nhap' || h === 'ngay mua' || h.includes('import date'))) {
+        importDateCol = c;
+      }
+      if (soldDateCol < 0 && (h === 'n.ban' || h === 'n ban' || h.includes('ngay ban'))) {
+        soldDateCol = c;
+      }
+      if (barcodeCol < 0 && (h.includes('barcode') || h.includes('ma vach') || h.includes('ma tem'))) {
+        barcodeCol = c;
+      }
+      if (skuCol < 0 && (h.includes('ma hang') || h === 'ma sp' || h.includes('ma san pham') || h === 'sku')) {
+        skuCol = c;
+      }
+      if (sizeCol < 0 && (h === 'size' || h === 'ni' || h.includes('kich co'))) {
+        sizeCol = c;
+      }
+      if (goldTypeCol < 0 && (h.includes('loai vang') || h.includes('tuoi vang') || h.includes('chat lieu') || h === 'loai')) {
+        goldTypeCol = c;
+      }
+      if (colorCol < 0 && (h === 'mau' || h.includes('mau vang') || h.includes('mau sac') || h === 'color') && !h.includes('mau da')) {
+        colorCol = c;
+      }
+      if (storeCol < 0 && (h.includes('cua hang') || hp.includes('cua hang') || h === 'kho')) {
+        storeCol = c;
+      }
+      if (counterCol < 0 && (h.includes('quay nho') || hp.includes('quay nho') || h === 'quay' || hp === 'quay')) {
+        counterCol = c;
+      }
+      if (groupCol < 0 && (h.includes('nhom hang') || hp.includes('nhom hang') || h === 'nhom' || hp === 'nhom')) {
+        groupCol = c;
+      }
+      if (
+        qtyCol < 0 &&
+        (h === 'sl' || h === 'so luong' || h.includes('sl ton') || h.includes('so luong ton') || h === 'ton kho' || h === 'ton')
+      ) {
+        qtyCol = c;
+      }
+      if (
+        infoCol < 0 &&
+        (h === 'ttl' || h === 'ten hang' || h.includes('ten san pham') || h.includes('mo ta') || (h.includes('thong tin') && !hp.includes('nhom hang')))
+      ) {
+        infoCol = c;
+      }
+    }
+
+    // Require at least Mã hàng + one other inventory marker (Ngày nhập, Barcode, Loại vàng, STT, Quầy/Nhóm)
+    if (skuCol < 0) continue;
+    let score = 10;
+    if (importDateCol >= 0) score += 6;
+    if (barcodeCol >= 0) score += 5;
+    if (goldTypeCol >= 0) score += 4;
+    if (colorCol >= 0) score += 3;
+    if (groupCol >= 0) score += 3;
+    if (counterCol >= 0) score += 3;
+    if (sttCol >= 0) score += 2;
+    if (soldDateCol >= 0) score += 2;
+    if (score < 14) continue;
+
+    if (!best || score > best.score) {
+      best = {
+        headerRowIdx: r,
+        sttCol,
+        importDateCol,
+        soldDateCol,
+        barcodeCol,
+        skuCol,
+        sizeCol,
+        goldTypeCol,
+        colorCol,
+        storeCol,
+        counterCol,
+        groupCol,
+        infoCol,
+        qtyCol,
+        score,
+      };
+    }
+  }
+
+  if (!best) return null;
+  const { score: _s, ...colMap } = best;
+  return colMap;
+}
+
+function isInventoryRow24kOr0k(
+  sku: string,
+  rawGroup: string,
+  rawCounter: string,
+  rawGoldType: string,
+  compositeGroup: string,
+  infoText: string
+): boolean {
+  const goldNorm = normalizeGoldTypeLabel(rawGoldType);
+  if (goldNorm === '24K' || goldNorm === '0K') return true;
+  if (
+    isExcludedTop3mItem(sku) ||
+    isExcludedTop3mItem(rawGroup) ||
+    isExcludedTop3mItem(rawCounter) ||
+    isExcludedTop3mItem(compositeGroup) ||
+    isExcludedTop3m24kOr0kValue(rawGoldType) ||
+    isStrictKarat24kOr0kCell(rawGoldType) ||
+    isExcludedTop3m24kOr0kValue(rawGroup) ||
+    isExcludedTop3m24kOr0kValue(rawCounter) ||
+    isExcludedTop3m24kOr0kValue(infoText)
+  ) {
+    return true;
+  }
+  const upperGold = rawGoldType.trim().toUpperCase();
+  if (/^(996|999|999\.9|9999|99\.9|99\.99)$/.test(upperGold)) return true;
+  return false;
+}
+
+/**
+ * Exact whitelist of retail product groups allowed for Slow-Moving Product analytics.
+ */
+export const ALLOWED_SLOW_MOVING_GROUP_CODES = new Set<string>([
+  'NC',
+  'NO',
+  'BT',
+  '24K',
+  'DC',
+  'MD',
+  'L',
+  'C',
+  'DPT',
+  'LDIA',
+  'LN',
+  'MOIS',
+  'NAM',
+  'V',
+  'NCKC',
+  'HOP',
+  'BTAM',
+  'NCLDIA',
+  'PK',
+]);
+
+function matchAllowedSlowMovingGroupToken(raw: string): string {
+  const clean = raw.trim().toUpperCase();
+  if (!clean) return '';
+  if (ALLOWED_SLOW_MOVING_GROUP_CODES.has(clean)) return clean;
+  // Match leading group token before space, dash, slash, or underscore (e.g. "NC - 14K - VV" -> "NC")
+  const token = clean.split(/[\s\-_/]+/)[0];
+  if (token && ALLOWED_SLOW_MOVING_GROUP_CODES.has(token)) return token;
+  return '';
+}
+
+export function isAllowedSlowMovingGroup(groupCode?: string, groupLabel?: string): boolean {
+  if (groupCode && matchAllowedSlowMovingGroupToken(groupCode)) return true;
+  if (groupLabel && matchAllowedSlowMovingGroupToken(groupLabel)) return true;
+  return false;
+}
+
+function resolveAllowedSlowMovingGroupCode(
+  rawGroupCell: string,
+  rawCounter: string,
+  currentSectionGroup: string
+): string {
+  return (
+    matchAllowedSlowMovingGroupToken(rawGroupCell) ||
+    matchAllowedSlowMovingGroupToken(rawCounter) ||
+    matchAllowedSlowMovingGroupToken(currentSectionGroup)
+  );
+}
+
+function resolveSalesMapsFromReport(report: HT23ReportData): {
+  skuSales: Map<string, number>;
+  groupSales: Map<string, number>;
+  salesBasisLabel: string;
+  salesBasisTotalSold: number;
+  hasFullSalesMap: boolean;
+} {
+  const skuSales = new Map<string, number>();
+  const groupSales = new Map<string, number>();
+  const hasFullSkuMap = Boolean(report.sales3mSkuCounts && Object.keys(report.sales3mSkuCounts).length > 0);
+  const hasFullGroupMap = Boolean(report.sales3mGroupCounts && Object.keys(report.sales3mGroupCounts).length > 0);
+
+  if (hasFullSkuMap && report.sales3mSkuCounts) {
+    for (const [k, v] of Object.entries(report.sales3mSkuCounts)) {
+      const code = toText(k).toUpperCase();
+      const cnt = Math.max(0, Math.round(toSafeNumber(v)));
+      if (code && cnt > 0) skuSales.set(code, cnt);
+    }
+  } else {
+    for (const item of report.topSkus3M || []) {
+      const code = toText(item.code).toUpperCase();
+      const cnt = Math.max(0, Math.round(toSafeNumber(item.count)));
+      if (code && cnt > 0 && cnt < 100000) skuSales.set(code, cnt);
+    }
+  }
+
+  if (hasFullGroupMap && report.sales3mGroupCounts) {
+    for (const [k, v] of Object.entries(report.sales3mGroupCounts)) {
+      const code = toText(k).toUpperCase();
+      const cnt = Math.max(0, Math.round(toSafeNumber(v)));
+      if (code && cnt > 0) groupSales.set(code, cnt);
+    }
+  } else {
+    for (const item of report.topGroups3M || []) {
+      const code = toText(item.code).toUpperCase();
+      const cnt = Math.max(0, Math.round(toSafeNumber(item.count)));
+      if (code && cnt > 0 && cnt < 100000) groupSales.set(code, cnt);
+    }
+  }
+
+  let salesBasisTotalSold = 0;
+  skuSales.forEach((v) => {
+    salesBasisTotalSold += v;
+  });
+
+  const salesBasisLabel = hasFullSkuMap
+    ? `Đối chiếu ${report.sales3mSourceLabel || 'Dữ liệu bán chạy 3 tháng'}`
+    : skuSales.size > 0
+    ? 'Đối chiếu Top Bán chạy 3T (tải lại Dữ liệu bán chạy để đối chiếu đủ 100% mã)'
+    : 'Chưa có dữ liệu bán 3 tháng (đang xếp theo SL tồn & tuổi tồn)';
+
+  return {
+    skuSales,
+    groupSales,
+    salesBasisLabel,
+    salesBasisTotalSold,
+    hasFullSalesMap: hasFullSkuMap,
+  };
+}
+
+/**
+ * Parses HT23 inventory report ("BÁO CÁO DANH SÁCH HÀNG TỒN THEO NHÓM HÀNG")
+ * and cross-references against 3-month sales counts to identify dead stock (sold = 0),
+ * slow-moving SKUs (low sell-through / high stock age), and slow-moving product groups.
+ */
+export function computeSlowMovingFromInventoryRows(
+  rows: CellPrimitive[][],
+  currentReport: HT23ReportData,
+  sourceFileName?: string
+): SlowMovingComputeResult {
+  const colMap = detectInventoryColumns(rows);
+  if (!colMap) {
+    throw new Error(
+      'Không tìm thấy cấu trúc cột file Tồn kho (cần có Mã hàng và Ngày nhập / Barcode / Loại vàng). Vui lòng kiểm tra file đính kèm.'
+    );
+  }
+
+  const reportDate = extractInventoryReportDate(rows);
+  const { skuSales, groupSales, salesBasisLabel, salesBasisTotalSold, hasFullSalesMap } =
+    resolveSalesMapsFromReport(currentReport);
+
+  interface SkuAgg {
+    sku: string;
+    groupCode: string;
+    goldType: string;
+    color: string;
+    groupLabel: string;
+    stockCount: number;
+    oldestImportDate: string;
+    totalAgeDays: number;
+    agedEntries: number;
+    maxAgeDays: number;
+    sizes: Set<string>;
+    info: string;
+  }
+
+  interface GroupAgg {
+    groupLabel: string;
+    groupCode: string;
+    stockCount: number;
+    skus: Set<string>;
+    totalAgeDays: number;
+    agedEntries: number;
+    maxAgeDays: number;
+  }
+
+  const skuMap = new Map<string, SkuAgg>();
+  const groupMap = new Map<string, GroupAgg>();
+
+  let matchedRows = 0;
+  let excluded24k0kRows = 0;
+  let skippedSoldRows = 0;
+  let totalStockItems = 0;
+  let agedOver90Items = 0;
+  let currentSectionGroup = '';
+
+  for (let r = colMap.headerRowIdx + 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row)) continue;
+
+    const col0Text = toText(row[0]);
+    const col0Norm = stripAccentsLower(col0Text);
+
+    // Track ERP group subheader rows: ["Quầy/nhóm hàng", "", "24K", "24K", ..., 114, "SP"]
+    if (col0Norm.startsWith('quay/nhom') || col0Norm.startsWith('quay / nhom') || col0Norm === 'nhom hang') {
+      const candidate = toText(row[2]) || toText(row[3]) || toText(row[1]);
+      if (candidate) currentSectionGroup = candidate.toUpperCase();
+      continue;
+    }
+
+    // Skip repeated mid-sheet page headers & summary rows
+    if (
+      col0Norm === 'stt' ||
+      col0Norm.startsWith('tong') ||
+      col0Norm.includes('tong cong') ||
+      col0Norm === 'cong' ||
+      col0Norm === 'total' ||
+      col0Norm.startsWith('bao cao') ||
+      col0Norm.startsWith('cong ty') ||
+      col0Norm.startsWith('ngay ')
+    ) {
+      continue;
+    }
+
+    const sku = toText(row[colMap.skuCol]).trim().toUpperCase();
+    const skuNorm = stripAccentsLower(sku);
+    if (!sku || sku === '-' || sku === '—' || skuNorm === 'ma hang' || skuNorm === 'ma sp' || skuNorm === 'sku') {
+      continue;
+    }
+
+    // Skip rows that already have a sold date in "N.Bán"
+    if (colMap.soldDateCol >= 0) {
+      const soldText = toText(row[colMap.soldDateCol]);
+      if (soldText && parseSheetDate(row[colMap.soldDateCol])) {
+        skippedSoldRows += 1;
+        continue;
+      }
+    }
+
+    // Guard against stray title/subtotal rows: require at least one real item signal (Barcode, valid Ngày nhập, or numeric STT)
+    const barcode = colMap.barcodeCol >= 0 ? toText(row[colMap.barcodeCol]) : '';
+    const importIso = colMap.importDateCol >= 0 ? parseSheetDate(row[colMap.importDateCol]) : '';
+    const sttNum = colMap.sttCol >= 0 ? toSafeNumber(row[colMap.sttCol]) : 0;
+    if (!barcode && !importIso && sttNum <= 0) {
+      continue;
+    }
+
+    let qty = 1;
+    if (colMap.qtyCol >= 0) {
+      const rawQty = toText(row[colMap.qtyCol]);
+      if (rawQty !== '') {
+        const parsedQty = Math.round(toSafeNumber(row[colMap.qtyCol]));
+        if (parsedQty <= 0) continue;
+        qty = parsedQty;
+      }
+    }
+
+    const rawGoldType = colMap.goldTypeCol >= 0 ? toText(row[colMap.goldTypeCol]) : '';
+    const rawColor = colMap.colorCol >= 0 ? toText(row[colMap.colorCol]) : '';
+    const rawCounter = colMap.counterCol >= 0 ? toText(row[colMap.counterCol]) : '';
+    const rawGroupCell = colMap.groupCol >= 0 ? toText(row[colMap.groupCol]) : '';
+    const infoText = colMap.infoCol >= 0 ? toText(row[colMap.infoCol]) : '';
+    const sizeText = colMap.sizeCol >= 0 ? toText(row[colMap.sizeCol]) : '';
+
+    // Strictly keep only items belonging to the allowed store product groups
+    const allowedGroupCode = resolveAllowedSlowMovingGroupCode(
+      rawGroupCell,
+      rawCounter,
+      currentSectionGroup
+    );
+    if (!allowedGroupCode) {
+      continue;
+    }
+
+    const rawGroup = allowedGroupCode;
+    const groupCode = allowedGroupCode;
+    const goldType = normalizeGoldTypeLabel(rawGoldType);
+    const color = normalizeColorLabel(rawColor);
+    const groupLabel =
+      buildCompositeTopGroupLabel(rawGroup, groupCode, rawGoldType, rawColor) ||
+      groupCode;
+
+    // Exclude 24K & 0K (consistent with Top Bán chạy 3 tháng)
+    if (isInventoryRow24kOr0k(sku, rawGroup, rawCounter, rawGoldType, groupLabel, infoText)) {
+      excluded24k0kRows += qty;
+      continue;
+    }
+
+    matchedRows += 1;
+    totalStockItems += qty;
+
+    const ageDays = importIso ? diffDaysIso(importIso, reportDate) : 0;
+    if (ageDays > 90) {
+      agedOver90Items += qty;
+    }
+
+    const existingSku = skuMap.get(sku);
+    if (!existingSku) {
+      const sizes = new Set<string>();
+      if (sizeText && sizeText !== '00' && sizeText !== '0') sizes.add(sizeText);
+      skuMap.set(sku, {
+        sku,
+        groupCode: groupCode || rawGroup.toUpperCase(),
+        goldType,
+        color,
+        groupLabel,
+        stockCount: qty,
+        oldestImportDate: importIso || '',
+        totalAgeDays: importIso ? ageDays * qty : 0,
+        agedEntries: importIso ? qty : 0,
+        maxAgeDays: ageDays,
+        sizes,
+        info: infoText,
+      });
+    } else {
+      existingSku.stockCount += qty;
+      if (importIso) {
+        if (!existingSku.oldestImportDate || importIso < existingSku.oldestImportDate) {
+          existingSku.oldestImportDate = importIso;
+        }
+        existingSku.totalAgeDays += ageDays * qty;
+        existingSku.agedEntries += qty;
+        if (ageDays > existingSku.maxAgeDays) existingSku.maxAgeDays = ageDays;
+      }
+      if (sizeText && sizeText !== '00' && sizeText !== '0' && existingSku.sizes.size < 6) {
+        existingSku.sizes.add(sizeText);
+      }
+      if (!existingSku.info && infoText) existingSku.info = infoText;
+    }
+
+    const existingGrp = groupMap.get(groupLabel);
+    if (!existingGrp) {
+      groupMap.set(groupLabel, {
+        groupLabel,
+        groupCode: groupCode || rawGroup.toUpperCase(),
+        stockCount: qty,
+        skus: new Set([sku]),
+        totalAgeDays: importIso ? ageDays * qty : 0,
+        agedEntries: importIso ? qty : 0,
+        maxAgeDays: ageDays,
+      });
+    } else {
+      existingGrp.stockCount += qty;
+      existingGrp.skus.add(sku);
+      if (importIso) {
+        existingGrp.totalAgeDays += ageDays * qty;
+        existingGrp.agedEntries += qty;
+        if (ageDays > existingGrp.maxAgeDays) existingGrp.maxAgeDays = ageDays;
+      }
+    }
+  }
+
+  if (matchedRows === 0 && excluded24k0kRows === 0) {
+    throw new Error(
+      'Không đọc được dòng hàng tồn hợp lệ nào từ file đính kèm. Vui lòng kiểm tra lại sheet Tồn kho.'
+    );
+  }
+
+  let deadStockItems = 0;
+  let deadStockSkus = 0;
+  let slowStockItems = 0;
+  let slowStockSkus = 0;
+  const deadSkuSet = new Set<string>();
+
+  const allSlowSkus: SlowMovingSkuItem[] = [];
+  skuMap.forEach((agg) => {
+    const sold3M = skuSales.get(agg.sku) || 0;
+    const denom = agg.stockCount + sold3M;
+    const sellThroughPct = denom > 0 ? roundDecimal((sold3M / denom) * 100, 1) : 0;
+    const avgAge = agg.agedEntries > 0 ? Math.round(agg.totalAgeDays / agg.agedEntries) : agg.maxAgeDays;
+    const isDead = sold3M === 0;
+    const isSlow = !isDead && (sellThroughPct < 50 || agg.maxAgeDays >= 60 || agg.stockCount >= sold3M);
+
+    if (isDead) {
+      deadStockItems += agg.stockCount;
+      deadStockSkus += 1;
+      deadSkuSet.add(agg.sku);
+    } else if (isSlow) {
+      slowStockItems += agg.stockCount;
+      slowStockSkus += 1;
+    }
+
+    if (isDead || isSlow) {
+      allSlowSkus.push({
+        sku: agg.sku,
+        groupLabel: agg.groupLabel,
+        groupCode: agg.groupCode,
+        goldType: agg.goldType,
+        color: agg.color,
+        stockCount: agg.stockCount,
+        sold3M,
+        sellThroughPct,
+        oldestImportDate: agg.oldestImportDate,
+        maxStockAgeDays: agg.maxAgeDays,
+        avgStockAgeDays: avgAge,
+        ...(agg.sizes.size > 0 ? { sizes: Array.from(agg.sizes).slice(0, 5).join(', ') } : {}),
+        ...(agg.info ? { info: agg.info.slice(0, 100) } : {}),
+        status: isDead ? 'dead' : 'slow',
+      });
+    }
+  });
+
+  // Sort slow SKUs: Dead stock first (by stockCount & age score), then Slow stock (lowest sell-through, highest age & stock)
+  allSlowSkus.sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'dead' ? -1 : 1;
+    if (a.status === 'dead') {
+      // Prioritize items with older stock age AND higher stock quantity
+      const scoreA = a.maxStockAgeDays + a.stockCount * 35;
+      const scoreB = b.maxStockAgeDays + b.stockCount * 35;
+      return scoreB - scoreA || b.stockCount - a.stockCount || b.maxStockAgeDays - a.maxStockAgeDays;
+    }
+    return (
+      a.sellThroughPct - b.sellThroughPct ||
+      b.maxStockAgeDays - a.maxStockAgeDays ||
+      b.stockCount - a.stockCount
+    );
+  });
+
+  const slowGroups: SlowMovingGroupItem[] = Array.from(groupMap.values())
+    .map((g) => {
+      const sold3M = groupSales.get(g.groupLabel.toUpperCase()) || 0;
+      const denom = g.stockCount + sold3M;
+      const sellThroughPct = denom > 0 ? roundDecimal((sold3M / denom) * 100, 1) : 0;
+      const avgAge = g.agedEntries > 0 ? Math.round(g.totalAgeDays / g.agedEntries) : g.maxAgeDays;
+      let deadCnt = 0;
+      g.skus.forEach((s) => {
+        if (deadSkuSet.has(s)) deadCnt += 1;
+      });
+      return {
+        groupLabel: g.groupLabel,
+        groupCode: g.groupCode,
+        stockCount: g.stockCount,
+        skuCount: g.skus.size,
+        deadSkuCount: deadCnt,
+        sold3M,
+        sellThroughPct,
+        maxStockAgeDays: g.maxAgeDays,
+        avgStockAgeDays: avgAge,
+      };
+    })
+    .sort((a, b) => {
+      // Lowest sell-through first, then highest stock count, then oldest stock age
+      return (
+        a.sellThroughPct - b.sellThroughPct ||
+        b.stockCount - a.stockCount ||
+        b.maxStockAgeDays - a.maxStockAgeDays
+      );
+    })
+    .slice(0, 60);
+
+  const slowMovingReport: SlowMovingReportData = {
+    reportDate,
+    sourceFile: sourceFileName || null,
+    updatedAt: new Date().toISOString(),
+    salesBasisLabel,
+    salesBasisTotalSold,
+    hasFullSalesMap,
+    totalStockItems,
+    totalStockSkus: skuMap.size,
+    deadStockItems,
+    deadStockSkus,
+    slowStockItems,
+    slowStockSkus,
+    agedOver90Items,
+    excluded24k0kItems: excluded24k0kRows,
+    slowSkus: allSlowSkus.slice(0, 120),
+    slowGroups,
+  };
+
+  return {
+    slowMovingReport,
+    matchedRows,
+    excluded24k0kRows,
+    skippedSoldRows,
+  };
+}
+
+/**
+ * Re-cross-references an already-imported SlowMovingReportData against newly uploaded 3M sales counts
+ * so uploading "Dữ liệu bán chạy" after "Dữ liệu tồn kho" refreshes sold3M & sellThroughPct immediately.
+ */
+export function reconcileSlowMovingWithSales(
+  existing: SlowMovingReportData,
+  skuCounts: Record<string, number>,
+  groupCounts: Record<string, number>,
+  salesBasisLabel: string
+): SlowMovingReportData {
+  let totalSoldBasis = 0;
+  Object.values(skuCounts).forEach((v) => {
+    totalSoldBasis += Math.max(0, Math.round(toSafeNumber(v)));
+  });
+
+  let deadStockItems = 0;
+  let deadStockSkus = 0;
+  let slowStockItems = 0;
+  let slowStockSkus = 0;
+
+  const updatedSkus = existing.slowSkus
+    .map((item) => {
+      const sold3M = Math.max(0, Math.round(toSafeNumber(skuCounts[item.sku.toUpperCase()] || 0)));
+      const denom = item.stockCount + sold3M;
+      const sellThroughPct = denom > 0 ? roundDecimal((sold3M / denom) * 100, 1) : 0;
+      const status: 'dead' | 'slow' = sold3M === 0 ? 'dead' : 'slow';
+      if (status === 'dead') {
+        deadStockItems += item.stockCount;
+        deadStockSkus += 1;
+      } else {
+        slowStockItems += item.stockCount;
+        slowStockSkus += 1;
+      }
+      return {
+        ...item,
+        sold3M,
+        sellThroughPct,
+        status,
+      };
+    })
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'dead' ? -1 : 1;
+      if (a.status === 'dead') {
+        return (
+          b.maxStockAgeDays + b.stockCount * 35 - (a.maxStockAgeDays + a.stockCount * 35) ||
+          b.stockCount - a.stockCount
+        );
+      }
+      return a.sellThroughPct - b.sellThroughPct || b.maxStockAgeDays - a.maxStockAgeDays;
+    });
+
+  const updatedGroups = existing.slowGroups
+    .map((g) => {
+      const sold3M = Math.max(0, Math.round(toSafeNumber(groupCounts[g.groupLabel.toUpperCase()] || 0)));
+      const denom = g.stockCount + sold3M;
+      const sellThroughPct = denom > 0 ? roundDecimal((sold3M / denom) * 100, 1) : 0;
+      return {
+        ...g,
+        sold3M,
+        sellThroughPct,
+      };
+    })
+    .sort((a, b) => a.sellThroughPct - b.sellThroughPct || b.stockCount - a.stockCount);
+
+  return {
+    ...existing,
+    salesBasisLabel: `Đối chiếu ${salesBasisLabel}`,
+    salesBasisTotalSold: totalSoldBasis,
+    hasFullSalesMap: Object.keys(skuCounts).length > 0,
+    deadStockItems,
+    deadStockSkus,
+    slowStockItems,
+    slowStockSkus,
+    slowSkus: updatedSkus,
+    slowGroups: updatedGroups,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 
 

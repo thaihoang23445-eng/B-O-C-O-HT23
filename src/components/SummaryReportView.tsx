@@ -43,6 +43,7 @@ import {
   resolveBonusMonthInfo,
   type LiveBonusData,
 } from '../services/bonusApi';
+import { SlowMovingProductsCard } from './SlowMovingProductsCard';
 import { SummaryTargetConfigModal } from './SummaryTargetConfigModal';
 
 /**
@@ -2201,6 +2202,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               );
             })()}
           </section>
+
+          {/* Section 3C: Sản phẩm Bán chậm & Tồn kho (Đối chiếu 3 tháng) */}
+          <SlowMovingProductsCard data={reportData.slowMovingReport} />
 
           {/* Section 4: Nhóm hàng bán theo Tuần (Zero-scroll pills on mobile, full 15-group matrix on desktop) */}
           <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">

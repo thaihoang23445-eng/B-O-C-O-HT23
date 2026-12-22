@@ -1,7 +1,7 @@
 export const REPORT_SHEET_IMPORT_URL =
   'https://script.google.com/macros/s/AKfycbyhdtGm5WuU9zWHbKz5mIqIoL8X8dhQfoIXt_Cyxw8h8BImeyrzFfBespoKtJfyfnAb/exec';
 
-export type SheetImportKind = 'du_lieu' | 'mua_doi' | 'ban_chay';
+export type SheetImportKind = 'du_lieu' | 'mua_doi' | 'ban_chay' | 'ton_kho';
 
 export interface SheetImportConfig {
   kind: SheetImportKind;
@@ -28,6 +28,12 @@ export const SHEET_IMPORT_CONFIGS: Record<SheetImportKind, SheetImportConfig> = 
     buttonLabel: 'Dữ liệu bán chạy',
     sheetName: 'Bán chạy',
     description: 'Thống kê danh sách Top SKUs và Top Nhóm sản phẩm bán chạy 3 tháng từ file đính kèm.',
+  },
+  ton_kho: {
+    kind: 'ton_kho',
+    buttonLabel: 'Dữ liệu tồn kho',
+    sheetName: 'Tồn kho',
+    description: 'Đối chiếu danh sách hàng tồn theo nhóm hàng với lịch sử bán 3 tháng để thống kê sản phẩm bán chậm, tồn chết và tuổi tồn kho.',
   },
 };
 

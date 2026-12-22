@@ -4,6 +4,7 @@ import { formatVND, getTodayVN } from './sheetsApi';
 import { formatDecimalVN, formatPctVN, formatShortVND } from '../data/ht23ReportData';
 import {
   formatMonthLabelVN,
+  isAllowedSlowMovingGroup,
   isExcludedTop3mItem,
   normalizeKpiChecklistRow,
   type HT23ReportData,
@@ -746,6 +747,121 @@ function buildDocumentDefinition({
             {
               width: '34%',
               table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: ['*', 68], body: topSku3mBody },
+              layout: COMPACT_TABLE_LAYOUT,
+            },
+          ],
+        },
+      ],
+    });
+  }
+
+  // 5C. Slow-Moving Products & Inventory Analysis (if uploaded)
+  if (reportData.slowMovingReport && (reportData.slowMovingReport.slowSkus.length > 0 || reportData.slowMovingReport.slowGroups.length > 0)) {
+    const sm = reportData.slowMovingReport;
+    const reportDateDMY = sm.reportDate && /^\d{4}-\d{2}-\d{2}$/.test(sm.reportDate)
+      ? sm.reportDate.split('-').reverse().join('/')
+      : sm.reportDate;
+
+    const filteredSlowSkus = sm.slowSkus
+      .filter((item) => isAllowedSlowMovingGroup(item.groupCode, item.groupLabel))
+      .slice(0, 10);
+    const filteredSlowGroups = sm.slowGroups
+      .filter((g) => isAllowedSlowMovingGroup(g.groupCode, g.groupLabel))
+      .slice(0, 7);
+
+    const slowSkuBody: TableCell[][] = [
+      [
+        headerCell('Top 10 Mã hàng chậm nhất'),
+        headerCell('Nhóm'),
+        headerCell('Tồn', 'right'),
+        headerCell('Bán 3T', 'right'),
+        headerCell('Tuổi tồn', 'right'),
+      ],
+      ...filteredSlowSkus.map((item, i) => {
+        const fill = i % 2 === 1 ? ROW_ALT : undefined;
+        return [
+          { text: `${i + 1}. ${item.sku}`, bold: true, fontSize: 7.2, color: SLATE_900, fillColor: fill },
+          { text: item.groupLabel, fontSize: 6.8, color: SLATE_700, fillColor: fill },
+          { text: String(item.stockCount), alignment: 'right' as const, bold: true, fontSize: 7.2, color: SLATE_900, fillColor: fill },
+          {
+            text: String(item.sold3M),
+            alignment: 'right' as const,
+            bold: true,
+            fontSize: 7.2,
+            color: item.sold3M === 0 ? RED_TEXT : NAVY,
+            fillColor: fill,
+          },
+          {
+            text: item.maxStockAgeDays > 0 ? `${item.maxStockAgeDays}n` : '—',
+            alignment: 'right' as const,
+            bold: true,
+            fontSize: 7.0,
+            color: item.maxStockAgeDays >= 90 ? RED_TEXT : SLATE_700,
+            fillColor: fill,
+          },
+        ];
+      }),
+    ];
+
+    const slowGroupBody: TableCell[][] = [
+      [
+        headerCell('Top 7 Nhóm hàng chậm nhất'),
+        headerCell('Tồn', 'right'),
+        headerCell('Bán 3T', 'right'),
+        headerCell('Tỷ lệ', 'right'),
+        headerCell('Lâu nhất', 'right'),
+      ],
+      ...filteredSlowGroups.map((g, i) => {
+        const fill = i % 2 === 1 ? ROW_ALT : undefined;
+        return [
+          { text: `${i + 1}. ${g.groupLabel}`, bold: true, fontSize: 7.1, color: SLATE_900, fillColor: fill },
+          { text: String(g.stockCount), alignment: 'right' as const, bold: true, fontSize: 7.1, color: SLATE_900, fillColor: fill },
+          { text: String(g.sold3M), alignment: 'right' as const, bold: true, fontSize: 7.1, color: g.sold3M === 0 ? RED_TEXT : NAVY, fillColor: fill },
+          { text: `${g.sellThroughPct.toFixed(1).replace('.', ',')}%`, alignment: 'right' as const, fontSize: 7.0, color: SLATE_700, fillColor: fill },
+          {
+            text: g.maxStockAgeDays > 0 ? `${g.maxStockAgeDays}n` : '—',
+            alignment: 'right' as const,
+            bold: true,
+            fontSize: 7.0,
+            color: g.maxStockAgeDays >= 90 ? RED_TEXT : SLATE_700,
+            fillColor: fill,
+          },
+        ];
+      }),
+    ];
+
+    content.push({
+      margin: [0, 8, 0, 0],
+      stack: [
+        makeSectionTitle(
+          '3C.',
+          `Top Sản phẩm Bán chậm 3 Tháng (10 mã · 7 nhóm · Tồn ngày ${reportDateDMY})`,
+          `Tổng tồn: ${sm.totalStockItems.toLocaleString('vi-VN')} SP (${sm.totalStockSkus} mã) · Tồn chết (Bán = 0): ${sm.deadStockItems} SP (${sm.deadStockSkus} mã) · Tồn > 90 ngày: ${sm.agedOver90Items} SP · Không tính 24K & 0K`,
+          '#0f766e'
+        ),
+        {
+          columnGap: 10,
+          columns: [
+            {
+              width: '54%',
+              table: {
+                headerRows: 1,
+                dontBreakRows: true,
+                keepWithHeaderRows: 1,
+                widths: ['*', 82, 26, 32, 36],
+                body: slowSkuBody,
+              },
+              layout: COMPACT_TABLE_LAYOUT,
+            },
+            {
+              width: '46%',
+              table: {
+                headerRows: 1,
+                dontBreakRows: true,
+                keepWithHeaderRows: 1,
+                widths: ['*', 26, 32, 34, 38],
+                body: slowGroupBody,
+              },
               layout: COMPACT_TABLE_LAYOUT,
             },
           ],
