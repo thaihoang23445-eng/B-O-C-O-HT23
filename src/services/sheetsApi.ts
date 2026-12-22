@@ -28,6 +28,17 @@ export function getTodayVN(): string {
 }
 
 /**
+ * Returns current Vietnam (UTC+7) timestamp in "YYYY-MM-DD HH:mm:ss" format (19 chars).
+ * Preserves exact chronological ordering for returned orders while staying compatible with
+ * parseSheetDate() and formatDateVN().
+ */
+export function getNowTimestampVN(): string {
+  const now = new Date();
+  const vnTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return vnTime.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/**
  * Parses spreadsheet dates (ISO UTC strings, Excel serial numbers,
  * YYYY-MM-DD, or DD/MM/YYYY) into normalized YYYY-MM-DD strings.
  */
@@ -111,7 +122,7 @@ export function toSheetDateValue(dateInput: string): string {
  */
 export function formatDateVN(isoDate: string): string {
   if (!isoDate) return '—';
-  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
   if (!match) return isoDate;
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
@@ -351,6 +362,37 @@ export function sortOrdersNewestFirst(orders: OrderRecord[]): OrderRecord[] {
   return [...orders].sort((a, b) => {
     const dateCompare = (b.ngayLap || '').localeCompare(a.ngayLap || '');
     if (dateCompare !== 0) return dateCompare;
+    if (b.stt !== a.stt) return b.stt - a.stt;
+    return b.rowNumber - a.rowNumber;
+  });
+}
+
+function getReturnedSortKey(ngayTra: string): string {
+  const raw = (ngayTra || '').trim();
+  if (!raw) return '';
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}:\d{2}:\d{2}))?/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]} ${isoMatch[4] || '00:00:00'}`;
+  }
+  const parsed = parseSheetDate(raw);
+  return parsed ? `${parsed} 00:00:00` : '';
+}
+
+export function sortReturnedOrdersNewestFirst(orders: OrderRecord[]): OrderRecord[] {
+  return [...orders].sort((a, b) => {
+    const returnCompare = getReturnedSortKey(b.ngayTra).localeCompare(
+      getReturnedSortKey(a.ngayTra)
+    );
+    if (returnCompare !== 0) return returnCompare;
+
+    const receiveCompare = (parseSheetDate(b.ngayNhanHang) || '').localeCompare(
+      parseSheetDate(a.ngayNhanHang) || ''
+    );
+    if (receiveCompare !== 0) return receiveCompare;
+
+    const dateCompare = (b.ngayLap || '').localeCompare(a.ngayLap || '');
+    if (dateCompare !== 0) return dateCompare;
+
     if (b.stt !== a.stt) return b.stt - a.stt;
     return b.rowNumber - a.rowNumber;
   });

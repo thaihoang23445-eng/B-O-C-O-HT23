@@ -26,6 +26,7 @@ import {
   getOrderEnteredAtInfo,
   getTodayVN,
   loadOrderEnteredAtMap,
+  sortReturnedOrdersNewestFirst,
 } from '../services/sheetsApi';
 
 interface OrderTrackingViewProps {
@@ -232,7 +233,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       activeList.push(o);
     }
 
-    return { activeFilteredOrders: activeList, returnedFilteredOrders: returnedList };
+    return {
+      activeFilteredOrders: activeList,
+      returnedFilteredOrders: sortReturnedOrdersNewestFirst(returnedList),
+    };
   }, [
     orders,
     staffFilter,

@@ -36,6 +36,7 @@ import {
   buildNewOrderRecord,
   fetchOrdersFromCloud,
   formatVND,
+  getNowTimestampVN,
   getTodayVN,
   pruneReturnedOrdersFromPreviousMonths,
   saveOrdersToCloud,
@@ -2866,7 +2867,7 @@ export default function App() {
     const nextVal = !order.traHang;
     const patch: Partial<OrderRecord> = {
       traHang: nextVal,
-      ngayTra: nextVal ? getTodayVN() : '',
+      ngayTra: nextVal ? getNowTimestampVN() : '',
     };
     if (nextVal && !order.daCoHang) {
       patch.daCoHang = true;
