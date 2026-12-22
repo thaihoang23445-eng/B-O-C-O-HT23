@@ -18,6 +18,7 @@ import {
   WEEK_DAYS_HEADER,
 } from '../data/ht23ReportData';
 import type { OrderRecord } from '../types/order';
+import { isExcludedFromReportsStaff } from '../types/auth';
 import { getTodayVN, parseSheetDate } from './sheetsApi';
 import { REPORT_SHEET_IMPORT_URL, type CellPrimitive } from './sheetImportApi';
 
@@ -1068,7 +1069,7 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
   const daysInMonth = getDaysInMonth(year, month);
   const mm = String(month).padStart(2, '0');
 
-  const rawStaff: Array<Partial<LiveStaffReport>> = Array.isArray(raw.staff) && raw.staff.length > 0
+  const initialRawStaff: Array<Partial<LiveStaffReport>> = Array.isArray(raw.staff) && raw.staff.length > 0
     ? raw.staff
     : HT23_STAFF_REPORT.map((s) => ({
         name: s.name,
@@ -1097,6 +1098,15 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
         groupCountsToDate: {},
         groupCountsWeek: {},
       }));
+
+  const keptStaffIndices: number[] = [];
+  const rawStaff: Array<Partial<LiveStaffReport>> = [];
+  initialRawStaff.forEach((s, idx) => {
+    if (isExcludedFromReportsStaff(undefined, s.name)) return;
+    keptStaffIndices.push(idx);
+    rawStaff.push(s);
+  });
+  const staffWasFiltered = keptStaffIndices.length !== initialRawStaff.length;
 
   // Map existing dailySales by day number
   const existingDailyByDay = new Map<number, LiveDailySalesEntry>();
@@ -1202,7 +1212,11 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
   );
 
   const kpiShortNames =
-    Array.isArray(raw.kpiShortNames) && raw.kpiShortNames.length === staff.length
+    Array.isArray(raw.kpiShortNames) &&
+    raw.kpiShortNames.length === initialRawStaff.length &&
+    staffWasFiltered
+      ? keptStaffIndices.map((origIdx) => raw.kpiShortNames![origIdx] || staff[keptStaffIndices.indexOf(origIdx)]?.shortName || '')
+      : Array.isArray(raw.kpiShortNames) && raw.kpiShortNames.length === staff.length
       ? raw.kpiShortNames
       : staff.map((s) => s.shortName);
 
@@ -1213,13 +1227,23 @@ function normalizeStaffAndDailySales(raw: Partial<HT23ReportData>, targetMonthId
 
   const kpiChecklist = rawKpi.map((row, idx) => {
     const norm = normalizeKpiChecklistRow(row);
-    const counts = Array.from({ length: kpiShortNames.length }, (_, i) =>
-      Math.max(0, Math.round(toSafeNumber(norm.counts?.[i])))
-    );
-    const driveFolders = Array.from(
-      { length: kpiShortNames.length },
-      (_, i) => norm.driveFolders?.[i] ?? null
-    );
+    const shouldRemapCols =
+      staffWasFiltered &&
+      Array.isArray(norm.counts) &&
+      norm.counts.length === initialRawStaff.length;
+    const counts = shouldRemapCols
+      ? keptStaffIndices.map((origIdx) =>
+          Math.max(0, Math.round(toSafeNumber(norm.counts?.[origIdx])))
+        )
+      : Array.from({ length: kpiShortNames.length }, (_, i) =>
+          Math.max(0, Math.round(toSafeNumber(norm.counts?.[i])))
+        );
+    const driveFolders = shouldRemapCols
+      ? keptStaffIndices.map((origIdx) => norm.driveFolders?.[origIdx] ?? null)
+      : Array.from(
+          { length: kpiShortNames.length },
+          (_, i) => norm.driveFolders?.[i] ?? null
+        );
     return {
       id: (norm.id || `kpi-${idx + 1}`).slice(0, 64),
       title: (norm.title || `KPI ${idx + 1}`).trim(),
@@ -1379,51 +1403,60 @@ export function mergeStaffIntoSummaryReport(
   report: HT23ReportData,
   staffNames: string[]
 ): HT23ReportData {
-  if (!report || !Array.isArray(staffNames) || staffNames.length === 0) {
+  if (!report) {
     return report;
   }
 
   const daysInMonth = getDaysInMonth(report.year, report.month);
-  let nextStaff = [...report.staff];
+  const keptIndices: number[] = [];
+  const nextStaff: LiveStaffReport[] = [];
+  report.staff.forEach((s, idx) => {
+    if (isExcludedFromReportsStaff(undefined, s.name)) return;
+    keptIndices.push(idx);
+    nextStaff.push(s);
+  });
+  const staffRemoved = keptIndices.length !== report.staff.length;
   let staffAdded = false;
 
-  for (const rawName of staffNames) {
-    const cleanName = (rawName || '').trim();
-    if (!cleanName) continue;
-    if (nextStaff.length >= 40) break;
+  if (Array.isArray(staffNames) && staffNames.length > 0) {
+    for (const rawName of staffNames) {
+      const cleanName = (rawName || '').trim();
+      if (!cleanName || isExcludedFromReportsStaff(undefined, cleanName)) continue;
+      if (nextStaff.length >= 40) break;
 
-    const existingIdx = findMatchingStaffIndex(nextStaff, cleanName);
-    if (existingIdx >= 0) continue;
+      const existingIdx = findMatchingStaffIndex(nextStaff, cleanName);
+      if (existingIdx >= 0) continue;
 
-    const palette = STAFF_PALETTE[nextStaff.length % STAFF_PALETTE.length];
-    nextStaff.push({
-      name: cleanName,
-      shortName: getShortName(cleanName),
-      dotColor: palette.dotColor,
-      barColor: palette.barColor,
-      monthActual: 0,
-      monthTarget: 0,
-      monthPct: 0,
-      missingUntilToday: 0,
-      projectedPct: 0,
-      projectedRevenue: 0,
-      projectedWithOrdersPct: 0,
-      projectedWithOrdersRevenue: 0,
-      pendingOrdersValue: 0,
-      todayTarget: 0,
-      todayActual: 0,
-      dailySales: Array.from({ length: daysInMonth }, () => 0),
-      dailyTargets: Array.from({ length: daysInMonth }, () => 0),
-      aovCurrent: 0,
-      aovWeek: 0,
-      iptCurrent: 0,
-      iptWeek: 0,
-      weekDaily: [],
-      weekTotal: 0,
-      groupCountsToDate: {},
-      groupCountsWeek: {},
-    });
-    staffAdded = true;
+      const palette = STAFF_PALETTE[nextStaff.length % STAFF_PALETTE.length];
+      nextStaff.push({
+        name: cleanName,
+        shortName: getShortName(cleanName),
+        dotColor: palette.dotColor,
+        barColor: palette.barColor,
+        monthActual: 0,
+        monthTarget: 0,
+        monthPct: 0,
+        missingUntilToday: 0,
+        projectedPct: 0,
+        projectedRevenue: 0,
+        projectedWithOrdersPct: 0,
+        projectedWithOrdersRevenue: 0,
+        pendingOrdersValue: 0,
+        todayTarget: 0,
+        todayActual: 0,
+        dailySales: Array.from({ length: daysInMonth }, () => 0),
+        dailyTargets: Array.from({ length: daysInMonth }, () => 0),
+        aovCurrent: 0,
+        aovWeek: 0,
+        iptCurrent: 0,
+        iptWeek: 0,
+        weekDaily: [],
+        weekTotal: 0,
+        groupCountsToDate: {},
+        groupCountsWeek: {},
+      });
+      staffAdded = true;
+    }
   }
 
   const nextShortNames = nextStaff.map((s) => s.shortName || getShortName(s.name));
@@ -1437,17 +1470,25 @@ export function mergeStaffIntoSummaryReport(
       row.driveFolders.length !== nextShortNames.length
   );
 
-  if (!staffAdded && !shortNamesMismatch && !checklistMismatch) {
+  if (!staffRemoved && !staffAdded && !shortNamesMismatch && !checklistMismatch) {
     return report;
   }
 
   const nextChecklist: LiveKpiChecklistRow[] = report.kpiChecklist.map((row) => {
+    const baseCounts =
+      staffRemoved && row.counts.length === report.staff.length
+        ? keptIndices.map((origIdx) => Math.max(0, Math.round(toSafeNumber(row.counts?.[origIdx]))))
+        : row.counts;
+    const baseFolders =
+      staffRemoved && row.driveFolders.length === report.staff.length
+        ? keptIndices.map((origIdx) => row.driveFolders?.[origIdx] ?? null)
+        : row.driveFolders;
     const counts = Array.from({ length: nextShortNames.length }, (_, idx) =>
-      Math.max(0, Math.round(toSafeNumber(row.counts?.[idx])))
+      Math.max(0, Math.round(toSafeNumber(baseCounts?.[idx])))
     );
     const driveFolders = Array.from(
       { length: nextShortNames.length },
-      (_, idx) => row.driveFolders?.[idx] ?? null
+      (_, idx) => baseFolders?.[idx] ?? null
     );
     return {
       ...row,
@@ -2641,7 +2682,7 @@ export function computeSummaryReportFromSalesRows(
   // Helper to resolve or append staff
   const resolveOrAddStaff = (rawName: string): number => {
     const clean = rawName.trim();
-    if (!clean) return -1;
+    if (!clean || isExcludedFromReportsStaff(undefined, clean)) return -1;
     const found = findMatchingStaffIndex(staffList, clean);
     if (found >= 0) return found;
 

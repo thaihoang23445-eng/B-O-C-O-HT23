@@ -1,5 +1,9 @@
 import { REPORT_SHEET_IMPORT_URL as REPORT_API_URL } from './sheetImportApi';
-import { matchesStaffDisplayName, stripVietnameseAccents } from '../types/auth';
+import {
+  isExcludedFromReportsStaff,
+  matchesStaffDisplayName,
+  stripVietnameseAccents,
+} from '../types/auth';
 import {
   BONUS_KPI_SHORT_STAFF,
   BONUS_STAFF_LIST,
@@ -1119,6 +1123,8 @@ export function parseKpiTiktokSheet(rows: unknown[][]): KpiTiktokRecord[] {
     const r = rows[rIdx] || [];
     const hoaDon = toText(r[colHoaDon]);
     if (!hoaDon) continue;
+    const nhanVien = normalizeStaffName(toText(r[colNhanVien]));
+    if (isExcludedFromReportsStaff(undefined, nhanVien)) continue;
     records.push({
       id: `ktt-${rIdx + 1}-${hoaDon}`,
       hoaDon,
@@ -1126,7 +1132,7 @@ export function parseKpiTiktokSheet(rows: unknown[][]): KpiTiktokRecord[] {
       sanPham: toText(r[colSanPham]),
       thanhTien: Math.round(parseBillValue(r[colThanhTien])),
       fileDinhKem: toText(r[colFile]),
-      nhanVien: normalizeStaffName(toText(r[colNhanVien])),
+      nhanVien,
       cuaHang: toText(r[colCuaHang]),
     });
   }
@@ -1311,6 +1317,7 @@ export function parseVongKiengSheet(rows: unknown[][]): VongKiengRecord[] {
     const rawBill = r[colGiaTriBill];
     const giaTriBill = parseBillValue(rawBill);
     const nhanVien = normalizeStaffName(toText(r[colNhanVien]));
+    if (isExcludedFromReportsStaff(undefined, nhanVien)) continue;
 
     // Skip empty rows (such as row 2 under vertically merged A1:A2..E1:E2 headers) or repeated header rows
     if (!hoaDon && !khachHang && !sanPham && giaTriBill === 0) continue;
@@ -1443,7 +1450,7 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     kpiHeaderTexts
   );
 
-  return {
+  return sanitizeBonusDataForReports({
     combo: comboParsed.records,
     comboStaffSummary: comboParsed.staffSummary,
     bill: billParsed.records,
@@ -1461,6 +1468,70 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     thuCuStaffOptions: thuCuParsed.staffOptions,
     monthId: detectedMonthId,
     lastSyncedAt: new Date().toISOString(),
+  });
+}
+
+export function sanitizeBonusDataForReports(data: LiveBonusData): LiveBonusData {
+  const rawKpiStaff = Array.isArray(data.kpiStaffNames) ? data.kpiStaffNames : [];
+  const keptKpiIndices: number[] = [];
+  rawKpiStaff.forEach((name, idx) => {
+    if (!isExcludedFromReportsStaff(undefined, name)) {
+      keptKpiIndices.push(idx);
+    }
+  });
+  const kpiWasFiltered = keptKpiIndices.length !== rawKpiStaff.length;
+  const nextKpiStaffNames = kpiWasFiltered
+    ? keptKpiIndices.map((idx) => rawKpiStaff[idx])
+    : rawKpiStaff;
+  const nextKpiRows = kpiWasFiltered
+    ? (Array.isArray(data.kpiRows) ? data.kpiRows : []).map((row) => ({
+        ...row,
+        values: keptKpiIndices.map((idx) => row.values?.[idx] ?? ''),
+        links: keptKpiIndices.map((idx) => row.links?.[idx] ?? ''),
+      }))
+    : Array.isArray(data.kpiRows)
+    ? data.kpiRows
+    : [];
+
+  return {
+    ...data,
+    combo: (Array.isArray(data.combo) ? data.combo : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    comboStaffSummary: (Array.isArray(data.comboStaffSummary) ? data.comboStaffSummary : []).filter(
+      (s) => !isExcludedFromReportsStaff(undefined, s.name)
+    ),
+    bill: (Array.isArray(data.bill) ? data.bill : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    billStaffSummary: (Array.isArray(data.billStaffSummary) ? data.billStaffSummary : []).filter(
+      (s) => !isExcludedFromReportsStaff(undefined, s.name)
+    ),
+    vntt: (Array.isArray(data.vntt) ? data.vntt : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    kpiStaffNames: nextKpiStaffNames,
+    kpiRows: nextKpiRows,
+    kpiTiktok: (Array.isArray(data.kpiTiktok) ? data.kpiTiktok : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    vongKieng: (Array.isArray(data.vongKieng) ? data.vongKieng : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    voucherSn: (Array.isArray(data.voucherSn) ? data.voucherSn : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    voucherStaffOptions: (Array.isArray(data.voucherStaffOptions)
+      ? data.voucherStaffOptions
+      : []
+    ).filter((n) => !isExcludedFromReportsStaff(undefined, n)),
+    thuCuMoi: (Array.isArray(data.thuCuMoi) ? data.thuCuMoi : []).filter(
+      (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+    ),
+    thuCuStaffOptions: (Array.isArray(data.thuCuStaffOptions)
+      ? data.thuCuStaffOptions
+      : []
+    ).filter((n) => !isExcludedFromReportsStaff(undefined, n)),
   };
 }
 
@@ -2017,11 +2088,11 @@ export function loadCachedBonusData(): LiveBonusData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveBonusData;
     if (!parsed || !Array.isArray(parsed.combo)) return null;
-    return {
+    return sanitizeBonusDataForReports({
       ...parsed,
       kpiTiktok: Array.isArray(parsed.kpiTiktok) ? parsed.kpiTiktok : [],
       vongKieng: Array.isArray(parsed.vongKieng) ? dedupeVongKiengRecords(parsed.vongKieng) : [],
-    };
+    });
   } catch {
     return null;
   }

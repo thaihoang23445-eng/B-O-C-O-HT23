@@ -162,6 +162,7 @@ import {
 import { usePinchSpringBack } from './hooks/usePinchSpringBack';
 import {
   getPermissionsForRole,
+  isExcludedFromReportsStaff,
   matchesStaffDisplayName,
   type AuthUser,
   type ManagedAccount,
@@ -407,11 +408,9 @@ export default function App() {
     const list: string[] = [...BONUS_STAFF_LIST];
     for (const acc of managedAccounts) {
       if (acc.role !== 'staff') continue;
-      if (acc.code.toUpperCase() === 'HTJ1231') continue;
+      if (isExcludedFromReportsStaff(acc.code, acc.name)) continue;
       if (isJewelerStaffMember(acc.code, acc.name)) continue;
       const trimmed = (acc.name || '').trim();
-      const lower = trimmed.normalize('NFC').toLowerCase();
-      if (lower === 'quản lý cửa hàng' || lower === 'quản lý' || lower === 'admin') continue;
       if (trimmed && !list.some((existing) => matchesStaffDisplayName(trimmed, existing))) {
         list.push(trimmed);
       }
@@ -2286,6 +2285,7 @@ export default function App() {
     for (const o of orders) {
       const trimmed = (o.nhanVien || '').trim();
       if (isJewelerStaffMember(undefined, trimmed)) continue;
+      if (isExcludedFromReportsStaff(undefined, trimmed)) continue;
       if (trimmed && !list.some((existing) => matchesStaffDisplayName(trimmed, existing))) {
         list.push(trimmed);
       }
@@ -2328,7 +2328,7 @@ export default function App() {
         const nextSalesNames: string[] = [...BONUS_STAFF_LIST];
         for (const acc of nextAccounts) {
           if (acc.role !== 'staff') continue;
-          if (acc.code.toUpperCase() === 'HTJ1231') continue;
+          if (isExcludedFromReportsStaff(acc.code, acc.name)) continue;
           if (isJewelerStaffMember(acc.code, acc.name)) continue;
           const trimmed = (acc.name || '').trim();
           if (

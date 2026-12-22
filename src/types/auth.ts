@@ -79,6 +79,34 @@ export function stripVietnameseAccents(value?: string | null): string {
 }
 
 /**
+ * Identifies store manager / non-report staff (e.g. Lâm Đạo Thắng / HTJ1231)
+ * who should remain active in Login, Account Management, and Work Schedule,
+ * but must NEVER appear in Summary Report, Bonus Report, or exported PDFs.
+ */
+export function isExcludedFromReportsStaff(
+  code?: string | null,
+  name?: string | null
+): boolean {
+  const normCode = normalizeStaffCode(code);
+  if (normCode === 'HTJ1231') return true;
+
+  const isExcludedLabel = (value?: string | null): boolean => {
+    const ascii = stripVietnameseAccents(value);
+    if (!ascii) return false;
+    return (
+      ascii === 'lam dao thang' ||
+      ascii === 'dao thang' ||
+      ascii === 'htj1231' ||
+      ascii === 'quan ly cua hang' ||
+      ascii === 'quan ly' ||
+      ascii === 'admin'
+    );
+  };
+
+  return isExcludedLabel(code) || isExcludedLabel(name);
+}
+
+/**
  * Matches a logged-in user's full name against either a full staff name
  * (e.g. "Nguyễn Thị Hà Trang") or a short KPI column name (e.g. "Trang").
  */

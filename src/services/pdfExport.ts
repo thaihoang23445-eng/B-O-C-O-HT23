@@ -13,6 +13,7 @@ import {
   computeBonusKpiCountsForRowTitleInMonth,
   computeTikTokPostCountsByStaff,
   resolveBonusMonthInfo,
+  sanitizeBonusDataForReports,
   type LiveBonusData,
 } from './bonusApi';
 import {
@@ -20,6 +21,7 @@ import {
   BONUS_STAFF_LIST,
   computeBillReward,
 } from '../data/bonusReportData';
+import { isExcludedFromReportsStaff } from '../types/auth';
 
 export interface ExportCombinedReportPdfInput {
   reportData: HT23ReportData;
@@ -291,13 +293,45 @@ function buildPendingByStaff(
 }
 
 function buildDocumentDefinition({
-  reportData,
-  bonusData,
+  reportData: rawReportData,
+  bonusData: rawBonusData,
   orders,
   exportedBy,
   monthId,
   bonusMonthOverride,
 }: ExportCombinedReportPdfInput): TDocumentDefinitions {
+  const keptStaffIndices: number[] = [];
+  rawReportData.staff.forEach((st, idx) => {
+    if (!isExcludedFromReportsStaff(undefined, st.name)) {
+      keptStaffIndices.push(idx);
+    }
+  });
+  const staffFiltered = keptStaffIndices.length !== rawReportData.staff.length;
+  const reportData: HT23ReportData = staffFiltered
+    ? {
+        ...rawReportData,
+        staff: keptStaffIndices.map((idx) => rawReportData.staff[idx]),
+        kpiShortNames:
+          rawReportData.kpiShortNames.length === rawReportData.staff.length
+            ? keptStaffIndices.map((idx) => rawReportData.kpiShortNames[idx])
+            : keptStaffIndices.map((idx) => rawReportData.staff[idx].shortName),
+        kpiChecklist: rawReportData.kpiChecklist.map((row) => {
+          const norm = normalizeKpiChecklistRow(row);
+          if (norm.counts.length !== rawReportData.staff.length) return norm;
+          const counts = keptStaffIndices.map((idx) => norm.counts[idx] ?? 0);
+          const driveFolders = keptStaffIndices.map((idx) => norm.driveFolders[idx] ?? null);
+          return {
+            ...norm,
+            counts,
+            total: counts.reduce((s, v) => s + v, 0),
+            driveFolders,
+          };
+        }),
+      }
+    : rawReportData;
+
+  const bonusData = sanitizeBonusDataForReports(rawBonusData);
+
   const exportedAt = formatNowVN();
   const targetMonthId = monthId || reportData.monthId || '';
   const bonusMonthInfo = resolveBonusMonthInfo(bonusData, bonusMonthOverride);
@@ -972,20 +1006,17 @@ function buildDocumentDefinition({
 
   // Executive Bonus Summary across all staff
   const allStaffSet = new Map<string, string>();
-  BONUS_STAFF_LIST.forEach((name) => allStaffSet.set(normalizeName(name), name));
-  reportData.staff.forEach((s) => {
-    const k = normalizeName(s.name);
-    if (!allStaffSet.has(k)) allStaffSet.set(k, s.name);
-  });
-  bonusData.combo.forEach((c) => {
-    if (c.nhanVien) allStaffSet.set(normalizeName(c.nhanVien), c.nhanVien);
-  });
-  bonusData.bill.forEach((b) => {
-    if (b.nhanVien) allStaffSet.set(normalizeName(b.nhanVien), b.nhanVien);
-  });
-  (bonusData.vongKieng || []).forEach((vk) => {
-    if (vk.nhanVien) allStaffSet.set(normalizeName(vk.nhanVien), vk.nhanVien);
-  });
+  const addBonusStaff = (name?: string | null) => {
+    const clean = (name || '').trim();
+    if (!clean || isExcludedFromReportsStaff(undefined, clean)) return;
+    const k = normalizeName(clean);
+    if (!allStaffSet.has(k)) allStaffSet.set(k, clean);
+  };
+  BONUS_STAFF_LIST.forEach((name) => addBonusStaff(name));
+  reportData.staff.forEach((s) => addBonusStaff(s.name));
+  bonusData.combo.forEach((c) => addBonusStaff(c.nhanVien));
+  bonusData.bill.forEach((b) => addBonusStaff(b.nhanVien));
+  (bonusData.vongKieng || []).forEach((vk) => addBonusStaff(vk.nhanVien));
 
   const staffNamesList = Array.from(allStaffSet.values());
   const shortStaffForTikTok = bonusData.kpiStaffNames.length

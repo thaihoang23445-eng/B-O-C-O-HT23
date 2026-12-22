@@ -57,7 +57,7 @@ import {
 } from '../services/bonusApi';
 import { formatMonthLabelVN } from '../services/reportApi';
 import { publishActivityNotification } from '../services/activityNotificationApi';
-import { matchesStaffDisplayName } from '../types/auth';
+import { isExcludedFromReportsStaff, matchesStaffDisplayName } from '../types/auth';
 import {
   clearDriveAccessToken,
   formatFirebaseAuthError,
@@ -122,8 +122,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const lockedStaffName = !allowAllStaff ? (currentUserName || '').trim() : '';
 
   const isManagerRoleLabel = (value?: string | null): boolean => {
-    const clean = (value || '').normalize('NFC').trim().toLowerCase();
-    return clean === 'quản lý cửa hàng' || clean === 'quản lý' || clean === 'admin';
+    return isExcludedFromReportsStaff(undefined, value);
   };
 
   const mergedStaffList = useMemo(() => {
@@ -1661,10 +1660,12 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
     if (bonusData.comboStaffSummary.length > 0) {
       for (const s of bonusData.comboStaffSummary) {
+        if (isExcludedFromReportsStaff(undefined, s.name)) continue;
         map.set(s.name, { combos: s.count, reward: s.reward });
       }
     } else {
       for (const r of bonusData.combo) {
+        if (isExcludedFromReportsStaff(undefined, r.nhanVien)) continue;
         const cur = map.get(r.nhanVien) || { combos: 0, reward: 0 };
         cur.combos += r.slCombo;
         cur.reward += r.thuong;
@@ -1689,6 +1690,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const filteredCombo = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return bonusData.combo.filter((r) => {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) return false;
       if (selectedStaff && r.nhanVien !== selectedStaff) return false;
       if (!q) return true;
       return (
@@ -1705,7 +1707,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   // ==================== AGGREGATIONS & ACTIONS FOR KPI TIKTOK ====================
   const kpiTiktokRecords: KpiTiktokRecord[] = useMemo(
-    () => (Array.isArray(bonusData.kpiTiktok) ? bonusData.kpiTiktok : []),
+    () =>
+      (Array.isArray(bonusData.kpiTiktok) ? bonusData.kpiTiktok : []).filter(
+        (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+      ),
     [bonusData.kpiTiktok]
   );
 
@@ -1714,6 +1719,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     for (const s of mergedStaffList) map.set(s, { count: 0, revenue: 0 });
     for (const r of kpiTiktokRecords) {
       const staffKey = r.nhanVien || 'Chưa phân NV';
+      if (isExcludedFromReportsStaff(undefined, staffKey)) continue;
       const cur = map.get(staffKey) || { count: 0, revenue: 0 };
       cur.count += 1;
       cur.revenue += r.thanhTien || 0;
@@ -1754,7 +1760,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   // ==================== AGGREGATIONS FOR VÒNG/KIỀNG ====================
   const vongKiengRecords: VongKiengRecord[] = useMemo(
-    () => (Array.isArray(bonusData.vongKieng) ? bonusData.vongKieng : []),
+    () =>
+      (Array.isArray(bonusData.vongKieng) ? bonusData.vongKieng : []).filter(
+        (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
+      ),
     [bonusData.vongKieng]
   );
 
@@ -1763,6 +1772,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     for (const s of mergedStaffList) map.set(s, { bills: 0, totalValue: 0 });
     for (const r of vongKiengRecords) {
       const staffKey = r.nhanVien || 'Chưa phân NV';
+      if (isExcludedFromReportsStaff(undefined, staffKey)) continue;
       const cur = map.get(staffKey) || { bills: 0, totalValue: 0 };
       cur.bills += 1;
       cur.totalValue += r.giaTriBill || 0;
@@ -1972,6 +1982,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     const map = new Map<string, { c15to25: number; cGe25: number; total: number; reward: number }>();
     for (const s of mergedStaffList) map.set(s, { c15to25: 0, cGe25: 0, total: 0, reward: 0 });
     for (const r of bonusData.bill) {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) continue;
       const cur = map.get(r.nhanVien) || { c15to25: 0, cGe25: 0, total: 0, reward: 0 };
       if (r.giaTriBill >= 25_000_000) {
         cur.cGe25 += 1;
@@ -1986,6 +1997,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     // Apply exact rounded sheet rewards when present
     if (bonusData.billStaffSummary.length > 0) {
       for (const s of bonusData.billStaffSummary) {
+        if (isExcludedFromReportsStaff(undefined, s.name)) continue;
         const cur = map.get(s.name);
         if (cur) {
           cur.reward = s.reward;
@@ -2010,6 +2022,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const filteredBill = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return bonusData.bill.filter((r) => {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) return false;
       if (selectedStaff && r.nhanVien !== selectedStaff) return false;
       if (!q) return true;
       return (
@@ -2024,6 +2037,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const vnttSummary = useMemo(() => {
     const map = new Map<string, { orders: number; revenue: number }>();
     for (const r of bonusData.vntt) {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) continue;
       const cur = map.get(r.nhanVien) || { orders: 0, revenue: 0 };
       cur.orders += 1;
       cur.revenue += r.thanhTien;
@@ -2046,6 +2060,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const filteredVntt = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return bonusData.vntt.filter((r) => {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) return false;
       if (selectedStaff && r.nhanVien !== selectedStaff) return false;
       if (!q) return true;
       return (
@@ -2061,6 +2076,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const filteredVoucherSn = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return bonusData.voucherSn.filter((r) => {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) return false;
       if (selectedStaff && r.nhanVien !== selectedStaff) return false;
       if (!q) return true;
       return (
@@ -2089,6 +2105,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const filteredThuCu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return bonusData.thuCuMoi.filter((r) => {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) return false;
       if (selectedStaff && r.nhanVien !== selectedStaff) return false;
       if (!q) return true;
       return (
