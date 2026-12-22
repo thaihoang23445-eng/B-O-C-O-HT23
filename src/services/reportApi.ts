@@ -3501,8 +3501,8 @@ export function buildFreshMonthlyReport(
       ? [...base.productGroupColumns]
       : [...PRODUCT_GROUP_COLUMNS],
     productGroupsCurrent: [],
-    topSkus3M: base?.topSkus3M ? [...base.topSkus3M] : [...TOP_SKU_3M],
-    topGroups3M: base?.topGroups3M ? [...base.topGroups3M] : [...TOP_GROUP_3M],
+    topSkus3M: [],
+    topGroups3M: [],
     kpiShortNames,
     kpiChecklist,
     lastSyncedAt: null,

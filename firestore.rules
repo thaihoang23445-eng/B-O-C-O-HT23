@@ -474,6 +474,78 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidBonusReportsIndex(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'months',
+          'latestMonth',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'months',
+          'latestMonth',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.months is list &&
+        data.months.size() >= 1 &&
+        data.months.size() <= 120 &&
+        isValidMonthId(data.months[0]) &&
+        isValidMonthId(data.latestMonth) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidBonusReport(data, monthId) {
+      return data.keys().hasAll([
+          'monthId',
+          'year',
+          'month',
+          'payloadJson',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'monthId',
+          'year',
+          'month',
+          'payloadJson',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidMonthId(data.monthId) &&
+        data.monthId == monthId &&
+        data.year is int &&
+        data.year >= 2024 &&
+        data.year <= 2035 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.payloadJson is string &&
+        data.payloadJson.size() >= 2 &&
+        data.payloadJson.size() <= 750000 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     function isValidInventoryState(data, storeId) {
       return data.keys().hasAll([
           'storeId',
@@ -1098,6 +1170,30 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['storeMonthTarget', 'storeActual', 'payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isValidMonthId(monthId) && (resource == null || existing().monthId == monthId);
+    }
+
+    match /bonus_reports_index/{storeId} {
+      // HT23 available archived & active bonus report months list
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' && isValidBonusReportsIndex(incoming(), storeId) && incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidBonusReportsIndex(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /bonus_reports/{monthId} {
+      // HT23 per-month bonus report archive so previous months remain permanently viewable
+      allow get: if isValidMonthId(monthId);
+      allow create: if isValidMonthId(monthId) && isValidBonusReport(incoming(), monthId) && incoming().createdAt == request.time;
+      allow update: if isValidMonthId(monthId) && isValidBonusReport(incoming(), monthId) &&
+        incoming().monthId == existing().monthId &&
+        incoming().year == existing().year &&
+        incoming().month == existing().month &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
     }
 
     match /store_inventory_state/{storeId} {

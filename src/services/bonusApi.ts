@@ -1,3 +1,11 @@
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { REPORT_SHEET_IMPORT_URL as REPORT_API_URL } from './sheetImportApi';
 import {
   isExcludedFromReportsStaff,
@@ -18,7 +26,10 @@ import {
   type VoucherSnRecord,
 } from '../data/bonusReportData';
 
+const BONUS_STORE_ID = 'ht23';
 const BONUS_LIVE_CACHE_KEY = 'ht23_bonus_live_cache_v1';
+const BONUS_MONTH_CACHE_PREFIX = 'ht23_bonus_report_month_v1_';
+const BONUS_MONTH_INDEX_CACHE_KEY = 'ht23_bonus_report_months_v1';
 const BONUS_MONTH_OVERRIDE_KEY = 'ht23_bonus_month_override_v1';
 const KPI_TIKTOK_SHEET_CACHE_KEY = 'ht23_kpi_tiktok_sheet_name_v1';
 const VONG_KIENG_SHEET_CACHE_KEY = 'ht23_vong_kieng_sheet_name_v1';
@@ -125,7 +136,7 @@ function parseSheetDate(val: unknown): string {
   return s;
 }
 
-function getCurrentMonthIdLocalVN(): string {
+export function getCurrentBonusMonthIdVN(): string {
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Ho_Chi_Minh',
@@ -140,6 +151,10 @@ function getCurrentMonthIdLocalVN(): string {
   }
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getCurrentMonthIdLocalVN(): string {
+  return getCurrentBonusMonthIdVN();
 }
 
 export function getTodayDateIdLocalVN(): string {
@@ -263,20 +278,17 @@ export function detectBonusMonthId(
 
 export function loadBonusMonthOverride(): string | null {
   try {
-    const raw = localStorage.getItem(BONUS_MONTH_OVERRIDE_KEY);
-    return isValidBonusMonthId(raw) ? raw.trim() : null;
+    // Clear legacy manual period override so live Google Sheets always defaults to current month
+    localStorage.removeItem(BONUS_MONTH_OVERRIDE_KEY);
   } catch {
-    return null;
+    // ignore storage errors
   }
+  return null;
 }
 
-export function saveBonusMonthOverride(monthId: string | null): void {
+export function saveBonusMonthOverride(_monthId: string | null): void {
   try {
-    if (!monthId || !isValidBonusMonthId(monthId)) {
-      localStorage.removeItem(BONUS_MONTH_OVERRIDE_KEY);
-    } else {
-      localStorage.setItem(BONUS_MONTH_OVERRIDE_KEY, monthId.trim());
-    }
+    localStorage.removeItem(BONUS_MONTH_OVERRIDE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -284,27 +296,26 @@ export function saveBonusMonthOverride(monthId: string | null): void {
 
 export function resolveBonusMonthInfo(
   bonusData?: LiveBonusData,
-  manualOverride?: string | null
+  explicitMonthId?: string | null
 ): { monthId: string; detectedMonthId: string; source: 'auto' | 'manual' } {
-  const detectedMonthId =
-    bonusData && isValidBonusMonthId(bonusData.monthId)
-      ? bonusData.monthId
-      : bonusData
-      ? detectBonusMonthId(bonusData)
-      : getCurrentMonthIdLocalVN();
-
-  const overrideVal =
-    manualOverride !== undefined ? manualOverride : loadBonusMonthOverride();
-  if (isValidBonusMonthId(overrideVal)) {
+  const currentMonthId = getCurrentMonthIdLocalVN();
+  if (isValidBonusMonthId(explicitMonthId)) {
     return {
-      monthId: overrideVal,
-      detectedMonthId,
-      source: 'manual',
+      monthId: explicitMonthId,
+      detectedMonthId: currentMonthId,
+      source: explicitMonthId === currentMonthId ? 'auto' : 'manual',
+    };
+  }
+  if (bonusData && isValidBonusMonthId(bonusData.monthId)) {
+    return {
+      monthId: bonusData.monthId,
+      detectedMonthId: currentMonthId,
+      source: bonusData.monthId === currentMonthId ? 'auto' : 'manual',
     };
   }
   return {
-    monthId: detectedMonthId,
-    detectedMonthId,
+    monthId: currentMonthId,
+    detectedMonthId: currentMonthId,
     source: 'auto',
   };
 }
@@ -1433,22 +1444,8 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
   const voucherParsed = parseVoucherSnSheet(voucherRows);
   const thuCuParsed = parseThuCuMoiSheet(thuCuRows);
 
-  const kpiHeaderTexts = kpiRowsRaw
-    .slice(0, 2)
-    .flatMap((row) => (Array.isArray(row) ? row.map((c) => toText(c)) : []))
-    .filter(Boolean);
-
-  const detectedMonthId = detectBonusMonthId(
-    {
-      combo: comboParsed.records,
-      bill: billParsed.records,
-      vntt: vnttParsed,
-      vongKieng: vongKiengRes.records,
-      voucherSn: voucherParsed.records,
-      thuCuMoi: thuCuParsed.records,
-    },
-    kpiHeaderTexts
-  );
+  // Live Google Sheets always belongs to the current Vietnam calendar month (aligned with Summary Report)
+  const currentMonthId = getCurrentMonthIdLocalVN();
 
   return sanitizeBonusDataForReports({
     combo: comboParsed.records,
@@ -1466,7 +1463,7 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     voucherStaffOptions: voucherParsed.staffOptions,
     thuCuMoi: thuCuParsed.records,
     thuCuStaffOptions: thuCuParsed.staffOptions,
-    monthId: detectedMonthId,
+    monthId: currentMonthId,
     lastSyncedAt: new Date().toISOString(),
   });
 }
@@ -2100,14 +2097,323 @@ export function loadCachedBonusData(): LiveBonusData | null {
 
 export function saveCachedBonusData(data: LiveBonusData): void {
   try {
-    localStorage.setItem(BONUS_LIVE_CACHE_KEY, JSON.stringify(data));
+    const currentMonthId = isValidBonusMonthId(data.monthId)
+      ? data.monthId
+      : getCurrentMonthIdLocalVN();
+    const stamped: LiveBonusData = {
+      ...data,
+      monthId: currentMonthId,
+    };
+    localStorage.setItem(BONUS_LIVE_CACHE_KEY, JSON.stringify(stamped));
+    saveCachedBonusReportForMonth(currentMonthId, stamped);
   } catch {
     // ignore storage errors
   }
 }
 
-export function buildInitialBonusFallback(): LiveBonusData {
+function getBonusMonthCacheKey(monthId: string): string {
+  return `${BONUS_MONTH_CACHE_PREFIX}${monthId}`;
+}
+
+export function listLocalBonusMonths(): string[] {
+  const set = new Set<string>();
+  try {
+    const rawIdx = localStorage.getItem(BONUS_MONTH_INDEX_CACHE_KEY);
+    if (rawIdx) {
+      const arr = JSON.parse(rawIdx) as unknown;
+      if (Array.isArray(arr)) {
+        arr.forEach((m) => {
+          if (typeof m === 'string' && isValidBonusMonthId(m)) set.add(m);
+        });
+      }
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(BONUS_MONTH_CACHE_PREFIX)) {
+        const m = k.slice(BONUS_MONTH_CACHE_PREFIX.length);
+        if (isValidBonusMonthId(m)) set.add(m);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+export function loadCachedBonusReportForMonth(monthId: string): LiveBonusData | null {
+  if (!isValidBonusMonthId(monthId)) return null;
+  try {
+    const raw = localStorage.getItem(getBonusMonthCacheKey(monthId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LiveBonusData;
+    if (!parsed || !Array.isArray(parsed.combo)) return null;
+    return sanitizeBonusDataForReports({
+      ...parsed,
+      monthId,
+      kpiTiktok: Array.isArray(parsed.kpiTiktok) ? parsed.kpiTiktok : [],
+      vongKieng: Array.isArray(parsed.vongKieng) ? dedupeVongKiengRecords(parsed.vongKieng) : [],
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedBonusReportForMonth(monthId: string, data: LiveBonusData): void {
+  if (!isValidBonusMonthId(monthId)) return;
+  try {
+    const stamped = sanitizeBonusDataForReports({
+      ...data,
+      monthId,
+    });
+    localStorage.setItem(getBonusMonthCacheKey(monthId), JSON.stringify(stamped));
+    const months = Array.from(new Set([monthId, ...listLocalBonusMonths()])).sort((a, b) =>
+      b.localeCompare(a)
+    );
+    localStorage.setItem(BONUS_MONTH_INDEX_CACHE_KEY, JSON.stringify(months.slice(0, 120)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function buildEmptyArchivedBonusReport(monthId: string): LiveBonusData {
   return {
+    combo: [],
+    comboStaffSummary: [],
+    bill: [],
+    billStaffSummary: [],
+    vntt: [],
+    kpiStaffNames: [...BONUS_KPI_SHORT_STAFF],
+    kpiRows: [],
+    kpiTiktok: [],
+    kpiTiktokSheetName: BONUS_SHEET_NAMES.kpiTiktok,
+    vongKieng: [],
+    vongKiengSheetName: BONUS_SHEET_NAMES.vongKieng,
+    voucherSn: [],
+    voucherStaffOptions: [...BONUS_STAFF_LIST],
+    thuCuMoi: [],
+    thuCuStaffOptions: [...BONUS_STAFF_LIST],
+    monthId,
+    lastSyncedAt: null,
+  };
+}
+
+function parseBonusMonthYear(monthId: string): { year: number; month: number } {
+  const [yStr, mStr] = monthId.split('-');
+  return {
+    year: Math.min(2035, Math.max(2024, Number(yStr) || new Date().getFullYear())),
+    month: Math.min(12, Math.max(1, Number(mStr) || 1)),
+  };
+}
+
+function parseBonusReportFromFirestoreDoc(
+  rawDoc: Record<string, unknown>,
+  monthId: string
+): LiveBonusData | null {
+  if (typeof rawDoc.payloadJson !== 'string' || !rawDoc.payloadJson.trim().startsWith('{')) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(rawDoc.payloadJson) as LiveBonusData;
+    if (!parsed || !Array.isArray(parsed.combo)) return null;
+    return sanitizeBonusDataForReports({
+      ...parsed,
+      monthId,
+      kpiTiktok: Array.isArray(parsed.kpiTiktok) ? parsed.kpiTiktok : [],
+      vongKieng: Array.isArray(parsed.vongKieng) ? dedupeVongKiengRecords(parsed.vongKieng) : [],
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchBonusMonthsIndexFromCloud(): Promise<string[] | null> {
+  const ref = doc(db, 'bonus_reports_index', BONUS_STORE_ID);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data() as { months?: unknown };
+    if (!Array.isArray(data.months)) return null;
+    return data.months
+      .filter((m): m is string => typeof m === 'string' && isValidBonusMonthId(m))
+      .sort((a, b) => b.localeCompare(a));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `bonus_reports_index/${BONUS_STORE_ID}`);
+    return null;
+  }
+}
+
+export async function fetchBonusReportMonthFromCloud(
+  monthId: string
+): Promise<LiveBonusData | null> {
+  if (!isValidBonusMonthId(monthId)) return null;
+  const ref = doc(db, 'bonus_reports', monthId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    return parseBonusReportFromFirestoreDoc(data, monthId);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `bonus_reports/${monthId}`);
+    return null;
+  }
+}
+
+export function subscribeBonusMonthsIndex(
+  onMonths: (months: string[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const indexRef = doc(db, 'bonus_reports_index', BONUS_STORE_ID);
+  return onSnapshot(
+    indexRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as { months?: unknown };
+      if (Array.isArray(data.months)) {
+        const valid = data.months
+          .filter((m): m is string => typeof m === 'string' && isValidBonusMonthId(m))
+          .sort((a, b) => b.localeCompare(a));
+        if (valid.length > 0) onMonths(valid);
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, `bonus_reports_index/${BONUS_STORE_ID}`);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
+const lastSavedBonusCloudPayloadByMonth = new Map<string, string>();
+
+function buildBonusPayloadFingerprint(data: LiveBonusData): string {
+  const { lastSyncedAt: _ignored, ...rest } = data;
+  return JSON.stringify(rest);
+}
+
+export async function saveBonusReportMonthToCloud(
+  monthId: string,
+  data: LiveBonusData,
+  actor?: { code?: string; name?: string },
+  options?: { force?: boolean }
+): Promise<{ synced: boolean; skipped?: boolean; errorMessage?: string }> {
+  if (!isValidBonusMonthId(monthId)) {
+    return { synced: false, errorMessage: 'Mã tháng không hợp lệ.' };
+  }
+
+  const sanitized = sanitizeBonusDataForReports({
+    ...data,
+    monthId,
+  });
+  const fingerprint = buildBonusPayloadFingerprint(sanitized);
+  if (!options?.force && lastSavedBonusCloudPayloadByMonth.get(monthId) === fingerprint) {
+    return { synced: true, skipped: true };
+  }
+
+  const payloadJson = JSON.stringify(sanitized);
+  if (payloadJson.length > 740_000) {
+    return {
+      synced: false,
+      errorMessage: 'Dữ liệu lưu trữ Báo cáo thưởng vượt quá giới hạn dung lượng đám mây.',
+    };
+  }
+
+  const { year, month } = parseBonusMonthYear(monthId);
+  const user = auth.currentUser;
+  const cleanActorCode =
+    (actor?.code || user?.email?.split('@')[0] || 'HT23')
+      .replace(/[^A-Za-z0-9_-]/g, '')
+      .slice(0, 32) || 'HT23';
+  const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
+
+  const commitWrite = async () => {
+    const reportRef = doc(db, 'bonus_reports', monthId);
+    const indexRef = doc(db, 'bonus_reports_index', BONUS_STORE_ID);
+    const [existingReportSnap, existingIndexSnap] = await Promise.all([
+      getDoc(reportRef),
+      getDoc(indexRef),
+    ]);
+
+    const existingMonths: string[] =
+      existingIndexSnap.exists() && Array.isArray(existingIndexSnap.data()?.months)
+        ? (existingIndexSnap.data()!.months as unknown[]).filter(
+            (m): m is string => typeof m === 'string' && isValidBonusMonthId(m)
+          )
+        : [];
+    const mergedMonths = Array.from(new Set([...existingMonths, monthId])).sort((a, b) =>
+      b.localeCompare(a)
+    );
+    const latestMonth = mergedMonths[0] || monthId;
+
+    const batch = writeBatch(db);
+    if (existingReportSnap.exists()) {
+      batch.update(reportRef, {
+        payloadJson,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(reportRef, {
+        monthId,
+        year,
+        month,
+        payloadJson,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (existingIndexSnap.exists()) {
+      batch.update(indexRef, {
+        months: mergedMonths.slice(0, 120),
+        latestMonth,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(indexRef, {
+        storeId: BONUS_STORE_ID,
+        months: mergedMonths.slice(0, 120),
+        latestMonth,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  };
+
+  try {
+    await commitWrite();
+    lastSavedBonusCloudPayloadByMonth.set(monthId, fingerprint);
+    return { synced: true };
+  } catch (firstErr) {
+    if (user) {
+      try {
+        await user.getIdToken(true);
+        await commitWrite();
+        lastSavedBonusCloudPayloadByMonth.set(monthId, fingerprint);
+        return { synced: true };
+      } catch (err) {
+        console.error('saveBonusReportMonthToCloud error:', err ?? firstErr);
+        return { synced: false, errorMessage: 'Không thể lưu lịch sử Báo cáo thưởng lên đám mây.' };
+      }
+    }
+    console.error('saveBonusReportMonthToCloud error:', firstErr);
+    return { synced: false, errorMessage: 'Không thể lưu lịch sử Báo cáo thưởng lên đám mây.' };
+  }
+}
+
+export function buildInitialBonusFallback(): LiveBonusData {
+  const currentMonthId = getCurrentMonthIdLocalVN();
+  return sanitizeBonusDataForReports({
     combo: INITIAL_BONUS_STORE.combo,
     comboStaffSummary: [
       { name: 'Nguyễn Thị Hà Trang', reward: 180000, count: 6 },
@@ -2140,14 +2446,7 @@ export function buildInitialBonusFallback(): LiveBonusData {
       'Võ Hồng Thu',
       'Nguyễn Thị Hà Trang',
     ],
-    monthId: detectBonusMonthId({
-      combo: INITIAL_BONUS_STORE.combo,
-      bill: INITIAL_BONUS_STORE.bill,
-      vntt: INITIAL_BONUS_STORE.vntt,
-      vongKieng: [],
-      voucherSn: INITIAL_BONUS_STORE.voucherSn,
-      thuCuMoi: INITIAL_BONUS_STORE.thuCuMoi,
-    }),
+    monthId: currentMonthId,
     lastSyncedAt: null,
-  };
+  });
 }

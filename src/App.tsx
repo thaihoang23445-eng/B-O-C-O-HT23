@@ -59,15 +59,12 @@ import {
   findUnreturnedOrdersMatchingColR,
   formatMonthLabelVN,
   getCurrentMonthIdVN,
-  isMonthExpiredByOffset,
   listLocalSummaryMonths,
   loadCachedDriveKpiCounts,
   loadCachedSummaryReportForMonth,
   loadCachedTotalDataColRCodes,
   loadLatestCachedSummaryTemplate,
   mergeStaffIntoSummaryReport,
-  pruneExpiredCloudSummaryReports,
-  pruneExpiredLocalSummaryReports,
   recalculateSummaryReport,
   saveCachedSummaryReportForMonth,
   saveCachedTotalDataColRCodes,
@@ -79,6 +76,7 @@ import {
 } from './services/reportApi';
 import type { CellPrimitive } from './services/sheetImportApi';
 import {
+  buildEmptyArchivedBonusReport,
   buildInitialBonusFallback,
   computeTikTokPostCountsByStaff,
   computeVoucherSnCountsByStaff,
@@ -89,13 +87,17 @@ import {
   isThuCuMoiKpiTitle,
   isBill15mKpiTitle,
   fetchAllBonusSheets,
-  loadBonusMonthOverride,
+  fetchBonusReportMonthFromCloud,
+  getCurrentBonusMonthIdVN,
+  listLocalBonusMonths,
   loadCachedBonusData,
-  resolveBonusMonthInfo,
+  loadCachedBonusReportForMonth,
   runAutomatedTiktokDriveScan,
-  saveBonusMonthOverride,
+  saveBonusReportMonthToCloud,
   saveCachedBonusData,
+  saveCachedBonusReportForMonth,
   shouldRunDailyTiktokDriveScan,
+  subscribeBonusMonthsIndex,
   type LiveBonusData,
 } from './services/bonusApi';
 import {
@@ -353,20 +355,44 @@ export default function App() {
   const [isSyncingDriveKpi, setIsSyncingDriveKpi] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
-  // Hydrate 6-sheet Bonus Report immediately from localStorage cache
-  const [bonusData, setBonusData] = useState<LiveBonusData>(
-    () => loadCachedBonusData() || buildInitialBonusFallback()
+  // Hydrate live Bonus Report (always bound to current VN calendar month) & archive any stale cached previous month
+  const pendingOfflineBonusArchiveRef = useRef<LiveBonusData | null>(null);
+  const [bonusData, setBonusData] = useState<LiveBonusData>(() => {
+    const currentMonthId = getCurrentBonusMonthIdVN();
+    const cached = loadCachedBonusData();
+    if (cached) {
+      if (cached.monthId && cached.monthId < currentMonthId) {
+        saveCachedBonusReportForMonth(cached.monthId, cached);
+        pendingOfflineBonusArchiveRef.current = cached;
+      } else {
+        return { ...cached, monthId: currentMonthId };
+      }
+    }
+    return loadCachedBonusReportForMonth(currentMonthId) || buildInitialBonusFallback();
+  });
+  const [bonusMonthId, setBonusMonthId] = useState<string>(() => getCurrentBonusMonthIdVN());
+  const bonusMonthIdRef = useRef<string>(bonusMonthId);
+  const [availableBonusMonths, setAvailableBonusMonths] = useState<string[]>(() =>
+    Array.from(new Set([getCurrentBonusMonthIdVN(), ...listLocalBonusMonths()])).sort((a, b) =>
+      b.localeCompare(a)
+    )
   );
-  const [bonusMonthOverride, setBonusMonthOverride] = useState<string | null>(() =>
-    loadBonusMonthOverride()
-  );
+  const [archivedBonusData, setArchivedBonusData] = useState<LiveBonusData | null>(null);
+  const [isLoadingBonusMonth, setIsLoadingBonusMonth] = useState(false);
   const [isSyncingBonus, setIsSyncingBonus] = useState(false);
   const [bonusError, setBonusError] = useState<string | null>(null);
 
-  const bonusMonthInfo = useMemo(
-    () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
-    [bonusData, bonusMonthOverride]
-  );
+  const displayedBonusData = useMemo<LiveBonusData>(() => {
+    const currentMonthId = getCurrentBonusMonthIdVN();
+    if (bonusMonthId === currentMonthId) {
+      return bonusData;
+    }
+    return (
+      archivedBonusData ||
+      loadCachedBonusReportForMonth(bonusMonthId) ||
+      buildEmptyArchivedBonusReport(bonusMonthId)
+    );
+  }, [bonusMonthId, bonusData, archivedBonusData]);
 
   // Multi-month Work Schedule state (defaults to current Vietnam month & current week)
   const [scheduleYear, setScheduleYear] = useState<number>(
@@ -487,27 +513,21 @@ export default function App() {
     bonusDataRef.current = bonusData;
   }, [bonusData]);
 
+  const currentUserRef = useRef(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
   const isAutoScanningTiktokDriveRef = useRef<boolean>(false);
 
   // Guards to prevent duplicate Firestore cleanup writes or snapshot feedback loops
   const lastPrunedCloudOrdersSigRef = useRef<string>('');
   const cloudCleanupRanKeyRef = useRef<string>('');
 
-  // Prune expired local caches (Summary Report >= 2 months old, Work Schedule >= 2 months old) on startup
+  // Prune expired local Work Schedules (>= 2 months old) on startup while preserving ALL past Summary & Bonus Reports
   useEffect(() => {
     const nowMonthId = getCurrentMonthIdVN();
-    const deletedLocalSummary = pruneExpiredLocalSummaryReports(nowMonthId, 2);
     pruneExpiredLocalWorkSchedules(nowMonthId, 2);
-    if (deletedLocalSummary.length > 0) {
-      setAvailableSummaryMonths((prev) =>
-        Array.from(
-          new Set([
-            nowMonthId,
-            ...prev.filter((m) => !isMonthExpiredByOffset(m, nowMonthId, 2)),
-          ])
-        ).sort((a, b) => b.localeCompare(a))
-      );
-    }
   }, []);
 
   // Automatically merge any newly created employees from Account Management into Lịch làm việc
@@ -688,29 +708,10 @@ export default function App() {
     writeLastReadNotificationIso(newestIso);
   }, [activityFeed]);
 
-  const handleChangeBonusMonthOverride = useCallback(
-    (nextMonthId: string | null) => {
-      setBonusMonthOverride(nextMonthId);
-      saveBonusMonthOverride(nextMonthId);
-      if (nextMonthId) {
-        showToast(
-          'success',
-          `Đã đặt kỳ Báo cáo thưởng sang ${formatMonthLabelVN(nextMonthId)}.`
-        );
-      } else {
-        showToast(
-          'success',
-          'Đã bật lại chế độ tự nhận diện kỳ Báo cáo thưởng từ ngày hoá đơn.'
-        );
-      }
-    },
-    [showToast]
-  );
-
-  // Archive live TikTok post counts into the matching month's Summary Report so history is preserved across month changes
+  // Archive live KPI / Combo / Bill / Voucher / Thu cũ / Vòng-Kiềng counts into the CURRENT month's Summary Report only
   useEffect(() => {
     if (!bonusData) return;
-    const targetMonth = bonusMonthInfo.monthId;
+    const targetMonth = getCurrentMonthIdVN();
     const isViewingTargetMonth = summaryMonthIdRef.current === targetMonth;
     const baseReport = isViewingTargetMonth
       ? reportDataRef.current
@@ -770,7 +771,7 @@ export default function App() {
     if (isViewingTargetMonth) {
       setReportData(updatedReport);
     }
-  }, [bonusData, bonusMonthInfo.monthId]);
+  }, [bonusData]);
 
   const loadOrders = useCallback(
     async (options?: { notifyIfOffline?: boolean }) => {
@@ -1359,17 +1360,32 @@ export default function App() {
           ordersRef.current
         );
 
-        let latestBonus = bonusData;
-        if (!latestBonus.lastSyncedAt) {
-          try {
-            const freshBonus = await fetchAllBonusSheets();
-            latestBonus = freshBonus;
-            setBonusData(freshBonus);
-            saveCachedBonusData(freshBonus);
-            hasBonusCacheRef.current = true;
-          } catch {
-            // Fall back cleanly to currently loaded bonus data if offline
+        const currentBonusMonthId = getCurrentBonusMonthIdVN();
+        let latestBonus: LiveBonusData;
+        if (targetMonthId === currentBonusMonthId) {
+          latestBonus = bonusData;
+          if (!latestBonus.lastSyncedAt) {
+            try {
+              const freshBonus = await fetchAllBonusSheets();
+              latestBonus = freshBonus;
+              setBonusData(freshBonus);
+              saveCachedBonusData(freshBonus);
+              hasBonusCacheRef.current = true;
+            } catch {
+              // Fall back cleanly to currently loaded bonus data if offline
+            }
           }
+        } else {
+          let archivedForPdf: LiveBonusData | null = null;
+          try {
+            archivedForPdf = await fetchBonusReportMonthFromCloud(targetMonthId);
+          } catch {
+            // Fall back to local archive
+          }
+          if (!archivedForPdf) {
+            archivedForPdf = loadCachedBonusReportForMonth(targetMonthId);
+          }
+          latestBonus = archivedForPdf || buildEmptyArchivedBonusReport(targetMonthId);
         }
 
         await exportCombinedReportPdf({
@@ -1378,7 +1394,7 @@ export default function App() {
           orders: ordersRef.current,
           exportedBy: currentUser?.name,
           monthId: targetMonthId,
-          bonusMonthOverride,
+          bonusMonthOverride: targetMonthId,
         });
         setPdfExportModalOpen(false);
         showToast(
@@ -1399,7 +1415,6 @@ export default function App() {
       permissions.canExportSummaryPdf,
       isExportingPdf,
       bonusData,
-      bonusMonthOverride,
       currentUser?.name,
       showToast,
     ]
@@ -1419,15 +1434,23 @@ export default function App() {
         targetBonus.kpiTiktokSheetName
       );
       if (res.scanned && res.records) {
+        const currentMonthId = getCurrentBonusMonthIdVN();
         setBonusData((prev) => {
           const next: LiveBonusData = {
             ...prev,
+            monthId: currentMonthId,
             kpiTiktok: res.records || prev.kpiTiktok,
             kpiTiktokSheetName: res.sheetName || prev.kpiTiktokSheetName,
             lastSyncedAt: new Date().toISOString(),
           };
           bonusDataRef.current = next;
           saveCachedBonusData(next);
+          if (currentUserRef.current) {
+            void saveBonusReportMonthToCloud(currentMonthId, next, {
+              code: currentUserRef.current.code,
+              name: currentUserRef.current.name,
+            });
+          }
           return next;
         });
       }
@@ -1444,10 +1467,24 @@ export default function App() {
 
       try {
         const freshBonus = await fetchAllBonusSheets();
+        const currentMonthId = freshBonus.monthId || getCurrentBonusMonthIdVN();
         bonusDataRef.current = freshBonus;
         setBonusData(freshBonus);
         saveCachedBonusData(freshBonus);
         hasBonusCacheRef.current = true;
+        setAvailableBonusMonths((prev) =>
+          Array.from(new Set([currentMonthId, ...prev, ...listLocalBonusMonths()])).sort((a, b) =>
+            b.localeCompare(a)
+          )
+        );
+
+        // Auto-archive live current-month snapshot to Firestore (deduplicated by payload fingerprint)
+        if (currentUserRef.current) {
+          void saveBonusReportMonthToCloud(currentMonthId, freshBonus, {
+            code: currentUserRef.current.code,
+            name: currentUserRef.current.name,
+          });
+        }
 
         // Automatically run daily TikTok Drive scan if not yet scanned today
         if (shouldRunDailyTiktokDriveScan(getTodayVN())) {
@@ -1470,14 +1507,111 @@ export default function App() {
 
   const handleUpdateBonusData = useCallback(
     (updater: (prev: LiveBonusData) => LiveBonusData) => {
+      const currentMonthId = getCurrentBonusMonthIdVN();
       setBonusData((prev) => {
-        const next = updater(prev);
+        const updated = updater(prev);
+        const next: LiveBonusData = { ...updated, monthId: currentMonthId };
+        bonusDataRef.current = next;
         saveCachedBonusData(next);
+        if (currentUserRef.current) {
+          void saveBonusReportMonthToCloud(currentMonthId, next, {
+            code: currentUserRef.current.code,
+            name: currentUserRef.current.name,
+          });
+        }
         return next;
       });
     },
     []
   );
+
+  const handleChangeBonusMonth = useCallback(
+    async (nextMonthId: string) => {
+      if (!nextMonthId || nextMonthId === bonusMonthIdRef.current) return;
+      const currentMonthId = getCurrentBonusMonthIdVN();
+      bonusMonthIdRef.current = nextMonthId;
+      setBonusMonthId(nextMonthId);
+      setBonusError(null);
+      setAvailableBonusMonths((prev) =>
+        Array.from(new Set([currentMonthId, nextMonthId, ...prev])).sort((a, b) =>
+          b.localeCompare(a)
+        )
+      );
+
+      if (nextMonthId === currentMonthId) {
+        setArchivedBonusData(null);
+        setIsLoadingBonusMonth(false);
+        void loadBonusData({ background: true });
+        return;
+      }
+
+      const localArchived = loadCachedBonusReportForMonth(nextMonthId);
+      setArchivedBonusData(localArchived || buildEmptyArchivedBonusReport(nextMonthId));
+      setIsLoadingBonusMonth(true);
+      try {
+        const cloudArchived = await fetchBonusReportMonthFromCloud(nextMonthId);
+        if (bonusMonthIdRef.current !== nextMonthId) return;
+        if (cloudArchived) {
+          saveCachedBonusReportForMonth(nextMonthId, cloudArchived);
+          setArchivedBonusData(cloudArchived);
+        }
+      } catch {
+        // Keep local archive or empty placeholder if offline
+      } finally {
+        if (bonusMonthIdRef.current === nextMonthId) {
+          setIsLoadingBonusMonth(false);
+        }
+      }
+    },
+    [loadBonusData]
+  );
+
+  // Subscribe to cloud Bonus Report archive index & back up current/pending snapshots on login
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    const actor = { code: currentUser.code, name: currentUser.name };
+
+    const unsubscribe = subscribeBonusMonthsIndex((cloudMonths) => {
+      if (cancelled) return;
+      const currentMonthId = getCurrentBonusMonthIdVN();
+      setAvailableBonusMonths((prev) =>
+        Array.from(
+          new Set([
+            currentMonthId,
+            bonusMonthIdRef.current,
+            ...prev,
+            ...cloudMonths,
+            ...listLocalBonusMonths(),
+          ])
+        ).sort((a, b) => b.localeCompare(a))
+      );
+    });
+
+    // Ensure current live Bonus Report is archived to Firestore once user signs in
+    const liveSnap = bonusDataRef.current;
+    if (liveSnap && liveSnap.lastSyncedAt) {
+      const curMonth = getCurrentBonusMonthIdVN();
+      void saveBonusReportMonthToCloud(curMonth, { ...liveSnap, monthId: curMonth }, actor);
+    }
+
+    // If an offline month rollover occurred before app opened, archive the previous month to cloud if missing
+    const pendingOld = pendingOfflineBonusArchiveRef.current;
+    if (pendingOld && pendingOld.monthId) {
+      pendingOfflineBonusArchiveRef.current = null;
+      const oldMonthId = pendingOld.monthId;
+      void fetchBonusReportMonthFromCloud(oldMonthId).then((existingCloud) => {
+        if (!existingCloud && !cancelled) {
+          void saveBonusReportMonthToCloud(oldMonthId, pendingOld, actor, { force: true });
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [currentUser]);
 
   const handleUpdateScheduleStore = useCallback(
     (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => {
@@ -1756,29 +1890,7 @@ export default function App() {
 
       const actor = { code: currentUser.code, name: currentUser.name };
 
-      const [summaryRes, scheduleRes] = await Promise.all([
-        pruneExpiredCloudSummaryReports(targetMonthId, actor, 2),
-        pruneExpiredCloudWorkSchedules(targetMonthId, 2),
-      ]);
-
-      setAvailableSummaryMonths((prev) =>
-        Array.from(
-          new Set([
-            targetMonthId,
-            ...summaryRes.remainingMonths,
-            ...prev.filter((m) => !isMonthExpiredByOffset(m, targetMonthId, 2)),
-          ])
-        ).sort((a, b) => b.localeCompare(a))
-      );
-
-      if (isMonthExpiredByOffset(summaryMonthIdRef.current, targetMonthId, 2)) {
-        summaryMonthIdRef.current = targetMonthId;
-        setSummaryMonthId(targetMonthId);
-        const currentCached = loadCachedSummaryReportForMonth(targetMonthId);
-        if (currentCached) {
-          setReportData(currentCached);
-        }
-      }
+      const scheduleRes = await pruneExpiredCloudWorkSchedules(targetMonthId, 2);
 
       let removedReturnedOrders = 0;
       if (!isTrackingEditModeRef.current && ordersRef.current.length > 0) {
@@ -1808,9 +1920,6 @@ export default function App() {
       }
 
       const summaryParts: string[] = [];
-      if (summaryRes.deletedCloudMonths.length > 0) {
-        summaryParts.push(`${summaryRes.deletedCloudMonths.length} tháng báo cáo tổng hợp cũ`);
-      }
       if (scheduleRes.deletedCloudMonths.length > 0) {
         summaryParts.push(`${scheduleRes.deletedCloudMonths.length} tháng lịch làm việc cũ`);
       }
@@ -1830,15 +1939,35 @@ export default function App() {
     void runMonthlyCloudCleanup(getCurrentMonthIdVN());
   }, [permissions.isAdmin, currentUser, runMonthlyCloudCleanup]);
 
-  // Automatic Month Rollover: switches Summary Report to the new month & triggers retention cleanup
+  // Automatic Month Rollover:
+  // - Summary Report: archives previous month & resets cleanly to a fresh report for the new month (all past months remain saved)
+  // - Bonus Report: archives previous month (local + Firestore) & automatically jumps to the new current month linked to Google Sheets
   useEffect(() => {
     const checkMonthRollover = () => {
       const nowMonthId = getCurrentMonthIdVN();
       if (nowMonthId === lastKnownCalendarMonthRef.current) return;
+      const prevMonthId = lastKnownCalendarMonthRef.current;
       lastKnownCalendarMonthRef.current = nowMonthId;
 
-      // Immediately prune expired local data (Summary >= 2 months, Schedule >= 2 months, returned orders < nowMonthId)
-      pruneExpiredLocalSummaryReports(nowMonthId, 2);
+      // Preserve previous month Summary Report & Bonus Report snapshots before rolling over
+      if (summaryMonthIdRef.current === prevMonthId) {
+        saveCachedSummaryReportForMonth(prevMonthId, reportDataRef.current);
+      }
+      const prevBonusSnapshot: LiveBonusData = {
+        ...bonusDataRef.current,
+        monthId: prevMonthId,
+      };
+      saveCachedBonusReportForMonth(prevMonthId, prevBonusSnapshot);
+      if (currentUser) {
+        void saveBonusReportMonthToCloud(
+          prevMonthId,
+          prevBonusSnapshot,
+          { code: currentUser.code, name: currentUser.name },
+          { force: true }
+        );
+      }
+
+      // Prune expired local Work Schedules & returned orders (never prune past Summary/Bonus Reports)
       pruneExpiredLocalWorkSchedules(nowMonthId, 2);
       let nextOrders = ordersRef.current;
       if (!isTrackingEditModeRef.current && nextOrders.length > 0) {
@@ -1853,6 +1982,7 @@ export default function App() {
         }
       }
 
+      // Roll Summary Report over to the new month with reset data while keeping all past months
       summaryMonthIdRef.current = nowMonthId;
       setSummaryMonthId(nowMonthId);
 
@@ -1867,13 +1997,21 @@ export default function App() {
       setReportData(nextReport);
       saveCachedSummaryReportForMonth(nowMonthId, nextReport);
       setAvailableSummaryMonths((prev) =>
-        Array.from(
-          new Set([
-            nowMonthId,
-            ...prev.filter((m) => !isMonthExpiredByOffset(m, nowMonthId, 2)),
-          ])
-        ).sort((a, b) => b.localeCompare(a))
+        Array.from(new Set([nowMonthId, prevMonthId, ...prev])).sort((a, b) =>
+          b.localeCompare(a)
+        )
       );
+
+      // Roll Bonus Report over to the new current month (linked to Google Sheets) while keeping past months saved
+      bonusMonthIdRef.current = nowMonthId;
+      setBonusMonthId(nowMonthId);
+      setArchivedBonusData(null);
+      setAvailableBonusMonths((prev) =>
+        Array.from(new Set([nowMonthId, prevMonthId, ...prev])).sort((a, b) =>
+          b.localeCompare(a)
+        )
+      );
+      void loadBonusData({ background: true });
 
       if (permissions.isAdmin && currentUser) {
         void saveSummaryReportMonthToCloud(nowMonthId, nextReport, {
@@ -1891,7 +2029,7 @@ export default function App() {
       }
       showToast(
         'success',
-        `Đã tự động chuyển sang Báo cáo tổng hợp ${formatMonthLabelVN(nowMonthId)}.`
+        `Đã tự động chuyển sang kỳ ${formatMonthLabelVN(nowMonthId)} (dữ liệu tháng cũ vẫn được lưu trữ để xem lại).`
       );
     };
 
@@ -1905,7 +2043,7 @@ export default function App() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [permissions.isAdmin, currentUser, showToast, runMonthlyCloudCleanup]);
+  }, [permissions.isAdmin, currentUser, showToast, runMonthlyCloudCleanup, loadBonusData]);
 
   const handleSaveOfficialSchedule = useCallback(async () => {
     if (isSavingSchedule || isScheduleLocked) return;
@@ -3180,7 +3318,7 @@ export default function App() {
       title: liveReportData.title,
     },
     bonus: {
-      eyebrow: `BÁO CÁO THƯỞNG · KỲ ${formatMonthLabelVN(bonusMonthInfo.monthId).toUpperCase()}`,
+      eyebrow: `BÁO CÁO THƯỞNG · ${formatMonthLabelVN(bonusMonthId).toUpperCase()}`,
       title: activeBonusTabMeta.titlePrefix,
       titleAccent: activeBonusTabMeta.titleAccent,
     },
@@ -3797,7 +3935,6 @@ export default function App() {
                 orders={orders}
                 activeSubTab={summarySubTab}
                 bonusData={bonusData}
-                bonusMonthOverride={bonusMonthOverride}
                 isAdmin={permissions.canEditSummaryConfig}
                 activeMonthId={summaryMonthId}
                 availableMonths={availableSummaryMonths}
@@ -3818,9 +3955,11 @@ export default function App() {
           {activeModule === 'bonus' && (
             <BonusReportView
               activeSubTab={bonusSubTab}
-              bonusData={bonusData}
-              bonusMonthOverride={bonusMonthOverride}
-              onChangeBonusMonthOverride={handleChangeBonusMonthOverride}
+              bonusData={displayedBonusData}
+              activeMonthId={bonusMonthId}
+              availableMonths={availableBonusMonths}
+              onChangeMonth={(mId) => void handleChangeBonusMonth(mId)}
+              isLoadingMonth={isLoadingBonusMonth}
               isAdmin={permissions.isAdmin}
               canSelectAllStaff={permissions.canSelectAllStaff}
               currentUserName={currentUser.name}

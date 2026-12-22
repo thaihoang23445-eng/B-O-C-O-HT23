@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Copy,
   ExternalLink,
@@ -46,10 +48,9 @@ import {
   fetchFreshTiktokOrderDriveFolderIds,
   fetchKpiTiktokSheet,
   fetchVongKiengSheet,
-  isValidBonusMonthId,
+  getCurrentBonusMonthIdVN,
   postBonusRowToSheet,
   replaceKpiTiktokColumnA,
-  resolveBonusMonthInfo,
   scanTiktokDriveSubfolders,
   updateBonusRowInSheet,
   type LiveBonusData,
@@ -80,8 +81,10 @@ import {
 interface BonusReportViewProps {
   activeSubTab: BonusSubTab;
   bonusData: LiveBonusData;
-  bonusMonthOverride?: string | null;
-  onChangeBonusMonthOverride?: (monthId: string | null) => void;
+  activeMonthId: string;
+  availableMonths: string[];
+  onChangeMonth: (monthId: string) => void;
+  isLoadingMonth?: boolean;
   isAdmin: boolean;
   canSelectAllStaff?: boolean;
   currentUserName?: string;
@@ -91,6 +94,12 @@ interface BonusReportViewProps {
   onRefreshBonus: () => void;
   addModalTrigger: number;
   onNotify?: (type: 'success' | 'error', message: string) => void;
+}
+
+function stepBonusMonthId(monthId: string, delta: number): string {
+  const [y, m] = monthId.split('-').map(Number);
+  const d = new Date(y || 2026, (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 function parseVndInput(val: string): number {
@@ -106,9 +115,11 @@ function formatVndInput(val: string): string {
 export const BonusReportView: React.FC<BonusReportViewProps> = ({
   activeSubTab,
   bonusData,
-  bonusMonthOverride,
-  onChangeBonusMonthOverride,
-  isAdmin,
+  activeMonthId,
+  availableMonths,
+  onChangeMonth,
+  isLoadingMonth = false,
+  isAdmin: rawIsAdmin,
   canSelectAllStaff,
   currentUserName,
   currentUserCode,
@@ -118,7 +129,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   addModalTrigger,
   onNotify,
 }) => {
-  const allowAllStaff = canSelectAllStaff ?? isAdmin;
+  const currentMonthIdVN = getCurrentBonusMonthIdVN();
+  const isArchivedMonth = activeMonthId !== currentMonthIdVN;
+  const isAdmin = rawIsAdmin && !isArchivedMonth;
+  const allowAllStaff = canSelectAllStaff ?? rawIsAdmin;
   const lockedStaffName = !allowAllStaff ? (currentUserName || '').trim() : '';
 
   const isManagerRoleLabel = (value?: string | null): boolean => {
@@ -177,11 +191,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     return list;
   }, [mergedStaffList, bonusData.voucherStaffOptions, bonusData.thuCuStaffOptions, currentUserName]);
 
-  const bonusMonthInfo = useMemo(
-    () => resolveBonusMonthInfo(bonusData, bonusMonthOverride),
-    [bonusData, bonusMonthOverride]
+  const bonusMonthLabel = formatMonthLabelVN(activeMonthId);
+  const monthOptions = useMemo(
+    () =>
+      Array.from(new Set([currentMonthIdVN, activeMonthId, ...availableMonths])).sort((a, b) =>
+        b.localeCompare(a)
+      ),
+    [currentMonthIdVN, activeMonthId, availableMonths]
   );
-  const bonusMonthLabel = formatMonthLabelVN(bonusMonthInfo.monthId);
+  const prevMonthId = stepBonusMonthId(activeMonthId, -1);
+  const nextMonthId = stepBonusMonthId(activeMonthId, 1);
+  const canGoNext = nextMonthId <= currentMonthIdVN;
   // Per-tab search & staff filter
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
@@ -1341,7 +1361,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     setVkNhanVien(lockedStaffName);
   }, [lockedStaffName]);
 
+  useEffect(() => {
+    if (!isArchivedMonth) return;
+    setIsVoucherListEditMode(false);
+    setIsThuCuListEditMode(false);
+    setEditingVoucherId(null);
+    setEditingThuCuId(null);
+    setModalMode(null);
+  }, [isArchivedMonth]);
+
   const openAddForActiveTab = () => {
+    if (isArchivedMonth) return;
     if (!isAdmin && activeSubTab !== 'voucher_sn' && activeSubTab !== 'thu_cu_moi') {
       return;
     }
@@ -1607,9 +1637,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
   };
 
-  // Automatically sync Vòng/Kiềng from Google Sheet "VÒNG/KIỀNG" when viewing the tab & periodically in background
+  // Automatically sync Vòng/Kiềng from Google Sheet "VÒNG/KIỀNG" when viewing current month & periodically in background
   useEffect(() => {
-    if (activeSubTab !== 'vong_kieng') return;
+    if (activeSubTab !== 'vong_kieng' || isArchivedMonth) return;
     let cancelled = false;
 
     const syncVongKiengSilently = async () => {
@@ -1647,7 +1677,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [activeSubTab, onUpdateBonusData]);
+  }, [activeSubTab, isArchivedMonth, onUpdateBonusData]);
 
   const toggleStaffFilter = (name: string) => {
     setSelectedStaff((prev) => (prev === name ? null : name));
@@ -1811,7 +1841,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   }, [vongKiengRecords, searchQuery, selectedStaff]);
 
   const handleRefreshKpiTiktok = async () => {
-    if (isRefreshingTiktokSheet || isScanningTiktokDrive) return;
+    if (isArchivedMonth || isRefreshingTiktokSheet || isScanningTiktokDrive) return;
     setIsRefreshingTiktokSheet(true);
     try {
       const res = await fetchKpiTiktokSheet();
@@ -1833,7 +1863,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   };
 
   const handleScanTiktokDrive = async () => {
-    if (isScanningTiktokDrive) return;
+    if (isArchivedMonth || isScanningTiktokDrive) return;
     setIsScanningTiktokDrive(true);
     setTiktokScriptHelp(null);
     try {
@@ -2191,7 +2221,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   return (
     <div className="space-y-2.5 sm:space-y-4">
-      {/* Period Indicator Bar: clearly displays which month the Bonus Report & TikTok KPI data belongs to */}
+      {/* Month Archive Switcher Bar: live Google Sheet is bound to current month; past months remain saved for review */}
       <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-3 sm:px-4 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#243b70] shrink-0">
@@ -2200,59 +2230,80 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="text-[12.5px] sm:text-[14px] font-extrabold text-[#0f172a]">
-                Kỳ Báo cáo thưởng: <span className="text-[#243b70]">{bonusMonthLabel}</span>
+                Báo cáo thưởng: <span className="text-[#243b70]">{bonusMonthLabel}</span>
               </span>
               <span
                 className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold ${
-                  bonusMonthInfo.source === 'manual'
+                  isArchivedMonth
                     ? 'bg-[#fef3c7] text-[#92400e]'
                     : 'bg-[#dcfce7] text-[#15803d]'
                 }`}
               >
-                {bonusMonthInfo.source === 'manual'
-                  ? 'Admin chọn thủ công'
-                  : 'Tự nhận diện từ ngày hoá đơn'}
+                {isArchivedMonth
+                  ? 'Lưu trữ · Chỉ xem lại'
+                  : 'Liên kết Google Sheet · Tháng hiện tại'}
               </span>
+              {isLoadingMonth && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#243b70] shrink-0" />
+              )}
             </div>
           </div>
         </div>
 
-        {isAdmin && onChangeBonusMonthOverride && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <label
-              htmlFor="bonus-period-month"
-              className="hidden sm:inline text-[11.5px] font-semibold text-[#64748b]"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onChangeMonth(prevMonthId)}
+            title={`Xem ${formatMonthLabelVN(prevMonthId)}`}
+            aria-label="Tháng trước"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] text-[#334155] cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <select
+            aria-label="Chọn tháng xem Báo cáo thưởng"
+            value={activeMonthId}
+            onChange={(e) => onChangeMonth(e.target.value)}
+            className="h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-2.5 text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none cursor-pointer"
+          >
+            {monthOptions.map((mId) => (
+              <option key={mId} value={mId}>
+                {formatMonthLabelVN(mId)}
+                {mId === currentMonthIdVN ? ' (Hiện tại)' : ' (Lưu trữ)'}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={!canGoNext}
+            onClick={() => {
+              if (canGoNext) onChangeMonth(nextMonthId);
+            }}
+            title={
+              canGoNext
+                ? `Xem ${formatMonthLabelVN(nextMonthId)}`
+                : 'Đang ở tháng hiện tại'
+            }
+            aria-label="Tháng sau"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          {isArchivedMonth && (
+            <button
+              type="button"
+              onClick={() => onChangeMonth(currentMonthIdVN)}
+              title={`Quay về ${formatMonthLabelVN(currentMonthIdVN)} (liên kết Google Sheet)`}
+              className="h-8 inline-flex items-center gap-1 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              Đổi kỳ tháng:
-            </label>
-            <input
-              id="bonus-period-month"
-              type="month"
-              min="2024-01"
-              max="2035-12"
-              value={bonusMonthInfo.monthId}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!isValidBonusMonthId(val)) return;
-                onChangeBonusMonthOverride(
-                  val === bonusMonthInfo.detectedMonthId ? null : val
-                );
-              }}
-              className="h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-2 text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none"
-            />
-            {bonusMonthInfo.source === 'manual' && (
-              <button
-                type="button"
-                onClick={() => onChangeBonusMonthOverride(null)}
-                title={`Trả về tự nhận diện (${formatMonthLabelVN(bonusMonthInfo.detectedMonthId)})`}
-                className="h-8 inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2 text-[11.5px] font-bold text-[#475569] cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Tự động</span>
-              </button>
-            )}
-          </div>
-        )}
+              <RotateCcw className="w-3 h-3" />
+              <span>Tháng nay</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ==================== TAB 1: BC THƯỞNG COMBO ==================== */}
@@ -2513,34 +2564,36 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleRefreshKpiTiktok()}
-                    disabled={isRefreshingTiktokSheet || isScanningTiktokDrive}
-                    title="Tải lại dữ liệu mới nhất từ sheet KPI tiktok"
-                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-55 px-3 py-1.5 text-[12px] sm:text-[12.5px] font-semibold text-[#475569] cursor-pointer whitespace-nowrap"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${isRefreshingTiktokSheet ? 'animate-spin' : ''}`}
-                    />
-                    <span className="hidden sm:inline">Tải lại</span>
-                  </button>
+                {!isArchivedMonth && (
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshKpiTiktok()}
+                      disabled={isRefreshingTiktokSheet || isScanningTiktokDrive}
+                      title="Tải lại dữ liệu mới nhất từ sheet KPI tiktok"
+                      className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-55 px-3 py-1.5 text-[12px] sm:text-[12.5px] font-semibold text-[#475569] cursor-pointer whitespace-nowrap"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isRefreshingTiktokSheet ? 'animate-spin' : ''}`}
+                      />
+                      <span className="hidden sm:inline">Tải lại</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleScanTiktokDrive()}
-                    disabled={isScanningTiktokDrive}
-                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-3.5 py-1.5 text-[12px] sm:text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    {isScanningTiktokDrive ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <FolderSearch className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{isScanningTiktokDrive ? 'Đang quét Drive...' : 'Quét Drive'}</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleScanTiktokDrive()}
+                      disabled={isScanningTiktokDrive}
+                      className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-3.5 py-1.5 text-[12px] sm:text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      {isScanningTiktokDrive ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <FolderSearch className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{isScanningTiktokDrive ? 'Đang quét Drive...' : 'Quét Drive'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -3512,7 +3565,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 4: BC KPI ==================== */}
       {activeSubTab === 'kpi' && (
         <>
-          {kpiSelectableRows.length > 0 && (
+          {!isArchivedMonth && kpiSelectableRows.length > 0 && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
             <div className="flex items-center gap-2 sm:gap-3 mb-2.5 sm:mb-4">
               <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
@@ -4130,6 +4183,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 5: VOUCHER SN ==================== */}
       {activeSubTab === 'voucher_sn' && (
         <>
+          {!isArchivedMonth && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
               <div className="flex items-center gap-2 sm:gap-3">
@@ -4266,6 +4320,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </form>
           </section>
+          )}
 
           {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', voucherStaffPills)}
 
@@ -4281,6 +4336,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </span>
               </div>
 
+              {!isArchivedMonth && (
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
@@ -4329,6 +4385,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <span>Hủy</span>
                 </button>
               </div>
+              )}
             </div>
 
             <div
@@ -4536,6 +4593,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 6: THU CŨ MỚI ==================== */}
       {activeSubTab === 'thu_cu_moi' && (
         <>
+          {!isArchivedMonth && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
               <div className="flex items-center gap-2 sm:gap-3">
@@ -4661,6 +4719,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </form>
           </section>
+          )}
 
           {renderFilterBar('Tìm hoá đơn, khách hàng, mã SP...', thuCuStaffPills)}
 
@@ -4676,6 +4735,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </span>
               </div>
 
+              {!isArchivedMonth && (
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
@@ -4724,6 +4784,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <span>Hủy</span>
                 </button>
               </div>
+              )}
             </div>
 
             <div

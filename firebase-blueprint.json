@@ -495,6 +495,124 @@
         "updatedAt"
       ]
     },
+    "BonusReportsIndex": {
+      "title": "BonusReportsIndex",
+      "description": "Index document listing all archived and active YYYY-MM bonus report months for a store.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (e.g. ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "months": {
+          "type": "array",
+          "description": "Bounded list (max 120) of YYYY-MM month identifiers."
+        },
+        "latestMonth": {
+          "type": "string",
+          "description": "Most recent YYYY-MM month identifier.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who updated the index.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who updated the index.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when index was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "months",
+        "latestMonth",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BonusReportMonth": {
+      "title": "BonusReportMonth",
+      "description": "Per-month HT23 Bonus Report snapshot stored in Firestore so previous months remain permanently viewable after rolling into a new calendar month.",
+      "type": "object",
+      "properties": {
+        "monthId": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format matching document ID.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year (2024..2035)."
+        },
+        "month": {
+          "type": "number",
+          "description": "Calendar month (1..12)."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized JSON payload of the LiveBonusData snapshot (max 750000 chars).",
+          "minLength": 2,
+          "maxLength": 750000
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who archived this month.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who archived this month.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this month archive was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "monthId",
+        "year",
+        "month",
+        "payloadJson",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "StoreInventoryState": {
       "title": "StoreInventoryState",
       "description": "State and metadata for HT23 store inventory verification session, tracking active dataset mode and chunk counts.",
@@ -1108,6 +1226,18 @@
         "$ref": "#/entities/SummaryReportMonth"
       },
       "description": "Per-month HT23 summary report document keyed by YYYY-MM (e.g. 2026-12)."
+    },
+    "/bonus_reports_index/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/BonusReportsIndex"
+      },
+      "description": "Index of available archived and active YYYY-MM monthly bonus reports for store ht23."
+    },
+    "/bonus_reports/{monthId}": {
+      "schema": {
+        "$ref": "#/entities/BonusReportMonth"
+      },
+      "description": "Per-month HT23 bonus report archive document keyed by YYYY-MM (e.g. 2026-12)."
     },
     "/store_inventory_state/{storeId}": {
       "schema": {
