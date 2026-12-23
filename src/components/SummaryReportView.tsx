@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -7,10 +7,12 @@ import {
   ChevronRight,
   Cloud,
   FolderOpen,
+  Loader2,
   Pencil,
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -45,6 +47,13 @@ import {
 } from '../services/bonusApi';
 import { SlowMovingProductsCard } from './SlowMovingProductsCard';
 import { SummaryTargetConfigModal } from './SummaryTargetConfigModal';
+import {
+  buildSummaryAiSnapshot,
+  requestSummaryAiAnalysis,
+  type SummaryAiAnalysisResult,
+  type SummaryAiSnapshot,
+} from '../services/summaryAiApi';
+import { SummaryAiAnalysisModal } from './SummaryAiAnalysisModal';
 
 /**
  * Extracts numeric per-staff target from KPI target description (e.g. "20 đánh giá/nv" -> 20,
@@ -147,6 +156,93 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [targetConfigOpen, setTargetConfigOpen] = useState(false);
   const [isEditingKpi, setIsEditingKpi] = useState(false);
   const [kpiDraftRows, setKpiDraftRows] = useState<LiveKpiChecklistRow[]>([]);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiAnalysisByMonth, setAiAnalysisByMonth] = useState<
+    Record<string, { analysis: SummaryAiAnalysisResult; snapshot: SummaryAiSnapshot }>
+  >({});
+  const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
+  const [aiAnalysisError, setAiAnalysisError] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  const liveAiSnapshot = useMemo(
+    () =>
+      buildSummaryAiSnapshot({
+        reportData,
+        orders,
+        bonusData,
+        activeMonthId,
+        bonusMonthOverride,
+      }),
+    [reportData, orders, bonusData, activeMonthId, bonusMonthOverride]
+  );
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Cancel any in-flight analysis when switching report months
+    if (aiAbortRef.current) {
+      aiAbortRef.current.abort();
+      aiAbortRef.current = null;
+      setIsAnalyzingAi(false);
+    }
+    setAiAnalysisError(null);
+  }, [activeMonthId]);
+
+  const handleOpenAiAnalysis = async (forceRegenerate = false) => {
+    if (!isAdmin) return;
+    setAiModalOpen(true);
+    const targetMonthId = activeMonthId;
+
+    if (!forceRegenerate && aiAnalysisByMonth[targetMonthId] && !aiAnalysisError) {
+      return;
+    }
+
+    if (aiAbortRef.current) {
+      aiAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
+    setIsAnalyzingAi(true);
+    setAiAnalysisError(null);
+
+    try {
+      const snapshot = buildSummaryAiSnapshot({
+        reportData,
+        orders,
+        bonusData,
+        activeMonthId: targetMonthId,
+        bonusMonthOverride,
+      });
+      const result = await requestSummaryAiAnalysis(snapshot, controller.signal);
+      if (controller.signal.aborted) return;
+      setAiAnalysisByMonth((prev) => ({
+        ...prev,
+        [targetMonthId]: { analysis: result, snapshot },
+      }));
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      setAiAnalysisError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể phân tích báo cáo lúc này. Vui lòng thử lại.'
+      );
+    } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+        setIsAnalyzingAi(false);
+      }
+    }
+  };
 
   const currentMonthIdVN = useMemo(() => getCurrentMonthIdVN(), []);
   const monthOptions = useMemo(() => {
@@ -792,6 +888,22 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </button>
           )}
         </div>
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => void handleOpenAiAnalysis(false)}
+            className="ml-auto inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-3 h-8 text-[12px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            title="AI tự động phân tích toàn bộ báo cáo tổng hợp và tạo bản đánh giá trình bày với sếp"
+          >
+            {isAnalyzingAi ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{isAnalyzingAi ? 'Đang phân tích...' : 'Phân tích AI'}</span>
+          </button>
+        )}
       </div>
 
       {/* ==================== TAB 1: TỔNG QUAN ==================== */}
@@ -3074,6 +3186,20 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           isSaving={isSavingReport}
           onClose={() => setTargetConfigOpen(false)}
           onSave={handleSaveTargetConfig}
+        />
+      )}
+
+      {/* Admin-only AI Executive Report Analysis Modal */}
+      {isAdmin && (
+        <SummaryAiAnalysisModal
+          isOpen={aiModalOpen}
+          monthLabel={formatMonthLabelVN(activeMonthId)}
+          analysis={aiAnalysisByMonth[activeMonthId]?.analysis || null}
+          snapshot={aiAnalysisByMonth[activeMonthId]?.snapshot || liveAiSnapshot}
+          isLoading={isAnalyzingAi}
+          error={aiAnalysisError}
+          onClose={() => setAiModalOpen(false)}
+          onRegenerate={() => void handleOpenAiAnalysis(true)}
         />
       )}
     </div>

@@ -5,6 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import * as webpush from 'web-push';
+import { analyzeSummaryReportWithGemini } from './api/ai/summaryAnalyzer';
 
 type UserRole = 'admin' | 'staff';
 
@@ -1811,6 +1812,51 @@ async function startServer(): Promise<void> {
       expiredEndpoints,
       failureDetails,
     });
+  });
+
+  // Rate-limited server-side Gemini AI executive analysis for Summary Reports
+  const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  const checkAiRateLimit = (ip: string): boolean => {
+    const now = Date.now();
+    const rec = aiRateLimitMap.get(ip);
+    if (!rec || rec.resetAt <= now) {
+      if (aiRateLimitMap.size > 500) {
+        aiRateLimitMap.clear();
+      }
+      aiRateLimitMap.set(ip, { count: 1, resetAt: now + 5 * 60_000 });
+      return true;
+    }
+    if (rec.count >= 20) {
+      return false;
+    }
+    rec.count += 1;
+    return true;
+  };
+
+  app.post('/api/ai/analyze-summary', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAiRateLimit(getClientIp(req))) {
+      res.status(429).json({
+        error: 'Bạn đang gửi yêu cầu phân tích quá nhanh, vui lòng thử lại sau ít phút.',
+      });
+      return;
+    }
+
+    const snapshot =
+      req.body && typeof req.body === 'object' && req.body.snapshot && typeof req.body.snapshot === 'object'
+        ? (req.body.snapshot as Record<string, unknown>)
+        : null;
+    if (!snapshot) {
+      res.status(400).json({ error: 'Thiếu dữ liệu báo cáo tổng hợp để phân tích.' });
+      return;
+    }
+
+    const outcome = await analyzeSummaryReportWithGemini(snapshot);
+    if (outcome.data) {
+      res.status(200).json({ ok: true, analysis: outcome.data });
+      return;
+    }
+    res.status(outcome.status || 500).json({ error: outcome.error || 'Lỗi phân tích AI.' });
   });
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
