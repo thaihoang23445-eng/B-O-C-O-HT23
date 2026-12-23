@@ -60,12 +60,15 @@ import {
   findUnreturnedOrdersMatchingColR,
   formatMonthLabelVN,
   getCurrentMonthIdVN,
+  isAllowedReportMonthId,
   listLocalSummaryMonths,
   loadCachedDriveKpiCounts,
   loadCachedSummaryReportForMonth,
   loadCachedTotalDataColRCodes,
   loadLatestCachedSummaryTemplate,
   mergeStaffIntoSummaryReport,
+  MIN_REPORT_MONTH_ID,
+  pruneSummaryReportsBeforeMonth,
   recalculateSummaryReport,
   saveCachedSummaryReportForMonth,
   saveCachedTotalDataColRCodes,
@@ -92,11 +95,14 @@ import {
   fetchBonusKpiMonthFromCloud,
   fetchBonusReportMonthFromCloud,
   getCurrentBonusMonthIdVN,
+  isAllowedBonusMonthId,
   listLocalBonusMonths,
   loadCachedBonusData,
   loadCachedBonusGoogleSheetUrl,
   loadCachedBonusKpiForMonth,
   loadCachedBonusReportForMonth,
+  MIN_BONUS_MONTH_ID,
+  pruneBonusReportsBeforeMonth,
   runAutomatedTiktokDriveScan,
   saveBonusGoogleSheetUrlToCloud,
   saveBonusKpiMonthToCloud,
@@ -1033,7 +1039,7 @@ export default function App() {
   );
 
   const handleChangeSummaryMonth = useCallback((nextMonthId: string) => {
-    if (!nextMonthId || nextMonthId === summaryMonthIdRef.current) return;
+    if (!nextMonthId || !isAllowedReportMonthId(nextMonthId) || nextMonthId === summaryMonthIdRef.current) return;
     summaryMonthIdRef.current = nextMonthId;
     setSummaryMonthId(nextMonthId);
     setReportError(null);
@@ -1605,7 +1611,7 @@ export default function App() {
 
   const handleChangeBonusMonth = useCallback(
     async (nextMonthId: string) => {
-      if (!nextMonthId || nextMonthId === bonusMonthIdRef.current) return;
+      if (!nextMonthId || !isAllowedBonusMonthId(nextMonthId) || nextMonthId === bonusMonthIdRef.current) return;
       const currentMonthId = getCurrentBonusMonthIdVN();
       bonusMonthIdRef.current = nextMonthId;
       setBonusMonthId(nextMonthId);
@@ -2112,6 +2118,12 @@ export default function App() {
       const actor = { code: currentUser.code, name: currentUser.name };
 
       const scheduleRes = await pruneExpiredCloudWorkSchedules(targetMonthId, 2);
+      await Promise.all([
+        pruneSummaryReportsBeforeMonth(MIN_REPORT_MONTH_ID, actor),
+        pruneBonusReportsBeforeMonth(MIN_BONUS_MONTH_ID, actor),
+      ]);
+      setAvailableSummaryMonths((prev) => prev.filter(isAllowedReportMonthId));
+      setAvailableBonusMonths((prev) => prev.filter(isAllowedBonusMonthId));
 
       let removedReturnedOrders = 0;
       if (!isTrackingEditModeRef.current && ordersRef.current.length > 0) {
@@ -2159,6 +2171,30 @@ export default function App() {
     if (!permissions.isAdmin || !currentUser) return;
     void runMonthlyCloudCleanup(getCurrentMonthIdVN());
   }, [permissions.isAdmin, currentUser, runMonthlyCloudCleanup]);
+
+  // One-time cloud purge of Summary & Bonus reports before 2026-12
+  useEffect(() => {
+    if (!permissions.isAdmin || !currentUser) return;
+    const cutoffKey = `ht23_cutoff_2026_12_v1_${currentUser.code}`;
+    try {
+      if (localStorage.getItem(cutoffKey) === 'done') return;
+    } catch {
+      // ignore storage errors
+    }
+    const actor = { code: currentUser.code, name: currentUser.name };
+    void Promise.all([
+      pruneSummaryReportsBeforeMonth(MIN_REPORT_MONTH_ID, actor),
+      pruneBonusReportsBeforeMonth(MIN_BONUS_MONTH_ID, actor),
+    ]).then(() => {
+      setAvailableSummaryMonths((prev) => prev.filter(isAllowedReportMonthId));
+      setAvailableBonusMonths((prev) => prev.filter(isAllowedBonusMonthId));
+      try {
+        localStorage.setItem(cutoffKey, 'done');
+      } catch {
+        // ignore storage errors
+      }
+    });
+  }, [permissions.isAdmin, currentUser]);
 
   // Automatic Month Rollover:
   // - Summary Report: archives previous month & resets cleanly to a fresh report for the new month (all past months remain saved)

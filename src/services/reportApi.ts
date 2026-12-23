@@ -586,6 +586,12 @@ export function parseMonthId(monthId: string): { year: number; month: number } {
   return { year, month };
 }
 
+export const MIN_REPORT_MONTH_ID = '2026-12';
+
+export function isAllowedReportMonthId(monthId: string): boolean {
+  return isValidMonthId(monthId) && monthId >= MIN_REPORT_MONTH_ID;
+}
+
 export function formatMonthId(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
@@ -3616,13 +3622,13 @@ function migrateLegacyReportCacheIfNeeded(): void {
 }
 
 function addLocalMonthToIndex(monthId: string): void {
-  if (!isValidMonthId(monthId)) return;
+  if (!isAllowedReportMonthId(monthId)) return;
   try {
     const existing = listLocalSummaryMonths();
     if (!existing.includes(monthId)) {
-      const next = Array.from(new Set([...existing, monthId])).sort((a, b) =>
-        b.localeCompare(a)
-      );
+      const next = Array.from(new Set([...existing, monthId]))
+        .filter(isAllowedReportMonthId)
+        .sort((a, b) => b.localeCompare(a));
       localStorage.setItem(MONTH_INDEX_CACHE_KEY, JSON.stringify(next));
     }
   } catch {
@@ -3633,13 +3639,19 @@ function addLocalMonthToIndex(monthId: string): void {
 export function listLocalSummaryMonths(): string[] {
   migrateLegacyReportCacheIfNeeded();
   const set = new Set<string>();
+  const staleKeys: string[] = [];
+  let hadStaleInIndex = false;
   try {
     const rawIdx = localStorage.getItem(MONTH_INDEX_CACHE_KEY);
     if (rawIdx) {
       const arr = JSON.parse(rawIdx) as unknown;
       if (Array.isArray(arr)) {
         arr.forEach((m) => {
-          if (typeof m === 'string' && isValidMonthId(m)) set.add(m);
+          if (typeof m === 'string' && isAllowedReportMonthId(m)) {
+            set.add(m);
+          } else if (typeof m === 'string' && isValidMonthId(m)) {
+            hadStaleInIndex = true;
+          }
         });
       }
     }
@@ -3647,19 +3659,38 @@ export function listLocalSummaryMonths(): string[] {
       const k = localStorage.key(i);
       if (k && k.startsWith(MONTH_REPORT_CACHE_PREFIX)) {
         const m = k.slice(MONTH_REPORT_CACHE_PREFIX.length);
-        if (isValidMonthId(m)) set.add(m);
+        if (isAllowedReportMonthId(m)) {
+          set.add(m);
+        } else if (isValidMonthId(m)) {
+          staleKeys.push(k);
+        }
       }
     }
+    if (staleKeys.length > 0) {
+      staleKeys.forEach((k) => localStorage.removeItem(k));
+    }
+    const curMonth = getCurrentMonthIdVN();
+    if (isAllowedReportMonthId(curMonth)) {
+      set.add(curMonth);
+    }
+    const sorted = Array.from(set).sort((a, b) => b.localeCompare(a));
+    if (hadStaleInIndex || staleKeys.length > 0) {
+      localStorage.setItem(MONTH_INDEX_CACHE_KEY, JSON.stringify(sorted));
+    }
+    return sorted;
   } catch {
     // ignore storage errors
   }
-  set.add(getCurrentMonthIdVN());
+  const curMonth = getCurrentMonthIdVN();
+  if (isAllowedReportMonthId(curMonth)) {
+    set.add(curMonth);
+  }
   return Array.from(set).sort((a, b) => b.localeCompare(a));
 }
 
 export function loadCachedSummaryReportForMonth(monthId: string): HT23ReportData | null {
   migrateLegacyReportCacheIfNeeded();
-  if (!isValidMonthId(monthId)) return null;
+  if (!isAllowedReportMonthId(monthId)) return null;
   try {
     const raw = localStorage.getItem(`${MONTH_REPORT_CACHE_PREFIX}${monthId}`);
     if (!raw) return null;
@@ -3677,7 +3708,7 @@ export function saveCachedSummaryReportForMonth(
   monthId: string,
   report: HT23ReportData
 ): void {
-  if (!isValidMonthId(monthId)) return;
+  if (!isAllowedReportMonthId(monthId)) return;
   try {
     const normalized = normalizeStaffAndDailySales(report, monthId);
     localStorage.setItem(`${MONTH_REPORT_CACHE_PREFIX}${monthId}`, JSON.stringify(normalized));
@@ -4002,7 +4033,7 @@ export async function fetchSummaryMonthsIndexFromCloud(): Promise<string[] | nul
     const data = snap.data() as { months?: unknown };
     if (!Array.isArray(data.months)) return null;
     return data.months
-      .filter((m): m is string => typeof m === 'string' && isValidMonthId(m))
+      .filter((m): m is string => typeof m === 'string' && isAllowedReportMonthId(m))
       .sort((a, b) => b.localeCompare(a));
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `summary_reports_index/${SUMMARY_STORE_ID}`);
@@ -4013,7 +4044,7 @@ export async function fetchSummaryMonthsIndexFromCloud(): Promise<string[] | nul
 export async function fetchSummaryReportMonthFromCloud(
   monthId: string
 ): Promise<HT23ReportData | null> {
-  if (!isValidMonthId(monthId)) return null;
+  if (!isAllowedReportMonthId(monthId)) return null;
   const ref = doc(db, 'summary_reports', monthId);
   try {
     const snap = await getDoc(ref);
@@ -4032,7 +4063,7 @@ export function subscribeSummaryReportMonth(
   onMonthsIndex?: (months: string[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
-  if (!isValidMonthId(monthId)) return () => {};
+  if (!isAllowedReportMonthId(monthId)) return () => {};
 
   const reportRef = doc(db, 'summary_reports', monthId);
   const indexRef = doc(db, 'summary_reports_index', SUMMARY_STORE_ID);
@@ -4064,7 +4095,7 @@ export function subscribeSummaryReportMonth(
           const data = snap.data() as { months?: unknown };
           if (Array.isArray(data.months)) {
             const valid = data.months
-              .filter((m): m is string => typeof m === 'string' && isValidMonthId(m))
+              .filter((m): m is string => typeof m === 'string' && isAllowedReportMonthId(m))
               .sort((a, b) => b.localeCompare(a));
             if (valid.length > 0) onMonthsIndex(valid);
           }
@@ -4090,7 +4121,7 @@ export async function saveSummaryReportMonthToCloud(
   report: HT23ReportData,
   actor?: { code?: string; name?: string }
 ): Promise<SaveSummaryCloudResult> {
-  if (!isValidMonthId(monthId)) {
+  if (!isAllowedReportMonthId(monthId)) {
     return { synced: false, reason: 'error', errorMessage: 'Mã tháng không hợp lệ.' };
   }
 
@@ -4119,10 +4150,12 @@ export async function saveSummaryReportMonthToCloud(
 
     const existingMonths: string[] = existingIndexSnap.exists() && Array.isArray(existingIndexSnap.data()?.months)
       ? (existingIndexSnap.data()!.months as unknown[]).filter(
-          (m): m is string => typeof m === 'string' && isValidMonthId(m)
+          (m): m is string => typeof m === 'string' && isAllowedReportMonthId(m)
         )
       : [];
-    const mergedMonths = Array.from(new Set([...existingMonths, monthId])).sort((a, b) =>
+    const mergedMonths = Array.from(new Set([...existingMonths, monthId]))
+      .filter(isAllowedReportMonthId)
+      .sort((a, b) =>
       b.localeCompare(a)
     );
     const latestMonth = mergedMonths[0] || monthId;
@@ -4318,8 +4351,71 @@ export async function pruneExpiredCloudSummaryReports(
     deletedLocalMonths,
     remainingMonths: Array.from(
       new Set([currentMonthId, ...cloudIndexMonths, ...listLocalSummaryMonths()])
-    ).sort((a, b) => b.localeCompare(a)),
+    )
+      .filter(isAllowedReportMonthId)
+      .sort((a, b) => b.localeCompare(a)),
   };
+}
+
+/**
+ * Deletes all Summary Report documents (local & Firestore) strictly before `minMonthId`
+ * (default: '2026-12') and cleans `summary_reports_index/ht23`.
+ */
+export async function pruneSummaryReportsBeforeMonth(
+  minMonthId: string = MIN_REPORT_MONTH_ID,
+  actor?: { code?: string; name?: string }
+): Promise<string[]> {
+  const currentMonthId = getCurrentMonthIdVN();
+  // Trigger local purge via listLocalSummaryMonths()
+  listLocalSummaryMonths();
+
+  const deletedCloudMonths: string[] = [];
+  const user = auth.currentUser;
+  try {
+    const indexRef = doc(db, 'summary_reports_index', SUMMARY_STORE_ID);
+    const indexSnap = await getDoc(indexRef);
+    if (!indexSnap.exists() || !Array.isArray(indexSnap.data()?.months)) {
+      return deletedCloudMonths;
+    }
+    const cloudMonths = (indexSnap.data()!.months as unknown[]).filter(
+      (m): m is string => typeof m === 'string' && isValidMonthId(m)
+    );
+    const toRemove = cloudMonths.filter((m) => m < minMonthId);
+    if (toRemove.length === 0) return deletedCloudMonths;
+
+    for (const m of toRemove) {
+      try {
+        await deleteDoc(doc(db, 'summary_reports', m));
+        deletedCloudMonths.push(m);
+      } catch {
+        // Continue cleaning index even if doc doesn't exist
+      }
+    }
+
+    const keptMonths = Array.from(
+      new Set([
+        ...(currentMonthId >= minMonthId ? [currentMonthId] : []),
+        ...cloudMonths.filter((m) => m >= minMonthId),
+      ])
+    )
+      .sort((a, b) => b.localeCompare(a))
+      .slice(0, 120);
+
+    const cleanActorCode =
+      (actor?.code || 'HT23').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'HT23';
+    const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
+
+    await updateDoc(indexRef, {
+      months: keptMonths,
+      latestMonth: keptMonths[0] || currentMonthId,
+      updatedByCode: cleanActorCode,
+      updatedByUid: actorUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Offline or non-writable; UI still hides months < minMonthId
+  }
+  return deletedCloudMonths;
 }
 
 // ==================== GOOGLE DRIVE KPI AUTO-COUNTING ====================

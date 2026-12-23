@@ -33,8 +33,9 @@ import {
   getKpiDriveCountMode,
   getMondayToSundayWeekIsoRanges,
   getWeek1MondayIso,
+  isAllowedReportMonthId,
   isExcludedTop3mItem,
-  isValidMonthId,
+  MIN_REPORT_MONTH_ID,
   normalizeKpiChecklistRow,
   recalculateSummaryReport,
   type HT23ReportData,
@@ -248,7 +249,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const monthOptions = useMemo(() => {
     const set = new Set<string>([currentMonthIdVN, activeMonthId, ...availableMonths]);
     return Array.from(set)
-      .filter(isValidMonthId)
+      .filter(isAllowedReportMonthId)
       .sort((a, b) => b.localeCompare(a));
   }, [currentMonthIdVN, activeMonthId, availableMonths]);
 
@@ -815,6 +816,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     setIsEditingKpi(false);
   };
 
+  const canGoPrevMonth = activeMonthId > MIN_REPORT_MONTH_ID;
+
   const stepMonth = (delta: number) => {
     const [y, m] = activeMonthId.split('-').map(Number);
     let nextM = m + delta;
@@ -827,8 +830,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       nextM -= 12;
       nextY += 1;
     }
-    if (nextY >= 2024 && nextY <= 2035) {
-      onChangeMonth(`${nextY}-${String(nextM).padStart(2, '0')}`);
+    const nextMonthId = `${nextY}-${String(nextM).padStart(2, '0')}`;
+    if (nextY >= 2024 && nextY <= 2035 && nextMonthId >= MIN_REPORT_MONTH_ID) {
+      onChangeMonth(nextMonthId);
     }
   };
 
@@ -839,9 +843,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
-            onClick={() => stepMonth(-1)}
+            disabled={!canGoPrevMonth}
+            onClick={() => {
+              if (canGoPrevMonth) stepMonth(-1);
+            }}
             aria-label="Tháng trước"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>

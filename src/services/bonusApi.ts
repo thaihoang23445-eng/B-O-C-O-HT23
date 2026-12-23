@@ -1,8 +1,10 @@
 import {
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
   serverTimestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
@@ -294,6 +296,67 @@ export function saveBonusMonthOverride(_monthId: string | null): void {
   } catch {
     // ignore storage errors
   }
+}
+
+/**
+ * Deletes all Bonus Report archive entries (local & Firestore) strictly before `minMonthId`
+ * (default: '2026-12') and updates `bonus_reports_index/ht23`.
+ */
+export async function pruneBonusReportsBeforeMonth(
+  minMonthId: string = MIN_BONUS_MONTH_ID,
+  actor?: { code?: string; name?: string }
+): Promise<string[]> {
+  const currentMonthId = getCurrentMonthIdLocalVN();
+  // Purge local cache keys < minMonthId
+  listLocalBonusMonths();
+
+  const deletedCloudMonths: string[] = [];
+  const user = auth.currentUser;
+  try {
+    const indexRef = doc(db, 'bonus_reports_index', BONUS_STORE_ID);
+    const indexSnap = await getDoc(indexRef);
+    if (!indexSnap.exists() || !Array.isArray(indexSnap.data()?.months)) {
+      return deletedCloudMonths;
+    }
+    const cloudMonths = (indexSnap.data()!.months as unknown[]).filter(
+      (m): m is string => typeof m === 'string' && isValidBonusMonthId(m)
+    );
+    const toRemove = cloudMonths.filter((m) => m < minMonthId);
+    if (toRemove.length === 0) return deletedCloudMonths;
+
+    for (const m of toRemove) {
+      try {
+        await deleteDoc(doc(db, 'bonus_reports', m));
+        deletedCloudMonths.push(m);
+      } catch {
+        // Non-admin or doc missing; still clean index below
+      }
+    }
+
+    const keptMonths = Array.from(
+      new Set([
+        ...(currentMonthId >= minMonthId ? [currentMonthId] : []),
+        ...cloudMonths.filter((m) => m >= minMonthId),
+      ])
+    )
+      .sort((a, b) => b.localeCompare(a))
+      .slice(0, 120);
+
+    const cleanActorCode =
+      (actor?.code || 'HT23').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'HT23';
+    const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
+
+    await updateDoc(indexRef, {
+      months: keptMonths,
+      latestMonth: keptMonths[0] || currentMonthId,
+      updatedByCode: cleanActorCode,
+      updatedByUid: actorUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Offline or permission restricted; UI still hides months < minMonthId
+  }
+  return deletedCloudMonths;
 }
 
 export function resolveBonusMonthInfo(
@@ -2123,15 +2186,27 @@ function getBonusMonthCacheKey(monthId: string): string {
   return `${BONUS_MONTH_CACHE_PREFIX}${monthId}`;
 }
 
+export const MIN_BONUS_MONTH_ID = '2026-12';
+
+export function isAllowedBonusMonthId(monthId: string): boolean {
+  return isValidBonusMonthId(monthId) && monthId >= MIN_BONUS_MONTH_ID;
+}
+
 export function listLocalBonusMonths(): string[] {
   const set = new Set<string>();
+  const staleKeys: string[] = [];
+  let hadStaleInIndex = false;
   try {
     const rawIdx = localStorage.getItem(BONUS_MONTH_INDEX_CACHE_KEY);
     if (rawIdx) {
       const arr = JSON.parse(rawIdx) as unknown;
       if (Array.isArray(arr)) {
         arr.forEach((m) => {
-          if (typeof m === 'string' && isValidBonusMonthId(m)) set.add(m);
+          if (typeof m === 'string' && isAllowedBonusMonthId(m)) {
+            set.add(m);
+          } else if (typeof m === 'string' && isValidBonusMonthId(m)) {
+            hadStaleInIndex = true;
+          }
         });
       }
     }
@@ -2139,9 +2214,21 @@ export function listLocalBonusMonths(): string[] {
       const k = localStorage.key(i);
       if (k && k.startsWith(BONUS_MONTH_CACHE_PREFIX)) {
         const m = k.slice(BONUS_MONTH_CACHE_PREFIX.length);
-        if (isValidBonusMonthId(m)) set.add(m);
+        if (isAllowedBonusMonthId(m)) {
+          set.add(m);
+        } else if (isValidBonusMonthId(m)) {
+          staleKeys.push(k);
+        }
       }
     }
+    if (staleKeys.length > 0) {
+      staleKeys.forEach((k) => localStorage.removeItem(k));
+    }
+    const sorted = Array.from(set).sort((a, b) => b.localeCompare(a));
+    if (hadStaleInIndex || staleKeys.length > 0) {
+      localStorage.setItem(BONUS_MONTH_INDEX_CACHE_KEY, JSON.stringify(sorted));
+    }
+    return sorted;
   } catch {
     // ignore storage errors
   }
@@ -2149,7 +2236,7 @@ export function listLocalBonusMonths(): string[] {
 }
 
 export function loadCachedBonusReportForMonth(monthId: string): LiveBonusData | null {
-  if (!isValidBonusMonthId(monthId)) return null;
+  if (!isAllowedBonusMonthId(monthId)) return null;
   try {
     const raw = localStorage.getItem(getBonusMonthCacheKey(monthId));
     if (!raw) return null;
@@ -2167,16 +2254,16 @@ export function loadCachedBonusReportForMonth(monthId: string): LiveBonusData | 
 }
 
 export function saveCachedBonusReportForMonth(monthId: string, data: LiveBonusData): void {
-  if (!isValidBonusMonthId(monthId)) return;
+  if (!isAllowedBonusMonthId(monthId)) return;
   try {
     const stamped = sanitizeBonusDataForReports({
       ...data,
       monthId,
     });
     localStorage.setItem(getBonusMonthCacheKey(monthId), JSON.stringify(stamped));
-    const months = Array.from(new Set([monthId, ...listLocalBonusMonths()])).sort((a, b) =>
-      b.localeCompare(a)
-    );
+    const months = Array.from(new Set([monthId, ...listLocalBonusMonths()]))
+      .filter(isAllowedBonusMonthId)
+      .sort((a, b) => b.localeCompare(a));
     localStorage.setItem(BONUS_MONTH_INDEX_CACHE_KEY, JSON.stringify(months.slice(0, 120)));
   } catch {
     // ignore storage errors
@@ -2242,7 +2329,7 @@ export async function fetchBonusMonthsIndexFromCloud(): Promise<string[] | null>
     const data = snap.data() as { months?: unknown };
     if (!Array.isArray(data.months)) return null;
     return data.months
-      .filter((m): m is string => typeof m === 'string' && isValidBonusMonthId(m))
+      .filter((m): m is string => typeof m === 'string' && isAllowedBonusMonthId(m))
       .sort((a, b) => b.localeCompare(a));
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `bonus_reports_index/${BONUS_STORE_ID}`);
@@ -2253,7 +2340,7 @@ export async function fetchBonusMonthsIndexFromCloud(): Promise<string[] | null>
 export async function fetchBonusReportMonthFromCloud(
   monthId: string
 ): Promise<LiveBonusData | null> {
-  if (!isValidBonusMonthId(monthId)) return null;
+  if (!isAllowedBonusMonthId(monthId)) return null;
   const ref = doc(db, 'bonus_reports', monthId);
   try {
     const snap = await getDoc(ref);
@@ -2310,7 +2397,7 @@ export function subscribeBonusMonthsIndex(
       const data = snap.data() as { months?: unknown; googleSheetUrl?: unknown };
       if (Array.isArray(data.months)) {
         const valid = data.months
-          .filter((m): m is string => typeof m === 'string' && isValidBonusMonthId(m))
+          .filter((m): m is string => typeof m === 'string' && isAllowedBonusMonthId(m))
           .sort((a, b) => b.localeCompare(a));
         if (valid.length > 0) onMonths(valid);
       }
@@ -2461,12 +2548,12 @@ export async function saveBonusReportMonthToCloud(
     const existingMonths: string[] =
       existingIndexSnap.exists() && Array.isArray(existingIndexSnap.data()?.months)
         ? (existingIndexSnap.data()!.months as unknown[]).filter(
-            (m): m is string => typeof m === 'string' && isValidBonusMonthId(m)
+            (m): m is string => typeof m === 'string' && isAllowedBonusMonthId(m)
           )
         : [];
-    const mergedMonths = Array.from(new Set([...existingMonths, monthId])).sort((a, b) =>
-      b.localeCompare(a)
-    );
+    const mergedMonths = Array.from(new Set([...existingMonths, monthId]))
+      .filter(isAllowedBonusMonthId)
+      .sort((a, b) => b.localeCompare(a));
     const latestMonth = mergedMonths[0] || monthId;
 
     const batch = writeBatch(db);

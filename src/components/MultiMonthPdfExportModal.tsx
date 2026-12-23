@@ -3,7 +3,8 @@ import { Calendar, FileDown, Loader2, X } from 'lucide-react';
 import {
   formatMonthLabelVN,
   getCurrentMonthIdVN,
-  isValidMonthId,
+  isAllowedReportMonthId,
+  MIN_REPORT_MONTH_ID,
 } from '../services/reportApi';
 
 interface MultiMonthPdfExportModalProps {
@@ -48,7 +49,7 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
       }
     }
     return Array.from(set)
-      .filter(isValidMonthId)
+      .filter(isAllowedReportMonthId)
       .sort((a, b) => b.localeCompare(a));
   }, [availableMonths, activeMonthId, currentMonthId]);
 
@@ -147,12 +148,12 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
             <input
               id="custom-pdf-month-input"
               type="month"
-              min="2024-01"
+              min={MIN_REPORT_MONTH_ID}
               max="2035-12"
               value={selectedMonthId}
               disabled={isExporting}
               onChange={(e) => {
-                if (isValidMonthId(e.target.value)) {
+                if (isAllowedReportMonthId(e.target.value)) {
                   setSelectedMonthId(e.target.value);
                 }
               }}
@@ -172,7 +173,7 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
           </button>
           <button
             type="button"
-            disabled={isExporting || !isValidMonthId(selectedMonthId)}
+            disabled={isExporting || !isAllowedReportMonthId(selectedMonthId)}
             onClick={() => void onConfirmExport(selectedMonthId)}
             className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
           >

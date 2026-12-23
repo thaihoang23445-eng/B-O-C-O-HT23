@@ -52,7 +52,9 @@ import {
   fetchKpiTiktokSheet,
   fetchVongKiengSheet,
   getCurrentBonusMonthIdVN,
+  isAllowedBonusMonthId,
   isValidGoogleSheetUrl,
+  MIN_BONUS_MONTH_ID,
   postBonusRowToSheet,
   replaceKpiTiktokColumnA,
   saveBonusKpiMonthToCloud,
@@ -206,13 +208,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const bonusMonthLabel = formatMonthLabelVN(activeMonthId);
   const monthOptions = useMemo(
     () =>
-      Array.from(new Set([currentMonthIdVN, activeMonthId, ...availableMonths])).sort((a, b) =>
-        b.localeCompare(a)
-      ),
+      Array.from(new Set([currentMonthIdVN, activeMonthId, ...availableMonths]))
+        .filter(isAllowedBonusMonthId)
+        .sort((a, b) => b.localeCompare(a)),
     [currentMonthIdVN, activeMonthId, availableMonths]
   );
   const prevMonthId = stepBonusMonthId(activeMonthId, -1);
   const nextMonthId = stepBonusMonthId(activeMonthId, 1);
+  const canGoPrev = prevMonthId >= MIN_BONUS_MONTH_ID;
   const canGoNext = nextMonthId <= currentMonthIdVN;
   // Per-tab search & staff filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -2390,10 +2393,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
             <button
               type="button"
-              onClick={() => onChangeMonth(prevMonthId)}
-              title={`Xem ${formatMonthLabelVN(prevMonthId)}`}
+              disabled={!canGoPrev}
+              onClick={() => {
+                if (canGoPrev) onChangeMonth(prevMonthId);
+              }}
+              title={
+                canGoPrev
+                  ? `Xem ${formatMonthLabelVN(prevMonthId)}`
+                  : 'Tính từ Tháng 12/2026 trở về sau'
+              }
               aria-label="Tháng trước"
-              className="w-9 h-9 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] text-[#334155] cursor-pointer"
+              className="w-9 h-9 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
