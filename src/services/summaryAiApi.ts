@@ -4,6 +4,7 @@ import { getTodayVN } from './sheetsApi';
 import {
   formatMonthLabelVN,
   getCurrentMonthIdVN,
+  isExcludedTop3mItem,
   type HT23ReportData,
 } from './reportApi';
 import {
@@ -217,10 +218,12 @@ export function buildSummaryAiSnapshot(params: {
     .map((g) => ({ code: g.code, count: Math.round(g.count) }));
 
   const topBestSellingSkus = (reportData.topSkus3M || [])
+    .filter((item) => !isExcludedTop3mItem(item.code))
     .slice(0, 10)
     .map((item) => ({ code: item.code, count: Math.round(item.count) }));
 
   const topBestSellingGroups = (reportData.topGroups3M || [])
+    .filter((item) => !isExcludedTop3mItem(item.code))
     .slice(0, 7)
     .map((item) => ({ code: item.code, count: Math.round(item.count) }));
 

@@ -2576,6 +2576,7 @@ export function computeSummaryReportFromSalesRows(
       isExcludedTop3mItem(sku) ||
       isExcludedTop3mItem(rawGroup) ||
       isExcludedTop3mItem(groupCode) ||
+      isExcludedTop3mItem(productName) ||
       isExcludedTop3m24kOr0kValue(rawGoldType) ||
       isStrictKarat24kOr0kCell(rawGoldType) ||
       isExcludedTop3m24kOr0kValue(priceGroup) ||
@@ -4617,13 +4618,15 @@ export function isExcludedTop3m24kOr0kValue(raw: string): boolean {
 
 /**
  * Checks whether a SKU or group code should be excluded from "Bán chạy 3 tháng"
- * (any 24K / 0K product group or 24K bullion/bar SKU).
+ * (any 24K / 0K product group, 24K bullion/bar SKU, or excluded accessory SKUs such as CHOTBTHOA).
  */
 export function isExcludedTop3mItem(rawCode: string): boolean {
   const code = rawCode.trim().toUpperCase();
   if (!code) return false;
   if (isExcludedSalesSku(code)) return true;
   if (isExcludedTop3m24kOr0kValue(code)) return true;
+  const compact = code.replace(/[\s\-_./]+/g, '');
+  if (compact.includes('CHOTBTHOA')) return true;
   return false;
 }
 
@@ -5277,12 +5280,13 @@ export function computeTopItemsFromSalesRows(
       rawColor
     );
 
-    // Exclude ALL products belonging to 24K or 0K groups
+    // Exclude ALL products belonging to 24K, 0K, or excluded best-selling SKUs (e.g. CHOTBTHOA)
     let isExcluded24kOr0k =
       isExcludedTop3mItem(sku) ||
       isExcludedTop3mItem(rawGroup) ||
       isExcludedTop3mItem(groupCode) ||
       isExcludedTop3mItem(compositeGroupLabel) ||
+      isExcludedTop3mItem(productName) ||
       isExcludedTop3m24kOr0kValue(rawGoldType) ||
       isStrictKarat24kOr0kCell(rawGoldType) ||
       isExcludedTop3m24kOr0kValue(productName);
