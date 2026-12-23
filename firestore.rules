@@ -488,6 +488,7 @@ service cloud.firestore {
           'storeId',
           'months',
           'latestMonth',
+          'googleSheetUrl',
           'updatedByCode',
           'updatedByUid',
           'createdAt',
@@ -500,6 +501,7 @@ service cloud.firestore {
         data.months.size() <= 120 &&
         isValidMonthId(data.months[0]) &&
         isValidMonthId(data.latestMonth) &&
+        (!('googleSheetUrl' in data) || (data.googleSheetUrl is string && data.googleSheetUrl.size() <= 500 && data.googleSheetUrl.matches('^(|https://docs\\.google\\.com/spreadsheets/.*)$'))) &&
         isValidStaffCode(data.updatedByCode) &&
         isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
@@ -539,6 +541,45 @@ service cloud.firestore {
         data.payloadJson is string &&
         data.payloadJson.size() >= 2 &&
         data.payloadJson.size() <= 750000 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidBonusKpiMonth(data, monthId) {
+      return data.keys().hasAll([
+          'monthId',
+          'year',
+          'month',
+          'payloadJson',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'monthId',
+          'year',
+          'month',
+          'payloadJson',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidMonthId(data.monthId) &&
+        data.monthId == monthId &&
+        data.year is int &&
+        data.year >= 2024 &&
+        data.year <= 2035 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.payloadJson is string &&
+        data.payloadJson.size() >= 2 &&
+        data.payloadJson.size() <= 250000 &&
         isValidStaffCode(data.updatedByCode) &&
         isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
@@ -1179,7 +1220,7 @@ service cloud.firestore {
       allow update: if isValidStoreId(storeId) && storeId == 'ht23' && isValidBonusReportsIndex(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'googleSheetUrl', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
@@ -1188,6 +1229,19 @@ service cloud.firestore {
       allow get: if isValidMonthId(monthId);
       allow create: if isValidMonthId(monthId) && isValidBonusReport(incoming(), monthId) && incoming().createdAt == request.time;
       allow update: if isValidMonthId(monthId) && isValidBonusReport(incoming(), monthId) &&
+        incoming().monthId == existing().monthId &&
+        incoming().year == existing().year &&
+        incoming().month == existing().month &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+    }
+
+    match /bonus_kpi_months/{monthId} {
+      // HT23 cloud-native per-month BC KPI table (Drive links & Video TikTok links)
+      allow get: if isValidMonthId(monthId);
+      allow create: if isValidMonthId(monthId) && isValidBonusKpiMonth(incoming(), monthId) && incoming().createdAt == request.time;
+      allow update: if isValidMonthId(monthId) && isValidBonusKpiMonth(incoming(), monthId) &&
         incoming().monthId == existing().monthId &&
         incoming().year == existing().year &&
         incoming().month == existing().month &&

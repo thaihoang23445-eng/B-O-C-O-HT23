@@ -29,8 +29,10 @@ import {
 const BONUS_STORE_ID = 'ht23';
 const BONUS_LIVE_CACHE_KEY = 'ht23_bonus_live_cache_v1';
 const BONUS_MONTH_CACHE_PREFIX = 'ht23_bonus_report_month_v1_';
+const BONUS_KPI_MONTH_CACHE_PREFIX = 'ht23_bonus_kpi_month_v1_';
 const BONUS_MONTH_INDEX_CACHE_KEY = 'ht23_bonus_report_months_v1';
 const BONUS_MONTH_OVERRIDE_KEY = 'ht23_bonus_month_override_v1';
+const BONUS_GOOGLE_SHEET_URL_CACHE_KEY = 'ht23_bonus_google_sheet_url_v1';
 const KPI_TIKTOK_SHEET_CACHE_KEY = 'ht23_kpi_tiktok_sheet_name_v1';
 const VONG_KIENG_SHEET_CACHE_KEY = 'ht23_vong_kieng_sheet_name_v1';
 const DAILY_TIKTOK_DRIVE_SCAN_DATE_KEY = 'ht23_daily_tiktok_drive_scan_date_v1';
@@ -1421,7 +1423,6 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     comboRows,
     billRows,
     vnttRows,
-    kpiRowsRaw,
     voucherRows,
     thuCuRows,
     kpiTiktokRes,
@@ -1430,7 +1431,6 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     fetchSheetGrid(BONUS_SHEET_NAMES.combo),
     fetchSheetGrid(BONUS_SHEET_NAMES.bill),
     fetchSheetGrid(BONUS_SHEET_NAMES.vntt),
-    fetchSheetGrid(BONUS_SHEET_NAMES.kpi),
     fetchSheetGrid(BONUS_SHEET_NAMES.voucherSn),
     fetchSheetGrid(BONUS_SHEET_NAMES.thuCuMoi),
     fetchKpiTiktokSheetSafe(),
@@ -1440,12 +1440,13 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
   const comboParsed = parseComboSheet(comboRows);
   const billParsed = parseBillSheet(billRows);
   const vnttParsed = parseVnttSheet(vnttRows);
-  const kpiParsed = parseKpiSheet(kpiRowsRaw);
   const voucherParsed = parseVoucherSnSheet(voucherRows);
   const thuCuParsed = parseThuCuMoiSheet(thuCuRows);
 
   // Live Google Sheets always belongs to the current Vietnam calendar month (aligned with Summary Report)
+  // BC KPI is stored independently on Firestore (no longer linked to Google Sheets)
   const currentMonthId = getCurrentMonthIdLocalVN();
+  const cachedKpi = loadCachedBonusKpiForMonth(currentMonthId) || buildDefaultCloudKpiData();
 
   return sanitizeBonusDataForReports({
     combo: comboParsed.records,
@@ -1453,8 +1454,8 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
     bill: billParsed.records,
     billStaffSummary: billParsed.staffSummary,
     vntt: vnttParsed,
-    kpiStaffNames: kpiParsed.staffNames,
-    kpiRows: kpiParsed.kpiRows,
+    kpiStaffNames: cachedKpi.kpiStaffNames,
+    kpiRows: cachedKpi.kpiRows,
     kpiTiktok: kpiTiktokRes.records,
     kpiTiktokSheetName: kpiTiktokRes.sheetName,
     vongKieng: vongKiengRes.records,
@@ -1677,15 +1678,22 @@ export function extractTiktokOrderDriveFolderIds(kpiRows: LiveKpiSheetRow[]): st
 export async function fetchFreshTiktokOrderDriveFolderIds(
   fallbackKpiRows: LiveKpiSheetRow[]
 ): Promise<string[]> {
+  const fromFallback = extractTiktokOrderDriveFolderIds(fallbackKpiRows);
+  if (fromFallback.length > 0) return fromFallback;
+
+  const currentMonthId = getCurrentMonthIdLocalVN();
   try {
-    const rawKpiRows = await fetchSheetGrid(BONUS_SHEET_NAMES.kpi);
-    const parsed = parseKpiSheet(rawKpiRows);
-    const liveIds = extractTiktokOrderDriveFolderIds(parsed.kpiRows);
-    if (liveIds.length > 0) return liveIds;
+    const cloudKpi = await fetchBonusKpiMonthFromCloud(currentMonthId);
+    if (cloudKpi) {
+      const cloudIds = extractTiktokOrderDriveFolderIds(cloudKpi.kpiRows);
+      if (cloudIds.length > 0) return cloudIds;
+    }
   } catch {
-    // fallback safely to currently loaded kpiRows
+    // Fall back to default template below
   }
-  return extractTiktokOrderDriveFolderIds(fallbackKpiRows);
+
+  const cached = loadCachedBonusKpiForMonth(currentMonthId) || buildDefaultCloudKpiData();
+  return extractTiktokOrderDriveFolderIds(cached.kpiRows);
 }
 
 export interface TiktokDriveFolderEntry {
@@ -2258,21 +2266,60 @@ export async function fetchBonusReportMonthFromCloud(
   }
 }
 
+export function isValidGoogleSheetUrl(raw: string): boolean {
+  const trimmed = (raw || '').trim();
+  return (
+    trimmed.length > 0 &&
+    trimmed.length <= 500 &&
+    /^https:\/\/docs\.google\.com\/spreadsheets\/.+$/.test(trimmed)
+  );
+}
+
+export function loadCachedBonusGoogleSheetUrl(): string {
+  try {
+    const raw = window.localStorage.getItem(BONUS_GOOGLE_SHEET_URL_CACHE_KEY) || '';
+    return isValidGoogleSheetUrl(raw) ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveCachedBonusGoogleSheetUrl(url: string): void {
+  try {
+    const trimmed = (url || '').trim();
+    if (isValidGoogleSheetUrl(trimmed)) {
+      window.localStorage.setItem(BONUS_GOOGLE_SHEET_URL_CACHE_KEY, trimmed);
+    } else if (!trimmed) {
+      window.localStorage.removeItem(BONUS_GOOGLE_SHEET_URL_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function subscribeBonusMonthsIndex(
   onMonths: (months: string[]) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  onGoogleSheetUrl?: (url: string) => void
 ): () => void {
   const indexRef = doc(db, 'bonus_reports_index', BONUS_STORE_ID);
   return onSnapshot(
     indexRef,
     (snap) => {
       if (!snap.exists()) return;
-      const data = snap.data() as { months?: unknown };
+      const data = snap.data() as { months?: unknown; googleSheetUrl?: unknown };
       if (Array.isArray(data.months)) {
         const valid = data.months
           .filter((m): m is string => typeof m === 'string' && isValidBonusMonthId(m))
           .sort((a, b) => b.localeCompare(a));
         if (valid.length > 0) onMonths(valid);
+      }
+      if (typeof data.googleSheetUrl === 'string') {
+        const cleanUrl = isValidGoogleSheetUrl(data.googleSheetUrl)
+          ? data.googleSheetUrl.trim()
+          : '';
+        saveCachedBonusGoogleSheetUrl(cleanUrl);
+        onGoogleSheetUrl?.(cleanUrl);
       }
     },
     (error) => {
@@ -2283,6 +2330,82 @@ export function subscribeBonusMonthsIndex(
       }
     }
   );
+}
+
+export async function saveBonusGoogleSheetUrlToCloud(
+  rawUrl: string,
+  actor?: { code?: string; name?: string }
+): Promise<{ synced: boolean; url: string; errorMessage?: string }> {
+  const trimmed = (rawUrl || '').trim();
+  if (trimmed && !isValidGoogleSheetUrl(trimmed)) {
+    return {
+      synced: false,
+      url: '',
+      errorMessage: 'Link Google Sheet phải bắt đầu bằng https://docs.google.com/spreadsheets/...',
+    };
+  }
+
+  saveCachedBonusGoogleSheetUrl(trimmed);
+
+  const user = auth.currentUser;
+  const cleanActorCode =
+    (actor?.code || user?.email?.split('@')[0] || 'HT23')
+      .replace(/[^A-Za-z0-9_-]/g, '')
+      .slice(0, 32) || 'HT23';
+  const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
+
+  const commitWrite = async () => {
+    const indexRef = doc(db, 'bonus_reports_index', BONUS_STORE_ID);
+    const existingSnap = await getDoc(indexRef);
+    const batch = writeBatch(db);
+    if (existingSnap.exists()) {
+      batch.update(indexRef, {
+        googleSheetUrl: trimmed,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const currentMonth = getCurrentMonthIdLocalVN();
+      batch.set(indexRef, {
+        storeId: BONUS_STORE_ID,
+        months: [currentMonth],
+        latestMonth: currentMonth,
+        googleSheetUrl: trimmed,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  };
+
+  try {
+    await commitWrite();
+    return { synced: true, url: trimmed };
+  } catch (firstErr) {
+    if (user) {
+      try {
+        await user.getIdToken(true);
+        await commitWrite();
+        return { synced: true, url: trimmed };
+      } catch (err) {
+        console.error('saveBonusGoogleSheetUrlToCloud error:', err ?? firstErr);
+        return {
+          synced: false,
+          url: trimmed,
+          errorMessage: 'Đã lưu trên thiết bị, nhưng chưa đồng bộ được link lên đám mây.',
+        };
+      }
+    }
+    console.error('saveBonusGoogleSheetUrlToCloud error:', firstErr);
+    return {
+      synced: false,
+      url: trimmed,
+      errorMessage: 'Đã lưu trên thiết bị, nhưng chưa đồng bộ được link lên đám mây.',
+    };
+  }
 }
 
 const lastSavedBonusCloudPayloadByMonth = new Map<string, string>();
@@ -2411,8 +2534,407 @@ export async function saveBonusReportMonthToCloud(
   }
 }
 
+export interface CloudBonusKpiPayload {
+  kpiStaffNames: string[];
+  kpiRows: LiveKpiSheetRow[];
+  updatedAt?: string;
+}
+
+const DEFAULT_CLOUD_KPI_ROWS: LiveKpiSheetRow[] = [
+  {
+    rowIndex: 3,
+    stt: '1',
+    label: 'BÁO CÁO ĐÁNH GIÁ GOOGLE MAP 20 LƯỢT/ NHÂN VIÊN',
+    type: 'drive_per_staff',
+    values: ['Nhi-23-GG', 'Vy-23-GG', 'Quỳnh-23-GG', 'Thu-23-GG', 'Trang-23-GG'],
+    links: [
+      'https://drive.google.com/drive/folders/1lyCTXf0jVkBqbRTWAHHWr9N6LhCnriBO?usp=drive_link',
+      'https://drive.google.com/drive/folders/1zIOqU0ZJX1PmjEQlhG2Nhii2pixOroF5?usp=drive_link',
+      'https://drive.google.com/drive/folders/1W59qhtIcHGqB3as7TmBILoPY7p3Tbd50?usp=drive_link',
+      'https://drive.google.com/drive/folders/1Bcck7t-EDUbcEqSdfnI2RZmmJ6je3AgU?usp=drive_link',
+      'https://drive.google.com/drive/folders/1mwXPOQCIGmVz0F6jkR54DzWhZZGN6_Ns?usp=drive_link',
+    ],
+  },
+  {
+    rowIndex: 4,
+    stt: '2',
+    label: 'BÁO CÁO PHIÊN LIVESTREAM 5 PHIÊN/ NHÂN VIÊN',
+    type: 'single_link',
+    values: ['LIVESTREAM', '', '', '', ''],
+    links: [
+      'https://drive.google.com/drive/folders/1mjzlyX62qoYCIiSsk5Z7v2jLc583DEoO?usp=drive_link',
+      '',
+      '',
+      '',
+      '',
+    ],
+  },
+  {
+    rowIndex: 5,
+    stt: '3',
+    label: 'BÁO CÁO VIDEO TIKTOK (5 VIDEO)',
+    type: 'section_header',
+    values: ['', '', '', '', ''],
+    links: ['', '', '', '', ''],
+  },
+  {
+    rowIndex: 5,
+    stt: '—',
+    label: 'Link video 1',
+    type: 'input',
+    values: ['', '', '', '', ''],
+    links: ['', '', '', '', ''],
+    sheetStt: '3',
+    sheetLabel: 'BÁO CÁO VIDEO TIKTOK (5 VIDEO)',
+  },
+  {
+    rowIndex: 6,
+    stt: '—',
+    label: 'Link video 2',
+    type: 'input',
+    values: ['', '', '', '', ''],
+    links: ['', '', '', '', ''],
+    sheetStt: '',
+    sheetLabel: '',
+  },
+  {
+    rowIndex: 7,
+    stt: '—',
+    label: 'Link video 3',
+    type: 'input',
+    values: ['', '', '', '', ''],
+    links: ['', '', '', '', ''],
+    sheetStt: '',
+    sheetLabel: '',
+  },
+  {
+    rowIndex: 8,
+    stt: '—',
+    label: 'Link video 4',
+    type: 'input',
+    values: ['', '', '', '', ''],
+    links: ['', '', '', '', ''],
+    sheetStt: '',
+    sheetLabel: '',
+  },
+  {
+    rowIndex: 9,
+    stt: '—',
+    label: 'Link video 5',
+    type: 'input',
+    values: ['', '', '', '', ''],
+    links: ['', '', '', '', ''],
+    sheetStt: '',
+    sheetLabel: '',
+  },
+  {
+    rowIndex: 10,
+    stt: '4',
+    label: 'ĐƠN BÁN TIKTOK ( TỪ 5 BILL)',
+    type: 'drive_per_staff',
+    values: ['Nhi-23-TT', 'Vy-23-TT', 'Quỳnh-23-TT', 'Thu-23-TT', 'Trang-23-TT'],
+    links: [
+      'https://drive.google.com/drive/folders/1Exc3YWZzUdPRd63PFt63qzfQvuWi3egg?usp=drive_link',
+      'https://drive.google.com/drive/folders/14yAWZ1OlJEhJ-lo6U68JxGfWdH2mn1uv?usp=drive_link',
+      'https://drive.google.com/drive/folders/10-UJ5dDRG6p0PZm8ERo66ACZwVqsMNI_?usp=drive_link',
+      'https://drive.google.com/drive/folders/1U7SNkToNv0gm7_4t480XIV55DFAnEhip?usp=drive_link',
+      'https://drive.google.com/drive/folders/160YhI1PclJmhML01VbNTAr4TbMRQ_4nG?usp=drive_link',
+    ],
+  },
+  {
+    rowIndex: 11,
+    stt: '5',
+    label: 'FEEDBACK ( TỪ 5 FEEDBACK)',
+    type: 'drive_per_staff',
+    values: ['Nhi-23-FB', 'Vy-23-FB', 'Quỳnh-23-FB', 'Thu-23-FB', 'Trang-23-FB'],
+    links: [
+      'https://drive.google.com/drive/folders/1PF-0yWT-0SltSa10DPYwqv2ZTJxJeTNM?usp=drive_link',
+      'https://drive.google.com/drive/folders/16qTqcD7q74kB0MKxR9K5sUeiJnRgiehy?usp=drive_link',
+      'https://drive.google.com/drive/folders/1FKRvITZ1p1hImCkduk0DHW8X_vkCyAew?usp=drive_link',
+      'https://drive.google.com/drive/folders/1wwUAqrFNKIskeFhXIkmzVIkxios760Fz?usp=drive_link',
+      'https://drive.google.com/drive/folders/1SsRQlVEYlCvQLBJv97Sjcr51zrgXylTq?usp=drive_link',
+    ],
+  },
+  {
+    rowIndex: 12,
+    stt: '6',
+    label: 'BÁO CÁO CHECK-IN GG MAPS',
+    type: 'drive_per_staff',
+    values: ['Nhi-23-CHECK', 'Vy-23-CHECK', 'Quỳnh-23-CHECK', 'Thu-23-CHECK', 'Trang-23-CHECK'],
+    links: [
+      'https://drive.google.com/drive/folders/1q17GUPlHBxI0EIjFgYZya0Xyby0PN9k2?usp=drive_link',
+      'https://drive.google.com/drive/folders/1RmXzjNzXTAXp-PK1bStTFBH6xKxSlp_t?usp=drive_link',
+      'https://drive.google.com/drive/folders/1v6w_0XzUmTFQcptXbavK8xnADmqvq358?usp=drive_link',
+      'https://drive.google.com/drive/folders/1vgbETYUzoJN6UZQz1sZOTNCbbAFy-V1t?usp=drive_link',
+      'https://drive.google.com/drive/folders/1NLTwj7wzttnt3Odlpu49xAZyqSPPjHAu?usp=drive_link',
+    ],
+  },
+];
+
+function cloneKpiRows(rows: LiveKpiSheetRow[]): LiveKpiSheetRow[] {
+  return rows.map((row) => ({
+    ...row,
+    values: [...(Array.isArray(row.values) ? row.values : [])],
+    links: [...(Array.isArray(row.links) ? row.links : [])],
+  }));
+}
+
+export function clearTikTokLinksFromKpiRows(rows: LiveKpiSheetRow[]): LiveKpiSheetRow[] {
+  return rows.map((row) => {
+    if (row.type !== 'input') {
+      return {
+        ...row,
+        values: [...(Array.isArray(row.values) ? row.values : [])],
+        links: [...(Array.isArray(row.links) ? row.links : [])],
+      };
+    }
+    const len = Math.max(5, Array.isArray(row.values) ? row.values.length : 5);
+    return {
+      ...row,
+      values: Array.from({ length: len }, () => ''),
+      links: [...(Array.isArray(row.links) ? row.links : [])],
+    };
+  });
+}
+
+export function countTikTokLinksInKpiRows(rows: LiveKpiSheetRow[]): number {
+  let total = 0;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row.type !== 'input') continue;
+    for (const val of Array.isArray(row.values) ? row.values : []) {
+      if ((val || '').trim()) total += 1;
+    }
+  }
+  return total;
+}
+
+export function buildDefaultCloudKpiData(template?: {
+  kpiStaffNames?: string[];
+  kpiRows?: LiveKpiSheetRow[];
+}): CloudBonusKpiPayload {
+  const hasTemplateRows = Array.isArray(template?.kpiRows) && template.kpiRows.length > 0;
+  const baseStaff =
+    Array.isArray(template?.kpiStaffNames) && template.kpiStaffNames.length > 0
+      ? template.kpiStaffNames.filter((n) => !isExcludedFromReportsStaff(undefined, n))
+      : [...BONUS_KPI_SHORT_STAFF];
+  const baseRows = hasTemplateRows
+    ? clearTikTokLinksFromKpiRows(template!.kpiRows!)
+    : cloneKpiRows(DEFAULT_CLOUD_KPI_ROWS);
+  return {
+    kpiStaffNames: baseStaff.length > 0 ? baseStaff : [...BONUS_KPI_SHORT_STAFF],
+    kpiRows: baseRows,
+  };
+}
+
+function sanitizeCloudKpiPayload(raw: Partial<CloudBonusKpiPayload>): CloudBonusKpiPayload {
+  const rawStaff =
+    Array.isArray(raw.kpiStaffNames) && raw.kpiStaffNames.length > 0
+      ? raw.kpiStaffNames.map((n) => String(n || '').trim())
+      : [...BONUS_KPI_SHORT_STAFF];
+  const keptIndices: number[] = [];
+  rawStaff.forEach((name, idx) => {
+    if (!isExcludedFromReportsStaff(undefined, name)) {
+      keptIndices.push(idx);
+    }
+  });
+  const staffNames = keptIndices.map((idx) => rawStaff[idx] || BONUS_KPI_SHORT_STAFF[idx] || '');
+  const rawRows =
+    Array.isArray(raw.kpiRows) && raw.kpiRows.length > 0
+      ? raw.kpiRows
+      : cloneKpiRows(DEFAULT_CLOUD_KPI_ROWS);
+  const needsFilter = keptIndices.length !== rawStaff.length;
+  const kpiRows = rawRows.map((row) => ({
+    ...row,
+    values: needsFilter
+      ? keptIndices.map((idx) => String(row.values?.[idx] ?? ''))
+      : (Array.isArray(row.values) ? row.values : []).map((v) => String(v ?? '')),
+    links: needsFilter
+      ? keptIndices.map((idx) => String(row.links?.[idx] ?? ''))
+      : (Array.isArray(row.links) ? row.links : []).map((l) => String(l ?? '')),
+  }));
+  return {
+    kpiStaffNames: staffNames.length > 0 ? staffNames : [...BONUS_KPI_SHORT_STAFF],
+    kpiRows,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
+}
+
+export function loadCachedBonusKpiForMonth(monthId: string): CloudBonusKpiPayload | null {
+  if (!isValidBonusMonthId(monthId)) return null;
+  try {
+    const raw = window.localStorage.getItem(`${BONUS_KPI_MONTH_CACHE_PREFIX}${monthId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CloudBonusKpiPayload>;
+    if (!parsed || !Array.isArray(parsed.kpiRows) || parsed.kpiRows.length === 0) return null;
+    return sanitizeCloudKpiPayload(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedBonusKpiForMonth(
+  monthId: string,
+  payload: CloudBonusKpiPayload
+): void {
+  if (!isValidBonusMonthId(monthId)) return;
+  try {
+    const clean = sanitizeCloudKpiPayload(payload);
+    window.localStorage.setItem(
+      `${BONUS_KPI_MONTH_CACHE_PREFIX}${monthId}`,
+      JSON.stringify(clean)
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function parseBonusKpiFromFirestoreDoc(
+  data: Record<string, unknown>
+): CloudBonusKpiPayload | null {
+  if (typeof data.payloadJson !== 'string' || !data.payloadJson.trim()) return null;
+  try {
+    const parsed = JSON.parse(data.payloadJson) as Partial<CloudBonusKpiPayload>;
+    if (!parsed || !Array.isArray(parsed.kpiRows) || parsed.kpiRows.length === 0) return null;
+    return sanitizeCloudKpiPayload(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchBonusKpiMonthFromCloud(
+  monthId: string
+): Promise<CloudBonusKpiPayload | null> {
+  if (!isValidBonusMonthId(monthId)) return null;
+  const ref = doc(db, 'bonus_kpi_months', monthId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const parsed = parseBonusKpiFromFirestoreDoc(snap.data() as Record<string, unknown>);
+    if (parsed) {
+      saveCachedBonusKpiForMonth(monthId, parsed);
+    }
+    return parsed;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `bonus_kpi_months/${monthId}`);
+    return null;
+  }
+}
+
+export function subscribeBonusKpiMonth(
+  monthId: string,
+  onData: (payload: CloudBonusKpiPayload | null) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  if (!isValidBonusMonthId(monthId)) return () => {};
+  const ref = doc(db, 'bonus_kpi_months', monthId);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const parsed = parseBonusKpiFromFirestoreDoc(snap.data() as Record<string, unknown>);
+      if (parsed) {
+        saveCachedBonusKpiForMonth(monthId, parsed);
+      }
+      onData(parsed);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, `bonus_kpi_months/${monthId}`);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
+export async function saveBonusKpiMonthToCloud(
+  monthId: string,
+  payload: CloudBonusKpiPayload,
+  actor?: { code?: string; name?: string }
+): Promise<{ synced: boolean; errorMessage?: string }> {
+  if (!isValidBonusMonthId(monthId)) {
+    return { synced: false, errorMessage: 'Mã tháng không hợp lệ.' };
+  }
+
+  const sanitized = sanitizeCloudKpiPayload({
+    ...payload,
+    updatedAt: new Date().toISOString(),
+  });
+  saveCachedBonusKpiForMonth(monthId, sanitized);
+
+  const payloadJson = JSON.stringify(sanitized);
+  if (payloadJson.length > 240_000) {
+    return {
+      synced: false,
+      errorMessage: 'Dữ liệu Báo cáo KPI vượt quá giới hạn dung lượng đám mây.',
+    };
+  }
+
+  const { year, month } = parseBonusMonthYear(monthId);
+  const user = auth.currentUser;
+  const cleanActorCode =
+    (actor?.code || user?.email?.split('@')[0] || 'HT23')
+      .replace(/[^A-Za-z0-9_-]/g, '')
+      .slice(0, 32) || 'HT23';
+  const actorUid = user ? user.uid : `staff_${cleanActorCode}`;
+
+  const commitWrite = async () => {
+    const ref = doc(db, 'bonus_kpi_months', monthId);
+    const existingSnap = await getDoc(ref);
+    const batch = writeBatch(db);
+    if (existingSnap.exists()) {
+      batch.update(ref, {
+        payloadJson,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(ref, {
+        monthId,
+        year,
+        month,
+        payloadJson,
+        updatedByCode: cleanActorCode,
+        updatedByUid: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  };
+
+  try {
+    await commitWrite();
+    return { synced: true };
+  } catch (firstErr) {
+    if (user) {
+      try {
+        await user.getIdToken(true);
+        await commitWrite();
+        return { synced: true };
+      } catch (err) {
+        console.error('saveBonusKpiMonthToCloud error:', err ?? firstErr);
+        return {
+          synced: false,
+          errorMessage: 'Đã lưu tạm trên máy, nhưng chưa đồng bộ được Báo cáo KPI lên đám mây.',
+        };
+      }
+    }
+    console.error('saveBonusKpiMonthToCloud error:', firstErr);
+    return {
+      synced: false,
+      errorMessage: 'Đã lưu tạm trên máy, nhưng chưa đồng bộ được Báo cáo KPI lên đám mây.',
+    };
+  }
+}
+
 export function buildInitialBonusFallback(): LiveBonusData {
   const currentMonthId = getCurrentMonthIdLocalVN();
+  const initialKpi = loadCachedBonusKpiForMonth(currentMonthId) || buildDefaultCloudKpiData();
   return sanitizeBonusDataForReports({
     combo: INITIAL_BONUS_STORE.combo,
     comboStaffSummary: [
@@ -2431,8 +2953,8 @@ export function buildInitialBonusFallback(): LiveBonusData {
       { name: 'Nguyễn Thị Trúc Vy', reward: 0, count: 0 },
     ],
     vntt: INITIAL_BONUS_STORE.vntt,
-    kpiStaffNames: [...BONUS_KPI_SHORT_STAFF],
-    kpiRows: [],
+    kpiStaffNames: initialKpi.kpiStaffNames,
+    kpiRows: initialKpi.kpiRows,
     kpiTiktok: [],
     kpiTiktokSheetName: BONUS_SHEET_NAMES.kpiTiktok,
     vongKieng: [],

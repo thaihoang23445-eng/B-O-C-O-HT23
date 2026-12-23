@@ -518,6 +518,12 @@
           "maxLength": 7,
           "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
         },
+        "googleSheetUrl": {
+          "type": "string",
+          "description": "Admin-configured Google Sheet URL linked to Báo cáo thưởng.",
+          "maxLength": 500,
+          "pattern": "^(|https://docs\\.google\\.com/spreadsheets/.*)$"
+        },
         "updatedByCode": {
           "type": "string",
           "description": "Employee code of the last user who updated the index.",
@@ -600,6 +606,67 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "monthId",
+        "year",
+        "month",
+        "payloadJson",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BonusKpiMonth": {
+      "title": "BonusKpiMonth",
+      "description": "Cloud-stored per-month BC KPI table (Drive links and staff Video TikTok links) synchronized directly via Firestore without Google Sheets.",
+      "type": "object",
+      "properties": {
+        "monthId": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format matching document ID.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year (2024..2035)."
+        },
+        "month": {
+          "type": "number",
+          "description": "Calendar month (1..12)."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized JSON payload containing kpiStaffNames and kpiRows (max 250000 chars).",
+          "minLength": 2,
+          "maxLength": 250000
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last user who updated BC KPI.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID of the last user who updated BC KPI.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this month BC KPI record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest BC KPI update."
         }
       },
       "required": [
@@ -1238,6 +1305,12 @@
         "$ref": "#/entities/BonusReportMonth"
       },
       "description": "Per-month HT23 bonus report archive document keyed by YYYY-MM (e.g. 2026-12)."
+    },
+    "/bonus_kpi_months/{monthId}": {
+      "schema": {
+        "$ref": "#/entities/BonusKpiMonth"
+      },
+      "description": "Cloud-native per-month BC KPI table (Drive links & Video TikTok links) keyed by YYYY-MM."
     },
     "/store_inventory_state/{storeId}": {
       "schema": {

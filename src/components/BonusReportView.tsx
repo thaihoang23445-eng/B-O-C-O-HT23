@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   Check,
   ChevronLeft,
@@ -44,13 +45,18 @@ import {
 import {
   APPS_SCRIPT_REPLACE_COL_A_SNIPPET,
   BONUS_SHEET_NAMES,
+  clearTikTokLinksFromKpiRows,
+  countTikTokLinksInKpiRows,
   deleteBonusRowFromSheet,
   fetchFreshTiktokOrderDriveFolderIds,
   fetchKpiTiktokSheet,
   fetchVongKiengSheet,
   getCurrentBonusMonthIdVN,
+  isValidGoogleSheetUrl,
   postBonusRowToSheet,
   replaceKpiTiktokColumnA,
+  saveBonusKpiMonthToCloud,
+  saveCachedBonusKpiForMonth,
   scanTiktokDriveSubfolders,
   updateBonusRowInSheet,
   type LiveBonusData,
@@ -85,6 +91,10 @@ interface BonusReportViewProps {
   availableMonths: string[];
   onChangeMonth: (monthId: string) => void;
   isLoadingMonth?: boolean;
+  linkedGoogleSheetUrl?: string;
+  onSaveLinkedGoogleSheetUrl?: (
+    url: string
+  ) => Promise<{ synced: boolean; url?: string; errorMessage?: string }>;
   isAdmin: boolean;
   canSelectAllStaff?: boolean;
   currentUserName?: string;
@@ -119,6 +129,8 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   availableMonths,
   onChangeMonth,
   isLoadingMonth = false,
+  linkedGoogleSheetUrl = '',
+  onSaveLinkedGoogleSheetUrl,
   isAdmin: rawIsAdmin,
   canSelectAllStaff,
   currentUserName,
@@ -207,6 +219,47 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [isSubmittingInline, setIsSubmittingInline] = useState(false);
   const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
+
+  // Admin-only linked Google Sheet URL configuration modal
+  const [sheetLinkModalOpen, setSheetLinkModalOpen] = useState(false);
+  const [sheetLinkDraft, setSheetLinkDraft] = useState('');
+  const [sheetLinkError, setSheetLinkError] = useState<string | null>(null);
+  const [isSavingSheetLink, setIsSavingSheetLink] = useState(false);
+
+  const validLinkedSheetUrl = isValidGoogleSheetUrl(linkedGoogleSheetUrl)
+    ? linkedGoogleSheetUrl.trim()
+    : '';
+
+  const handleOpenSheetLinkModal = () => {
+    if (!rawIsAdmin) return;
+    setSheetLinkDraft(validLinkedSheetUrl);
+    setSheetLinkError(null);
+    setSheetLinkModalOpen(true);
+  };
+
+  const handleSaveSheetLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rawIsAdmin || !onSaveLinkedGoogleSheetUrl || isSavingSheetLink) return;
+    const trimmed = sheetLinkDraft.trim();
+    if (trimmed && !isValidGoogleSheetUrl(trimmed)) {
+      setSheetLinkError(
+        'Vui lòng dán đúng link Google Sheet (bắt đầu bằng https://docs.google.com/spreadsheets/...).'
+      );
+      return;
+    }
+    setSheetLinkError(null);
+    setIsSavingSheetLink(true);
+    try {
+      const res = await onSaveLinkedGoogleSheetUrl(trimmed);
+      if (res.synced || res.url || trimmed === '') {
+        setSheetLinkModalOpen(false);
+      } else if (res.errorMessage) {
+        setSheetLinkError(res.errorMessage);
+      }
+    } finally {
+      setIsSavingSheetLink(false);
+    }
+  };
 
   // KPI Tiktok (inside Báo cáo thưởng Combo) state
   const [tiktokSearchQuery, setTiktokSearchQuery] = useState('');
@@ -590,9 +643,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     setKpiDraftValue(selectedKpiRow.values[effectiveKpiStaffIdx] || '');
   }, [selectedKpiRow, effectiveKpiStaffIdx]);
 
+  const totalTiktokVideoLinks = useMemo(
+    () => countTikTokLinksInKpiRows(bonusData.kpiRows),
+    [bonusData.kpiRows]
+  );
+  const [confirmClearTiktokOpen, setConfirmClearTiktokOpen] = useState(false);
+  const [isClearingTiktokLinks, setIsClearingTiktokLinks] = useState(false);
+
   const handleSaveKpiTopForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedKpiRow || isSavingKpi) return;
+    if (!selectedKpiRow || isSavingKpi || isArchivedMonth) return;
     if (effectiveKpiStaffIdx < 0) {
       onNotify?.(
         'error',
@@ -602,62 +662,100 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
     const trimmed = kpiDraftValue.trim();
 
-    // Build updated 5-staff values array for this exact Google Sheet row (rows 5..9 -> C5:G9)
+    // Build updated 5-staff values array for this Video TikTok KPI row
     const nextVals = [...selectedKpiRow.values];
     while (nextVals.length < 5) nextVals.push('');
     nextVals[effectiveKpiStaffIdx] = trimmed;
 
-    // Optimistic update in UI table
+    const nextKpiRows = bonusData.kpiRows.map((row) => {
+      if (row.type !== 'input' || row.rowIndex !== selectedKpiRow.rowIndex) return row;
+      return { ...row, values: nextVals };
+    });
+
+    // Optimistic update in UI table + local cloud cache
     onUpdateBonusData((prev) => ({
       ...prev,
-      kpiRows: prev.kpiRows.map((row) => {
-        if (row.type !== 'input' || row.rowIndex !== selectedKpiRow.rowIndex) return row;
-        return { ...row, values: nextVals };
-      }),
+      kpiRows: nextKpiRows,
     }));
-
-    // Preserve col A & col B on row 5 (merged header cell) while writing exact C..G row on Google Sheets
-    const isFirstTikTokRow = Boolean(selectedKpiRow.sheetLabel) || safeKpiRowIdx === 0;
-    const sheetRowPayload: Array<string | number> = [
-      isFirstTikTokRow ? Number(selectedKpiRow.sheetStt) || 3 : '',
-      isFirstTikTokRow
-        ? selectedKpiRow.sheetLabel || 'BÁO CÁO VIDEO TIKTOK (5 VIDEO)'
-        : '',
-      nextVals[0] || '',
-      nextVals[1] || '',
-      nextVals[2] || '',
-      nextVals[3] || '',
-      nextVals[4] || '',
-    ];
+    saveCachedBonusKpiForMonth(activeMonthId, {
+      kpiStaffNames,
+      kpiRows: nextKpiRows,
+    });
 
     setIsSavingKpi(true);
     try {
       const staffName = kpiStaffNames[effectiveKpiStaffIdx] || '';
-      const { synced } = await updateBonusRowInSheet(
-        BONUS_SHEET_NAMES.kpi,
-        selectedKpiRow.rowIndex,
-        sheetRowPayload
+      const { synced, errorMessage } = await saveBonusKpiMonthToCloud(
+        activeMonthId,
+        { kpiStaffNames, kpiRows: nextKpiRows },
+        { code: currentUserCode, name: currentUserName }
       );
       if (synced) {
-        onRefreshBonus();
         onNotify?.(
           'success',
-          `Đã cập nhật ${selectedKpiRow.label} của ${staffName} lên Google Sheets.`
+          `Đã cập nhật ${selectedKpiRow.label} của ${staffName} và lưu lên đám mây.`
         );
         void publishActivityNotification({
           module: 'bonus',
           actionText: `Vừa cập nhật Báo cáo KPI: ${selectedKpiRow.label}`,
-          detail: `Nhân viên: ${staffName}${trimmed ? ` · Giá trị: ${trimmed}` : ''}`,
+          detail: `Nhân viên: ${staffName}${trimmed ? ` · Giá trị: ${trimmed}` : ' · Đã xóa link'}`,
           actor: { code: currentUserCode, name: currentUserName },
         });
       } else {
         onNotify?.(
           'error',
-          `Đã cập nhật ${selectedKpiRow.label} tạm trên máy, nhưng chưa đồng bộ được lên Google Sheets.`
+          errorMessage ||
+            `Đã cập nhật ${selectedKpiRow.label} tạm trên máy, nhưng chưa đồng bộ được lên đám mây.`
         );
       }
     } finally {
       setIsSavingKpi(false);
+    }
+  };
+
+  const handleConfirmClearAllTiktokLinks = async () => {
+    if (!isAdmin || isClearingTiktokLinks) return;
+    const previousCount = countTikTokLinksInKpiRows(bonusData.kpiRows);
+    const clearedRows = clearTikTokLinksFromKpiRows(bonusData.kpiRows);
+
+    onUpdateBonusData((prev) => ({
+      ...prev,
+      kpiRows: clearedRows,
+    }));
+    saveCachedBonusKpiForMonth(activeMonthId, {
+      kpiStaffNames,
+      kpiRows: clearedRows,
+    });
+    setKpiDraftValue('');
+
+    setIsClearingTiktokLinks(true);
+    try {
+      const { synced, errorMessage } = await saveBonusKpiMonthToCloud(
+        activeMonthId,
+        { kpiStaffNames, kpiRows: clearedRows },
+        { code: currentUserCode, name: currentUserName }
+      );
+      setConfirmClearTiktokOpen(false);
+      if (synced) {
+        onNotify?.(
+          'success',
+          `Đã xóa toàn bộ ${previousCount} link Video TikTok trong ${bonusMonthLabel} và đồng bộ đám mây.`
+        );
+        void publishActivityNotification({
+          module: 'bonus',
+          actionText: `Đã xóa toàn bộ link Video TikTok (${bonusMonthLabel})`,
+          detail: `Đã xóa ${previousCount} link Video TikTok trong BC KPI`,
+          actor: { code: currentUserCode, name: currentUserName },
+        });
+      } else {
+        onNotify?.(
+          'error',
+          errorMessage ||
+            'Đã xóa tạm trên máy nhưng chưa đồng bộ được lên đám mây. Vui lòng thử lại.'
+        );
+      }
+    } finally {
+      setIsClearingTiktokLinks(false);
     }
   };
 
@@ -2241,7 +2339,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               >
                 {isArchivedMonth
                   ? 'Lưu trữ · Chỉ xem lại'
-                  : 'Liên kết Google Sheet · Tháng hiện tại'}
+                  : activeSubTab === 'kpi'
+                    ? 'Lưu trực tiếp trên đám mây · Tháng hiện tại'
+                    : 'Liên kết Google Sheet · Tháng hiện tại'}
               </span>
               {isLoadingMonth && (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#243b70] shrink-0" />
@@ -2250,7 +2350,43 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {rawIsAdmin && (
+            validLinkedSheetUrl ? (
+              <div className="inline-flex items-center">
+                <a
+                  href={validLinkedSheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Mở Google Sheet đang liên kết với Báo cáo thưởng"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-l-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-2.5 text-[11.5px] sm:text-[12px] font-bold text-[#047857] whitespace-nowrap transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>Mở Google Sheet</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleOpenSheetLinkModal}
+                  title="Cập nhật link Google Sheet đang liên kết"
+                  aria-label="Cập nhật link Google Sheet"
+                  className="h-8 w-7 inline-flex items-center justify-center rounded-r-lg border border-l-0 border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] cursor-pointer transition-colors"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleOpenSheetLinkModal}
+                title="Gắn và mở link Google Sheet đang liên kết với Báo cáo thưởng"
+                className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-2.5 text-[11.5px] sm:text-[12px] font-bold text-[#047857] cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <span>Mở Google Sheet</span>
+              </button>
+            )
+          )}
+
           <button
             type="button"
             onClick={() => onChangeMonth(prevMonthId)}
@@ -3654,7 +3790,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           )}
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2.5">
               <div>
                 <h3 className="text-[12.5px] sm:text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
                   Bảng nhập liệu KPI theo nhân viên
@@ -3662,16 +3798,35 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <p className="text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
                   {isAdmin ? (
                     <>
-                      Bấm nút sao chép bên cạnh từng ô để chép link · Riêng dòng <strong>1, 2, 6</strong> tự động gom ảnh trong Drive thành 1 file PDF lưu tại thư mục đó &amp; chép link PDF
+                      Lưu trực tiếp trên đám mây · Bấm nút sao chép bên cạnh từng ô để chép link · Riêng dòng <strong>1, 2, 6</strong> tự động gom ảnh trong Drive thành 1 file PDF lưu tại thư mục đó &amp; chép link PDF
                     </>
                   ) : (
-                    'Đồng bộ trực tiếp từ tab sheet "BÁO CÁO KPI" trong Google Sheets (nhấp link để mở thư mục Drive hoặc xem video)'
+                    'Lưu trực tiếp trên đám mây (nhấp link để mở thư mục Drive hoặc xem video TikTok)'
                   )}
                 </p>
               </div>
-              <span className="hidden md:inline text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
-                Để thêm hoặc sửa Link video, vui lòng chọn ở khung phía trên và bấm Cập nhật KPI
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    disabled={totalTiktokVideoLinks === 0 || isClearingTiktokLinks}
+                    onClick={() => setConfirmClearTiktokOpen(true)}
+                    title={
+                      totalTiktokVideoLinks > 0
+                        ? `Xóa toàn bộ ${totalTiktokVideoLinks} link Video TikTok đã nhập (chỉ xóa link Video TikTok, giữ nguyên các thư mục Google Drive)`
+                        : 'Hiện chưa có link Video TikTok nào để xóa'
+                    }
+                    className="h-8 sm:h-9 inline-flex items-center gap-1.5 rounded-xl border border-[#fecaca] bg-[#fef2f2] hover:bg-[#fee2e2] disabled:opacity-50 disabled:cursor-not-allowed px-3 text-[11.5px] sm:text-[12.5px] font-bold text-[#dc2626] transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Xóa toàn bộ link TikTok ({totalTiktokVideoLinks})</span>
+                  </button>
+                ) : (
+                  <span className="hidden md:inline text-[11.5px] md:text-[13.5px] font-medium text-[#64748b]">
+                    Để thêm hoặc sửa Link video, vui lòng chọn ở khung phía trên và bấm Cập nhật KPI
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Mobile Zero-Horizontal-Scroll KPI Cards */}
@@ -5449,6 +5604,185 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           }}
           onRetryInspect={handleRetryDrivePdfInspect}
         />
+      )}
+
+      {rawIsAdmin && sheetLinkModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0f172a]/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Link Google Sheet liên kết Báo cáo thưởng"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white border border-[#e2e8f0] shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#eef2f6]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] shrink-0">
+                  <ExternalLink className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-[14.5px] font-extrabold text-[#0f172a] truncate">
+                    Link Google Sheet Báo cáo thưởng
+                  </h3>
+                  <p className="text-[11.5px] text-[#64748b] truncate">
+                    Chỉ hiển thị với tài khoản Admin · Tự đồng bộ giữa các thiết bị
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheetLinkModalOpen(false)}
+                aria-label="Đóng"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveSheetLinkSubmit(e)} className="p-5 space-y-3.5">
+              <div>
+                <label
+                  htmlFor="bonus-google-sheet-url-input"
+                  className="block text-[12.5px] font-bold text-[#334155] mb-1.5"
+                >
+                  Đường dẫn Google Sheet đang liên kết
+                </label>
+                <input
+                  id="bonus-google-sheet-url-input"
+                  type="url"
+                  value={sheetLinkDraft}
+                  onChange={(e) => {
+                    setSheetLinkDraft(e.target.value);
+                    if (sheetLinkError) setSheetLinkError(null);
+                  }}
+                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  autoFocus
+                  className="w-full h-10 rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-3 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#047857] focus:bg-white focus:outline-none"
+                />
+                <p className="mt-1.5 text-[11.5px] text-[#64748b]">
+                  Dán link file Google Sheet <strong>BÁO CÁO TỔNG HỢP HT23</strong> một lần duy nhất; từ lần sau bấm nút <strong>Mở Google Sheet</strong> sẽ mở thẳng bảng tính.
+                </p>
+                {sheetLinkError && (
+                  <p className="mt-1.5 text-[12px] font-semibold text-[#dc2626]">
+                    {sheetLinkError}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {isValidGoogleSheetUrl(sheetLinkDraft) && (
+                  <a
+                    href={sheetLinkDraft.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mr-auto min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3.5 text-[12.5px] font-bold text-[#047857]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Mở thử link</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSheetLinkModalOpen(false)}
+                  className="min-h-[38px] rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-4 text-[12.5px] font-semibold text-[#475569] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingSheetLink}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#047857] hover:bg-[#065f46] disabled:opacity-60 px-4 text-[12.5px] font-bold text-white cursor-pointer"
+                >
+                  {isSavingSheetLink ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSavingSheetLink ? 'Đang lưu...' : 'Lưu link'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-only confirmation warning modal before clearing all Video TikTok links in BC KPI */}
+      {isAdmin && confirmClearTiktokOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0f172a]/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isClearingTiktokLinks) {
+              setConfirmClearTiktokOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-[#fecaca] shadow-xl overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#fee2e2] bg-[#fef2f2]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#fee2e2] border border-[#fecaca] text-[#dc2626] shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-[14.5px] font-extrabold text-[#991b1b]">
+                    Xác nhận xóa toàn bộ link Video TikTok?
+                  </h3>
+                  <p className="text-[11.5px] text-[#b91c1c] mt-0.5">
+                    Cảnh báo thao tác hàng loạt · Chỉ dành cho Admin
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isClearingTiktokLinks}
+                onClick={() => setConfirmClearTiktokOpen(false)}
+                aria-label="Đóng"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#991b1b] hover:bg-[#fee2e2] disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-[13px] text-[#334155] leading-relaxed">
+              <p>
+                Bạn sắp xóa cùng lúc toàn bộ{' '}
+                <strong className="text-[#dc2626]">
+                  {totalTiktokVideoLinks} link Video TikTok
+                </strong>{' '}
+                đã nhập của tất cả nhân viên trong{' '}
+                <strong className="text-[#0f172a]">{bonusMonthLabel}</strong>.
+              </p>
+              <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-[12px] text-[#475569]">
+                Chỉ xóa các <strong>link Video TikTok</strong> (mục 3). Các đường dẫn thư mục Google Drive (Google Map, Livestream, Đơn bán TikTok, Feedback, Check-in) vẫn được <strong>giữ nguyên</strong>.
+              </div>
+              <p className="font-bold text-[#991b1b]">
+                Thao tác này sẽ đồng bộ lên đám mây và không thể hoàn tác. Bạn có chắc chắn muốn xóa không?
+              </p>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isClearingTiktokLinks}
+                  onClick={() => setConfirmClearTiktokOpen(false)}
+                  className="min-h-[38px] rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] disabled:opacity-50 px-4 text-[12.5px] font-semibold text-[#475569] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={isClearingTiktokLinks}
+                  onClick={() => void handleConfirmClearAllTiktokLinks()}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] disabled:opacity-60 px-4 text-[12.5px] font-bold text-white cursor-pointer"
+                >
+                  {isClearingTiktokLinks ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isClearingTiktokLinks ? 'Đang xóa...' : 'Chắc chắn, xóa toàn bộ'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
