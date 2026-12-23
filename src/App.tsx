@@ -2875,6 +2875,10 @@ export default function App() {
     nextOrders: OrderRecord[],
     summary: { insertedCount: number; updatedCount: number }
   ): Promise<void> => {
+    if (!permissions.isAdmin) {
+      showToast('error', 'Chỉ quản trị viên mới được nhập đơn đặt hàng từ file.');
+      return;
+    }
     const parts: string[] = [];
     if (summary.insertedCount > 0) {
       parts.push(`đã thêm mới ${summary.insertedCount} đơn`);
@@ -4152,7 +4156,9 @@ export default function App() {
                   setDeleteTarget(order);
                 }
               }}
-              onOpenImportModal={() => setOrderImportModalOpen(true)}
+              onOpenImportModal={
+                permissions.isAdmin ? () => setOrderImportModalOpen(true) : undefined
+              }
             />
           )}
 
@@ -4373,7 +4379,7 @@ export default function App() {
 
       {/* Modals */}
       <OrderDataImportModal
-        isOpen={orderImportModalOpen}
+        isOpen={permissions.isAdmin && orderImportModalOpen}
         existingOrders={orders}
         staffList={staffList}
         canSelectAllStaff={permissions.canSelectAllStaff}

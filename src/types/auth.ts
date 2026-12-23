@@ -153,8 +153,8 @@ export function getPermissionsForRole(
     canEditOrder: true,
     canUpdateOrderStatus: true,
     canEditAllOrders: canSelectAllStaff,
-    // Chỉ Admin, HTJ1231, HTJ213 được đính kèm file Dữ liệu tổng/Mua đổi và xuất PDF Báo cáo tổng hợp; chỉ Admin được sửa target/tuần/KPI
-    canImportSummaryReport: canSelectAllStaff,
+    // Chỉ Admin được đính kèm file Dữ liệu tổng/Mua đổi/Bán chạy/Tồn kho và sửa target/tuần/KPI; Admin, HTJ1231, HTJ213 được xuất PDF Báo cáo tổng hợp
+    canImportSummaryReport: isAdmin,
     canExportSummaryPdf: canSelectAllStaff,
     canEditSummaryConfig: isAdmin,
     // Nhân viên: được nhập và xóa ở mục Voucher SN & Thu cũ mới, và nhập các ô Video TikTok trong BC KPI
