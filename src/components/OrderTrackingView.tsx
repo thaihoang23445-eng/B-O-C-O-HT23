@@ -25,6 +25,7 @@ import {
   formatVND,
   getOrderEnteredAtInfo,
   getTodayVN,
+  isReturnedOrderInMonth,
   loadOrderEnteredAtMap,
   sortReturnedOrdersNewestFirst,
 } from '../services/sheetsApi';
@@ -107,6 +108,8 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const enteredAtMap = useMemo(() => loadOrderEnteredAtMap(), [orders]);
 
   const today = getTodayVN();
+  const currentMonthId = today.slice(0, 7);
+  const currentMonthLabel = `${today.slice(5, 7)}/${today.slice(0, 4)}`;
 
   const revenueSummary = useMemo(() => {
     const unreturned = orders.filter((o) => !o.traHang);
@@ -150,7 +153,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           noGoods += 1;
           if (isDue) dueNoGoods += 1;
         }
-      } else {
+      } else if (isReturnedOrderInMonth(o, currentMonthId)) {
         totalReturned += 1;
       }
     }
@@ -163,7 +166,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       dueNoGoods,
       totalReturned,
     };
-  }, [staffScopedOrders, today]);
+  }, [staffScopedOrders, today, currentMonthId]);
 
   // Only warn on orders that are STILL unreturned (live-updates immediately if admin marks an order as returned)
   const activeReturnedWarningMap = useMemo<Record<string, string>>(() => {
@@ -204,7 +207,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
       }
 
       if (o.traHang) {
-        returnedList.push(o);
+        if (isReturnedOrderInMonth(o, currentMonthId)) {
+          returnedList.push(o);
+        }
         continue;
       }
 
@@ -243,6 +248,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     statusFilter,
     searchQuery,
     today,
+    currentMonthId,
     onlyReturnedWarnings,
     activeReturnedWarningMap,
   ]);
@@ -505,7 +511,9 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-[13.5px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
-                {activeTab === 'returned' ? 'Danh sách đơn đã trả khách' : 'Bảng theo dõi đơn chưa trả'}
+                {activeTab === 'returned'
+                  ? `Danh sách đơn đã trả tháng ${currentMonthLabel}`
+                  : 'Bảng theo dõi đơn chưa trả'}
               </h2>
               <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] sm:h-[22px] px-1.5 sm:px-2 rounded-full bg-[#f1f5f9] text-[#475569] text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold tabular-nums">
                 {displayedOrders.length}

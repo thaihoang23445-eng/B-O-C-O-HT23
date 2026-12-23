@@ -49,6 +49,7 @@ import {
   type WeeklyScheduleImageResult,
 } from '../services/scheduleImageExport';
 import { matchesStaffDisplayName, normalizeStaffCode } from '../types/auth';
+import { getTodayVN } from '../services/sheetsApi';
 
 interface WorkScheduleViewProps {
   store: WorkScheduleStore;
@@ -118,6 +119,23 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 }) => {
   const canEditShifts = isAdmin && !isScheduleLocked;
   const allowAllStaffSelection = canSelectAllStaff;
+  const [todayIso, setTodayIso] = useState<string>(() => getTodayVN());
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getTodayVN();
+      setTodayIso((prev) => (prev === next ? prev : next));
+    };
+    const timer = window.setInterval(syncToday, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
   const [isJewelerLocked, setIsJewelerLocked] = useState<boolean>(true);
   const jewelerShiftsSnapshotRef = useRef<Record<string, ShiftCode> | null>(null);
   const canEditJewelerShifts = allowAllStaffSelection && !isJewelerLocked;
@@ -1234,29 +1252,48 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
                   const dayNum = day.key.split('-')[0];
                   const isAdjacentMonth = day.month !== selectedMonth;
+                  const isToday = day.iso === todayIso;
                   const mobileDayLabel = isAdjacentMonth
                     ? day.key.replace('-', '/')
                     : dayNum;
                   return (
                     <th
                       key={day.key}
-                      className={`py-1.5 md:py-3 px-0.5 md:px-1.5 text-center align-middle ${
-                        day.isWeekend ? 'bg-[#fefce8]/70' : ''
+                      className={`py-1.5 md:py-3 px-0.5 md:px-1.5 text-center align-middle transition-colors ${
+                        isToday
+                          ? 'bg-[#dbeafe] border-x border-[#93c5fd] shadow-[inset_0_3px_0_0_#243b70]'
+                          : day.isWeekend
+                          ? 'bg-[#fefce8]/70'
+                          : ''
                       } ${isFullMonth ? 'w-[44px] min-w-[44px] md:w-[70px] md:min-w-[66px]' : ''}`}
                     >
                       <div
-                        className={`text-[10.5px] md:text-[14.5px] font-extrabold tabular-nums leading-tight ${
-                          isAdjacentMonth ? 'text-[#243b70]' : 'text-[#0f172a]'
+                        className={`text-[10.5px] md:text-[14.5px] font-extrabold tabular-nums leading-tight flex items-center justify-center gap-1 ${
+                          isToday
+                            ? 'text-[#1d4ed8]'
+                            : isAdjacentMonth
+                            ? 'text-[#243b70]'
+                            : 'text-[#0f172a]'
                         }`}
                       >
                         <span className="md:hidden whitespace-nowrap">{mobileDayLabel}</span>
                         <span className="hidden md:inline">{day.key}</span>
                       </div>
-                      <div className="text-[9.5px] md:text-[13px] font-semibold md:font-medium text-[#64748b] mt-0.5 whitespace-nowrap leading-none">
-                        <span className="md:hidden">{shortWd}</span>
-                        <span className="hidden md:inline">{day.weekdayLabel}</span>
+                      <div
+                        className={`text-[9.5px] md:text-[13px] font-semibold md:font-medium mt-0.5 whitespace-nowrap leading-none ${
+                          isToday ? 'text-[#1e40af] font-bold' : 'text-[#64748b]'
+                        }`}
+                      >
+                        <span className="md:hidden">{isToday ? 'Nay' : shortWd}</span>
+                        <span className="hidden md:inline">
+                          {isToday ? `${day.weekdayLabel} · Nay` : day.weekdayLabel}
+                        </span>
                       </div>
-                      <div className="text-[8.5px] md:text-[12.5px] font-medium text-[#64748b] mt-0.5 md:mt-1 tabular-nums whitespace-nowrap leading-none">
+                      <div
+                        className={`text-[8.5px] md:text-[12.5px] font-medium mt-0.5 md:mt-1 tabular-nums whitespace-nowrap leading-none ${
+                          isToday ? 'text-[#1e3a8a] font-semibold' : 'text-[#64748b]'
+                        }`}
+                      >
                         <span className="md:hidden">{stat.s}/{stat.c}</span>
                         <span className="hidden md:inline">S:{stat.s} · C:{stat.c}</span>
                       </div>
@@ -1369,13 +1406,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       const cellKey = `${member.id}__${day.key}`;
                       const code = store.shifts[cellKey] || '';
                       const regCode = store.registrations[cellKey] || '';
+                      const isToday = day.iso === todayIso;
                       return (
                         <td
                           key={day.key}
                           className={`py-1.5 md:py-2.5 ${
                             isFullMonth ? 'px-0.5 md:px-1' : 'px-[2px] sm:px-1 md:px-1.5'
                           } text-center align-top ${
-                            day.isWeekend ? 'bg-[#fefce8]/45' : ''
+                            isToday
+                              ? 'bg-[#eff6ff] border-x border-[#bfdbfe]'
+                              : day.isWeekend
+                              ? 'bg-[#fefce8]/45'
+                              : ''
                           }`}
                         >
                           <div className="flex flex-col items-center justify-start">
@@ -1472,27 +1514,42 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   const shortWd = SHORT_WEEKDAY_MAP[day.weekdayLabel] || day.weekdayLabel;
                   const dayNum = day.key.split('-')[0] || day.key;
                   const isAdjacentMonth = day.month !== selectedMonth;
+                  const isToday = day.iso === todayIso;
                   const mobileDayLabel = isAdjacentMonth
                     ? day.key.replace('-', '/')
                     : dayNum;
                   return (
                     <th
                       key={day.key}
-                      className={`py-1.5 md:py-2.5 px-0.5 md:px-2 text-center align-middle ${
-                        day.isWeekend ? 'bg-[#fefce8]/60' : ''
+                      className={`py-1.5 md:py-2.5 px-0.5 md:px-2 text-center align-middle transition-colors ${
+                        isToday
+                          ? 'bg-[#dbeafe] border-x border-[#93c5fd] shadow-[inset_0_3px_0_0_#243b70]'
+                          : day.isWeekend
+                          ? 'bg-[#fefce8]/60'
+                          : ''
                       } ${isFullMonth ? 'w-[54px] min-w-[54px] md:w-[138px] md:min-w-[132px]' : ''}`}
                     >
                       <div
                         className={`text-[10px] md:text-[14px] font-extrabold tabular-nums leading-tight ${
-                          isAdjacentMonth ? 'text-[#243b70]' : 'text-[#0f172a]'
+                          isToday
+                            ? 'text-[#1d4ed8]'
+                            : isAdjacentMonth
+                            ? 'text-[#243b70]'
+                            : 'text-[#0f172a]'
                         }`}
                       >
                         <span className="md:hidden whitespace-nowrap">{mobileDayLabel}</span>
                         <span className="hidden md:inline">{day.key}</span>
                       </div>
-                      <div className="text-[9px] md:text-[12.5px] font-semibold md:font-medium text-[#64748b] whitespace-nowrap leading-none mt-0.5">
-                        <span className="md:hidden">{shortWd}</span>
-                        <span className="hidden md:inline">{day.weekdayLabel}</span>
+                      <div
+                        className={`text-[9px] md:text-[12.5px] font-semibold md:font-medium whitespace-nowrap leading-none mt-0.5 ${
+                          isToday ? 'text-[#1e40af] font-bold' : 'text-[#64748b]'
+                        }`}
+                      >
+                        <span className="md:hidden">{isToday ? 'Nay' : shortWd}</span>
+                        <span className="hidden md:inline">
+                          {isToday ? `${day.weekdayLabel} · Nay` : day.weekdayLabel}
+                        </span>
                       </div>
                     </th>
                   );
@@ -1517,11 +1574,16 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </td>
                 {visibleDays.map((day) => {
                   const names = dailyCounts[day.key]?.morningStaff || [];
+                  const isToday = day.iso === todayIso;
                   return (
                     <td
                       key={day.key}
                       className={`py-1.5 md:py-3 px-[2px] md:px-1.5 align-top ${
-                        day.isWeekend ? 'bg-[#fefce8]/45' : ''
+                        isToday
+                          ? 'bg-[#eff6ff] border-x border-[#bfdbfe]'
+                          : day.isWeekend
+                          ? 'bg-[#fefce8]/45'
+                          : ''
                       }`}
                     >
                       {names.length === 0 ? (
@@ -1566,11 +1628,16 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </td>
                 {visibleDays.map((day) => {
                   const names = dailyCounts[day.key]?.afternoonStaff || [];
+                  const isToday = day.iso === todayIso;
                   return (
                     <td
                       key={day.key}
                       className={`py-1.5 md:py-3 px-[2px] md:px-1.5 align-top ${
-                        day.isWeekend ? 'bg-[#fefce8]/45' : ''
+                        isToday
+                          ? 'bg-[#eff6ff] border-x border-[#bfdbfe]'
+                          : day.isWeekend
+                          ? 'bg-[#fefce8]/45'
+                          : ''
                       }`}
                     >
                       {names.length === 0 ? (
@@ -1694,6 +1761,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                     {monthDays.map((day) => {
                       const code = getJewelerShiftForDay(store.shifts, day);
                       const isSunday = day.weekdayLabel === 'Chủ Nhật';
+                      const isToday = day.iso === todayIso;
                       const excelCode = mapShiftToExcelCode(code, 'jeweler');
                       return (
                         <button
@@ -1701,7 +1769,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           type="button"
                           disabled={!canEditJewelerShifts}
                           onClick={() => handleCycleJewelerShift(day)}
-                          title={`${JEWELER_STAFF.name} · ${day.key}/${day.year} (${day.weekdayLabel}) · Ca: ${code} (Excel: ${excelCode})${
+                          title={`${JEWELER_STAFF.name} · ${day.key}/${day.year} (${day.weekdayLabel})${
+                            isToday ? ' · Hôm nay' : ''
+                          } · Ca: ${code} (Excel: ${excelCode})${
                             isJewelerLocked ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''
                           }`}
                           className={`min-h-[56px] sm:min-h-[74px] rounded-lg sm:rounded-xl border p-1 sm:p-2.5 flex flex-col items-center sm:items-start justify-between transition-all ${
@@ -1709,22 +1779,35 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                               ? 'active:scale-[0.96] cursor-pointer'
                               : 'cursor-default opacity-95'
                           } ${
-                            isSunday
+                            isToday
+                              ? 'bg-[#eff6ff] border-[#3b82f6] ring-2 ring-[#3b82f6]/25 shadow-xs'
+                              : isSunday
                               ? 'bg-[#fffafb] border-[#fecdd3] hover:border-[#fda4af]'
                               : 'bg-white border-[#e2e8f0] hover:border-[#94a3b8]'
                           }`}
                         >
-                          <span
-                            className={`text-[11px] sm:text-[13px] md:text-[14px] font-extrabold tabular-nums leading-none ${
-                              isSunday ? 'text-[#dc2626]' : 'text-[#0f172a]'
-                            }`}
-                          >
-                            <span className="sm:hidden">{String(day.day).padStart(2, '0')}</span>
-                            <span className="hidden sm:inline">
-                              {String(day.day).padStart(2, '0')}/
-                              {String(day.month).padStart(2, '0')}
+                          <div className="w-full flex items-center justify-center sm:justify-between gap-1">
+                            <span
+                              className={`text-[11px] sm:text-[13px] md:text-[14px] font-extrabold tabular-nums leading-none ${
+                                isToday
+                                  ? 'text-[#1d4ed8]'
+                                  : isSunday
+                                  ? 'text-[#dc2626]'
+                                  : 'text-[#0f172a]'
+                              }`}
+                            >
+                              <span className="sm:hidden">{String(day.day).padStart(2, '0')}</span>
+                              <span className="hidden sm:inline">
+                                {String(day.day).padStart(2, '0')}/
+                                {String(day.month).padStart(2, '0')}
+                              </span>
                             </span>
-                          </span>
+                            {isToday && (
+                              <span className="hidden sm:inline-flex items-center rounded bg-[#243b70] px-1.5 py-0.5 text-[9.5px] font-bold text-white leading-none">
+                                Nay
+                              </span>
+                            )}
+                          </div>
 
                           <div
                             className={`mt-1 w-full h-[26px] sm:h-[32px] rounded-md sm:rounded-lg border px-0.5 sm:px-1 flex items-center justify-center text-[10.5px] sm:text-[12.5px] md:text-[13.5px] font-extrabold leading-none ${getShiftCellStyle(
@@ -1943,11 +2026,16 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       },
                     ];
 
+                    const isToday = day.iso === todayIso;
                     return (
                       <div
                         key={day.key}
                         className={`px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 transition-colors ${
-                          isWeekend ? 'bg-[#fcfcfd]' : 'bg-white'
+                          isToday
+                            ? 'bg-[#eff6ff]'
+                            : isWeekend
+                            ? 'bg-[#fcfcfd]'
+                            : 'bg-white'
                         }`}
                       >
                         {/* Date & Weekday (never wraps) */}
@@ -1955,7 +2043,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`inline-flex items-center justify-center rounded-lg px-2.5 py-1 text-[13px] md:text-[14px] font-extrabold tabular-nums whitespace-nowrap ${
-                                isWeekend
+                                isToday
+                                  ? 'bg-[#243b70] text-white'
+                                  : isWeekend
                                   ? 'bg-[#eff6ff] text-[#243b70]'
                                   : 'bg-[#f1f5f9] text-[#0f172a]'
                               }`}
@@ -1964,10 +2054,14 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                             </span>
                             <span
                               className={`text-[13.5px] md:text-[14.5px] font-bold whitespace-nowrap ${
-                                isWeekend ? 'text-[#243b70]' : 'text-[#334155]'
+                                isToday
+                                  ? 'text-[#1d4ed8]'
+                                  : isWeekend
+                                  ? 'text-[#243b70]'
+                                  : 'text-[#334155]'
                               }`}
                             >
-                              {day.weekdayLabel}
+                              {isToday ? `${day.weekdayLabel} · Hôm nay` : day.weekdayLabel}
                             </span>
                           </div>
 

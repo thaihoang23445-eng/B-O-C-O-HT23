@@ -2088,7 +2088,7 @@ export default function App() {
   // Guarded automatic cloud retention cleanup (runs at most once per month & on month rollover):
   // 1) Delete Summary Reports >= 2 months older than current month
   // 2) Delete Work Schedules >= 2 months older than current month
-  // 3) Delete returned orders (traHang === true) created in previous months
+  // 3) Delete returned orders (traHang === true) whose "Trạng thái trả" date (ngayTra) is in previous months
   const runMonthlyCloudCleanup = useCallback(
     async (targetMonthId: string, options?: { force?: boolean }) => {
       if (!permissions.isAdmin || !currentUser) return;
@@ -2198,8 +2198,19 @@ export default function App() {
         );
         if (removedCount > 0) {
           nextOrders = sortOrdersNewestFirst(keptOrders);
+          ordersRef.current = nextOrders;
           setOrders(nextOrders);
           saveCachedOrders(nextOrders);
+          if (permissions.isAdmin && currentUser) {
+            const sig = `${nowMonthId}:${ordersRef.current.length}:${removedCount}`;
+            if (lastPrunedCloudOrdersSigRef.current !== sig) {
+              lastPrunedCloudOrdersSigRef.current = sig;
+              void saveOrdersToCloud(nextOrders, {
+                code: currentUser.code,
+                name: currentUser.name,
+              });
+            }
+          }
         }
       }
 
@@ -2786,7 +2797,12 @@ export default function App() {
       nextOrders: OrderRecord[],
       options?: { syncCloud?: boolean; successMessage?: string }
     ): Promise<boolean> => {
-      const sorted = sortOrdersNewestFirst(nextOrders);
+      const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
+        nextOrders,
+        getCurrentMonthIdVN()
+      );
+      const sorted = sortOrdersNewestFirst(keptOrders);
+      ordersRef.current = sorted;
       setOrders(sorted);
       saveCachedOrders(sorted);
 
@@ -2885,8 +2901,17 @@ export default function App() {
     trackingEditSnapshotRef.current = null;
     if (!hasUnsavedTrackingChangesRef.current) return;
     hasUnsavedTrackingChangesRef.current = false;
-    saveCachedOrders(ordersRef.current);
-    const res = await saveOrdersToCloud(ordersRef.current, {
+    const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+      ordersRef.current,
+      getCurrentMonthIdVN()
+    );
+    const cleanedOrders = removedCount > 0 ? sortOrdersNewestFirst(keptOrders) : ordersRef.current;
+    if (removedCount > 0) {
+      ordersRef.current = cleanedOrders;
+      setOrders(cleanedOrders);
+    }
+    saveCachedOrders(cleanedOrders);
+    const res = await saveOrdersToCloud(cleanedOrders, {
       code: currentUser?.code,
       name: currentUser?.name,
     });
@@ -2940,9 +2965,19 @@ export default function App() {
     if (!isTrackingEditMode || isSavingTracking) return;
     setIsSavingTracking(true);
     try {
-      saveCachedOrders(ordersRef.current);
+      const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
+        ordersRef.current,
+        getCurrentMonthIdVN()
+      );
+      const cleanedOrders =
+        removedCount > 0 ? sortOrdersNewestFirst(keptOrders) : ordersRef.current;
+      if (removedCount > 0) {
+        ordersRef.current = cleanedOrders;
+        setOrders(cleanedOrders);
+      }
+      saveCachedOrders(cleanedOrders);
 
-      const res = await saveOrdersToCloud(ordersRef.current, {
+      const res = await saveOrdersToCloud(cleanedOrders, {
         code: currentUser?.code,
         name: currentUser?.name,
       });

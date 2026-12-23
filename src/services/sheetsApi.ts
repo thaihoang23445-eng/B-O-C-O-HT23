@@ -653,10 +653,44 @@ export async function saveOrdersToCloud(
 }
 
 /**
+ * Resolves the calendar month ("YYYY-MM") of a returned order based on its
+ * "Trạng thái trả" date (`ngayTra`), falling back to `ngayNhanHang` or `ngayLap`
+ * only for legacy returned records that do not have `ngayTra`.
+ */
+export function getOrderReturnedMonthId(
+  order: Pick<OrderRecord, 'ngayTra' | 'ngayNhanHang' | 'ngayLap'>
+): string {
+  const returnIso = parseSheetDate(order.ngayTra);
+  if (returnIso && /^\d{4}-\d{2}-\d{2}$/.test(returnIso)) {
+    return returnIso.slice(0, 7);
+  }
+  const fallbackIso = parseSheetDate(order.ngayNhanHang) || parseSheetDate(order.ngayLap);
+  if (fallbackIso && /^\d{4}-\d{2}-\d{2}$/.test(fallbackIso)) {
+    return fallbackIso.slice(0, 7);
+  }
+  return '';
+}
+
+/**
+ * Returns true if a returned order was returned in `currentMonthId` (VN time)
+ * according to its "Trạng thái trả" date (`ngayTra`).
+ */
+export function isReturnedOrderInMonth(
+  order: Pick<OrderRecord, 'traHang' | 'ngayTra' | 'ngayNhanHang' | 'ngayLap'>,
+  currentMonthId: string = getTodayVN().slice(0, 7)
+): boolean {
+  if (!order.traHang) return false;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(currentMonthId)) return true;
+  const returnedMonthId = getOrderReturnedMonthId(order);
+  return returnedMonthId === currentMonthId;
+}
+
+/**
  * Removes orders that have already been returned (`traHang === true`) AND whose
- * creation date (`ngayLap`) belongs to a calendar month strictly before `currentMonthId` (VN time).
- * Unreturned orders (`!traHang`) are ALWAYS kept regardless of age, and returned orders
- * created in the current month are kept until the month rolls over.
+ * "Trạng thái trả" date (`ngayTra`, with legacy fallback to `ngayNhanHang`/`ngayLap`)
+ * belongs to a calendar month strictly before `currentMonthId` (VN time).
+ * Unreturned orders (`!traHang`) are ALWAYS kept regardless of age, and orders
+ * returned in the current month are kept even if created in a previous month.
  */
 export function pruneReturnedOrdersFromPreviousMonths(
   orders: OrderRecord[],
@@ -671,10 +705,8 @@ export function pruneReturnedOrdersFromPreviousMonths(
 
   for (const order of orders) {
     if (order.traHang === true) {
-      const isoDate = parseSheetDate(order.ngayLap);
-      const orderMonthId =
-        isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate.slice(0, 7) : '';
-      if (orderMonthId && orderMonthId < currentMonthId) {
+      const returnedMonthId = getOrderReturnedMonthId(order);
+      if (returnedMonthId && returnedMonthId < currentMonthId) {
         removedCount += 1;
         continue;
       }
