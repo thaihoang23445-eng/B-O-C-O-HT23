@@ -5,7 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import * as webpush from 'web-push';
-import { analyzeSummaryReportWithGemini } from './api/ai/summaryAnalyzer';
+import { analyzeSummaryReportWithGemini } from './api/ai/analyze-summary.ts';
 
 type UserRole = 'admin' | 'staff';
 
@@ -1851,12 +1851,19 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const outcome = await analyzeSummaryReportWithGemini(snapshot);
-    if (outcome.data) {
-      res.status(200).json({ ok: true, analysis: outcome.data });
-      return;
+    try {
+      const outcome = await analyzeSummaryReportWithGemini(snapshot);
+      if (outcome.data) {
+        res.status(200).json({ ok: true, analysis: outcome.data });
+        return;
+      }
+      res.status(outcome.status || 500).json({ error: outcome.error || 'Lỗi phân tích AI.' });
+    } catch (err) {
+      console.error('[Express AI Summary] Unexpected error:', err);
+      res.status(500).json({
+        error: 'Máy chủ gặp lỗi khi xử lý phân tích AI. Vui lòng thử lại sau giây lát.',
+      });
     }
-    res.status(outcome.status || 500).json({ error: outcome.error || 'Lỗi phân tích AI.' });
   });
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
