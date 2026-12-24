@@ -1,6 +1,10 @@
 import React from 'react';
 import { AlertTriangle, Archive } from 'lucide-react';
-import { isAllowedSlowMovingGroup, type SlowMovingReportData } from '../services/reportApi';
+import {
+  isAllowedSlowMovingGroup,
+  isExcludedSlowMovingSilver,
+  type SlowMovingReportData,
+} from '../services/reportApi';
 
 interface SlowMovingProductsCardProps {
   data?: SlowMovingReportData;
@@ -37,10 +41,28 @@ export const SlowMovingProductsCard: React.FC<SlowMovingProductsCardProps> = ({ 
   }
 
   const topSlowSkus = data.slowSkus
-    .filter((item) => isAllowedSlowMovingGroup(item.groupCode, item.groupLabel))
+    .filter(
+      (item) =>
+        isAllowedSlowMovingGroup(item.groupCode, item.groupLabel) &&
+        !isExcludedSlowMovingSilver({
+          sku: item.sku,
+          groupCode: item.groupCode,
+          groupLabel: item.groupLabel,
+          goldType: item.goldType,
+          color: item.color,
+          info: item.info,
+        })
+    )
     .slice(0, MAX_SLOW_SKUS);
   const topSlowGroups = data.slowGroups
-    .filter((grp) => isAllowedSlowMovingGroup(grp.groupCode, grp.groupLabel))
+    .filter(
+      (grp) =>
+        isAllowedSlowMovingGroup(grp.groupCode, grp.groupLabel) &&
+        !isExcludedSlowMovingSilver({
+          groupCode: grp.groupCode,
+          groupLabel: grp.groupLabel,
+        })
+    )
     .slice(0, MAX_SLOW_GROUPS);
   const totalSlowSkuStock = topSlowSkus.reduce((sum, s) => sum + (s.stockCount || 0), 0);
   const totalSlowGroupStock = topSlowGroups.reduce((sum, g) => sum + (g.stockCount || 0), 0);
@@ -53,7 +75,7 @@ export const SlowMovingProductsCard: React.FC<SlowMovingProductsCardProps> = ({ 
             Bán chậm 3 tháng ({topSlowSkus.length} mã · {topSlowGroups.length} nhóm)
           </h2>
           <p className="text-[10.5px] sm:text-[11.5px] text-[#64748b] mt-0.5">
-            Đối chiếu tồn kho ngày {formatIsoDMY(data.reportDate)} với bán 3 tháng · Nhóm = Nhóm hàng - Loại vàng - Màu · Không tính 24K &amp; 0K
+            Đối chiếu tồn kho ngày {formatIsoDMY(data.reportDate)} với bán 3 tháng · Nhóm = Nhóm hàng - Loại vàng - Màu · Không tính 24K, 0K &amp; Bạc
           </p>
         </div>
         <span className="inline-flex items-center rounded-md bg-[#fef2f2] border border-[#fecaca] px-2 py-0.5 text-[10.5px] sm:text-[11.5px] font-bold text-[#dc2626] tabular-nums shrink-0">

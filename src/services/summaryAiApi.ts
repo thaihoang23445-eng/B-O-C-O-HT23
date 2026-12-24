@@ -4,6 +4,8 @@ import { getTodayVN } from './sheetsApi';
 import {
   formatMonthLabelVN,
   getCurrentMonthIdVN,
+  isAllowedSlowMovingGroup,
+  isExcludedSlowMovingSilver,
   isExcludedTop3mItem,
   type HT23ReportData,
 } from './reportApi';
@@ -236,21 +238,45 @@ export function buildSummaryAiSnapshot(params: {
         deadStockItems: slow.deadStockItems,
         slowStockItems: slow.slowStockItems,
         agedOver90Items: slow.agedOver90Items,
-        topSlowSkus: (slow.slowSkus || []).slice(0, 10).map((s) => ({
-          sku: s.sku,
-          groupCode: s.groupCode,
-          stockCount: s.stockCount,
-          sold3M: s.sold3M,
-          maxStockAgeDays: s.maxStockAgeDays,
-          status: s.status === 'dead' ? 'Chưa bán được (0 sp)' : 'Bán chậm',
-        })),
-        topSlowGroups: (slow.slowGroups || []).slice(0, 7).map((g) => ({
-          groupCode: g.groupCode,
-          stockCount: g.stockCount,
-          sold3M: g.sold3M,
-          sellThroughPct: round1(g.sellThroughPct),
-          maxStockAgeDays: g.maxStockAgeDays,
-        })),
+        topSlowSkus: (slow.slowSkus || [])
+          .filter(
+            (s) =>
+              isAllowedSlowMovingGroup(s.groupCode, s.groupLabel) &&
+              !isExcludedSlowMovingSilver({
+                sku: s.sku,
+                groupCode: s.groupCode,
+                groupLabel: s.groupLabel,
+                goldType: s.goldType,
+                color: s.color,
+                info: s.info,
+              })
+          )
+          .slice(0, 10)
+          .map((s) => ({
+            sku: s.sku,
+            groupCode: s.groupCode,
+            stockCount: s.stockCount,
+            sold3M: s.sold3M,
+            maxStockAgeDays: s.maxStockAgeDays,
+            status: s.status === 'dead' ? 'Chưa bán được (0 sp)' : 'Bán chậm',
+          })),
+        topSlowGroups: (slow.slowGroups || [])
+          .filter(
+            (g) =>
+              isAllowedSlowMovingGroup(g.groupCode, g.groupLabel) &&
+              !isExcludedSlowMovingSilver({
+                groupCode: g.groupCode,
+                groupLabel: g.groupLabel,
+              })
+          )
+          .slice(0, 7)
+          .map((g) => ({
+            groupCode: g.groupCode,
+            stockCount: g.stockCount,
+            sold3M: g.sold3M,
+            sellThroughPct: round1(g.sellThroughPct),
+            maxStockAgeDays: g.maxStockAgeDays,
+          })),
       }
     : { hasData: false };
 

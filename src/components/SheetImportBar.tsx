@@ -726,14 +726,14 @@ export const SheetImportBar: React.FC<SheetImportBarProps> = ({
                       </span>
                       <span className="text-[11px] font-bold text-[#0f766e] tabular-nums">
                         {sm.excluded24k0kItems > 0
-                          ? `Đã loại ${sm.excluded24k0kItems.toLocaleString('vi-VN')} SP 24K/0K`
-                          : 'Loại trừ 24K & 0K'}
+                          ? `Đã loại ${sm.excluded24k0kItems.toLocaleString('vi-VN')} SP 24K/0K/Bạc`
+                          : 'Loại trừ 24K, 0K & Bạc'}
                       </span>
                     </div>
                     <p className="text-[11px] text-[#475569]">{sm.salesBasisLabel}</p>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
                       <div className="rounded-lg bg-white/90 border border-[#ccfbf1] px-2.5 py-1.5">
-                        <p className="text-[10.5px] text-[#64748b]">Tổng tồn (trừ 24K/0K)</p>
+                        <p className="text-[10.5px] text-[#64748b]">Tổng tồn (trừ 24K/0K/Bạc)</p>
                         <p className="font-extrabold text-[#0f172a] tabular-nums">
                           {sm.totalStockItems.toLocaleString('vi-VN')} SP
                         </p>

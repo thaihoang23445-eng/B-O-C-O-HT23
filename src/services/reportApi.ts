@@ -5490,31 +5490,78 @@ function sanitizeCountMap(raw: unknown, maxKeys: number): Record<string, number>
 }
 
 function normalizeSlowMovingReport(raw: Partial<SlowMovingReportData>): SlowMovingReportData {
-  const slowSkus: SlowMovingSkuItem[] = Array.isArray(raw.slowSkus)
-    ? raw.slowSkus
-        .filter((s) => s && toText(s.sku))
-        .slice(0, 150)
-        .map((s) => ({
-          sku: toText(s.sku).toUpperCase().slice(0, 64),
-          groupLabel: toText(s.groupLabel).slice(0, 80),
-          groupCode: toText(s.groupCode).toUpperCase().slice(0, 24),
-          goldType: toText(s.goldType).slice(0, 24),
-          color: toText(s.color).slice(0, 24),
-          stockCount: Math.max(0, Math.round(toSafeNumber(s.stockCount))),
-          sold3M: Math.max(0, Math.round(toSafeNumber(s.sold3M))),
-          sellThroughPct: Math.max(0, Math.min(100, roundDecimal(toSafeNumber(s.sellThroughPct), 1))),
-          oldestImportDate: toText(s.oldestImportDate).slice(0, 16),
-          maxStockAgeDays: Math.max(0, Math.round(toSafeNumber(s.maxStockAgeDays))),
-          avgStockAgeDays: Math.max(0, Math.round(toSafeNumber(s.avgStockAgeDays))),
-          ...(toText(s.sizes) ? { sizes: toText(s.sizes).slice(0, 60) } : {}),
-          ...(toText(s.info) ? { info: toText(s.info).slice(0, 100) } : {}),
-          status: s.status === 'dead' ? 'dead' : 'slow',
-        }))
+  const rawSlowSkus = Array.isArray(raw.slowSkus)
+    ? raw.slowSkus.filter((s) => s && toText(s.sku))
     : [];
+
+  let removedSilverTotalItems = 0;
+  let removedSilverTotalSkus = 0;
+  let removedSilverDeadItems = 0;
+  let removedSilverDeadSkus = 0;
+  let removedSilverSlowItems = 0;
+  let removedSilverSlowSkus = 0;
+
+  const slowSkus: SlowMovingSkuItem[] = [];
+  for (const s of rawSlowSkus) {
+    const sku = toText(s.sku).toUpperCase().slice(0, 64);
+    const groupLabel = toText(s.groupLabel).slice(0, 80);
+    const groupCode = toText(s.groupCode).toUpperCase().slice(0, 24);
+    const goldType = toText(s.goldType).slice(0, 24);
+    const color = toText(s.color).slice(0, 24);
+    const info = toText(s.info).slice(0, 100);
+    const stockCount = Math.max(0, Math.round(toSafeNumber(s.stockCount)));
+    const status: 'dead' | 'slow' = s.status === 'dead' ? 'dead' : 'slow';
+
+    if (
+      isExcludedSlowMovingSilver({
+        sku,
+        groupCode,
+        groupLabel,
+        goldType,
+        color,
+        info,
+      })
+    ) {
+      removedSilverTotalItems += stockCount;
+      removedSilverTotalSkus += 1;
+      if (status === 'dead') {
+        removedSilverDeadItems += stockCount;
+        removedSilverDeadSkus += 1;
+      } else {
+        removedSilverSlowItems += stockCount;
+        removedSilverSlowSkus += 1;
+      }
+      continue;
+    }
+
+    if (slowSkus.length >= 150) continue;
+    slowSkus.push({
+      sku,
+      groupLabel,
+      groupCode,
+      goldType,
+      color,
+      stockCount,
+      sold3M: Math.max(0, Math.round(toSafeNumber(s.sold3M))),
+      sellThroughPct: Math.max(0, Math.min(100, roundDecimal(toSafeNumber(s.sellThroughPct), 1))),
+      oldestImportDate: toText(s.oldestImportDate).slice(0, 16),
+      maxStockAgeDays: Math.max(0, Math.round(toSafeNumber(s.maxStockAgeDays))),
+      avgStockAgeDays: Math.max(0, Math.round(toSafeNumber(s.avgStockAgeDays))),
+      ...(toText(s.sizes) ? { sizes: toText(s.sizes).slice(0, 60) } : {}),
+      ...(info ? { info } : {}),
+      status,
+    });
+  }
 
   const slowGroups: SlowMovingGroupItem[] = Array.isArray(raw.slowGroups)
     ? raw.slowGroups
-        .filter((g) => g && toText(g.groupLabel))
+        .filter((g) => {
+          if (!g || !toText(g.groupLabel)) return false;
+          return !isExcludedSlowMovingSilver({
+            groupCode: toText(g.groupCode),
+            groupLabel: toText(g.groupLabel),
+          });
+        })
         .slice(0, 80)
         .map((g) => ({
           groupLabel: toText(g.groupLabel).slice(0, 80),
@@ -5536,14 +5583,14 @@ function normalizeSlowMovingReport(raw: Partial<SlowMovingReportData>): SlowMovi
     salesBasisLabel: toText(raw.salesBasisLabel).slice(0, 160) || 'Đối chiếu Bán chạy 3 tháng',
     salesBasisTotalSold: Math.max(0, Math.round(toSafeNumber(raw.salesBasisTotalSold))),
     hasFullSalesMap: Boolean(raw.hasFullSalesMap),
-    totalStockItems: Math.max(0, Math.round(toSafeNumber(raw.totalStockItems))),
-    totalStockSkus: Math.max(0, Math.round(toSafeNumber(raw.totalStockSkus))),
-    deadStockItems: Math.max(0, Math.round(toSafeNumber(raw.deadStockItems))),
-    deadStockSkus: Math.max(0, Math.round(toSafeNumber(raw.deadStockSkus))),
-    slowStockItems: Math.max(0, Math.round(toSafeNumber(raw.slowStockItems))),
-    slowStockSkus: Math.max(0, Math.round(toSafeNumber(raw.slowStockSkus))),
+    totalStockItems: Math.max(0, Math.round(toSafeNumber(raw.totalStockItems)) - removedSilverTotalItems),
+    totalStockSkus: Math.max(0, Math.round(toSafeNumber(raw.totalStockSkus)) - removedSilverTotalSkus),
+    deadStockItems: Math.max(0, Math.round(toSafeNumber(raw.deadStockItems)) - removedSilverDeadItems),
+    deadStockSkus: Math.max(0, Math.round(toSafeNumber(raw.deadStockSkus)) - removedSilverDeadSkus),
+    slowStockItems: Math.max(0, Math.round(toSafeNumber(raw.slowStockItems)) - removedSilverSlowItems),
+    slowStockSkus: Math.max(0, Math.round(toSafeNumber(raw.slowStockSkus)) - removedSilverSlowSkus),
     agedOver90Items: Math.max(0, Math.round(toSafeNumber(raw.agedOver90Items))),
-    excluded24k0kItems: Math.max(0, Math.round(toSafeNumber(raw.excluded24k0kItems))),
+    excluded24k0kItems: Math.max(0, Math.round(toSafeNumber(raw.excluded24k0kItems)) + removedSilverTotalItems),
     slowSkus,
     slowGroups,
   };
@@ -5749,6 +5796,95 @@ function isInventoryRow24kOr0k(
   }
   const upperGold = rawGoldType.trim().toUpperCase();
   if (/^(996|999|999\.9|9999|99\.9|99\.99)$/.test(upperGold)) return true;
+  return false;
+}
+
+function isSilverGoldTypeCell(raw?: string): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '—') return false;
+  const norm = stripAccentsLower(trimmed);
+  if (!norm) return false;
+  // Exact short codes in material/gold-type column
+  if (norm === 'b' || norm === 'bc' || norm === 'ag' || norm === 'slv' || norm === 'sv') {
+    return true;
+  }
+  // Word "bạc"/"bac" (never matches "bạch" = platinum)
+  if (/(?:^|[^a-z])bac(?=$|[^a-z])/.test(norm)) return true;
+  if (/(?:^|[^a-z])(?:silver|slv)(?=$|[^a-z])/.test(norm)) return true;
+  // Sterling/silver purity codes: 925, S925, B925, AG925, SV925, 950, 990, S999, B999, AG999
+  if (/(?:^|[^0-9a-z])(?:s|b|ag|sv|slv|sil|bac)?(?:925|950|990)(?![0-9])/.test(norm)) return true;
+  if (/(?:^|[^0-9a-z])(?:s|b|ag)999(?![0-9])/.test(norm)) return true;
+  if (/(?:^|[^a-z])ag(?=$|[^a-z0-9])/.test(norm)) return true;
+  return false;
+}
+
+function isSilverTextSignal(raw?: string, options?: { allowBare925?: boolean }): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '—') return false;
+  const norm = stripAccentsLower(trimmed);
+  if (!norm) return false;
+  // Vietnamese "bạc"/"bac" (excludes "bạch" = bạch kim)
+  if (/(?:^|[^a-z])bac(?=$|[^a-z])/.test(norm)) return true;
+  // Group-prefixed silver SKU/code like NCBAC01, DCBAC, BTBAC12
+  if (/^(?:nc|no|bt|dc|md|l|c|v|nam|pk|ln|dpt|ldia|mois|hop|btam|nckc|ncldia)bac(?=$|[^a-z])/.test(norm)) {
+    return true;
+  }
+  if (/(?:^|[^a-z])silver(?=$|[^a-z])/.test(norm)) return true;
+  if (/(?:^|[^0-9a-z])(?:s|b|ag|sv|slv|sil)925(?![0-9])/.test(norm)) return true;
+  if (options?.allowBare925) {
+    if (/(?:^|[^0-9a-z])925(?![0-9])/.test(norm)) return true;
+    if (/(?:^|[^0-9a-z])ag(?=$|[^0-9a-z])/.test(norm)) return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true if an inventory row / SlowMovingSkuItem / SlowMovingGroupItem represents
+ * a silver ("bạc") product that must be excluded from Top Bán chậm analytics.
+ */
+export function isExcludedSlowMovingSilver(fields: {
+  sku?: string;
+  groupCode?: string;
+  groupLabel?: string;
+  goldType?: string;
+  rawGoldType?: string;
+  rawGroup?: string;
+  rawCounter?: string;
+  color?: string;
+  info?: string;
+}): boolean {
+  if (isSilverGoldTypeCell(fields.rawGoldType) || isSilverGoldTypeCell(fields.goldType)) {
+    return true;
+  }
+  if (fields.groupLabel) {
+    const parts = fields.groupLabel
+      .split(/\s*-\s*/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      // Material/gold-type & color segments (index >= 1) use strict silver-material checks
+      if (i >= 1 && isSilverGoldTypeCell(parts[i])) return true;
+      if (isSilverTextSignal(parts[i], { allowBare925: true })) return true;
+    }
+  }
+  if (
+    isSilverTextSignal(fields.groupCode, { allowBare925: true }) ||
+    isSilverTextSignal(fields.rawGroup, { allowBare925: true }) ||
+    isSilverTextSignal(fields.rawCounter, { allowBare925: true }) ||
+    isSilverTextSignal(fields.info, { allowBare925: true }) ||
+    isSilverTextSignal(fields.sku, { allowBare925: false })
+  ) {
+    return true;
+  }
+  // If color explicitly says "bạc" and goldType is not a known gold karat (10K/14K/18K/24K)
+  if (fields.color && isSilverTextSignal(fields.color, { allowBare925: true })) {
+    const knownGold = normalizeGoldTypeLabel(fields.rawGoldType || fields.goldType || '');
+    if (!/^(10|14|18|24)K$/.test(knownGold)) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -6007,8 +6143,21 @@ export function computeSlowMovingFromInventoryRows(
       buildCompositeTopGroupLabel(rawGroup, groupCode, rawGoldType, rawColor) ||
       groupCode;
 
-    // Exclude 24K & 0K (consistent with Top Bán chạy 3 tháng)
-    if (isInventoryRow24kOr0k(sku, rawGroup, rawCounter, rawGoldType, groupLabel, infoText)) {
+    // Exclude 24K, 0K & Silver (Bạc) from Slow-Moving analytics
+    if (
+      isInventoryRow24kOr0k(sku, rawGroup, rawCounter, rawGoldType, groupLabel, infoText) ||
+      isExcludedSlowMovingSilver({
+        sku,
+        groupCode,
+        groupLabel,
+        goldType,
+        rawGoldType,
+        rawGroup: rawGroupCell || rawGroup,
+        rawCounter,
+        color: rawColor || color,
+        info: infoText,
+      })
+    ) {
       excluded24k0kRows += qty;
       continue;
     }
@@ -6223,6 +6372,17 @@ export function reconcileSlowMovingWithSales(
   let slowStockSkus = 0;
 
   const updatedSkus = existing.slowSkus
+    .filter(
+      (item) =>
+        !isExcludedSlowMovingSilver({
+          sku: item.sku,
+          groupCode: item.groupCode,
+          groupLabel: item.groupLabel,
+          goldType: item.goldType,
+          color: item.color,
+          info: item.info,
+        })
+    )
     .map((item) => {
       const sold3M = Math.max(0, Math.round(toSafeNumber(skuCounts[item.sku.toUpperCase()] || 0)));
       const denom = item.stockCount + sold3M;
@@ -6254,6 +6414,13 @@ export function reconcileSlowMovingWithSales(
     });
 
   const updatedGroups = existing.slowGroups
+    .filter(
+      (g) =>
+        !isExcludedSlowMovingSilver({
+          groupCode: g.groupCode,
+          groupLabel: g.groupLabel,
+        })
+    )
     .map((g) => {
       const sold3M = Math.max(0, Math.round(toSafeNumber(groupCounts[g.groupLabel.toUpperCase()] || 0)));
       const denom = g.stockCount + sold3M;

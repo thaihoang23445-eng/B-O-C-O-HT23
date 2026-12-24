@@ -5,6 +5,7 @@ import { formatDecimalVN, formatPctVN, formatShortVND } from '../data/ht23Report
 import {
   formatMonthLabelVN,
   isAllowedSlowMovingGroup,
+  isExcludedSlowMovingSilver,
   isExcludedTop3mItem,
   normalizeKpiChecklistRow,
   type HT23ReportData,
@@ -797,10 +798,28 @@ function buildDocumentDefinition({
       : sm.reportDate;
 
     const filteredSlowSkus = sm.slowSkus
-      .filter((item) => isAllowedSlowMovingGroup(item.groupCode, item.groupLabel))
+      .filter(
+        (item) =>
+          isAllowedSlowMovingGroup(item.groupCode, item.groupLabel) &&
+          !isExcludedSlowMovingSilver({
+            sku: item.sku,
+            groupCode: item.groupCode,
+            groupLabel: item.groupLabel,
+            goldType: item.goldType,
+            color: item.color,
+            info: item.info,
+          })
+      )
       .slice(0, 10);
     const filteredSlowGroups = sm.slowGroups
-      .filter((g) => isAllowedSlowMovingGroup(g.groupCode, g.groupLabel))
+      .filter(
+        (g) =>
+          isAllowedSlowMovingGroup(g.groupCode, g.groupLabel) &&
+          !isExcludedSlowMovingSilver({
+            groupCode: g.groupCode,
+            groupLabel: g.groupLabel,
+          })
+      )
       .slice(0, 7);
 
     const slowSkuBody: TableCell[][] = [
@@ -870,7 +889,7 @@ function buildDocumentDefinition({
         makeSectionTitle(
           '3C.',
           `Top Sản phẩm Bán chậm 3 Tháng (10 mã · 7 nhóm · Tồn ngày ${reportDateDMY})`,
-          `Tổng tồn: ${sm.totalStockItems.toLocaleString('vi-VN')} SP (${sm.totalStockSkus} mã) · Tồn chết (Bán = 0): ${sm.deadStockItems} SP (${sm.deadStockSkus} mã) · Tồn > 90 ngày: ${sm.agedOver90Items} SP · Không tính 24K & 0K`,
+          `Tổng tồn: ${sm.totalStockItems.toLocaleString('vi-VN')} SP (${sm.totalStockSkus} mã) · Tồn chết (Bán = 0): ${sm.deadStockItems} SP (${sm.deadStockSkus} mã) · Tồn > 90 ngày: ${sm.agedOver90Items} SP · Không tính 24K, 0K & Bạc`,
           '#0f766e'
         ),
         {
