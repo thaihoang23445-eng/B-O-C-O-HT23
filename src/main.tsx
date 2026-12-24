@@ -3,19 +3,37 @@ import App from './App.tsx';
 import './index.css';
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('vite:preloadError', (event) => {
+  const triggerSafeReloadOnce = (guardKey: string) => {
     try {
-      const guardKey = 'ht23_chunk_reload_ts';
       const lastTs = Number(sessionStorage.getItem(guardKey) || '0');
       const now = Date.now();
       if (!lastTs || now - lastTs > 15_000) {
-        event.preventDefault();
         sessionStorage.setItem(guardKey, String(now));
         window.location.reload();
       }
     } catch {
       // ignore storage errors
     }
+  };
+
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    triggerSafeReloadOnce('ht23_chunk_reload_ts');
+  });
+
+  // Self-heal if a hashed CSS bundle fails to load after a fresh deployment or server restart
+  window.addEventListener('load', () => {
+    window.setTimeout(() => {
+      try {
+        const fontFamily = window.getComputedStyle(document.body).fontFamily || '';
+        const hasLoadedAppStyles = fontFamily.toLowerCase().includes('plus jakarta sans');
+        if (!hasLoadedAppStyles) {
+          triggerSafeReloadOnce('ht23_css_reload_ts');
+        }
+      } catch {
+        // ignore style inspection errors
+      }
+    }, 600);
   });
 }
 

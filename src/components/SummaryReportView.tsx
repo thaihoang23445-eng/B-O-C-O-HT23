@@ -838,77 +838,92 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
   return (
     <div className="space-y-2.5 sm:space-y-4">
-      {/* Compact Month Switcher & Cloud Sync Bar */}
-      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <button
-            type="button"
-            disabled={!canGoPrevMonth}
-            onClick={() => {
-              if (canGoPrevMonth) stepMonth(-1);
-            }}
-            aria-label="Tháng trước"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1">
-            <Calendar className="w-3.5 h-3.5 text-[#243b70] shrink-0" />
-            <select
-              aria-label="Chọn tháng báo cáo"
-              value={activeMonthId}
-              onChange={(e) => {
-                setIsEditingKpi(false);
-                onChangeMonth(e.target.value);
-              }}
-              className="text-[12px] sm:text-[13px] font-extrabold text-[#0f172a] bg-transparent focus:outline-none cursor-pointer tabular-nums"
-            >
-              {monthOptions.map((mId) => (
-                <option key={mId} value={mId}>
-                  {formatMonthLabelVN(mId)}
-                  {mId === currentMonthIdVN ? ' (Hiện tại)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => stepMonth(1)}
-            aria-label="Tháng sau"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-
-          {activeMonthId !== currentMonthIdVN && (
+      {/* Compact Month Switcher & AI Analysis Bar */}
+      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1 sm:flex-initial">
             <button
               type="button"
+              disabled={!canGoPrevMonth}
               onClick={() => {
-                setIsEditingKpi(false);
-                onChangeMonth(currentMonthIdVN);
+                if (canGoPrevMonth) stepMonth(-1);
               }}
-              className="rounded-lg bg-[#eff6ff] border border-[#bfdbfe] hover:bg-[#dbeafe] px-2.5 py-1 text-[11px] sm:text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap"
+              aria-label="Tháng trước"
+              className="w-7.5 h-8 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
-              Về tháng nay
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-2 sm:px-2.5 h-8 min-w-0 flex-1 sm:flex-initial">
+              <Calendar className="w-3.5 h-3.5 text-[#243b70] shrink-0" />
+              <select
+                aria-label="Chọn tháng báo cáo"
+                value={activeMonthId}
+                onChange={(e) => {
+                  setIsEditingKpi(false);
+                  onChangeMonth(e.target.value);
+                }}
+                className="w-full sm:w-auto min-w-0 truncate text-[12px] sm:text-[13px] font-extrabold text-[#0f172a] bg-transparent focus:outline-none cursor-pointer tabular-nums"
+              >
+                {monthOptions.map((mId) => (
+                  <option key={mId} value={mId}>
+                    {formatMonthLabelVN(mId)}
+                    {mId === currentMonthIdVN ? ' (Hiện tại)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => stepMonth(1)}
+              aria-label="Tháng sau"
+              className="w-7.5 h-8 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+
+            {activeMonthId !== currentMonthIdVN && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingKpi(false);
+                  onChangeMonth(currentMonthIdVN);
+                }}
+                className="hidden sm:inline-flex items-center rounded-lg bg-[#eff6ff] border border-[#bfdbfe] hover:bg-[#dbeafe] px-2.5 h-8 text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Về tháng nay
+              </button>
+            )}
+          </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => void handleOpenAiAnalysis(false)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-2.5 sm:px-3.5 h-8 text-[11.5px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="AI tự động phân tích toàn bộ báo cáo tổng hợp và tạo bản đánh giá trình bày với sếp"
+            >
+              {isAnalyzingAi ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{isAnalyzingAi ? 'Đang phân tích...' : 'Phân tích AI'}</span>
             </button>
           )}
         </div>
 
-        {isAdmin && (
+        {activeMonthId !== currentMonthIdVN && (
           <button
             type="button"
-            onClick={() => void handleOpenAiAnalysis(false)}
-            className="ml-auto inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-3 h-8 text-[12px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            title="AI tự động phân tích toàn bộ báo cáo tổng hợp và tạo bản đánh giá trình bày với sếp"
+            onClick={() => {
+              setIsEditingKpi(false);
+              onChangeMonth(currentMonthIdVN);
+            }}
+            className="sm:hidden w-full rounded-lg bg-[#eff6ff] border border-[#bfdbfe] active:bg-[#dbeafe] py-1.5 text-[11.5px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap text-center"
           >
-            {isAnalyzingAi ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{isAnalyzingAi ? 'Đang phân tích...' : 'Phân tích AI'}</span>
+            Quay về tháng hiện tại
           </button>
         )}
       </div>

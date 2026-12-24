@@ -600,77 +600,89 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
       <div className="w-full px-2.5 sm:px-5 lg:px-7 pt-2.5 sm:pt-6">
         {/* Top Header */}
         <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3.5 mb-2.5 sm:mb-5">
-          <div className="flex items-center justify-between gap-2 sm:gap-3.5 min-w-0">
-            <div className="flex items-center gap-2 sm:gap-3.5 min-w-0">
-              <button
-                type="button"
-                onClick={onBackHome}
-                aria-label="Quay lại trang bắt đầu"
-                title="Về trang bắt đầu"
-                className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
-              >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">Trang chủ</span>
-              </button>
+          <div className="flex flex-col gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 sm:gap-3.5 min-w-0">
+              <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={onBackHome}
+                  aria-label="Quay lại trang bắt đầu"
+                  title="Về trang bắt đầu"
+                  className="min-h-[36px] min-w-[36px] sm:min-h-[38px] px-2 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Trang chủ</span>
+                </button>
 
-              <div className="min-w-0">
-                <p className="text-[9.5px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[#8a7c6d] truncate">
-                  HUY THANH · HT23 · THÁNG 12
-                </p>
-                <h1 className="text-[16.5px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight truncate">
-                  CHĂM SÓC SINH NHẬT{' '}
-                  <span className="text-[#8b5425] tabular-nums">
-                    ({customers.length})
-                  </span>
-                </h1>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[9.5px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.16em] text-[#8a7c6d] truncate">
+                    HUY THANH · HT23 · THÁNG 12
+                  </p>
+                  <h1 className="text-[15.5px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight truncate">
+                    CHĂM SÓC SINH NHẬT{' '}
+                    <span className="text-[#8b5425] tabular-nums">
+                      ({customers.length})
+                    </span>
+                  </h1>
+                </div>
+              </div>
+
+              {/* Mobile compact icon-only utilities so title stays 100% readable */}
+              <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+                {notificationBell}
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  disabled={isSyncing}
+                  title="Tải lại dữ liệu từ đám mây"
+                  aria-label="Tải lại dữ liệu từ đám mây"
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white active:bg-[#f3ece2] text-[#5b4b3c] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                </button>
               </div>
             </div>
 
-            {/* Mobile compact attachment + refresh + add buttons inline with title */}
-            <div className="flex lg:hidden items-center gap-1.5 shrink-0">
-              {canImportExcel && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImportResult(null);
-                    setImportModalOpen(true);
-                  }}
-                  disabled={importParsing}
-                  title="Đính kèm file dữ liệu khách hàng (Excel / CSV)"
-                  aria-label="Đính kèm file khách hàng"
-                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-2.5 text-[11.5px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
-                >
-                  {importParsing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>Đính kèm</span>
-                </button>
-              )}
-              {notificationBell}
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isSyncing}
-                title="Tải lại dữ liệu từ đám mây"
-                aria-label="Tải lại dữ liệu từ đám mây"
-                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white active:bg-[#f3ece2] text-[#5b4b3c] cursor-pointer disabled:opacity-60"
+            {/* Mobile balanced primary actions row (Đính kèm + Thêm khách hàng) */}
+            {(canImportExcel || isAdmin) && (
+              <div
+                className={`lg:hidden grid gap-2 ${
+                  canImportExcel && isAdmin ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              </button>
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  aria-label="Thêm khách hàng"
-                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-[#6b3f1a] active:scale-[0.98] px-2.5 text-[11.5px] font-semibold text-white shadow-xs cursor-pointer whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Thêm</span>
-                </button>
-              )}
-            </div>
+                {canImportExcel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportResult(null);
+                      setImportModalOpen(true);
+                    }}
+                    disabled={importParsing}
+                    title="Đính kèm file dữ liệu khách hàng (Excel / CSV)"
+                    aria-label="Đính kèm file khách hàng"
+                    className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-3 text-[12px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {importParsing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>Đính kèm file</span>
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    aria-label="Thêm khách hàng"
+                    className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#6b3f1a] active:scale-[0.98] px-3 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Thêm khách hàng</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Right Action Controls: 3-Tab Switcher + Desktop Attachment/Refresh/Add */}
