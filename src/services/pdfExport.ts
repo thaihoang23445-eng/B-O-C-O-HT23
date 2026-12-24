@@ -1671,7 +1671,7 @@ function isDynamicChunkLoadError(err: unknown): boolean {
   );
 }
 
-async function getPdfMakeRuntime(): Promise<PdfMakeRuntime> {
+export async function getPdfMakeRuntime(): Promise<PdfMakeRuntime> {
   if (!pdfMakeReadyPromise) {
     pdfMakeReadyPromise = (async () => {
       const [pdfMakeMod, pdfFontsMod] = await Promise.all([

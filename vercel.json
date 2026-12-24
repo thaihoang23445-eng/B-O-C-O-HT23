@@ -3,8 +3,17 @@
   "functions": {
     "api/ai/analyze-summary.ts": {
       "maxDuration": 60
+    },
+    "api/gold-price.ts": {
+      "maxDuration": 20
     }
   },
+  "crons": [
+    {
+      "path": "/api/gold-price",
+      "schedule": "1 2 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

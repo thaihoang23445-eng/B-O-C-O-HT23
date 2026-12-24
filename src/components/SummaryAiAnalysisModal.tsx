@@ -4,6 +4,7 @@ import {
   BarChart3,
   Check,
   Copy,
+  FileDown,
   FileText,
   Loader2,
   MessageSquareText,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { copyTextToClipboard } from '../services/drivePdfApi';
+import { exportSummaryAiAnalysisPdf } from '../services/aiSummaryPdfExport';
 import {
   formatDecimalVN,
   formatPctVN,
@@ -183,6 +185,8 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
   const [activeView, setActiveView] = useState<'visual' | 'boss'>('visual');
   const [bossSubView, setBossSubView] = useState<'sheet' | 'text'>('sheet');
   const [copiedMode, setCopiedMode] = useState<'boss' | 'full' | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfFeedback, setPdfFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const formattedBossPlainText = useMemo(() => {
     if (!analysis) return '';
@@ -264,6 +268,31 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
       window.setTimeout(() => {
         setCopiedMode((prev) => (prev === mode ? null : prev));
       }, 2200);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!analysis || isExportingPdf) return;
+    setIsExportingPdf(true);
+    setPdfFeedback(null);
+    try {
+      await exportSummaryAiAnalysisPdf({
+        monthLabel,
+        analysis,
+        snapshot,
+      });
+      setPdfFeedback({ type: 'ok', text: 'Đã tải xuống file PDF báo cáo phân tích AI.' });
+      window.setTimeout(() => {
+        setPdfFeedback((prev) => (prev?.type === 'ok' ? null : prev));
+      }, 3200);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Không thể xuất file PDF lúc này. Vui lòng thử lại.';
+      setPdfFeedback({ type: 'err', text: msg });
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
@@ -364,7 +393,25 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => void handleExportPdf()}
+                disabled={isExportingPdf}
+                className="flex-1 sm:flex-initial h-8.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0f766e] hover:bg-[#0d5f59] disabled:opacity-60 px-3.5 text-[12px] font-bold text-white cursor-pointer whitespace-nowrap transition-colors"
+              >
+                {isExportingPdf ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang xuất PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>Xuất PDF</span>
+                  </>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => void handleCopy(activeView === 'boss' ? 'boss' : 'full')}
@@ -393,6 +440,26 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                 <span>Phân tích lại</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {pdfFeedback && (
+          <div
+            className={`px-4 sm:px-6 py-2 border-b text-[12px] font-semibold flex items-center justify-between gap-2 shrink-0 ${
+              pdfFeedback.type === 'ok'
+                ? 'bg-[#f0fdf4] border-[#bbf7d0] text-[#15803d]'
+                : 'bg-[#fef2f2] border-[#fecaca] text-[#b91c1c]'
+            }`}
+          >
+            <span>{pdfFeedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setPdfFeedback(null)}
+              className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+              aria-label="Đóng thông báo"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 

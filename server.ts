@@ -6,6 +6,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import * as webpush from 'web-push';
 import { analyzeSummaryReportWithGemini } from './api/ai/analyze-summary.ts';
+import { getGoldRefreshSlotKeyVN, getHuyThanhGoldPrices } from './api/gold-price.ts';
 
 type UserRole = 'admin' | 'staff';
 
@@ -1865,6 +1866,87 @@ async function startServer(): Promise<void> {
       });
     }
   });
+
+  // Rate-limited live gold price proxy (strictly fetches https://huythanhjewelry.vn/gia-vang-hom-nay)
+  const goldPriceRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  const checkGoldPriceRateLimit = (ip: string): boolean => {
+    const now = Date.now();
+    const rec = goldPriceRateLimitMap.get(ip);
+    if (!rec || rec.resetAt <= now) {
+      if (goldPriceRateLimitMap.size > 500) {
+        goldPriceRateLimitMap.clear();
+      }
+      goldPriceRateLimitMap.set(ip, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    if (rec.count >= 30) {
+      return false;
+    }
+    rec.count += 1;
+    return true;
+  };
+
+  app.get('/api/gold-price', async (req, res) => {
+    if (!checkGoldPriceRateLimit(getClientIp(req))) {
+      res.status(429).json({
+        error: 'Bạn đang cập nhật bảng giá vàng quá nhanh, vui lòng thử lại sau giây lát.',
+      });
+      return;
+    }
+
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    res.setHeader(
+      'Cache-Control',
+      forceRefresh
+        ? 'no-store, no-cache, must-revalidate'
+        : 'public, max-age=60, stale-while-revalidate=300'
+    );
+
+    try {
+      const outcome = await getHuyThanhGoldPrices({ forceRefresh });
+      if (outcome.data) {
+        res.status(200).json({ ok: true, goldPrice: outcome.data });
+        return;
+      }
+      res.status(outcome.status || 502).json({
+        error: outcome.error || 'Không thể tải bảng giá vàng hôm nay.',
+      });
+    } catch (err) {
+      console.error('[Express GoldPrice] Unexpected error:', err);
+      res.status(502).json({
+        error: 'Không thể tải bảng giá vàng hôm nay từ Huy Thành Jewelry.',
+      });
+    }
+  });
+
+  // Automatic gold price refresh 5 times daily in Vietnam time: 09:01, 11:30, 14:00, 16:30, 19:00
+  let lastRefreshedGoldSlotKeyVN: string | null = null;
+  const runScheduledGoldPriceRefresh = async (): Promise<void> => {
+    const slotKey = getGoldRefreshSlotKeyVN();
+    // Slot #0 is before 09:01 AM; slots #1..#5 correspond to 09:01, 11:30, 14:00, 16:30, 19:00 VN
+    if (slotKey.endsWith('#0') || lastRefreshedGoldSlotKeyVN === slotKey) return;
+
+    const res = await getHuyThanhGoldPrices({ forceRefresh: true }).catch(() => null);
+    if (res?.data) {
+      lastRefreshedGoldSlotKeyVN = slotKey;
+    }
+  };
+
+  setTimeout(() => {
+    void getHuyThanhGoldPrices({ forceRefresh: true })
+      .then((res) => {
+        if (res.data) {
+          const initialSlot = getGoldRefreshSlotKeyVN();
+          if (!initialSlot.endsWith('#0')) {
+            lastRefreshedGoldSlotKeyVN = initialSlot;
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, 3000);
+  setInterval(() => {
+    void runScheduledGoldPriceRefresh();
+  }, 60 * 1000);
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
   app.use('/api', (_req, res) => {
