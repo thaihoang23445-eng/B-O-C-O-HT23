@@ -634,7 +634,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
     setSelectedStaff((prev) => (prev === name ? null : name));
   };
 
-  // Product Group Totals for Tab 2 bottom table (Nhóm hàng bán theo Tuần)
+  // Product Group Totals for Tab 2 bottom tables (Tuần & Đầu tháng đến nay / Nguyên tháng)
   const groupTotalsRow = useMemo(() => {
     const totals: Record<string, number> = {};
     let grandTotal = 0;
@@ -642,6 +642,20 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       let sum = 0;
       for (const s of reportData.staff) {
         sum += s.groupCountsWeek[col] || 0;
+      }
+      totals[col] = sum;
+      grandTotal += sum;
+    }
+    return { totals, grandTotal };
+  }, [reportData.productGroupColumns, reportData.staff]);
+
+  const monthGroupTotalsRow = useMemo(() => {
+    const totals: Record<string, number> = {};
+    let grandTotal = 0;
+    for (const col of reportData.productGroupColumns) {
+      let sum = 0;
+      for (const s of reportData.staff) {
+        sum += s.groupCountsToDate?.[col] || 0;
       }
       totals[col] = sum;
       grandTotal += sum;
@@ -2470,6 +2484,149 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <td className="py-2 pl-1 pr-3 xl:pr-4 text-center">
                       <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#243b70] leading-none">
                         {groupTotalsRow.grandTotal}
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Section 4B: Nhóm hàng bán từ đầu tháng đến nay (Nguyên tháng) */}
+          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+                <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+                  Nhóm hàng bán từ đầu tháng đến nay (Nguyên tháng)
+                </h2>
+                <span className="text-[11px] sm:text-[12px] font-semibold text-[#64748b] tabular-nums">
+                  {formatMonthLabelVN(activeMonthId)}
+                </span>
+              </div>
+              <span className="md:hidden rounded-md bg-[#e8effc] px-2 py-0.5 text-[11px] font-extrabold text-[#1e3a8a] tabular-nums shrink-0">
+                Tổng: {monthGroupTotalsRow.grandTotal} món
+              </span>
+            </div>
+
+            {/* Mobile Zero-Horizontal-Scroll Monthly Product Group Cards (< md) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {reportData.staff.map((staff) => {
+                const nonZeroCols = reportData.productGroupColumns
+                  .map((col) => ({ col, cnt: staff.groupCountsToDate?.[col] || 0 }))
+                  .filter((x) => x.cnt > 0);
+                const rowTotal = nonZeroCols.reduce((s, x) => s + x.cnt, 0);
+                return (
+                  <div key={`month-${staff.name}`} className="p-2.5 space-y-1.5 tabular-nums">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-[#0f172a] truncate">{staff.name}</span>
+                      <span className="rounded-md bg-[#e8effc] px-2 py-0.5 text-[11px] font-extrabold text-[#1e3a8a]">
+                        {rowTotal} món
+                      </span>
+                    </div>
+                    {nonZeroCols.length === 0 ? (
+                      <p className="text-[11px] text-[#94a3b8]">Chưa có dữ liệu nhóm hàng trong tháng</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {nonZeroCols.map(({ col, cnt }) => (
+                          <span
+                            key={col}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#eff4ff] border border-[#dbeafe] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#334155]"
+                          >
+                            <span>{col}:</span>
+                            <strong className="font-extrabold text-[#1e3a8a]">{cnt}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Full Monthly Product-Group Matrix (>= md, aligned column-for-column with Weekly matrix) */}
+            <div className="hidden md:block overflow-x-auto lg:overflow-x-visible">
+              <table className="w-full min-w-[820px] lg:min-w-0 lg:table-fixed text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#e2e8f0] text-[10px] xl:text-[11px] 2xl:text-[12px] font-bold uppercase tracking-[0.01em] text-[#64748b]">
+                    <th className="py-2.5 pl-3 xl:pl-4 pr-1.5 w-[136px] xl:w-[160px] 2xl:w-[180px]">
+                      Nhân viên
+                    </th>
+                    {reportData.productGroupColumns.map((col) => (
+                      <th
+                        key={col}
+                        className="py-2.5 px-0.5 text-center truncate"
+                        title={col}
+                      >
+                        {col}
+                      </th>
+                    ))}
+                    <th className="py-2.5 pl-1 pr-3 xl:pr-4 text-center w-[62px] xl:w-[76px] 2xl:w-[92px] leading-tight">
+                      Tổng món
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9] text-[11.5px] xl:text-[12.5px] 2xl:text-[13.5px] tabular-nums">
+                  {reportData.staff.map((staff) => {
+                    const rowTotal = reportData.productGroupColumns.reduce(
+                      (s, col) => s + (staff.groupCountsToDate?.[col] || 0),
+                      0
+                    );
+                    return (
+                      <tr key={`month-${staff.name}`} className="hover:bg-[#f8fafc]/70">
+                        <td
+                          className="py-2.5 pl-3 xl:pl-4 pr-1.5 font-bold text-[#0f172a] truncate"
+                          title={staff.name}
+                        >
+                          {staff.name}
+                        </td>
+                        {reportData.productGroupColumns.map((col) => {
+                          const cnt = staff.groupCountsToDate?.[col] || 0;
+                          return (
+                            <td key={col} className="py-1.5 px-0.5 text-center">
+                              {cnt > 0 ? (
+                                <div className="mx-auto max-w-[38px] rounded-md bg-[#e8effc] py-1 font-bold text-[#0f172a] leading-none">
+                                  {cnt}
+                                </div>
+                              ) : (
+                                <span className="text-[#64748b]">0</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="py-1.5 pl-1 pr-3 xl:pr-4 text-center">
+                          <div className="rounded-md bg-[#e8effc] px-1.5 py-1 font-extrabold text-[#1e3a8a] leading-none">
+                            {rowTotal}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {/* Monthly Summary Footer Row */}
+                  <tr className="bg-[#f8fafc] border-t border-[#e2e8f0]">
+                    <td
+                      className="py-2.5 pl-3 xl:pl-4 pr-1.5 text-[10.5px] xl:text-[11.5px] 2xl:text-[12.5px] font-extrabold uppercase text-[#0f172a] leading-tight"
+                      title="Tổng món theo nhóm hàng nguyên tháng"
+                    >
+                      Tổng nhóm hàng
+                    </td>
+                    {reportData.productGroupColumns.map((col) => {
+                      const cnt = monthGroupTotalsRow.totals[col] || 0;
+                      return (
+                        <td key={col} className="py-2 px-0.5 text-center">
+                          {cnt > 0 ? (
+                            <div className="mx-auto max-w-[38px] rounded-md bg-[#e8effc] py-1 font-extrabold text-[#0f172a] leading-none">
+                              {cnt}
+                            </div>
+                          ) : (
+                            <span className="text-[#94a3b8]">0</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="py-2 pl-1 pr-3 xl:pr-4 text-center">
+                      <div className="rounded-md bg-[#e8effc] px-1.5 py-1 font-extrabold text-[#1e3a8a] leading-none">
+                        {monthGroupTotalsRow.grandTotal}
                       </div>
                     </td>
                   </tr>

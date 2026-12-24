@@ -706,7 +706,7 @@ function buildDocumentDefinition({
         makeSectionTitle(
           '3.',
           'Nhóm hàng bán theo Tuần',
-          'Số lượng món bán theo từng nhóm sản phẩm của từng nhân viên'
+          'Số lượng món bán theo từng nhóm sản phẩm của từng nhân viên trong tuần'
         ),
         {
           table: {
@@ -719,6 +719,75 @@ function buildDocumentDefinition({
           layout: COMPACT_TABLE_LAYOUT,
         },
         pgBody.length
+      )
+    );
+
+    // Full-month per-staff product group matrix (Đầu tháng đến nay / Nguyên tháng)
+    const pgMonthBody: TableCell[][] = [
+      [
+        headerCell('Nhân viên'),
+        ...cols.map((c) => headerCell(c, 'center')),
+        headerCell('Tổng', 'right'),
+      ],
+    ];
+    const colMonthTotals: number[] = cols.map(() => 0);
+    let pgMonthGrandTotal = 0;
+
+    reportData.staff.forEach((st, idx) => {
+      const fill = idx % 2 === 1 ? ROW_ALT : undefined;
+      let rowTotal = 0;
+      const cells: TableCell[] = cols.map((c, cIdx) => {
+        const val = st.groupCountsToDate?.[c] || 0;
+        rowTotal += val;
+        colMonthTotals[cIdx] += val;
+        return {
+          text: val > 0 ? String(val) : '—',
+          alignment: 'center' as const,
+          bold: val > 0,
+          fontSize: 7.2,
+          color: val > 0 ? SLATE_900 : '#94a3b8',
+          fillColor: fill,
+        };
+      });
+      pgMonthGrandTotal += rowTotal;
+      pgMonthBody.push([
+        { text: st.name, bold: true, fontSize: 7.5, color: SLATE_900, fillColor: fill },
+        ...cells,
+        { text: String(rowTotal), alignment: 'right', bold: true, fontSize: 7.8, color: NAVY, fillColor: fill },
+      ]);
+    });
+
+    pgMonthBody.push([
+      { text: 'TỔNG CỘNG', bold: true, fontSize: 7.5, color: NAVY_DARK, fillColor: NAVY_SOFT },
+      ...colMonthTotals.map((t) => ({
+        text: t > 0 ? String(t) : '0',
+        alignment: 'center' as const,
+        bold: true,
+        fontSize: 7.3,
+        color: NAVY_DARK,
+        fillColor: NAVY_SOFT,
+      })),
+      { text: String(pgMonthGrandTotal), alignment: 'right', bold: true, fontSize: 8, color: NAVY_DARK, fillColor: NAVY_SOFT },
+    ]);
+
+    content.push(
+      makeSectionBlock(
+        makeSectionTitle(
+          '3B.',
+          'Nhóm hàng bán từ đầu tháng đến nay (Nguyên tháng)',
+          'Tổng số lượng món bán lũy kế từ đầu tháng theo từng nhóm sản phẩm của từng nhân viên'
+        ),
+        {
+          table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            keepWithHeaderRows: 1,
+            widths: [110, ...cols.map(() => '*'), 34],
+            body: pgMonthBody,
+          },
+          layout: COMPACT_TABLE_LAYOUT,
+        },
+        pgMonthBody.length
       )
     );
 
