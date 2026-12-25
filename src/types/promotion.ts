@@ -1,4 +1,5 @@
 export type PromotionItemKind = 'image' | 'file';
+export type PromotionSection = 'promo' | 'after_sales' | 'regulations';
 
 export interface PromotionSheetPreview {
   sheetName: string;
@@ -10,6 +11,7 @@ export interface PromotionSheetPreview {
 export interface PromotionItem {
   itemId: string;
   kind: PromotionItemKind;
+  section: PromotionSection;
   title: string;
   fileName: string;
   mimeType: string;

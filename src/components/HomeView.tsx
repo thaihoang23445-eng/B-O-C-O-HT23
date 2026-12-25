@@ -142,9 +142,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     {
       id: 'promotions',
       index: '07',
-      title: 'Chương trình khuyến mãi',
-      shortDesc: 'Ảnh & tài liệu ưu đãi',
-      subtitle: 'Tải lên hình ảnh, PDF, bảng ưu đãi & xem dọc từ trên xuống dưới.',
+      title: 'Chương trình khuyến mãi & Quy định & Hậu Mãi',
+      shortDesc: 'KM, Quy định & Hậu mãi',
+      subtitle: 'Tải lên hình ảnh, PDF, bảng biểu cho Khuyến mãi, Hậu mãi & Quy định.',
       icon: Tag,
       iconBg: 'bg-[#fff1f2]',
       iconText: 'text-[#be123c]',

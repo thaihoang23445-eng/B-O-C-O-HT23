@@ -14,6 +14,7 @@ import { publishActivityNotification } from './activityNotificationApi';
 import type {
   PromotionItem,
   PromotionItemKind,
+  PromotionSection,
   PromotionSheetPreview,
   PromotionsMeta,
 } from '../types/promotion';
@@ -23,7 +24,7 @@ const META_COLLECTION = 'store_promotions_meta';
 const ITEMS_COLLECTION = 'store_promotion_items';
 const CHUNKS_COLLECTION = 'store_promotion_chunks';
 
-const MAX_PROMOTION_ITEMS = 60;
+const MAX_PROMOTION_ITEMS = 120;
 const INLINE_DATA_MAX_CHARS = 620_000;
 const CHUNK_SIZE_CHARS = 620_000;
 const MAX_CHUNKS = 6;
@@ -343,10 +344,15 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
         .join('');
     }
 
+    const rawSection = d.section;
+    const section: PromotionSection =
+      rawSection === 'after_sales' || rawSection === 'regulations' ? rawSection : 'promo';
+
     const item: PromotionItem = {
       itemId: String(d.itemId || itemId),
       kind: d.kind === 'image' ? 'image' : 'file',
-      title: String(d.title || d.fileName || 'Tài liệu khuyến mãi'),
+      section,
+      title: String(d.title || d.fileName || 'Tài liệu'),
       fileName: String(d.fileName || 'file'),
       mimeType: String(d.mimeType || 'application/octet-stream'),
       fileSize: typeof d.fileSize === 'number' ? d.fileSize : 0,
@@ -478,7 +484,8 @@ async function prepareUploadItem(
 export async function uploadPromotionItems(
   files: File[],
   requestedKind: PromotionItemKind,
-  actor?: { code?: string; name?: string } | null
+  actor?: { code?: string; name?: string } | null,
+  section: PromotionSection = 'promo'
 ): Promise<PromotionItem[]> {
   if (files.length === 0) return [];
   const { actorCode, actorName, updatedByUid } = getActorIdentity(actor);
@@ -539,6 +546,7 @@ export async function uploadPromotionItems(
       itemId: p.itemId,
       storeId: STORE_ID,
       kind: p.kind,
+      section,
       title: p.title,
       fileName: p.fileName,
       mimeType: p.mimeType,
@@ -573,6 +581,7 @@ export async function uploadPromotionItems(
     const hydrated: PromotionItem = {
       itemId: p.itemId,
       kind: p.kind,
+      section,
       title: p.title,
       fileName: p.fileName,
       mimeType: p.mimeType,
@@ -598,7 +607,13 @@ export async function uploadPromotionItems(
     handleFirestoreError(error, OperationType.WRITE, `${META_COLLECTION}/${STORE_ID}`);
   }
 
-  const label = requestedKind === 'image' ? 'hình ảnh khuyến mãi' : 'tài liệu khuyến mãi';
+  const sectionLabel =
+    section === 'after_sales'
+      ? 'hậu mãi'
+      : section === 'regulations'
+      ? 'quy định'
+      : 'khuyến mãi';
+  const label = `${requestedKind === 'image' ? 'hình ảnh' : 'tài liệu'} ${sectionLabel}`;
   void publishActivityNotification({
     actor: { code: actorCode, name: actorName },
     module: 'promotions',

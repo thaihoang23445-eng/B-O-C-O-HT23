@@ -137,13 +137,16 @@ function readSavedRows(): SavedLossRow[] {
   }
 }
 
-function extractShortGoldLabel(name: string): string {
+type AllowedGoldKarat = '24K' | '18K' | '14K' | '10K';
+const ALLOWED_GOLD_KARATS: readonly AllowedGoldKarat[] = ['24K', '18K', '14K', '10K'];
+
+function extractAllowedGoldKarat(name: string): AllowedGoldKarat | null {
   const upper = name.toUpperCase();
   if (upper.includes('24K') || upper.includes('999')) return '24K';
   if (upper.includes('18K') || upper.includes('750')) return '18K';
   if (upper.includes('14K') || upper.includes('585')) return '14K';
   if (upper.includes('10K') || upper.includes('417') || upper.includes('416')) return '10K';
-  return name.trim().slice(0, 14);
+  return null;
 }
 
 export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify }) => {
@@ -203,20 +206,43 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
 
   const liveBuybackOptions = useMemo(() => {
     if (!goldPriceData?.rows?.length) return [];
-    const items: Array<{ shortLabel: string; label: string; fullName: string; buybackVnd: number }> = [];
+    const byKarat = new Map<
+      AllowedGoldKarat,
+      { shortLabel: AllowedGoldKarat; label: string; fullName: string; buybackVnd: number; priority: number }
+    >();
+
     for (const row of goldPriceData.rows) {
       const price = parseVnd(row.buyPrice);
-      if (price > 0) {
-        const shortLabel = extractShortGoldLabel(row.name);
-        items.push({
-          shortLabel,
-          label: shortLabel.endsWith('K') ? `Vàng ${shortLabel}` : shortLabel,
+      if (price <= 0) continue;
+      const karat = extractAllowedGoldKarat(row.name);
+      if (!karat) continue;
+
+      const upper = row.name.toUpperCase();
+      // Prefer "Vàng Huy Thanh 24k" over "Vàng thị trường 24k"
+      const priority =
+        karat === '24K'
+          ? upper.includes('HUY THANH')
+            ? 2
+            : upper.includes('THỊ TRƯỜNG') || upper.includes('THI TRUONG')
+            ? 0
+            : 1
+          : 1;
+
+      const existing = byKarat.get(karat);
+      if (!existing || priority > existing.priority) {
+        byKarat.set(karat, {
+          shortLabel: karat,
+          label: `Vàng ${karat}`,
           fullName: row.name,
           buybackVnd: price,
+          priority,
         });
       }
     }
-    return items;
+
+    return ALLOWED_GOLD_KARATS.map((k) => byKarat.get(k)).filter(
+      (item): item is NonNullable<typeof item> => Boolean(item)
+    );
   }, [goldPriceData]);
 
   useEffect(() => {
@@ -604,21 +630,21 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               </div>
 
               {liveBuybackOptions.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {liveBuybackOptions.slice(0, 6).map((opt) => {
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {liveBuybackOptions.map((opt) => {
                     const isSelected =
                       parseVnd(buybackPriceStr) === opt.buybackVnd &&
                       selectedGoldType === opt.label;
                     return (
                       <button
-                        key={opt.fullName}
+                        key={opt.shortLabel}
                         type="button"
                         onClick={() => {
                           setSelectedGoldType(opt.label);
                           setBuybackPriceStr(opt.buybackVnd.toLocaleString('vi-VN'));
                         }}
                         title={`${opt.fullName}: ${opt.buybackVnd.toLocaleString('vi-VN')} đ/chỉ`}
-                        className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] lg:text-[12px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap ${
+                        className={`rounded-lg border px-2 py-1 text-[11px] lg:text-[12px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap text-center ${
                           isSelected
                             ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
                             : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eef2fb]/60 text-[#475569]'

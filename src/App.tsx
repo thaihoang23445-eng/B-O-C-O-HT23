@@ -3676,8 +3676,8 @@ export default function App() {
       title: 'Kiểm kê hàng hóa',
     },
     promotions: {
-      eyebrow: 'HT23 · 102 QUANG TRUNG · HÌNH ẢNH & TÀI LIỆU ƯU ĐÃI',
-      title: 'Chương trình khuyến mãi',
+      eyebrow: 'HT23 · 102 QUANG TRUNG · KHUYẾN MÃI · HẬU MÃI · QUY ĐỊNH',
+      title: 'Chương trình khuyến mãi & Quy định & Hậu Mãi',
     },
     gold_calc: {
       eyebrow: 'HT23 · 102 QUANG TRUNG · CÔNG CỤ KIM HOÀN',

@@ -1252,7 +1252,7 @@
         },
         "itemIds": {
           "type": "array",
-          "description": "Ordered list (max 60) of StorePromotionItem document IDs displayed top-to-bottom."
+          "description": "Ordered list (max 120) of StorePromotionItem document IDs displayed top-to-bottom."
         },
         "revision": {
           "type": "integer",
@@ -1315,6 +1315,11 @@
           "type": "string",
           "description": "Display kind ('image' or 'file').",
           "enum": ["image", "file"]
+        },
+        "section": {
+          "type": "string",
+          "description": "Content section ('promo', 'after_sales', or 'regulations'). Defaults to 'promo' when omitted on legacy items.",
+          "enum": ["promo", "after_sales", "regulations"]
         },
         "title": {
           "type": "string",

@@ -1131,7 +1131,7 @@ service cloud.firestore {
         isValidStoreId(data.storeId) &&
         data.storeId == storeId &&
         data.itemIds is list &&
-        data.itemIds.size() <= 60 &&
+        data.itemIds.size() <= 120 &&
         (data.itemIds.size() == 0 || isValidPromotionItemId(data.itemIds[0])) &&
         data.revision is int &&
         data.revision >= 1 &&
@@ -1167,6 +1167,7 @@ service cloud.firestore {
           'itemId',
           'storeId',
           'kind',
+          'section',
           'title',
           'fileName',
           'mimeType',
@@ -1188,6 +1189,7 @@ service cloud.firestore {
         isValidStoreId(data.storeId) &&
         data.storeId == 'ht23' &&
         data.kind in ['image', 'file'] &&
+        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations']) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240 &&
         data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
@@ -1561,6 +1563,7 @@ service cloud.firestore {
         incoming().itemId == existing().itemId &&
         incoming().storeId == existing().storeId &&
         incoming().kind == existing().kind &&
+        (!('section' in existing()) ? !('section' in incoming()) : ('section' in incoming() && incoming().section == existing().section)) &&
         incoming().fileName == existing().fileName &&
         incoming().mimeType == existing().mimeType &&
         incoming().fileSize == existing().fileSize &&

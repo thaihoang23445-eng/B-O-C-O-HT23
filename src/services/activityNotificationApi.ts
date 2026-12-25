@@ -61,7 +61,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
   schedule: 'Lịch phân ca',
   customer_care: 'CSKH Sinh nhật',
   inventory: 'Kiểm kê hàng',
-  promotions: 'Khuyến mãi',
+  promotions: 'KM, Quy định & Hậu mãi',
   accounts: 'Tài khoản',
   home: 'Hệ thống HT23',
 };
