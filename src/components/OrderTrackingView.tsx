@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
-  FileSearch,
   Loader2,
   Lock,
   PackageCheck,
@@ -42,15 +41,6 @@ interface OrderTrackingViewProps {
   currentUserName?: string;
   isEditMode: boolean;
   isSavingTracking?: boolean;
-  isCheckingReturnedOrders?: boolean;
-  returnedCheckMatches?: Record<string, string> | null;
-  returnedCheckMeta?: {
-    checkedAt: string;
-    colRCount: number;
-    sourceLabel: string;
-  } | null;
-  onCheckReturnedOrders?: () => void;
-  onClearReturnedCheck?: () => void;
   onStartEditTracking: () => void;
   onSaveTracking: () => void;
   onCancelEditTracking: () => void;
@@ -72,11 +62,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   currentUserName = '',
   isEditMode,
   isSavingTracking = false,
-  isCheckingReturnedOrders = false,
-  returnedCheckMatches = null,
-  returnedCheckMeta = null,
-  onCheckReturnedOrders,
-  onClearReturnedCheck,
   onStartEditTracking,
   onSaveTracking,
   onCancelEditTracking,
@@ -95,7 +80,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const [staffFilter, setStaffFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'returned'>('active');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
-  const [onlyReturnedWarnings, setOnlyReturnedWarnings] = useState(false);
   const [mobileDetailOrderId, setMobileDetailOrderId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -184,29 +168,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     };
   }, [staffScopedOrders, today, currentMonthId]);
 
-  // Only warn on orders that are STILL unreturned (live-updates immediately if admin marks an order as returned)
-  const activeReturnedWarningMap = useMemo<Record<string, string>>(() => {
-    if (!returnedCheckMatches) return {};
-    const liveMap: Record<string, string> = {};
-    for (const o of orders) {
-      if (!o.traHang && returnedCheckMatches[o.id]) {
-        liveMap[o.id] = returnedCheckMatches[o.id];
-      }
-    }
-    return liveMap;
-  }, [orders, returnedCheckMatches]);
-
-  const activeReturnedWarningCount = useMemo(
-    () => Object.keys(activeReturnedWarningMap).length,
-    [activeReturnedWarningMap]
-  );
-
-  useEffect(() => {
-    if (activeReturnedWarningCount === 0 && onlyReturnedWarnings) {
-      setOnlyReturnedWarnings(false);
-    }
-  }, [activeReturnedWarningCount, onlyReturnedWarnings]);
-
   const { activeFilteredOrders, returnedFilteredOrders } = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const activeList: OrderRecord[] = [];
@@ -226,10 +187,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         if (isReturnedOrderInMonth(o, currentMonthId)) {
           returnedList.push(o);
         }
-        continue;
-      }
-
-      if (onlyReturnedWarnings && !activeReturnedWarningMap[o.id]) {
         continue;
       }
 
@@ -265,8 +222,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     searchQuery,
     today,
     currentMonthId,
-    onlyReturnedWarnings,
-    activeReturnedWarningMap,
   ]);
 
   const displayedOrders = activeTab === 'returned' ? returnedFilteredOrders : activeFilteredOrders;
@@ -585,31 +540,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   <X className="w-3.5 h-3.5 shrink-0" />
                   <span>Hủy</span>
                 </button>
-
-                {isAdmin && onCheckReturnedOrders && (
-                  <button
-                    type="button"
-                    disabled={isCheckingReturnedOrders}
-                    onClick={() => {
-                      setActiveTab('active');
-                      onCheckReturnedOrders();
-                    }}
-                    title="Đối chiếu cột Mã đơn với cột R trong file Dữ liệu tổng để cảnh báo các đơn chưa bấm trả"
-                    className="min-h-[34px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-3.5 py-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {isCheckingReturnedOrders ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <FileSearch className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{isCheckingReturnedOrders ? 'Đang check...' : 'Check đơn trả'}</span>
-                    {activeReturnedWarningCount > 0 && (
-                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#ef4444] text-white text-[10.5px] font-extrabold tabular-nums leading-none">
-                        {activeReturnedWarningCount}
-                      </span>
-                    )}
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -702,80 +632,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           )}
         </div>
 
-        {/* Admin Check đơn trả Result Strip */}
-        {isAdmin && returnedCheckMatches !== null && returnedCheckMeta && (
-          <div
-            className={`px-3 sm:px-5 py-2 border-t text-[11.5px] sm:text-[12.5px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
-              activeReturnedWarningCount > 0
-                ? 'bg-[#fef2f2] border-[#fecaca] text-[#991b1b]'
-                : 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {activeReturnedWarningCount > 0 ? (
-                <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-[#10b981] shrink-0" />
-              )}
-              <span>
-                {activeReturnedWarningCount > 0 ? (
-                  <>
-                    Cảnh báo: Phát hiện{' '}
-                    <strong className="font-extrabold text-[#dc2626]">
-                      {activeReturnedWarningCount} đơn
-                    </strong>{' '}
-                    có mã đơn trùng cột R ({returnedCheckMeta.sourceLabel}) nhưng{' '}
-                    <strong className="font-extrabold text-[#dc2626]">chưa bấm trả</strong>.
-                  </>
-                ) : (
-                  <>
-                    Đã đối chiếu cột R ({returnedCheckMeta.sourceLabel} ·{' '}
-                    {returnedCheckMeta.colRCount} mã · {returnedCheckMeta.checkedAt}) — Không có đơn
-                    nào bị quên bấm trả.
-                  </>
-                )}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {activeReturnedWarningCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('active');
-                    setOnlyReturnedWarnings((prev) => !prev);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-bold transition-colors cursor-pointer ${
-                    onlyReturnedWarnings
-                      ? 'bg-[#dc2626] text-white hover:bg-[#b91c1c]'
-                      : 'border border-[#fca5a5] bg-white text-[#dc2626] hover:bg-[#fee2e2]'
-                  }`}
-                >
-                  <span>
-                    {onlyReturnedWarnings
-                      ? 'Đang lọc đơn cảnh báo · Xem tất cả'
-                      : `Chỉ xem ${activeReturnedWarningCount} đơn chưa bấm trả`}
-                  </span>
-                </button>
-              )}
-              {onClearReturnedCheck && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnlyReturnedWarnings(false);
-                    onClearReturnedCheck();
-                  }}
-                  title="Đóng kết quả kiểm tra"
-                  className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-white/80 hover:bg-white px-2 py-1 text-[11.5px] font-bold text-[#475569] cursor-pointer"
-                >
-                  <X className="w-3 h-3 shrink-0" />
-                  <span>Đóng</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Mobile Compact 2-Line Tap List (< lg) -> Tap any order to open full detail & action popup */}
         <div className="lg:hidden border-t border-[#eef2f6]">
           {isLoading ? (
@@ -808,14 +664,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   matchesStaffDisplayName(currentUserName, order.nhanVien);
                 const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
 
-                const matchedColRCode = !order.traHang
-                  ? activeReturnedWarningMap[order.id] || ''
-                  : '';
-                const isFlaggedUnreturned = Boolean(matchedColRCode);
-
-                const rowTint = isFlaggedUnreturned
-                  ? 'bg-[#fff1f2] border-l-[3px] border-l-[#dc2626]'
-                  : isDueUnreturned
+                const rowTint = isDueUnreturned
                   ? 'bg-[#fef2f2]/75 border-l-[3px] border-l-[#e11d48]'
                   : order.traHang
                   ? 'bg-white border-l-[3px] border-l-[#10b981]'
@@ -835,12 +684,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             <span className="text-[12.5px] font-bold text-[#0f172a] leading-snug break-words">
                               {order.khachHang}
                             </span>
-                            {isFlaggedUnreturned ? (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-[#dc2626] px-1.5 py-[1px] text-[9.5px] font-bold text-white leading-tight shrink-0">
-                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                                <span>Chưa bấm trả</span>
-                              </span>
-                            ) : order.traHang ? (
+                            {order.traHang ? (
                               <span className="rounded bg-[#dcfce7] px-1.5 py-[1px] text-[9.5px] font-bold text-[#15803d] leading-tight shrink-0">
                                 Đã trả
                               </span>
@@ -1061,14 +905,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                     ? lockedTooltip
                     : '';
 
-                  const matchedColRCode = !order.traHang
-                    ? activeReturnedWarningMap[order.id] || ''
-                    : '';
-                  const isFlaggedUnreturned = Boolean(matchedColRCode);
-
-                  const rowBgClass = isFlaggedUnreturned
-                    ? 'bg-[#fff1f2] hover:bg-[#ffe4e6]/80'
-                    : isDueUnreturned
+                  const rowBgClass = isDueUnreturned
                     ? 'bg-[#fef2f2] hover:bg-[#fee2e2]/70'
                     : order.traHang
                     ? 'bg-white hover:bg-[#f0fdf4]/60'
@@ -1076,11 +913,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
 
                   return (
                     <tr key={order.id} className={`${rowBgClass} transition-colors`}>
-                      <td
-                        className={`py-2.5 pl-2.5 xl:pl-3.5 pr-1 text-[#475569] tabular-nums whitespace-nowrap ${
-                          isFlaggedUnreturned ? 'border-l-[3px] border-l-[#dc2626]' : ''
-                        }`}
-                      >
+                      <td className="py-2.5 pl-2.5 xl:pl-3.5 pr-1 text-[#475569] tabular-nums whitespace-nowrap">
                         <div>{formatDateVN(order.ngayLap)}</div>
                         {elapsedLabel && (
                           <div
@@ -1096,21 +929,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                       </td>
                       <td
                         className="py-2.5 px-1 xl:px-1.5 align-middle"
-                        title={
-                          isFlaggedUnreturned
-                            ? `${order.maDon} — Trùng cột R trong file Dữ liệu tổng (${matchedColRCode}) nhưng chưa bấm trả`
-                            : order.maDon || ''
-                        }
+                        title={order.maDon || ''}
                       >
                         <div className="font-mono-code text-[10.5px] xl:text-[12px] 2xl:text-[13px] font-bold text-[#0f172a] truncate">
                           {order.maDon || '—'}
                         </div>
-                        {isFlaggedUnreturned && (
-                          <div className="mt-1 inline-flex items-center gap-0.5 rounded-md bg-[#dc2626] px-1.5 py-0.5 text-[9.5px] xl:text-[10px] font-bold text-white shadow-xs whitespace-nowrap max-w-full">
-                            <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                            <span className="truncate">Chưa bấm trả</span>
-                          </div>
-                        )}
                       </td>
                       <td
                         className="py-2.5 px-1 xl:px-1.5 font-semibold text-[#0f172a] leading-tight break-words"
@@ -1453,10 +1276,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
           const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
           const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
-          const matchedColRCode = !order.traHang
-            ? activeReturnedWarningMap[order.id] || ''
-            : '';
-          const isFlaggedUnreturned = Boolean(matchedColRCode);
 
           return (
             <div
@@ -1503,15 +1322,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
 
                 {/* Body */}
                 <div className="p-4 overflow-y-auto space-y-3 text-[12.5px]">
-                  {isFlaggedUnreturned && (
-                    <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] px-3 py-2 flex items-start gap-2 text-[11.5px] text-[#991b1b] font-semibold">
-                      <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
-                      <span>
-                        Cảnh báo: Trùng mã cột R (<strong>{matchedColRCode}</strong>) trong Dữ liệu tổng nhưng chưa bấm trả khách.
-                      </span>
-                    </div>
-                  )}
-
                   {/* Highlight Value & Status */}
                   <div className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-3.5 py-2.5 flex items-center justify-between gap-2 tabular-nums">
                     <div>

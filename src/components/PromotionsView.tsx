@@ -716,7 +716,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   }> = [
     {
       id: 'image',
-      label: 'Hình ảnh',
+      label: 'CTKM',
       count: imageCount,
       activeClass: 'bg-white text-[#be123c] shadow-xs',
       icon: <ImageIcon className="w-3.5 h-3.5 shrink-0" />,
