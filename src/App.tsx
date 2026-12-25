@@ -163,6 +163,7 @@ import { WorkScheduleView } from './components/WorkScheduleView';
 import { CustomerCareView } from './components/CustomerCareView';
 import { InventoryCheckView } from './components/InventoryCheckView';
 import { PromotionsView } from './components/PromotionsView';
+import { GoldCalculatorView } from './components/GoldCalculatorView';
 import { LoginView } from './components/LoginView';
 import {
   AccountManagementModal,
@@ -309,6 +310,7 @@ export default function App() {
         'customer_care',
         'inventory',
         'promotions',
+        'gold_calc',
       ];
       if (mod && allowed.includes(mod as AppModule)) {
         return mod as AppModule;
@@ -721,6 +723,7 @@ export default function App() {
         'customer_care',
         'inventory',
         'promotions',
+        'gold_calc',
       ];
       if (allowed.includes(data.module as AppModule)) {
         setActiveModule(data.module as AppModule);
@@ -3676,6 +3679,10 @@ export default function App() {
       eyebrow: 'HT23 · 102 QUANG TRUNG · HÌNH ẢNH & TÀI LIỆU ƯU ĐÃI',
       title: 'Chương trình khuyến mãi',
     },
+    gold_calc: {
+      eyebrow: 'HT23 · 102 QUANG TRUNG · CÔNG CỤ KIM HOÀN',
+      title: 'Tính trọng lượng & hao vàng',
+    },
   };
 
   const {
@@ -3748,7 +3755,8 @@ export default function App() {
             {activeModule !== 'bonus' &&
               activeModule !== 'schedule' &&
               activeModule !== 'inventory' &&
-              activeModule !== 'promotions' && (
+              activeModule !== 'promotions' &&
+              activeModule !== 'gold_calc' && (
               <button
                 type="button"
                 onClick={() => {
@@ -4422,6 +4430,10 @@ export default function App() {
               isAdmin={permissions.isAdmin}
               onNotify={showToast}
             />
+          )}
+
+          {activeModule === 'gold_calc' && (
+            <GoldCalculatorView onNotify={showToast} />
           )}
         </main>
       </div>

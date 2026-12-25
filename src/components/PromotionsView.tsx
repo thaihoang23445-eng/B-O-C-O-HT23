@@ -728,8 +728,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         </>
       )}
 
-      {/* Top Upload Toolbar (Admin only) */}
-      {isAdmin && (
+      {/* Top Upload Toolbar (Admin) or Compact Filter Pill Bar (Non-Admin) */}
+      {isAdmin ? (
       <section
         className={`rounded-2xl border bg-white p-3 sm:p-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-colors ${
           isDragging ? 'border-[#e11d48] ring-2 ring-[#e11d48]/20 bg-[#fff1f2]/30' : 'border-[#dce3ee]'
@@ -827,7 +827,45 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           </div>
         )}
       </section>
-      )}
+      ) : items.length > 0 ? (
+        <div className="flex items-center justify-start">
+          <div className="inline-flex items-center gap-1 rounded-xl bg-[#eef2f6] p-1 border border-[#e2e8f0]">
+            <button
+              type="button"
+              onClick={() => setFilterMode('all')}
+              className={`px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                filterMode === 'all'
+                  ? 'bg-white text-[#0f172a] shadow-xs'
+                  : 'text-[#64748b] hover:text-[#0f172a]'
+              }`}
+            >
+              Tất cả ({items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode('image')}
+              className={`px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                filterMode === 'image'
+                  ? 'bg-white text-[#be123c] shadow-xs'
+                  : 'text-[#64748b] hover:text-[#0f172a]'
+              }`}
+            >
+              Hình ({imageCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode('file')}
+              className={`px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                filterMode === 'file'
+                  ? 'bg-white text-[#243b70] shadow-xs'
+                  : 'text-[#64748b] hover:text-[#0f172a]'
+              }`}
+            >
+              File ({fileCount})
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Vertical Top-to-Bottom Display Stream */}
       {isLoading ? (

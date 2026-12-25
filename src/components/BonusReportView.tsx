@@ -3794,7 +3794,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <h3 className="text-[13px] sm:text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
                   Bảng nhập liệu KPI theo nhân viên
                 </h3>
-                <p className="text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
+                <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
                   {isAdmin ? (
                     <>
                       Lưu trực tiếp trên đám mây · Bấm nút sao chép bên cạnh từng ô để chép link · Riêng dòng <strong>1, 2, 6</strong> tự động gom ảnh trong Drive thành 1 file PDF lưu tại thư mục đó &amp; chép link PDF
@@ -3828,10 +3828,27 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </div>
 
-            {/* Mobile Zero-Horizontal-Scroll Direct KPI View (All Staff Visible Inline) */}
+            {/* Mobile Compact Zero-Horizontal-Scroll & Minimal-Vertical-Scroll KPI View */}
             <div className="md:hidden">
-              {/* Compact Wrapped Staff Filter Bar (no horizontal scroll) */}
-              <div className="px-2.5 py-2 bg-[#f8fafc] border-b border-[#eef2f6] flex flex-wrap items-center gap-1.5">
+              {/* Compact Staff Switcher Bar */}
+              <div className="px-2.5 py-1.5 bg-[#f8fafc] border-b border-[#eef2f6] flex flex-wrap items-center gap-1">
+                {kpiStaffNames.map((shortName, sIdx) => {
+                  const isActive = mobileKpiStaffFilter === sIdx;
+                  return (
+                    <button
+                      key={`m-kpi-filter-${shortName}`}
+                      type="button"
+                      onClick={() => setMobileKpiStaffFilter(sIdx)}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#243b70] text-white shadow-xs'
+                          : 'bg-white border border-[#dce3ee] text-[#475569]'
+                      }`}
+                    >
+                      {shortName}
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => setMobileKpiStaffFilter('all')}
@@ -3841,313 +3858,397 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       : 'bg-white border border-[#dce3ee] text-[#475569]'
                   }`}
                 >
-                  Tất cả ({kpiStaffNames.length})
+                  Tất cả
                 </button>
-                {kpiStaffNames.map((shortName, sIdx) => (
-                  <button
-                    key={`m-kpi-filter-${shortName}`}
-                    type="button"
-                    onClick={() => setMobileKpiStaffFilter(sIdx)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                      mobileKpiStaffFilter === sIdx
-                        ? 'bg-[#243b70] text-white shadow-xs'
-                        : 'bg-white border border-[#dce3ee] text-[#475569]'
-                    }`}
-                  >
-                    {shortName}
-                  </button>
-                ))}
               </div>
 
-              <div className="divide-y divide-[#eef2f6]">
-                {bonusData.kpiRows.map((item, rowIdx) => {
-                  const isPdfRow = isKpiPdfMergeRow(item.stt);
-                  const visibleStaffIndices =
-                    mobileKpiStaffFilter === 'all'
-                      ? kpiStaffNames.map((_, idx) => idx)
-                      : [mobileKpiStaffFilter].filter((idx) => idx >= 0 && idx < kpiStaffNames.length);
-                  const isSingleStaffMode = visibleStaffIndices.length === 1;
+              {(() => {
+                const videoRows = bonusData.kpiRows
+                  .map((r, idx) => ({ row: r, rowIdx: idx }))
+                  .filter(({ row }) => row.type !== 'section_header' && row.type !== 'single_link' && row.type !== 'drive_per_staff');
+                const nonVideoRows = bonusData.kpiRows
+                  .map((r, idx) => ({ row: r, rowIdx: idx }))
+                  .filter(({ row }) => row.type === 'single_link' || row.type === 'drive_per_staff');
+                const videoSectionHeader = bonusData.kpiRows.find((r) => r.type === 'section_header');
 
-                  if (item.type === 'section_header') {
-                    return (
-                      <div
-                        key={`m-kpi-hdr-${rowIdx}`}
-                        className="px-2.5 py-2 bg-[#f8fafc] flex items-center gap-1.5 text-[11px] font-extrabold text-[#334155] uppercase tracking-[0.02em]"
-                      >
-                        {item.stt && <span className="text-[#64748b]">{item.stt}.</span>}
-                        <span>{item.label}</span>
-                      </div>
-                    );
-                  }
+                const selectedStaffIdx =
+                  typeof mobileKpiStaffFilter === 'number' &&
+                  mobileKpiStaffFilter >= 0 &&
+                  mobileKpiStaffFilter < kpiStaffNames.length
+                    ? mobileKpiStaffFilter
+                    : null;
 
-                  if (item.type === 'single_link') {
-                    const url = item.links[0] || 'https://drive.google.com';
-                    const hasValidUrl = Boolean(
-                      item.links[0] && item.links[0] !== 'https://drive.google.com'
-                    );
-                    const textLabel = item.values[0] || 'LIVESTREAM';
-                    const cellKey = `kpi-${rowIdx}-0`;
-                    const isCopied = copiedKpiCellKey === cellKey;
-                    return (
-                      <div key={`m-kpi-sl-${rowIdx}`} className="px-2.5 py-2.5 space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="text-[12px] font-bold text-[#0f172a] leading-snug">
-                            {item.stt && (
-                              <span className="text-[#64748b] mr-1 tabular-nums">{item.stt}.</span>
-                            )}
-                            <span>{item.label}</span>
-                          </div>
-                          {isAdmin && isPdfRow && (
-                            <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#f5f3ff] border border-[#ddd6fe] text-[9.5px] font-extrabold text-[#6d28d9]">
-                              PDF
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex-1 min-w-0 h-[34px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] active:bg-[#e1eaf9] text-[#243b70] font-bold text-[12px] inline-flex items-center justify-center gap-1.5 px-2.5 transition-colors"
-                          >
-                            <span className="truncate">{textLabel}</span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          </a>
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              disabled={!hasValidUrl}
-                              onClick={() =>
-                                handleCopyKpiCellAction({
-                                  cellKey,
-                                  rowStt: item.stt,
-                                  rowLabel: item.label,
-                                  cellLabel: textLabel,
-                                  url,
-                                })
-                              }
-                              className={`h-[34px] px-2.5 shrink-0 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-40 cursor-pointer ${
-                                isCopied
-                                  ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                                  : isPdfRow
-                                  ? 'border-[#ddd6fe] bg-[#f5f3ff] active:bg-[#ede9fe] text-[#6d28d9]'
-                                  : 'border-[#d6e2f5] bg-white active:bg-[#eef3fc] text-[#243b70]'
-                              }`}
-                            >
-                              {isCopied ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>Đã chép</span>
-                                </>
-                              ) : isPdfRow ? (
-                                <>
-                                  <FileText className="w-3.5 h-3.5" />
-                                  <span>Chép PDF</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3.5 h-3.5" />
-                                  <span>Chép</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  if (item.type === 'drive_per_staff') {
-                    return (
-                      <div key={`m-kpi-dps-${rowIdx}`} className="px-2.5 py-2.5 space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="text-[12px] font-bold text-[#0f172a] leading-snug">
-                            {item.stt && (
-                              <span className="text-[#64748b] mr-1 tabular-nums">{item.stt}.</span>
-                            )}
-                            <span>{item.label}</span>
-                          </div>
-                          {isAdmin && isPdfRow && (
-                            <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#f5f3ff] border border-[#ddd6fe] text-[9.5px] font-extrabold text-[#6d28d9]">
-                              PDF
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`grid gap-1.5 ${
-                            isSingleStaffMode ? 'grid-cols-1' : 'grid-cols-2'
-                          }`}
-                        >
-                          {visibleStaffIndices.map((sIdx) => {
-                            const shortName = kpiStaffNames[sIdx];
-                            const url = item.links[sIdx] || 'https://drive.google.com';
-                            const hasValidUrl = Boolean(
-                              item.links[sIdx] && item.links[sIdx] !== 'https://drive.google.com'
-                            );
-                            const label = item.values[sIdx] || `${shortName}-Drive`;
-                            const cellKey = `kpi-${rowIdx}-${sIdx}`;
-                            const isCopied = copiedKpiCellKey === cellKey;
-                            return (
-                              <div
-                                key={`m-dps-${rowIdx}-${shortName}`}
-                                className="flex items-center gap-1 min-w-0"
-                              >
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex-1 min-w-0 h-[34px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] active:bg-[#e1eaf9] text-[#243b70] font-bold text-[11.5px] inline-flex items-center justify-center gap-1 px-1.5 transition-colors"
-                                >
-                                  <span className="truncate">{label}</span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </a>
-                                {isAdmin && (
-                                  <button
-                                    type="button"
-                                    disabled={!hasValidUrl}
-                                    onClick={() =>
-                                      handleCopyKpiCellAction({
-                                        cellKey,
-                                        rowStt: item.stt,
-                                        rowLabel: item.label,
-                                        cellLabel: label,
-                                        url,
-                                      })
-                                    }
-                                    title={
-                                      isPdfRow
-                                        ? `Tạo PDF & sao chép link PDF ${label}`
-                                        : `Sao chép link ${label}`
-                                    }
-                                    aria-label={
-                                      isPdfRow
-                                        ? `Tạo PDF và sao chép link PDF ${label}`
-                                        : `Sao chép link ${label}`
-                                    }
-                                    className={`w-[30px] h-[34px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
-                                      isCopied
-                                        ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                                        : isPdfRow
-                                        ? 'border-[#ddd6fe] bg-[#f5f3ff] active:bg-[#ede9fe] text-[#6d28d9]'
-                                        : 'border-[#d6e2f5] bg-white active:bg-[#eef3fc] text-[#243b70]'
-                                    }`}
-                                  >
-                                    {isCopied ? (
-                                      <Check className="w-3.5 h-3.5" />
-                                    ) : isPdfRow ? (
-                                      <FileText className="w-3.5 h-3.5" />
-                                    ) : (
-                                      <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  // Mobile Link video 1..5 rows (zero horizontal scroll, 2-column staff grid)
-                  const filledCount = kpiStaffNames.filter(
-                    (_, sIdx) => (item.values[sIdx] || '').trim().length > 0
+                // ---- SINGLE STAFF COMPACT VIEW (fits in < 1 phone screen!) ----
+                if (selectedStaffIdx !== null) {
+                  const staffName = kpiStaffNames[selectedStaffIdx];
+                  const filledVideos = videoRows.filter(
+                    ({ row }) => (row.values[selectedStaffIdx] || '').trim().length > 0
                   ).length;
+
                   return (
-                    <div key={`m-kpi-inp-${rowIdx}`} className="px-2.5 py-2 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12px] font-bold text-[#334155]">
-                          {item.label}
-                        </span>
-                        <span
-                          className={`text-[10.5px] font-bold tabular-nums ${
-                            filledCount > 0 ? 'text-[#15803d]' : 'text-[#94a3b8]'
-                          }`}
-                        >
-                          {filledCount}/{kpiStaffNames.length}
-                        </span>
-                      </div>
-                      <div
-                        className={`grid gap-1.5 ${
-                          isSingleStaffMode ? 'grid-cols-1' : 'grid-cols-2'
-                        }`}
-                      >
-                        {visibleStaffIndices.map((sIdx) => {
-                          const shortName = kpiStaffNames[sIdx];
-                          const val = (item.values[sIdx] || '').trim();
-                          const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
-                          const cellKey = `kpi-${rowIdx}-${sIdx}`;
-                          const isCopied = copiedKpiCellKey === cellKey;
-                          return (
-                            <div
-                              key={`m-inp-${rowIdx}-${shortName}`}
-                              className="flex items-center gap-1 min-w-0"
-                            >
-                              {isHttpUrl ? (
-                                <a
-                                  href={val}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={val}
-                                  className="flex-1 min-w-0 h-[32px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] active:bg-[#e1eaf9] px-2 text-[11.5px] font-bold text-[#243b70] inline-flex items-center justify-between gap-1 transition-colors"
-                                >
-                                  <span className="truncate">
-                                    {shortName}
-                                    <span className="font-semibold text-[#15803d]"> · Có</span>
-                                  </span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </a>
-                              ) : (
-                                <div
-                                  title={val || undefined}
-                                  className={`flex-1 min-w-0 h-[32px] rounded-lg border px-2 text-[11.5px] flex items-center justify-between gap-1 select-none ${
-                                    val
-                                      ? 'border-[#e2e8f0] bg-[#f8fafc] font-semibold text-[#0f172a]'
-                                      : 'border-[#edf1f7] bg-[#f8fafc]/70 text-[#94a3b8]'
-                                  }`}
-                                >
-                                  <span className="truncate font-semibold text-[#475569]">
-                                    {shortName}
-                                  </span>
-                                  <span className="truncate text-[10.5px]">
-                                    {val || '—'}
-                                  </span>
-                                </div>
+                    <div className="divide-y divide-[#eef2f6]">
+                      {nonVideoRows.map(({ row: item, rowIdx }) => {
+                        const isPdfRow = isKpiPdfMergeRow(item.stt);
+                        const isSingle = item.type === 'single_link';
+                        const linkIdx = isSingle ? 0 : selectedStaffIdx;
+                        const url = item.links[linkIdx] || 'https://drive.google.com';
+                        const hasValidUrl = Boolean(
+                          item.links[linkIdx] && item.links[linkIdx] !== 'https://drive.google.com'
+                        );
+                        const label = isSingle
+                          ? item.values[0] || 'LIVESTREAM'
+                          : item.values[selectedStaffIdx] || `${staffName}-Drive`;
+                        const cellKey = `kpi-${rowIdx}-${linkIdx}`;
+                        const isCopied = copiedKpiCellKey === cellKey;
+
+                        return (
+                          <div
+                            key={`m-s-row-${rowIdx}`}
+                            className="px-2.5 py-2 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1 text-[11.5px] font-bold text-[#0f172a] leading-tight">
+                              {item.stt && (
+                                <span className="text-[#64748b] mr-1 tabular-nums">{item.stt}.</span>
                               )}
+                              <span>{item.label}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="h-[30px] max-w-[120px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] active:bg-[#e1eaf9] text-[#243b70] font-bold text-[11px] inline-flex items-center justify-center gap-1 px-2 transition-colors"
+                              >
+                                <span className="truncate">{label}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
                               {isAdmin && (
                                 <button
                                   type="button"
-                                  disabled={!val}
+                                  disabled={!hasValidUrl}
                                   onClick={() =>
-                                    void handleCopyPlainKpiLink(
+                                    handleCopyKpiCellAction({
                                       cellKey,
-                                      val,
-                                      `${item.label} (${shortName})`
-                                    )
+                                      rowStt: item.stt,
+                                      rowLabel: item.label,
+                                      cellLabel: label,
+                                      url,
+                                    })
                                   }
-                                  title={val ? 'Sao chép link trong ô này' : 'Ô chưa có link'}
-                                  aria-label={`Sao chép ${item.label} ${shortName}`}
-                                  className={`w-[30px] h-[32px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                                  title={
+                                    isPdfRow
+                                      ? `Tạo PDF & sao chép link PDF ${label}`
+                                      : `Sao chép link ${label}`
+                                  }
+                                  aria-label={isPdfRow ? `Chép PDF ${label}` : `Sao chép ${label}`}
+                                  className={`h-[30px] w-[30px] shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
                                     isCopied
                                       ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                                      : 'border-[#e2e8f0] bg-white active:bg-[#eef3fc] text-[#475569]'
+                                      : isPdfRow
+                                      ? 'border-[#ddd6fe] bg-[#f5f3ff] active:bg-[#ede9fe] text-[#6d28d9]'
+                                      : 'border-[#d6e2f5] bg-white active:bg-[#eef3fc] text-[#243b70]'
                                   }`}
                                 >
                                   {isCopied ? (
                                     <Check className="w-3.5 h-3.5" />
+                                  ) : isPdfRow ? (
+                                    <FileText className="w-3.5 h-3.5" />
                                   ) : (
                                     <Copy className="w-3.5 h-3.5" />
                                   )}
                                 </button>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Compact Video TikTok Block for Selected Staff */}
+                      {videoRows.length > 0 && (
+                        <div className="px-2.5 py-2 space-y-1.5 bg-[#fcfdff]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-bold text-[#0f172a]">
+                              {videoSectionHeader?.stt ? `${videoSectionHeader.stt}. ` : ''}
+                              {videoSectionHeader?.label || 'BÁO CÁO VIDEO TIKTOK'}
+                            </span>
+                            <span className="text-[11px] font-extrabold text-[#15803d] tabular-nums">
+                              {filledVideos}/{videoRows.length} video
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {videoRows.map(({ row, rowIdx }, vIdx) => {
+                              const val = (row.values[selectedStaffIdx] || '').trim();
+                              const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
+                              const cellKey = `kpi-${rowIdx}-${selectedStaffIdx}`;
+                              const isCopied = copiedKpiCellKey === cellKey;
+                              return (
+                                <div
+                                  key={`m-s-vid-${rowIdx}`}
+                                  className="flex items-center gap-1 min-w-0"
+                                >
+                                  {isHttpUrl ? (
+                                    <a
+                                      href={val}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex-1 min-w-0 h-[30px] rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] active:bg-[#dcfce7] px-2 text-[11px] font-bold text-[#15803d] inline-flex items-center justify-between gap-1"
+                                    >
+                                      <span className="truncate">Video {vIdx + 1}</span>
+                                      <ExternalLink className="w-3 h-3 shrink-0" />
+                                    </a>
+                                  ) : (
+                                    <div className="flex-1 min-w-0 h-[30px] rounded-lg border border-[#edf1f7] bg-[#f8fafc] px-2 text-[11px] text-[#94a3b8] inline-flex items-center justify-between gap-1">
+                                      <span className="truncate font-semibold text-[#64748b]">
+                                        Video {vIdx + 1}
+                                      </span>
+                                      <span className="text-[10px]">{val || '—'}</span>
+                                    </div>
+                                  )}
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={!val}
+                                      onClick={() =>
+                                        void handleCopyPlainKpiLink(
+                                          cellKey,
+                                          val,
+                                          `${row.label} (${staffName})`
+                                        )
+                                      }
+                                      aria-label={`Sao chép Video ${vIdx + 1} ${staffName}`}
+                                      className={`w-[28px] h-[30px] shrink-0 rounded-lg border inline-flex items-center justify-center disabled:opacity-35 cursor-pointer ${
+                                        isCopied
+                                          ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                          : 'border-[#e2e8f0] bg-white text-[#475569]'
+                                      }`}
+                                    >
+                                      {isCopied ? (
+                                        <Check className="w-3 h-3" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
-                })}
-              </div>
+                }
+
+                // ---- ALL STAFF ULTRA-COMPACT MATRIX VIEW (minimal vertical scroll, zero horizontal scroll) ----
+                return (
+                  <div className="divide-y divide-[#eef2f6]">
+                    {nonVideoRows.map(({ row: item, rowIdx }) => {
+                      const isPdfRow = isKpiPdfMergeRow(item.stt);
+
+                      if (item.type === 'single_link') {
+                        const url = item.links[0] || 'https://drive.google.com';
+                        const hasValidUrl = Boolean(
+                          item.links[0] && item.links[0] !== 'https://drive.google.com'
+                        );
+                        const textLabel = item.values[0] || 'LIVESTREAM';
+                        const cellKey = `kpi-${rowIdx}-0`;
+                        const isCopied = copiedKpiCellKey === cellKey;
+                        return (
+                          <div
+                            key={`m-all-sl-${rowIdx}`}
+                            className="px-2.5 py-2 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1 text-[11.5px] font-bold text-[#0f172a] leading-tight">
+                              {item.stt && (
+                                <span className="text-[#64748b] mr-1 tabular-nums">{item.stt}.</span>
+                              )}
+                              <span>{item.label}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="h-[30px] rounded-lg border border-[#d6e2f5] bg-[#eef3fc] active:bg-[#e1eaf9] text-[#243b70] font-bold text-[11px] inline-flex items-center justify-center gap-1 px-2.5"
+                              >
+                                <span>{textLabel}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={!hasValidUrl}
+                                  onClick={() =>
+                                    handleCopyKpiCellAction({
+                                      cellKey,
+                                      rowStt: item.stt,
+                                      rowLabel: item.label,
+                                      cellLabel: textLabel,
+                                      url,
+                                    })
+                                  }
+                                  className={`h-[30px] w-[30px] shrink-0 rounded-lg border inline-flex items-center justify-center disabled:opacity-40 cursor-pointer ${
+                                    isCopied
+                                      ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                      : isPdfRow
+                                      ? 'border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9]'
+                                      : 'border-[#d6e2f5] bg-white text-[#243b70]'
+                                  }`}
+                                >
+                                  {isCopied ? (
+                                    <Check className="w-3.5 h-3.5" />
+                                  ) : isPdfRow ? (
+                                    <FileText className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // drive_per_staff -> compact 3-col (non-admin) or 2-col (admin with copy icon) chips
+                      return (
+                        <div key={`m-all-dps-${rowIdx}`} className="px-2.5 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="text-[11.5px] font-bold text-[#0f172a] leading-tight">
+                              {item.stt && (
+                                <span className="text-[#64748b] mr-1 tabular-nums">{item.stt}.</span>
+                              )}
+                              <span>{item.label}</span>
+                            </div>
+                            {isAdmin && isPdfRow && (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#f5f3ff] border border-[#ddd6fe] text-[9px] font-extrabold text-[#6d28d9]">
+                                PDF
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className={`grid gap-1 ${
+                              isAdmin ? 'grid-cols-2' : 'grid-cols-3'
+                            }`}
+                          >
+                            {kpiStaffNames.map((shortName, sIdx) => {
+                              const url = item.links[sIdx] || 'https://drive.google.com';
+                              const hasValidUrl = Boolean(
+                                item.links[sIdx] && item.links[sIdx] !== 'https://drive.google.com'
+                              );
+                              const label = item.values[sIdx] || `${shortName}-Drive`;
+                              const cellKey = `kpi-${rowIdx}-${sIdx}`;
+                              const isCopied = copiedKpiCellKey === cellKey;
+                              return (
+                                <div
+                                  key={`m-all-dps-${rowIdx}-${shortName}`}
+                                  className="flex items-center gap-0.5 min-w-0"
+                                >
+                                  <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex-1 min-w-0 h-[28px] rounded-md border border-[#d6e2f5] bg-[#eef3fc] active:bg-[#e1eaf9] text-[#243b70] font-bold text-[11px] inline-flex items-center justify-center gap-1 px-1.5"
+                                  >
+                                    <span className="truncate">{shortName}</span>
+                                    <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                  </a>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={!hasValidUrl}
+                                      onClick={() =>
+                                        handleCopyKpiCellAction({
+                                          cellKey,
+                                          rowStt: item.stt,
+                                          rowLabel: item.label,
+                                          cellLabel: label,
+                                          url,
+                                        })
+                                      }
+                                      aria-label={isPdfRow ? `Chép PDF ${label}` : `Chép ${label}`}
+                                      className={`w-[26px] h-[28px] shrink-0 rounded-md border inline-flex items-center justify-center disabled:opacity-40 cursor-pointer ${
+                                        isCopied
+                                          ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                                          : isPdfRow
+                                          ? 'border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9]'
+                                          : 'border-[#d6e2f5] bg-white text-[#243b70]'
+                                      }`}
+                                    >
+                                      {isCopied ? (
+                                        <Check className="w-3 h-3" />
+                                      ) : isPdfRow ? (
+                                        <FileText className="w-3 h-3" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Compact 5-Staff × 5-Video Matrix (5 tight lines total instead of 5 huge cards!) */}
+                    {videoRows.length > 0 && (
+                      <div className="px-2.5 py-2 space-y-1.5 bg-[#fcfdff]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11.5px] font-bold text-[#0f172a]">
+                            {videoSectionHeader?.stt ? `${videoSectionHeader.stt}. ` : ''}
+                            {videoSectionHeader?.label || 'BÁO CÁO VIDEO TIKTOK'}
+                          </span>
+                          <span className="text-[10.5px] font-semibold text-[#64748b]">
+                            Chọn tên NV ở trên để chép link
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          {kpiStaffNames.map((shortName, sIdx) => (
+                            <div
+                              key={`m-vid-staff-${shortName}`}
+                              className="flex items-center gap-1.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setMobileKpiStaffFilter(sIdx)}
+                                className="w-[52px] shrink-0 text-left text-[11px] font-bold text-[#0f172a] truncate hover:text-[#243b70] cursor-pointer"
+                              >
+                                {shortName}
+                              </button>
+                              <div className="flex-1 grid grid-cols-5 gap-1">
+                                {videoRows.map(({ row, rowIdx }, vIdx) => {
+                                  const val = (row.values[sIdx] || '').trim();
+                                  const isHttpUrl = /^https?:\/\/\S+$/i.test(val);
+                                  return isHttpUrl ? (
+                                    <a
+                                      key={`m-vid-cell-${rowIdx}-${sIdx}`}
+                                      href={val}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="h-[26px] rounded-md border border-[#bbf7d0] bg-[#f0fdf4] active:bg-[#dcfce7] text-[#15803d] text-[10.5px] font-extrabold inline-flex items-center justify-center gap-0.5 tabular-nums"
+                                    >
+                                      <span>V{vIdx + 1}</span>
+                                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                    </a>
+                                  ) : (
+                                    <span
+                                      key={`m-vid-cell-${rowIdx}-${sIdx}`}
+                                      className="h-[26px] rounded-md border border-[#edf1f7] bg-[#f8fafc] text-[#cbd5e1] text-[10.5px] font-semibold inline-flex items-center justify-center tabular-nums"
+                                    >
+                                      {val ? `V${vIdx + 1}` : '—'}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="hidden md:block overflow-x-auto">
