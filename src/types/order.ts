@@ -1,4 +1,4 @@
-export type AppModule = 'home' | 'orders' | 'summary' | 'bonus' | 'schedule' | 'customer_care' | 'inventory';
+export type AppModule = 'home' | 'orders' | 'summary' | 'bonus' | 'schedule' | 'customer_care' | 'inventory' | 'promotions';
 
 export type ActiveTab = 'entry' | 'tracking';
 

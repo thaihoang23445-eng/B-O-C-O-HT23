@@ -11,6 +11,7 @@ import {
   QrCode,
   RefreshCw,
   Shield,
+  Tag,
   Users,
 } from 'lucide-react';
 import type { AppModule, OrderRecord } from '../types/order';
@@ -137,6 +138,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
       hoverBorder: 'hover:border-[#67e8f9]',
       hoverArrow: 'group-hover:bg-[#0e7490] group-hover:text-white',
     },
+    {
+      id: 'promotions',
+      index: '07',
+      title: 'Chương trình khuyến mãi',
+      shortDesc: 'Ảnh & tài liệu ưu đãi',
+      subtitle: 'Tải lên hình ảnh, PDF, bảng ưu đãi & xem dọc từ trên xuống dưới.',
+      icon: Tag,
+      iconBg: 'bg-[#fff1f2]',
+      iconText: 'text-[#be123c]',
+      hoverBorder: 'hover:border-[#fda4af]',
+      hoverArrow: 'group-hover:bg-[#e11d48] group-hover:text-white',
+    },
   ];
 
   return (
@@ -225,20 +238,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </header>
 
-        {/* 6-Module Full-Width Grid: 2x3 compact on Mobile, bold full-screen 3x2 on Desktop */}
+        {/* 7-Module Full-Width Grid: balanced rows across Mobile, Tablet, and Desktop */}
         <section
           aria-label="Danh mục chức năng"
           className="w-full shrink-0 lg:shrink lg:flex-[0.82] lg:min-h-[210px] flex"
         >
-          <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-rows-2 gap-2 sm:gap-3 lg:gap-4">
+          <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 lg:grid-rows-2 gap-2 sm:gap-3 lg:gap-4">
             {modules.map((mod) => {
               const Icon = mod.icon;
+              const spanClass =
+                mod.id === 'promotions'
+                  ? 'col-span-2 sm:col-span-3 lg:col-span-1'
+                  : mod.featured
+                  ? 'lg:col-span-2'
+                  : '';
               return (
                 <button
                   key={mod.id}
                   type="button"
                   onClick={() => onSelectModule(mod.id)}
-                  className={`group w-full lg:h-full text-left flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 rounded-xl sm:rounded-2xl border bg-white px-2.5 py-2.5 sm:px-4 sm:py-3.5 lg:px-6 lg:py-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_rgba(15,23,42,0.09)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 cursor-pointer ${
+                  className={`group w-full lg:h-full text-left flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 rounded-xl sm:rounded-2xl border bg-white px-2.5 py-2.5 sm:px-4 sm:py-3.5 lg:px-5 lg:py-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_rgba(15,23,42,0.09)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 cursor-pointer ${spanClass} ${
                     mod.featured
                       ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/12 hover:border-[#243b70]'
                       : `border-[#dce3ee] ${mod.hoverBorder}`

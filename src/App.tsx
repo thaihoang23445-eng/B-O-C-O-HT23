@@ -162,6 +162,7 @@ import { BonusReportView } from './components/BonusReportView';
 import { WorkScheduleView } from './components/WorkScheduleView';
 import { CustomerCareView } from './components/CustomerCareView';
 import { InventoryCheckView } from './components/InventoryCheckView';
+import { PromotionsView } from './components/PromotionsView';
 import { LoginView } from './components/LoginView';
 import {
   AccountManagementModal,
@@ -307,6 +308,7 @@ export default function App() {
         'schedule',
         'customer_care',
         'inventory',
+        'promotions',
       ];
       if (mod && allowed.includes(mod as AppModule)) {
         return mod as AppModule;
@@ -718,6 +720,7 @@ export default function App() {
         'schedule',
         'customer_care',
         'inventory',
+        'promotions',
       ];
       if (allowed.includes(data.module as AppModule)) {
         setActiveModule(data.module as AppModule);
@@ -3669,6 +3672,10 @@ export default function App() {
       eyebrow: 'HT23 · KHO 23 · NHẬP EXCEL · QUÉT QR · ĐỐI CHIẾU KIỂM KÊ',
       title: 'Kiểm kê hàng hóa',
     },
+    promotions: {
+      eyebrow: 'HT23 · 102 QUANG TRUNG · HÌNH ẢNH & TÀI LIỆU ƯU ĐÃI',
+      title: 'Chương trình khuyến mãi',
+    },
   };
 
   const {
@@ -3685,8 +3692,8 @@ export default function App() {
     >
       <div className="w-full px-2 sm:px-4 lg:px-5 pt-2.5 sm:pt-5">
         {/* Top Page Header */}
-        <header className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-5">
-          <div className="min-w-0 flex items-center gap-2 sm:gap-3.5">
+        <header className="flex items-center justify-between gap-1.5 sm:gap-3 mb-2.5 sm:mb-5">
+          <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-3.5">
             <button
               type="button"
               onClick={() => {
@@ -3697,17 +3704,17 @@ export default function App() {
               }}
               aria-label="Quay lại trang bắt đầu"
               title="Về trang bắt đầu"
-              className="min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
+              className="min-h-[32px] min-w-[32px] sm:min-h-[40px] px-1.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Trang chủ</span>
             </button>
 
-            <div className="min-w-0">
-              <p className="text-[10px] sm:text-[11px] md:text-[13px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.14em] text-[#64748b] tabular-nums truncate">
+            <div className="min-w-0 flex-1">
+              <p className="text-[9px] sm:text-[11px] md:text-[13px] font-semibold uppercase tracking-[0.03em] sm:tracking-[0.14em] text-[#64748b] leading-tight tabular-nums sm:truncate">
                 {pageEyebrow}
               </p>
-              <h1 className="sm:mt-1 text-[16.5px] sm:text-[18.5px] md:text-[30px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight truncate">
+              <h1 className="mt-0.5 sm:mt-1 text-[13.5px] sm:text-[18.5px] md:text-[30px] font-extrabold tracking-[-0.02em] sm:tracking-[-0.025em] text-[#0f172a] leading-[1.2] sm:leading-tight sm:truncate">
                 {pageTitle}
                 {pageTitleAccent && (
                   <span className="text-[#243b70]"> {pageTitleAccent}</span>
@@ -3717,7 +3724,7 @@ export default function App() {
           </div>
 
           {/* Right Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {renderNotificationBell('default')}
             <PWAInstallButton />
 
@@ -3727,12 +3734,12 @@ export default function App() {
                 onClick={() => setPdfExportModalOpen(true)}
                 disabled={isExportingPdf}
                 title="Chọn tháng hiện tại hoặc các tháng trước đó để xuất PDF"
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-3 sm:px-3.5 py-2 text-[12px] md:text-[13.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[32px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-2 sm:px-3.5 py-1 sm:py-2 text-[11px] sm:text-[12px] md:text-[13.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 {isExportingPdf ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
                 ) : (
-                  <FileDown className="w-4 h-4 shrink-0" />
+                  <FileDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 )}
                 <span>{isExportingPdf ? 'Đang xuất...' : 'Xuất PDF'}</span>
               </button>
@@ -3740,7 +3747,8 @@ export default function App() {
 
             {activeModule !== 'bonus' &&
               activeModule !== 'schedule' &&
-              activeModule !== 'inventory' && (
+              activeModule !== 'inventory' &&
+              activeModule !== 'promotions' && (
               <button
                 type="button"
                 onClick={() => {
@@ -3758,10 +3766,10 @@ export default function App() {
                     ? 'Đồng bộ Báo cáo tổng hợp từ đám mây'
                     : 'Đồng bộ đơn đặt hàng từ đám mây'
                 }
-                className="min-h-[36px] sm:min-h-[40px] min-w-[36px] sm:min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
+                className="min-h-[32px] sm:min-h-[40px] min-w-[32px] sm:min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
               >
                 <RefreshCw
-                  className={`w-4 h-4 ${
+                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
                     (activeModule === 'summary' ? isSyncingReport : isSyncingOrders)
                       ? 'animate-spin'
                       : ''
@@ -4404,6 +4412,14 @@ export default function App() {
             <InventoryCheckView
               currentUser={currentUser}
               canImportExcel={permissions.canImportInventoryExcel}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeModule === 'promotions' && (
+            <PromotionsView
+              currentUser={currentUser}
+              isAdmin={permissions.isAdmin}
               onNotify={showToast}
             />
           )}

@@ -30,6 +30,7 @@ export type ActivityModuleKey =
   | 'schedule'
   | 'customer_care'
   | 'inventory'
+  | 'promotions'
   | 'accounts'
   | 'home';
 
@@ -60,6 +61,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
   schedule: 'Lịch phân ca',
   customer_care: 'CSKH Sinh nhật',
   inventory: 'Kiểm kê hàng',
+  promotions: 'Khuyến mãi',
   accounts: 'Tài khoản',
   home: 'Hệ thống HT23',
 };
@@ -71,6 +73,7 @@ const VALID_MODULES = new Set<ActivityModuleKey>([
   'schedule',
   'customer_care',
   'inventory',
+  'promotions',
   'accounts',
   'home',
 ]);

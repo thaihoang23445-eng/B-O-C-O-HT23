@@ -3,6 +3,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cloud,
@@ -14,6 +15,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import type { OrderRecord } from '../types/order';
@@ -861,8 +863,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   return (
     <div className="space-y-2.5 sm:space-y-4">
       {/* Compact Month Switcher & AI Analysis Bar */}
-      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2 py-2 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
+      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2 py-1.5 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col gap-1.5 sm:gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex items-center justify-between gap-1 sm:gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1 sm:flex-initial">
             <button
               type="button"
@@ -871,13 +873,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 if (canGoPrevMonth) stepMonth(-1);
               }}
               aria-label="Tháng trước"
-              className="w-7.5 h-8 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-6 h-7.5 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
-            <div className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-2 sm:px-2.5 h-8 min-w-0 flex-1 sm:flex-initial">
-              <Calendar className="w-3.5 h-3.5 text-[#243b70] shrink-0" />
+            <div className="relative inline-flex items-center rounded-lg border border-[#cbd5e1] bg-white h-7.5 sm:h-8 min-w-0 flex-1 sm:flex-initial">
+              <Calendar className="hidden sm:block w-3.5 h-3.5 text-[#243b70] shrink-0 ml-2.5 pointer-events-none" />
               <select
                 aria-label="Chọn tháng báo cáo"
                 value={activeMonthId}
@@ -885,7 +887,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   setIsEditingKpi(false);
                   onChangeMonth(e.target.value);
                 }}
-                className="w-full sm:w-auto min-w-0 truncate text-[12px] sm:text-[13px] font-extrabold text-[#0f172a] bg-transparent focus:outline-none cursor-pointer tabular-nums"
+                className="appearance-none w-full sm:w-auto min-w-0 h-full pl-2 sm:pl-1.5 pr-5 sm:pr-6 text-[11px] sm:text-[13px] font-extrabold text-[#0f172a] bg-transparent focus:outline-none cursor-pointer tabular-nums"
               >
                 {monthOptions.map((mId) => (
                   <option key={mId} value={mId}>
@@ -894,15 +896,16 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </option>
                 ))}
               </select>
+              <ChevronDown className="w-3.5 h-3.5 text-[#475569] absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
 
             <button
               type="button"
               onClick={() => stepMonth(1)}
               aria-label="Tháng sau"
-              className="w-7.5 h-8 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-6 h-7.5 sm:w-8 sm:h-8 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eff6ff] text-[#334155] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             {activeMonthId !== currentMonthIdVN && (
@@ -923,7 +926,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             <button
               type="button"
               onClick={() => void handleOpenAiAnalysis(false)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-2.5 sm:px-3.5 h-8 text-[11.5px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-2 sm:px-3.5 h-7.5 sm:h-8 text-[11px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="AI tự động phân tích toàn bộ báo cáo tổng hợp và tạo bản đánh giá trình bày với sếp"
             >
               {isAnalyzingAi ? (
@@ -954,11 +957,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       {activeSubTab === 'overview' && (
         <>
           {/* Mobile Quick Sub-View Switcher (< md) — avoids excessive vertical scrolling */}
-          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
+          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-0.5 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
             <div
               role="tablist"
               aria-label="Chuyển nhanh mục Tổng quan"
-              className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+              className="flex items-center gap-0.5 overflow-x-auto no-scrollbar"
             >
               {(
                 [
@@ -966,7 +969,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   { id: 'ranking', label: 'Xếp hạng' },
                   { id: 'daily', label: 'Biểu đồ' },
                   { id: 'orders', label: 'Đặt hàng' },
-                  { id: 'metrics_sales', label: 'Chỉ số&Doanh số' },
+                  { id: 'metrics_sales', label: 'Chỉ số & Ds' },
                 ] as const
               ).map((item) => {
                 const active = mobileOverviewPanel === item.id;
@@ -977,7 +980,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setMobileOverviewPanel(item.id)}
-                    className={`flex-1 min-w-fit h-8 rounded-lg px-2 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`flex-1 min-w-fit h-8 rounded-lg px-1.5 text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#243b70] text-white shadow-xs'
                         : 'text-[#475569] active:bg-[#f1f5f9]'
@@ -1564,22 +1567,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 mobileOverviewPanel === 'daily' ? 'block' : 'hidden md:block'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
                       Doanh số theo từng ngày
                     </h2>
-                    {selectedStaff && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedStaff(null)}
-                        className="md:hidden inline-flex items-center gap-0.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-1.5 py-0.5 text-[10px] font-bold text-[#243b70] cursor-pointer shrink-0"
-                      >
-                        <span className="truncate max-w-[90px]">{selectedStaff}</span>
-                        <X className="w-2.5 h-2.5" />
-                      </button>
-                    )}
                   </div>
                   <p className="text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5 truncate">
                     {selectedStaff ? `Nhân viên: ${selectedStaff}` : 'Tổng doanh số toàn cửa hàng'}
@@ -1599,6 +1592,36 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     ? 'Thu gọn (10n)'
                     : `Cả tháng (${reportData.dailySales.length}n)`}
                 </button>
+              </div>
+
+              {/* Mobile Per-Staff Chart Filter — lets user inspect daily chart for any staff directly */}
+              <div className="md:hidden mb-2.5 flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <Users className="w-3.5 h-3.5 text-[#243b70] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    aria-label="Xem biểu đồ theo từng nhân viên"
+                    value={selectedStaff ?? ''}
+                    onChange={(e) => setSelectedStaff(e.target.value || null)}
+                    className="appearance-none w-full h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] pl-8 pr-7 text-[11.5px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Toàn cửa hàng (Tất cả nhân viên)</option>
+                    {rankedStaff.map((st) => (
+                      <option key={st.name} value={st.name}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#475569] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+                {selectedStaff && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStaff(null)}
+                    className="h-8 px-2.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] active:bg-[#dbeafe] text-[11px] font-bold text-[#243b70] whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Toàn CH
+                  </button>
+                )}
               </div>
 
               {/* Active day readout strip for full-month view (keeps 28–31 bars clean & readable inside frame) */}
@@ -2603,7 +2626,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               {(
                 [
                   { id: 'groups', label: 'Nhóm hàng' },
-                  { id: 'top3m', label: 'Bán chạy 3T' },
+                  { id: 'top3m', label: 'Bán chạy' },
                   { id: 'slow', label: 'Bán chậm' },
                 ] as const
               ).map((item) => {

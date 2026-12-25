@@ -1237,6 +1237,253 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StorePromotionsMeta": {
+      "title": "StorePromotionsMeta",
+      "description": "Ordered manifest of uploaded promotion images and files for store ht23.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "itemIds": {
+          "type": "array",
+          "description": "Ordered list (max 60) of StorePromotionItem document IDs displayed top-to-bottom."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing revision counter."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the promotion manifest was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "itemIds",
+        "revision",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StorePromotionItem": {
+      "title": "StorePromotionItem",
+      "description": "Single uploaded promotion image or document file with inline payload or chunk count metadata.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "description": "Promotion item ID matching document ID (ht23_pm_...).",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^ht23_pm_[a-zA-Z0-9_\\-]+$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Display kind ('image' or 'file').",
+          "enum": ["image", "file"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title or caption.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original uploaded file name.",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type of the uploaded file.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fileSize": {
+          "type": "integer",
+          "description": "Original file size in bytes."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of payload chunks in store_promotion_chunks (0..6)."
+        },
+        "inlineData": {
+          "type": "string",
+          "description": "Inline base64 data URL when chunkCount == 0.",
+          "maxLength": 700000
+        },
+        "tablePreviewJson": {
+          "type": "string",
+          "description": "Optional parsed spreadsheet sheet preview JSON.",
+          "maxLength": 160000
+        },
+        "textPreview": {
+          "type": "string",
+          "description": "Optional plain text content preview.",
+          "maxLength": 80000
+        },
+        "uploadedByName": {
+          "type": "string",
+          "description": "Display name of the uploader.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "uploadedByCode": {
+          "type": "string",
+          "description": "Employee code of the uploader.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "createdAtIso": {
+          "type": "string",
+          "description": "ISO timestamp when uploaded.",
+          "minLength": 10,
+          "maxLength": 64
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "itemId",
+        "storeId",
+        "kind",
+        "title",
+        "fileName",
+        "mimeType",
+        "fileSize",
+        "chunkCount",
+        "inlineData",
+        "tablePreviewJson",
+        "textPreview",
+        "uploadedByName",
+        "uploadedByCode",
+        "createdAtIso",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StorePromotionChunk": {
+      "title": "StorePromotionChunk",
+      "description": "Bounded payload slice (max 700KB) for multi-chunk promotion files.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID formatted as `${itemId}_${chunkIndex}`.",
+          "minLength": 8,
+          "maxLength": 72,
+          "pattern": "^ht23_pm_[a-zA-Z0-9_\\-]+_[0-5]$"
+        },
+        "itemId": {
+          "type": "string",
+          "description": "Parent StorePromotionItem document ID.",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^ht23_pm_[a-zA-Z0-9_\\-]+$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based chunk index (0..5)."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64 data slice.",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "chunkId",
+        "itemId",
+        "storeId",
+        "chunkIndex",
+        "data",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1359,6 +1606,24 @@
         "$ref": "#/entities/StorePushSubscriptions"
       },
       "description": "Persistent Web Push device subscription registry for store ht23 (bounded to 80 devices)."
+    },
+    "/store_promotions_meta/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StorePromotionsMeta"
+      },
+      "description": "Ordered manifest of promotion image and file item IDs for store ht23."
+    },
+    "/store_promotion_items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/StorePromotionItem"
+      },
+      "description": "Individual uploaded promotion image or file displayed vertically top-to-bottom."
+    },
+    "/store_promotion_chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StorePromotionChunk"
+      },
+      "description": "Bounded payload chunks (max 6 x 700KB) for multi-chunk promotion files."
     }
   }
 }

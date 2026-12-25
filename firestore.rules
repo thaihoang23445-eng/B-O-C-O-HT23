@@ -1002,7 +1002,7 @@ service cloud.firestore {
         item.id is string && item.id.size() >= 4 && item.id.size() <= 80 &&
         item.actorCode is string && item.actorCode.size() >= 1 && item.actorCode.size() <= 32 && item.actorCode.matches('^[A-Z0-9_\\-]+$') &&
         item.actorName is string && item.actorName.size() >= 1 && item.actorName.size() <= 100 &&
-        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'accounts', 'home'] &&
+        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'accounts', 'home'] &&
         item.moduleLabel is string && item.moduleLabel.size() >= 1 && item.moduleLabel.size() <= 60 &&
         item.actionText is string && item.actionText.size() >= 1 && item.actionText.size() <= 220 &&
         item.detail is string && item.detail.size() <= 260 &&
@@ -1096,6 +1096,150 @@ service cloud.firestore {
         (data.items.size() == 0 || isValidPushSubscriptionItem(data.items[0])) &&
         isValidStaffCode(data.updatedByCode) &&
         isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPromotionItemId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 64 && id.matches('^ht23_pm_[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPromotionChunkId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 72 && id.matches('^ht23_pm_[a-zA-Z0-9_\\-]+_[0-5]$');
+    }
+
+    function isValidStorePromotionsMeta(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'itemIds',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'itemIds',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.itemIds is list &&
+        data.itemIds.size() <= 60 &&
+        (data.itemIds.size() == 0 || isValidPromotionItemId(data.itemIds[0])) &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStorePromotionItem(data, itemId) {
+      return data.keys().hasAll([
+          'itemId',
+          'storeId',
+          'kind',
+          'title',
+          'fileName',
+          'mimeType',
+          'fileSize',
+          'chunkCount',
+          'inlineData',
+          'tablePreviewJson',
+          'textPreview',
+          'uploadedByName',
+          'uploadedByCode',
+          'createdAtIso',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId',
+          'storeId',
+          'kind',
+          'title',
+          'fileName',
+          'mimeType',
+          'fileSize',
+          'chunkCount',
+          'inlineData',
+          'tablePreviewJson',
+          'textPreview',
+          'uploadedByName',
+          'uploadedByCode',
+          'createdAtIso',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidPromotionItemId(data.itemId) &&
+        data.itemId == itemId &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == 'ht23' &&
+        data.kind in ['image', 'file'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+        data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 50000000 &&
+        data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 6 &&
+        data.inlineData is string && data.inlineData.size() <= 700000 &&
+        data.tablePreviewJson is string && data.tablePreviewJson.size() <= 160000 &&
+        data.textPreview is string && data.textPreview.size() <= 80000 &&
+        data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 100 &&
+        isValidStaffCode(data.uploadedByCode) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStorePromotionChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'itemId',
+          'storeId',
+          'chunkIndex',
+          'data',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'itemId',
+          'storeId',
+          'chunkIndex',
+          'data',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidPromotionChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidPromotionItemId(data.itemId) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == 'ht23' &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 5 &&
+        data.chunkId == data.itemId + '_' + string(data.chunkIndex) &&
+        data.data is string &&
+        data.data.size() >= 1 &&
+        data.data.size() <= 700000 &&
+        isValidChunkActorUid(data.updatedByUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -1389,6 +1533,67 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'items', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_promotions_meta/{storeId} {
+      // HT23 promotions metadata: ordered list of uploaded promotion images & files
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStorePromotionsMeta(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStorePromotionsMeta(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_promotion_items/{itemId} {
+      // HT23 uploaded promotion images and files
+      allow get: if isValidPromotionItemId(itemId);
+      allow create: if isValidPromotionItemId(itemId) &&
+        isValidStorePromotionItem(incoming(), itemId) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_promotions_meta/$(incoming().storeId));
+      allow update: if isValidPromotionItemId(itemId) &&
+        isValidStorePromotionItem(incoming(), itemId) &&
+        incoming().itemId == existing().itemId &&
+        incoming().storeId == existing().storeId &&
+        incoming().kind == existing().kind &&
+        incoming().fileName == existing().fileName &&
+        incoming().mimeType == existing().mimeType &&
+        incoming().fileSize == existing().fileSize &&
+        incoming().chunkCount == existing().chunkCount &&
+        incoming().inlineData == existing().inlineData &&
+        incoming().tablePreviewJson == existing().tablePreviewJson &&
+        incoming().textPreview == existing().textPreview &&
+        incoming().uploadedByName == existing().uploadedByName &&
+        incoming().uploadedByCode == existing().uploadedByCode &&
+        incoming().createdAtIso == existing().createdAtIso &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidPromotionItemId(itemId) &&
+        (resource == null || (existing().storeId == 'ht23' && existing().itemId == itemId));
+    }
+
+    match /store_promotion_chunks/{chunkId} {
+      // HT23 base64 payload chunks for larger promotion files
+      allow get: if isValidPromotionChunkId(chunkId);
+      allow create: if isValidPromotionChunkId(chunkId) &&
+        isValidStorePromotionChunk(incoming(), chunkId) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_promotion_items/$(incoming().itemId));
+      allow update: if isValidPromotionChunkId(chunkId) &&
+        isValidStorePromotionChunk(incoming(), chunkId) &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().itemId == existing().itemId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['data', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidPromotionChunkId(chunkId) &&
+        (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
   }
 }

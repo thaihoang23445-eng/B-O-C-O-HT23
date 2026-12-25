@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle, Archive } from 'lucide-react';
 import {
   isAllowedSlowMovingGroup,
@@ -20,6 +20,8 @@ function formatIsoDMY(iso: string): string {
 }
 
 export const SlowMovingProductsCard: React.FC<SlowMovingProductsCardProps> = ({ data }) => {
+  const [mobileSlowTab, setMobileSlowTab] = useState<'skus' | 'groups'>('skus');
+
   if (!data) {
     return (
       <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3.5 sm:p-5">
@@ -83,6 +85,32 @@ export const SlowMovingProductsCard: React.FC<SlowMovingProductsCardProps> = ({ 
         </span>
       </div>
 
+      {/* Mobile 2-tab switcher inside Bán chậm 3 tháng so Top mã & Top nhóm match Bán chạy */}
+      <div className="sm:hidden grid grid-cols-2 gap-1 rounded-xl bg-[#f1f5f9] p-1 mb-2.5">
+        <button
+          type="button"
+          onClick={() => setMobileSlowTab('skus')}
+          className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
+            mobileSlowTab === 'skus'
+              ? 'bg-white text-[#dc2626] shadow-xs'
+              : 'text-[#64748b]'
+          }`}
+        >
+          Top mã ({topSlowSkus.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileSlowTab('groups')}
+          className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
+            mobileSlowTab === 'groups'
+              ? 'bg-white text-[#c2410c] shadow-xs'
+              : 'text-[#64748b]'
+          }`}
+        >
+          Top nhóm ({topSlowGroups.length})
+        </button>
+      </div>
+
       {!data.hasFullSalesMap && (
         <div className="mb-3 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2.5 py-2 flex items-start gap-2 text-[11px] sm:text-[12px] text-[#92400e]">
           <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
@@ -94,7 +122,7 @@ export const SlowMovingProductsCard: React.FC<SlowMovingProductsCardProps> = ({ 
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         {/* Top 10 Slowest SKUs */}
-        <div>
+        <div className={mobileSlowTab === 'skus' ? 'block' : 'hidden sm:block'}>
           <div className="flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
             <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
               Top mã chậm nhất ({topSlowSkus.length})
@@ -145,7 +173,7 @@ export const SlowMovingProductsCard: React.FC<SlowMovingProductsCardProps> = ({ 
         </div>
 
         {/* Top 7 Slowest Product Groups */}
-        <div>
+        <div className={mobileSlowTab === 'groups' ? 'block' : 'hidden sm:block'}>
           <div className="flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
             <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
               Top nhóm chậm nhất ({topSlowGroups.length})

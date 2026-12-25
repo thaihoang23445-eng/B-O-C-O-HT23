@@ -14,6 +14,7 @@ import {
   Loader2,
   QrCode,
   Send,
+  Tag,
   Users,
   X,
 } from 'lucide-react';
@@ -82,6 +83,12 @@ function getModuleVisual(module: ActivityModuleKey): {
         icon: QrCode,
         badgeClass: 'bg-[#ecfeff] text-[#0e7490] border-[#a5f3fc]',
         iconBgClass: 'bg-[#0891b2] text-white',
+      };
+    case 'promotions':
+      return {
+        icon: Tag,
+        badgeClass: 'bg-[#fff1f2] text-[#be123c] border-[#fecdd3]',
+        iconBgClass: 'bg-[#e11d48] text-white',
       };
     case 'accounts':
       return {
