@@ -439,7 +439,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [uploadingLabel, setUploadingLabel] = useState('');
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PromoTab>('image');
-  const [selectedFileId, setSelectedFileId] = useState<string>('all');
+  const [selectedFileId, setSelectedFileId] = useState<string>('');
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -524,12 +524,15 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         name: currentUser.name,
       });
       if (created.length > 0) {
-        const hasUploadedFile = created.some((it) => it.kind === 'file');
+        const uploadedFile = created.find((it) => it.kind === 'file');
         const hasUploadedImage = created.some((it) => it.kind === 'image');
-        if (hasUploadedFile && !hasUploadedImage) {
+        if (uploadedFile && !hasUploadedImage) {
           setActiveTab('file');
-        } else if (hasUploadedImage && !hasUploadedFile) {
+          setSelectedFileId(uploadedFile.itemId);
+        } else if (hasUploadedImage && !uploadedFile) {
           setActiveTab('image');
+        } else if (uploadedFile) {
+          setSelectedFileId(uploadedFile.itemId);
         }
         onNotify(
           'success',
@@ -625,14 +628,21 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     setHasAutoPickedTab(true);
   }, [isLoading, hasAutoPickedTab, imageCount, fileCount]);
 
+  const effectiveSelectedFileId = useMemo(() => {
+    if (fileItems.length === 0) return '';
+    if (selectedFileId && fileItems.some((it) => it.itemId === selectedFileId)) {
+      return selectedFileId;
+    }
+    return fileItems[0].itemId;
+  }, [fileItems, selectedFileId]);
+
+  const tabItems = activeTab === 'image' ? imageItems : fileItems;
+
   const visibleItems = useMemo(() => {
     if (activeTab === 'image') return imageItems;
-    if (selectedFileId !== 'all') {
-      const matched = fileItems.filter((it) => it.itemId === selectedFileId);
-      if (matched.length > 0) return matched;
-    }
-    return fileItems;
-  }, [activeTab, imageItems, fileItems, selectedFileId]);
+    if (!effectiveSelectedFileId) return [];
+    return fileItems.filter((it) => it.itemId === effectiveSelectedFileId);
+  }, [activeTab, imageItems, fileItems, effectiveSelectedFileId]);
 
   return (
     <div
@@ -810,27 +820,16 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       {/* Quick File Picker Bar when multiple files exist in Danh sách & File */}
       {activeTab === 'file' && fileItems.length > 1 && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <button
-            type="button"
-            onClick={() => setSelectedFileId('all')}
-            className={`px-3 py-1 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-              selectedFileId === 'all'
-                ? 'border-[#243b70] bg-[#243b70] text-white'
-                : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
-            }`}
-          >
-            Tất cả ({fileItems.length})
-          </button>
           {fileItems.map((fi, idx) => {
-            const active = selectedFileId === fi.itemId;
+            const active = effectiveSelectedFileId === fi.itemId;
             return (
               <button
                 key={fi.itemId}
                 type="button"
                 onClick={() => setSelectedFileId(fi.itemId)}
-                className={`px-3 py-1 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[220px] truncate ${
+                className={`px-3 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[240px] truncate ${
                   active
-                    ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+                    ? 'border-[#243b70] bg-[#243b70] text-white shadow-2xs'
                     : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
                 }`}
               >
@@ -900,16 +899,17 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-3.5 sm:gap-5">
-          {visibleItems.map((item, localIdx) => {
-            const prevItem = localIdx > 0 ? visibleItems[localIdx - 1] : null;
-            const nextItem =
-              localIdx < visibleItems.length - 1 ? visibleItems[localIdx + 1] : null;
+          {visibleItems.map((item) => {
+            const tabIdx = tabItems.findIndex((x) => x.itemId === item.itemId);
+            const safeIdx = tabIdx >= 0 ? tabIdx : 0;
+            const prevItem = safeIdx > 0 ? tabItems[safeIdx - 1] : null;
+            const nextItem = safeIdx < tabItems.length - 1 ? tabItems[safeIdx + 1] : null;
             return (
               <PromotionCard
                 key={item.itemId}
                 item={item}
-                index={localIdx}
-                total={visibleItems.length}
+                index={safeIdx}
+                total={tabItems.length}
                 isAdmin={isAdmin}
                 busyItemId={busyItemId}
                 onMove={(id, dir) =>
