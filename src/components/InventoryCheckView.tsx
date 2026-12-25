@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   ScanBarcode,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -114,11 +116,13 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     scannedAt: string;
   } | null>(null);
 
-  // Modals
+  // Modals & compact mobile toggles
   const [editItemTarget, setEditItemTarget] = useState<InventoryItem | null>(null);
   const [editSlKiem, setEditSlKiem] = useState('1');
   const [editNote, setEditNote] = useState('');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [showCategoryTableMobile, setShowCategoryTableMobile] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const checkOverridesRef = useRef(checkOverrides);
@@ -1149,47 +1153,60 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     switch (type) {
       case 'matched':
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-[#ecfdf5] border border-[#a7f3d0] px-2 py-0.5 text-[11px] font-bold text-[#047857] whitespace-nowrap">
-            <CheckCircle2 className="w-3 h-3 shrink-0" />
+          <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-md bg-[#ecfdf5] border border-[#a7f3d0] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#047857] whitespace-nowrap">
+            <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
             Khớp đủ
           </span>
         );
       case 'unscanned':
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-[#fffbeb] border border-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-[#b45309] whitespace-nowrap">
+          <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-md bg-[#fffbeb] border border-[#fde68a] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#b45309] whitespace-nowrap">
             Chưa scan ({diff})
           </span>
         );
       case 'shortage':
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-[#fff7ed] border border-[#fdba74] px-2 py-0.5 text-[11px] font-bold text-[#c2410c] whitespace-nowrap">
-            Lệch thiếu ({diff})
+          <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-md bg-[#fff7ed] border border-[#fdba74] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#c2410c] whitespace-nowrap">
+            Thiếu ({diff})
           </span>
         );
       case 'overage':
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-[#fff1f2] border border-[#fda4af] px-2 py-0.5 text-[11px] font-bold text-[#be123c] whitespace-nowrap">
-            Lệch thừa (+{diff})
+          <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-md bg-[#fff1f2] border border-[#fda4af] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#be123c] whitespace-nowrap">
+            Thừa (+{diff})
           </span>
         );
       case 'extra':
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-[#fdf2f8] border border-[#f9a8d4] px-2 py-0.5 text-[11px] font-bold text-[#9d174d] whitespace-nowrap">
-            Ngoài Excel (+{diff})
+          <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-md bg-[#fdf2f8] border border-[#f9a8d4] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#9d174d] whitespace-nowrap">
+            Ngoài file (+{diff})
           </span>
         );
     }
   };
 
+  const activeAdvancedFilterCount =
+    (selectedLoai !== 'all' ? 1 : 0) + (selectedNhomGia !== 'all' ? 1 : 0);
+
   return (
-    <div className="space-y-2 sm:space-y-4">
+    <div className="space-y-1.5 sm:space-y-4">
+      {canImportExcel && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={(e) => void handleUploadExcel(e)}
+          className="hidden"
+        />
+      )}
+
       {/* Main 2-Tab Mode Switcher: Quét hàng vs Đối chiếu kiểm kê (Lệch & Chưa scan) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
         <div className="flex sm:inline-flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#e6edf7] border border-[#cbd5e1] p-0.5 sm:p-1 w-full sm:w-auto overflow-hidden">
           <button
             type="button"
             onClick={() => setActiveTab('scan')}
-            className={`flex-1 sm:flex-initial min-w-0 min-h-[32px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-1 sm:flex-initial min-w-0 min-h-[30px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11.5px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'scan'
                 ? 'bg-[#243b70] text-white shadow-xs'
                 : 'text-[#334155] hover:text-[#0f172a]'
@@ -1202,7 +1219,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('reconcile')}
-            className={`flex-[1.2] sm:flex-initial min-w-0 min-h-[32px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-[1.15] sm:flex-initial min-w-0 min-h-[30px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11.5px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'reconcile'
                 ? 'bg-[#0e7490] text-white shadow-xs'
                 : 'text-[#334155] hover:text-[#0f172a]'
@@ -1212,7 +1229,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             <span>Đối chiếu kiểm kê</span>
             {stats.totalIssues > 0 && (
               <span
-                className={`inline-flex items-center justify-center h-[17px] sm:h-[20px] px-1.5 rounded-full text-[9.5px] sm:text-[11px] font-extrabold tabular-nums leading-none shrink-0 ${
+                className={`inline-flex items-center justify-center h-[16px] sm:h-[20px] px-1.5 rounded-full text-[9.5px] sm:text-[11px] font-extrabold tabular-nums leading-none shrink-0 ${
                   activeTab === 'reconcile'
                     ? 'bg-white/25 text-white'
                     : 'bg-[#fef3c7] text-[#b45309]'
@@ -1224,26 +1241,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           </button>
         </div>
 
-        {/* Active Excel File Badge + Import / Export Actions */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* Desktop Import / Export / Reset Actions (Mobile renders them inline in scanner bar to save a row) */}
+        <div className="hidden sm:flex flex-wrap items-center gap-1.5">
           {canImportExcel && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                onChange={(e) => void handleUploadExcel(e)}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="min-h-[30px] sm:min-h-[38px] inline-flex items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>Nhập file Excel</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4 shrink-0" />
+              <span>Nhập file Excel</span>
+            </button>
           )}
 
           <button
@@ -1252,9 +1260,9 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               exportInventoryToExcel(mergedItems, extraItems, meta);
               onNotify?.('success', 'Đã xuất file Excel báo cáo đối chiếu kiểm kê.');
             }}
-            className="min-h-[30px] sm:min-h-[38px] inline-flex items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-[#047857] cursor-pointer whitespace-nowrap"
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3 py-1.5 text-[12.5px] font-bold text-[#047857] cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <Download className="w-4 h-4 shrink-0" />
             <span>Xuất Excel</span>
           </button>
 
@@ -1263,87 +1271,128 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               type="button"
               onClick={() => setResetConfirmOpen(true)}
               title="Đặt lại phiên kiểm kê"
-              className="min-h-[30px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg sm:rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#be123c] cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] px-3 py-1.5 text-[12.5px] font-semibold text-[#be123c] cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               <span>Kiểm lại</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Scanner & Quick Barcode Input Card */}
-      <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-2 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-1.5 sm:space-y-2.5">
-        <div className="flex flex-col md:flex-row md:items-center gap-1.5 sm:gap-2">
+      {/* Scanner & Quick Barcode Input Card (Single row on mobile + compact file/actions strip) */}
+      <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-1.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-1.5 sm:space-y-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => {
               unlockScanAudio();
               setScannerOpen(true);
             }}
-            className="h-[34px] sm:h-[46px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-3 sm:px-5 text-[12px] sm:text-[14px] font-extrabold text-white shadow-[0_4px_14px_rgba(14,116,144,0.28)] transition-all cursor-pointer whitespace-nowrap shrink-0"
+            className="h-[34px] sm:h-[46px] inline-flex items-center justify-center gap-1 sm:gap-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-2.5 sm:px-5 text-[11.5px] sm:text-[14px] font-extrabold text-white shadow-[0_3px_10px_rgba(14,116,144,0.25)] transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <QrCode className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-            <span>Quét mã QR / Barcode</span>
+            <span className="sm:hidden">Quét QR</span>
+            <span className="hidden sm:inline">Quét mã QR / Barcode</span>
           </button>
 
           <form
             onSubmit={handleQuickBarcodeSubmit}
-            className="flex-1 flex items-center gap-1.5 min-w-0"
+            className="flex-1 flex items-center gap-1 sm:gap-1.5 min-w-0"
           >
             <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={quickBarcode}
                 onChange={(e) => setQuickBarcode(e.target.value)}
-                placeholder="Nhập mã Barcode kiểm nhanh..."
-                className="w-full h-[34px] sm:h-[46px] rounded-lg sm:rounded-xl border border-[#cbd5e1] bg-[#f8fafc] focus:bg-white pl-8 sm:pl-9 pr-2.5 sm:pr-3 text-[12px] sm:text-[13.5px] font-mono-code uppercase text-[#0f172a] placeholder:font-sans placeholder:normal-case placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none transition-colors"
+                placeholder="Nhập mã Barcode..."
+                className="w-full h-[34px] sm:h-[46px] rounded-lg sm:rounded-xl border border-[#cbd5e1] bg-[#f8fafc] focus:bg-white pl-7 sm:pl-9 pr-2 sm:pr-3 text-[12px] sm:text-[13.5px] font-mono-code uppercase text-[#0f172a] placeholder:font-sans placeholder:normal-case placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none transition-colors"
               />
             </div>
             <button
               type="submit"
-              className="h-[34px] sm:h-[46px] px-3 sm:px-4 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[12px] sm:text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+              className="h-[34px] sm:h-[46px] px-2.5 sm:px-4 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[11.5px] sm:text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
             >
               Scan
             </button>
           </form>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-2 text-[11px] sm:text-[12px] text-[#64748b] pt-1 sm:pt-1.5 border-t border-[#f1f5f9]">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-[10.5px] sm:text-[12px] text-[#64748b] pt-1 sm:pt-1.5 border-t border-[#f1f5f9]">
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
             <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#059669] shrink-0" />
             <span className="font-semibold text-[#334155] truncate">
-              File đang kiểm: <strong>{meta.fileName}</strong>
+              <span className="hidden sm:inline">File đang kiểm: </span>
+              <strong>{meta.fileName}</strong>
             </span>
             {meta.reportDate && (
-              <span className="hidden sm:inline text-[#64748b]">· {meta.reportDate}</span>
+              <span className="hidden sm:inline text-[#64748b] shrink-0">· {meta.reportDate}</span>
             )}
           </div>
-          <span className="tabular-nums font-semibold text-[#475569] shrink-0">
+
+          {/* Mobile inline compact action buttons */}
+          <div className="flex sm:hidden items-center gap-1 shrink-0">
+            {canImportExcel && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-[24px] inline-flex items-center gap-1 rounded-md bg-[#243b70] px-2 text-[10.5px] font-bold text-white cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-3 h-3 shrink-0" />
+                <span>Nhập</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                exportInventoryToExcel(mergedItems, extraItems, meta);
+                onNotify?.('success', 'Đã xuất file Excel báo cáo đối chiếu kiểm kê.');
+              }}
+              className="h-[24px] inline-flex items-center gap-1 rounded-md border border-[#a7f3d0] bg-[#ecfdf5] px-2 text-[10.5px] font-bold text-[#047857] cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3 h-3 shrink-0" />
+              <span>Xuất</span>
+            </button>
+            {(stats.scannedItemCount > 0 || stats.extraCount > 0) && (
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(true)}
+                title="Đặt lại phiên kiểm kê"
+                aria-label="Kiểm lại từ đầu"
+                className="h-[24px] w-[24px] inline-flex items-center justify-center rounded-md border border-[#fecdd3] bg-[#fff1f2] text-[#be123c] cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Desktop progress text */}
+          <span className="hidden sm:inline tabular-nums font-semibold text-[#475569] shrink-0">
             Tiến độ quét: <strong className="text-[#0e7490]">{stats.pct}%</strong> ({stats.scannedItemCount.toLocaleString('vi-VN')}/{stats.totalCount.toLocaleString('vi-VN')})
           </span>
         </div>
       </section>
 
-      {/* 4 Compact KPI Summary Cards (clickable to jump straight to that view) */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+      {/* 4 Compact KPI Summary Strip: 4-col single row on mobile, 2/4-col cards on tablet/desktop */}
+      <section className="grid grid-cols-4 sm:grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-3">
         <button
           type="button"
           onClick={() => {
             setActiveTab('scan');
             setScanFilter('all');
           }}
-          className="text-left rounded-xl border border-[#e2e8f0] hover:border-[#243b70] bg-white p-3 sm:p-3.5 transition-all cursor-pointer"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#e2e8f0] hover:border-[#243b70] bg-white px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
         >
-          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-            Tổng file Excel
+          <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#64748b] truncate">
+            <span className="sm:hidden">Tổng</span>
+            <span className="hidden sm:inline">Tổng file Excel</span>
           </p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
             {stats.totalCount.toLocaleString('vi-VN')}
-            <span className="text-[12px] font-semibold text-[#64748b] ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] font-semibold text-[#64748b] ml-1">mã</span>
           </p>
-          <p className="mt-0.5 text-[11.5px] text-[#64748b] tabular-nums">
+          <p className="hidden sm:block mt-0.5 text-[11.5px] text-[#64748b] tabular-nums">
             SL: <strong>{stats.totalExcelQty.toLocaleString('vi-VN')}</strong> · TLV:{' '}
             <strong>{stats.totalTlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong>
           </p>
@@ -1355,21 +1404,22 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             setActiveTab('reconcile');
             setReconcileFilter('matched');
           }}
-          className="text-left rounded-xl border border-[#e2e8f0] hover:border-[#059669] bg-white p-3 sm:p-3.5 transition-all cursor-pointer"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#e2e8f0] hover:border-[#059669] bg-white px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
         >
-          <div className="flex items-center justify-between gap-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#047857]">
-              Đã scan khớp
+          <div className="flex items-center justify-center sm:justify-between gap-1">
+            <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#047857] truncate">
+              <span className="sm:hidden">Khớp {stats.pct}%</span>
+              <span className="hidden sm:inline">Đã scan khớp</span>
             </p>
-            <span className="text-[11px] font-extrabold text-[#059669] tabular-nums">
+            <span className="hidden sm:inline text-[11px] font-extrabold text-[#059669] tabular-nums">
               {stats.pct}%
             </span>
           </div>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#059669] tabular-nums leading-tight">
+          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#059669] tabular-nums leading-tight">
             {stats.matchedCount.toLocaleString('vi-VN')}
-            <span className="text-[12px] font-semibold text-[#047857]/75 ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] font-semibold text-[#047857]/75 ml-1">mã</span>
           </p>
-          <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#e2e8f0] overflow-hidden">
+          <div className="mt-1 sm:mt-1.5 h-1 sm:h-1.5 w-full rounded-full bg-[#e2e8f0] overflow-hidden">
             <div
               className="h-full rounded-full bg-[#10b981] transition-all duration-300"
               style={{ width: `${Math.min(100, stats.pct)}%` }}
@@ -1383,16 +1433,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             setActiveTab('reconcile');
             setReconcileFilter('unscanned');
           }}
-          className="text-left rounded-xl border border-[#fde68a] hover:border-[#d97706] bg-[#fffbeb]/45 p-3 sm:p-3.5 transition-all cursor-pointer"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#fde68a] hover:border-[#d97706] bg-[#fffbeb]/50 px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
         >
-          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#b45309]">
-            Hàng chưa scan
+          <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#b45309] truncate">
+            <span className="sm:hidden">Chưa quét</span>
+            <span className="hidden sm:inline">Hàng chưa scan</span>
           </p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#d97706] tabular-nums leading-tight">
+          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#d97706] tabular-nums leading-tight">
             {stats.unscannedCount.toLocaleString('vi-VN')}
-            <span className="text-[12px] font-semibold text-[#b45309]/75 ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] font-semibold text-[#b45309]/75 ml-1">mã</span>
           </p>
-          <p className="mt-0.5 text-[11.5px] text-[#92400e] tabular-nums">
+          <p className="hidden sm:block mt-0.5 text-[11.5px] text-[#92400e] tabular-nums">
             TLV thiếu:{' '}
             <strong>{stats.unscannedTlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong> chỉ
           </p>
@@ -1404,16 +1455,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             setActiveTab('reconcile');
             setReconcileFilter(stats.qtyDiffCount > 0 ? 'qty_diff' : 'extra');
           }}
-          className="text-left rounded-xl border border-[#fecdd3] hover:border-[#e11d48] bg-[#fff1f2]/45 p-3 sm:p-3.5 transition-all cursor-pointer"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#fecdd3] hover:border-[#e11d48] bg-[#fff1f2]/50 px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
         >
-          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#be123c]">
-            Hàng lệch & Thừa
+          <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#be123c] truncate">
+            <span className="sm:hidden">Lệch/Thừa</span>
+            <span className="hidden sm:inline">Hàng lệch &amp; Thừa</span>
           </p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#be123c] tabular-nums leading-tight">
+          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#be123c] tabular-nums leading-tight">
             {stats.totalDiscrepancyCount.toLocaleString('vi-VN')}
-            <span className="text-[12px] font-semibold text-[#be123c]/75 ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] font-semibold text-[#be123c]/75 ml-1">mã</span>
           </p>
-          <p className="mt-0.5 text-[11.5px] text-[#9f1239] tabular-nums">
+          <p className="hidden sm:block mt-0.5 text-[11.5px] text-[#9f1239] tabular-nums">
             Lệch SL: <strong>{stats.qtyDiffCount}</strong> · Ngoài file:{' '}
             <strong>{stats.extraCount}</strong>
           </p>
@@ -1422,15 +1474,15 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
       {/* Prominent Duplicate Scan Warning Banner */}
       {duplicateAlert && (
-        <section className="rounded-xl border-2 border-[#f43f5e] bg-[#fff1f2] px-3.5 py-2.5 flex items-start justify-between gap-2.5 shadow-xs">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle className="w-5 h-5 text-[#e11d48] shrink-0 mt-0.5" />
+        <section className="rounded-xl border-2 border-[#f43f5e] bg-[#fff1f2] px-2.5 py-1.5 sm:px-3.5 sm:py-2.5 flex items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-[#e11d48] shrink-0" />
             <div className="min-w-0">
-              <p className="text-[13px] font-extrabold text-[#be123c] leading-snug">
-                CẢNH BÁO MÃ TRÙNG: <span className="font-mono-code">{duplicateAlert.code}</span> (Không lưu trùng)
+              <p className="text-[11.5px] sm:text-[13px] font-extrabold text-[#be123c] leading-snug truncate">
+                MÃ TRÙNG: <span className="font-mono-code">{duplicateAlert.code}</span> (Không lưu trùng)
               </p>
-              <p className="text-[12px] text-[#9f1239] mt-0.5 truncate">
-                {duplicateAlert.itemName} · Đã quét lúc {duplicateAlert.scannedAt}
+              <p className="text-[10.5px] sm:text-[12px] text-[#9f1239] truncate">
+                {duplicateAlert.itemName} · Đã quét {duplicateAlert.scannedAt}
               </p>
             </div>
           </div>
@@ -1438,23 +1490,23 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             type="button"
             onClick={() => setDuplicateAlert(null)}
             aria-label="Đóng cảnh báo mã trùng"
-            className="w-7 h-7 rounded-lg text-[#be123c] hover:bg-[#ffe4e6] inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-[#be123c] hover:bg-[#ffe4e6] inline-flex items-center justify-center shrink-0 cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
         </section>
       )}
 
       {/* Recent Scan Log Strip */}
       {recentLogs.length > 0 && (
-        <section className="rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b] whitespace-nowrap shrink-0">
+        <section className="rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-3 py-1 sm:py-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.03em] text-[#64748b] whitespace-nowrap shrink-0">
             Vừa scan:
           </span>
           {recentLogs.slice(0, 6).map((log) => (
             <span
               key={log.id}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap shrink-0 tabular-nums ${
+              className={`inline-flex items-center gap-1 rounded-md sm:rounded-lg border px-1.5 sm:px-2 py-0.5 text-[10.5px] sm:text-[11.5px] font-semibold whitespace-nowrap shrink-0 tabular-nums ${
                 log.result === 'checked' || log.result === 'incremented'
                   ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46]'
                   : log.result === 'overage'
@@ -1465,7 +1517,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               <span className="font-mono-code font-extrabold">{log.code}</span>
               <span>
                 {log.result === 'surplus'
-                  ? `Ngoài Excel (+${log.slKiem})`
+                  ? `Ngoài (+${log.slKiem})`
                   : `${log.slKiem}/${log.soLuong}`}
               </span>
             </span>
@@ -1473,39 +1525,69 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         </section>
       )}
 
-      {/* ==================== TAB 2 EXTRA: CATEGORY RECONCILIATION BREAKDOWN ==================== */}
+      {/* ==================== TAB 2 EXTRA: CATEGORY RECONCILIATION BREAKDOWN (Collapsible on mobile) ==================== */}
       {activeTab === 'reconcile' && categorySummary.length > 0 && (
-        <section className="rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-          <div className="px-3.5 sm:px-4 py-2.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[13.5px] sm:text-[14.5px] font-extrabold text-[#0f172a]">
-                Tổng hợp đối chiếu theo Loại hàng
+        <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <div
+            onClick={() => setShowCategoryTableMobile((v) => !v)}
+            className="px-2.5 sm:px-4 py-1.5 sm:py-2.5 sm:border-b border-[#eef2f6] flex items-center justify-between gap-2 cursor-pointer sm:cursor-default"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-[12px] sm:text-[14.5px] font-extrabold text-[#0f172a] truncate">
+                <span className="sm:hidden">Đối chiếu theo Loại ({categorySummary.length})</span>
+                <span className="hidden sm:inline">Tổng hợp đối chiếu theo Loại hàng</span>
               </h2>
-              <p className="text-[11.5px] text-[#64748b]">
+              {selectedLoai !== 'all' && (
+                <span className="sm:hidden inline-flex items-center rounded bg-[#243b70] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                  {selectedLoai}
+                </span>
+              )}
+              <p className="hidden sm:block text-[11.5px] text-[#64748b]">
                 Bấm vào từng loại hàng để lọc danh sách lệch / chưa scan bên dưới
               </p>
             </div>
-            {selectedLoai !== 'all' && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {selectedLoai !== 'all' && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedLoai('all');
+                  }}
+                  className="text-[11px] sm:text-[12px] font-bold text-[#243b70] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Bỏ lọc
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setSelectedLoai('all')}
-                className="text-[12px] font-bold text-[#243b70] hover:underline cursor-pointer whitespace-nowrap"
+                aria-label={showCategoryTableMobile ? 'Thu gọn bảng loại' : 'Xem bảng loại'}
+                className="sm:hidden inline-flex items-center gap-0.5 text-[11px] font-bold text-[#0e7490]"
               >
-                Xem tất cả loại
+                <span>{showCategoryTableMobile ? 'Thu gọn' : 'Mở bảng'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    showCategoryTableMobile ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-            )}
+            </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[12px] sm:text-[12.5px]">
+          <div
+            className={`${
+              showCategoryTableMobile ? 'block border-t border-[#eef2f6]' : 'hidden'
+            } sm:block overflow-x-auto`}
+          >
+            <table className="w-full text-left border-collapse text-[11.5px] sm:text-[12.5px]">
               <thead>
-                <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[10.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                  <th className="py-2 pl-3.5 pr-2">Loại</th>
-                  <th className="py-2 px-2 text-right">Tồn Excel</th>
-                  <th className="py-2 px-2 text-right text-[#047857]">Đã khớp</th>
-                  <th className="py-2 px-2 text-right text-[#b45309]">Chưa scan</th>
-                  <th className="py-2 px-2 text-right text-[#be123c]">Lệch SL</th>
-                  <th className="py-2 pl-2 pr-3.5 text-right">TLV chưa scan</th>
+                <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[10px] sm:text-[10.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                  <th className="py-1.5 sm:py-2 pl-2.5 sm:pl-3.5 pr-1.5 sm:pr-2">Loại</th>
+                  <th className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right">Excel</th>
+                  <th className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right text-[#047857]">Khớp</th>
+                  <th className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right text-[#b45309]">Chưa</th>
+                  <th className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right text-[#be123c]">Lệch</th>
+                  <th className="py-1.5 sm:py-2 pl-1.5 sm:pl-2 pr-2.5 sm:pr-3.5 text-right">TLV thiếu</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f1f5f9] tabular-nums">
@@ -1514,16 +1596,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   return (
                     <tr
                       key={cat.loai}
-                      onClick={() =>
-                        setSelectedLoai(active ? 'all' : cat.loai)
-                      }
+                      onClick={() => {
+                        setSelectedLoai(active ? 'all' : cat.loai);
+                        setShowCategoryTableMobile(false);
+                      }}
                       className={`cursor-pointer transition-colors ${
                         active ? 'bg-[#eff6ff]' : 'hover:bg-[#f8fafc]'
                       }`}
                     >
-                      <td className="py-2 pl-3.5 pr-2 font-extrabold text-[#0f172a]">
+                      <td className="py-1.5 sm:py-2 pl-2.5 sm:pl-3.5 pr-1.5 sm:pr-2 font-extrabold text-[#0f172a]">
                         <span
-                          className={`inline-block rounded px-2 py-0.5 text-[11px] font-bold ${
+                          className={`inline-block rounded px-1.5 sm:px-2 py-0.5 text-[10.5px] sm:text-[11px] font-bold ${
                             active
                               ? 'bg-[#243b70] text-white'
                               : 'bg-[#eff6ff] text-[#1d4ed8]'
@@ -1532,23 +1615,23 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                           {cat.loai}
                         </span>
                       </td>
-                      <td className="py-2 px-2 text-right font-semibold text-[#334155]">
+                      <td className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right font-semibold text-[#334155]">
                         {cat.total.toLocaleString('vi-VN')}
                       </td>
-                      <td className="py-2 px-2 text-right font-bold text-[#059669]">
+                      <td className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right font-bold text-[#059669]">
                         {cat.matched.toLocaleString('vi-VN')}
                       </td>
-                      <td className="py-2 px-2 text-right font-extrabold text-[#d97706]">
+                      <td className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right font-extrabold text-[#d97706]">
                         {cat.unscanned.toLocaleString('vi-VN')}
                       </td>
-                      <td className="py-2 px-2 text-right font-extrabold text-[#be123c]">
+                      <td className="py-1.5 sm:py-2 px-1.5 sm:px-2 text-right font-extrabold text-[#be123c]">
                         {cat.qtyDiff.toLocaleString('vi-VN')}
                       </td>
-                      <td className="py-2 pl-2 pr-3.5 text-right font-semibold text-[#475569]">
+                      <td className="py-1.5 sm:py-2 pl-1.5 sm:pl-2 pr-2.5 sm:pr-3.5 text-right font-semibold text-[#475569] whitespace-nowrap">
                         {cat.unscannedTlv > 0
                           ? `${cat.unscannedTlv.toLocaleString('vi-VN', {
                               maximumFractionDigits: 3,
-                            })} chỉ`
+                            })}c`
                           : '0'}
                       </td>
                     </tr>
@@ -1561,16 +1644,16 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       )}
 
       {/* ==================== MAIN LIST / RECONCILIATION TABLE ==================== */}
-      <section className="rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+      <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
         {/* Sub-Filter Pills */}
-        <div className="px-3 sm:px-4 pt-3 pb-2 border-b border-[#f1f5f9] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="px-2 sm:px-4 py-1.5 sm:pt-3 sm:pb-2 border-b border-[#f1f5f9] flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
           {activeTab === 'reconcile' ? (
             <>
               {(
                 [
                   {
                     id: 'all_issues',
-                    label: `Tất cả lệch & chưa scan (${stats.totalIssues.toLocaleString('vi-VN')})`,
+                    label: `Lệch & Chưa (${stats.totalIssues.toLocaleString('vi-VN')})`,
                   },
                   {
                     id: 'unscanned',
@@ -1582,7 +1665,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   },
                   {
                     id: 'extra',
-                    label: `Thừa ngoài Excel (${stats.extraCount.toLocaleString('vi-VN')})`,
+                    label: `Ngoài file (${stats.extraCount.toLocaleString('vi-VN')})`,
                   },
                   {
                     id: 'matched',
@@ -1594,7 +1677,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   key={pill.id}
                   type="button"
                   onClick={() => setReconcileFilter(pill.id)}
-                  className={`min-h-[32px] rounded-lg px-3 py-1 text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  className={`min-h-[26px] sm:min-h-[32px] rounded-md sm:rounded-lg px-2 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                     reconcileFilter === pill.id
                       ? 'bg-[#0e7490] text-white'
                       : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
@@ -1622,7 +1705,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   },
                   {
                     id: 'discrepancy',
-                    label: `Lệch & Ngoài Excel (${stats.totalDiscrepancyCount.toLocaleString('vi-VN')})`,
+                    label: `Lệch/Thừa (${stats.totalDiscrepancyCount.toLocaleString('vi-VN')})`,
                   },
                 ] as const
               ).map((pill) => (
@@ -1630,7 +1713,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   key={pill.id}
                   type="button"
                   onClick={() => setScanFilter(pill.id)}
-                  className={`min-h-[32px] rounded-lg px-3 py-1 text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  className={`min-h-[26px] sm:min-h-[32px] rounded-md sm:rounded-lg px-2 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                     scanFilter === pill.id
                       ? 'bg-[#243b70] text-white'
                       : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
@@ -1643,25 +1726,53 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
           )}
         </div>
 
-        {/* Search + Category Dropdowns */}
-        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo Barcode, Mã hàng, Tên hàng, Ghi chú..."
-              className="w-full h-[38px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] focus:bg-white pl-9 pr-3 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
-            />
+        {/* Search + Collapsible Mobile Category Dropdowns */}
+        <div className="px-2 py-1.5 sm:px-4 sm:py-3 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm Barcode, Mã hàng, Tên hàng..."
+                className="w-full h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-[#f8fafc] focus:bg-white pl-8 sm:pl-9 pr-2.5 sm:pr-3 text-[12px] sm:text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters((v) => !v)}
+              className={`sm:hidden h-[32px] px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+                showMobileFilters || activeAdvancedFilterCount > 0
+                  ? 'border-[#243b70] bg-[#eff6ff] text-[#243b70]'
+                  : 'border-[#e2e8f0] bg-white text-[#475569]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Lọc</span>
+              {activeAdvancedFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full bg-[#243b70] text-white text-[9.5px] leading-none">
+                  {activeAdvancedFilterCount}
+                </span>
+              )}
+            </button>
+
+            <span className="sm:hidden text-[11px] font-bold text-[#64748b] tabular-nums shrink-0">
+              {filteredItems.length.toLocaleString('vi-VN')}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className={`${
+              showMobileFilters ? 'grid grid-cols-2' : 'hidden'
+            } sm:flex sm:flex-wrap items-center gap-1.5`}
+          >
             <select
               aria-label="Lọc theo loại"
               value={selectedLoai}
               onChange={(e) => setSelectedLoai(e.target.value)}
-              className="h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer min-w-0"
             >
               <option value="all">Tất cả Loại ({loaiOptions.length})</option>
               {loaiOptions.map((loai) => (
@@ -1675,7 +1786,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               aria-label="Lọc theo nhóm giá"
               value={selectedNhomGia}
               onChange={(e) => setSelectedNhomGia(e.target.value)}
-              className="h-[38px] rounded-xl border border-[#e2e8f0] bg-white px-2.5 text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer min-w-0"
             >
               <option value="all">Tất cả Nhóm giá</option>
               {nhomGiaOptions.map((ng) => (
@@ -1685,7 +1796,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               ))}
             </select>
 
-            <span className="text-[12px] font-semibold text-[#64748b] px-1.5 tabular-nums">
+            <span className="hidden sm:inline text-[12px] font-semibold text-[#64748b] px-1.5 tabular-nums">
               {filteredItems.length.toLocaleString('vi-VN')} dòng
             </span>
           </div>
@@ -1693,19 +1804,19 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
         {/* Loading / Empty / Data */}
         {isLoading ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
+          <div className="py-12 sm:py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
             <Loader2 className="w-7 h-7 animate-spin text-[#243b70]" />
-            <span className="text-[13.5px] font-semibold">
+            <span className="text-[13px] sm:text-[13.5px] font-semibold">
               Đang nạp danh mục tồn kho...
             </span>
           </div>
         ) : pagedItems.length === 0 ? (
-          <div className="py-14 flex flex-col items-center justify-center gap-2 text-[#64748b] px-4 text-center">
-            <Package className="w-9 h-9 text-[#cbd5e1]" />
-            <p className="text-[14px] font-bold text-[#334155]">
+          <div className="py-10 sm:py-14 flex flex-col items-center justify-center gap-1.5 sm:gap-2 text-[#64748b] px-4 text-center">
+            <Package className="w-8 h-8 sm:w-9 sm:h-9 text-[#cbd5e1]" />
+            <p className="text-[13.5px] sm:text-[14px] font-bold text-[#334155]">
               Không có sản phẩm nào trong mục này
             </p>
-            <p className="text-[12.5px]">
+            <p className="text-[12px] sm:text-[12.5px]">
               Hãy thử chọn bộ lọc khác hoặc quét thêm mã sản phẩm.
             </p>
           </div>
@@ -1865,7 +1976,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               </table>
             </div>
 
-            {/* Compact Mobile Cards */}
+            {/* Ultra-Compact 2-Line Mobile Rows */}
             <div className="md:hidden divide-y divide-[#f1f5f9]">
               {pagedItems.map((item) => {
                 const type = getDiscrepancyType(item);
@@ -1879,22 +1990,22 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                     : 'bg-white';
 
                 return (
-                  <div key={item.id} className={`px-3 py-2.5 flex items-start gap-2.5 ${cardBg}`}>
+                  <div key={item.id} className={`px-2 py-1.5 flex items-center gap-2 ${cardBg}`}>
                     {item.isExtra ? (
                       <button
                         type="button"
                         onClick={() => handleSetItemQty(item, 0)}
                         aria-label="Xóa"
-                        className="mt-0.5 w-8 h-8 rounded-lg border border-[#fecdd3] bg-white text-[#be123c] inline-flex items-center justify-center shrink-0"
+                        className="w-7 h-7 rounded-lg border border-[#fecdd3] bg-white text-[#be123c] inline-flex items-center justify-center shrink-0"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => handleToggleItemChecked(item)}
                         aria-label="Đánh dấu kiểm"
-                        className={`mt-0.5 w-8 h-8 rounded-lg border inline-flex items-center justify-center shrink-0 ${
+                        className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center shrink-0 ${
                           type === 'matched'
                             ? 'bg-[#059669] border-[#047857] text-white'
                             : item.slKiem > 0
@@ -1902,61 +2013,69 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                             : 'bg-white border-[#cbd5e1] text-transparent'
                         }`}
                       >
-                        <Check className="w-4 h-4" strokeWidth={2.8} />
+                        <Check className="w-3.5 h-3.5" strokeWidth={2.8} />
                       </button>
                     )}
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
+                      {/* Line 1: Barcode + Badge + Inline Qty Stepper */}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div
                           onClick={() => handleOpenEditModal(item)}
-                          className="font-mono-code text-[13.5px] font-extrabold text-[#0f172a] truncate"
+                          className="flex items-center gap-1.5 min-w-0 cursor-pointer"
                         >
-                          {item.barcode}
-                        </span>
-                        {renderStatusBadge(item)}
-                      </div>
-
-                      <p
-                        onClick={() => handleOpenEditModal(item)}
-                        className="text-[12px] font-bold text-[#1e293b] truncate mt-0.5"
-                      >
-                        {item.maHang ? `${item.maHang} · ` : ''}
-                        {item.tenHang}
-                      </p>
-
-                      <div className="mt-1.5 flex items-center justify-between gap-2">
-                        <div className="text-[11px] text-[#64748b] tabular-nums truncate">
-                          {item.loai && <span className="font-bold text-[#1d4ed8] mr-1.5">{item.loai}</span>}
-                          <span>Excel: <strong>{item.soLuong}</strong></span>
-                          {item.tlv > 0 && (
-                            <span className="ml-2">
-                              TLV: <strong>{item.tlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong>
-                            </span>
-                          )}
+                          <span className="font-mono-code text-[12.5px] font-extrabold text-[#0f172a] truncate">
+                            {item.barcode}
+                          </span>
+                          {renderStatusBadge(item)}
                         </div>
 
-                        <div className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-white p-0.5 shrink-0">
+                        <div className="inline-flex items-center gap-0.5 rounded-md border border-[#e2e8f0] bg-white p-0.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => handleSetItemQty(item, item.slKiem - 1)}
                             aria-label="Giảm SL"
-                            className="w-6 h-6 rounded inline-flex items-center justify-center text-[#64748b] active:bg-[#f1f5f9]"
+                            className="w-5 h-5 rounded inline-flex items-center justify-center text-[#64748b] active:bg-[#f1f5f9]"
                           >
-                            <Minus className="w-3.5 h-3.5" />
+                            <Minus className="w-3 h-3" />
                           </button>
-                          <span className="min-w-[22px] text-center text-[12px] font-extrabold text-[#0f172a] tabular-nums">
+                          <span className="min-w-[18px] text-center text-[11.5px] font-extrabold text-[#0f172a] tabular-nums">
                             {item.slKiem}
                           </span>
                           <button
                             type="button"
                             onClick={() => handleSetItemQty(item, item.slKiem + 1)}
                             aria-label="Tăng SL"
-                            className="w-6 h-6 rounded inline-flex items-center justify-center text-[#64748b] active:bg-[#f1f5f9]"
+                            className="w-5 h-5 rounded inline-flex items-center justify-center text-[#64748b] active:bg-[#f1f5f9]"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Plus className="w-3 h-3" />
                           </button>
                         </div>
+                      </div>
+
+                      {/* Line 2: Category + Code/Name + Excel Qty & TLV */}
+                      <div
+                        onClick={() => handleOpenEditModal(item)}
+                        className="mt-0.5 flex items-center justify-between gap-2 text-[11px] cursor-pointer"
+                      >
+                        <p className="truncate min-w-0 text-[#334155]">
+                          {item.loai && (
+                            <span className="font-extrabold text-[#1d4ed8] mr-1">{item.loai}</span>
+                          )}
+                          <span className="font-semibold text-[#1e293b]">
+                            {item.maHang ? `${item.maHang} · ` : ''}
+                          </span>
+                          <span className="text-[#64748b]">{item.tenHang}</span>
+                          {item.ghiChuKiem && (
+                            <span className="ml-1 text-[#0e7490] font-semibold">· {item.ghiChuKiem}</span>
+                          )}
+                        </p>
+                        <span className="shrink-0 text-[10.5px] text-[#64748b] tabular-nums">
+                          SL:<strong>{item.soLuong}</strong>
+                          {item.tlv > 0 && (
+                            <> · <strong>{item.tlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong>c</>
+                          )}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -1966,8 +2085,8 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
             {/* Pagination Footer */}
             {totalPages > 1 && (
-              <div className="px-3 sm:px-4 py-2.5 border-t border-[#eef2f6] bg-[#f8fafc] flex items-center justify-between gap-2">
-                <span className="text-[12px] text-[#64748b] tabular-nums">
+              <div className="px-2.5 sm:px-4 py-1.5 sm:py-2.5 border-t border-[#eef2f6] bg-[#f8fafc] flex items-center justify-between gap-2">
+                <span className="text-[11.5px] sm:text-[12px] text-[#64748b] tabular-nums">
                   Trang <strong>{safePage}</strong> / {totalPages}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -1975,19 +2094,19 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                     type="button"
                     disabled={safePage <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="h-[34px] px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-45 text-[12px] font-bold text-[#334155] inline-flex items-center gap-1 cursor-pointer"
+                    className="h-[30px] sm:h-[34px] px-2 sm:px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-45 text-[11.5px] sm:text-[12px] font-bold text-[#334155] inline-flex items-center gap-0.5 sm:gap-1 cursor-pointer"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>Trước</span>
                   </button>
                   <button
                     type="button"
                     disabled={safePage >= totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="h-[34px] px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-45 text-[12px] font-bold text-[#334155] inline-flex items-center gap-1 cursor-pointer"
+                    className="h-[30px] sm:h-[34px] px-2 sm:px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-45 text-[11.5px] sm:text-[12px] font-bold text-[#334155] inline-flex items-center gap-0.5 sm:gap-1 cursor-pointer"
                   >
                     <span>Sau</span>
-                    <ChevronRight className="w-4 h-4" />
+                    <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </button>
                 </div>
               </div>
