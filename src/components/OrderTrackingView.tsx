@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronRight,
   Clock,
   FileSearch,
   Loader2,
@@ -95,7 +96,13 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const [activeTab, setActiveTab] = useState<'active' | 'returned'>('active');
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
   const [onlyReturnedWarnings, setOnlyReturnedWarnings] = useState(false);
+  const [mobileDetailOrderId, setMobileDetailOrderId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const mobileDetailOrder = useMemo(
+    () => (mobileDetailOrderId ? orders.find((o) => o.id === mobileDetailOrderId) ?? null : null),
+    [orders, mobileDetailOrderId]
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -103,6 +110,15 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!mobileDetailOrderId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileDetailOrderId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileDetailOrderId]);
 
   // Refresh recorded entry timestamps whenever orders list updates (e.g. right after import)
   const enteredAtMap = useMemo(() => loadOrderEnteredAtMap(), [orders]);
@@ -507,7 +523,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         </div>
 
         {/* Toolbar: Edit/Save + Search & Filters */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-5 sm:py-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-5 sm:py-3.5">
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-[13.5px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a] tracking-[-0.01em]">
@@ -641,12 +657,12 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           </div>
         </div>
 
-        {/* Subtle Edit Mode Status Strip */}
+        {/* Subtle Edit Mode Status Strip (always visible on desktop; on mobile only when editing to save vertical space) */}
         <div
-          className={`px-3 sm:px-5 py-2 border-t text-[11.5px] sm:text-[12.5px] font-medium flex items-center gap-2 ${
+          className={`px-3 sm:px-5 py-2 border-t text-[11.5px] sm:text-[12.5px] font-medium items-center gap-2 ${
             isEditMode
-              ? 'bg-[#fffbeb] border-[#fde68a] text-[#92400e]'
-              : 'bg-[#f8fafc] border-[#eef2f6] text-[#64748b]'
+              ? 'flex bg-[#fffbeb] border-[#fde68a] text-[#92400e]'
+              : 'hidden lg:flex bg-[#f8fafc] border-[#eef2f6] text-[#64748b]'
           }`}
         >
           {isEditMode ? (
@@ -760,21 +776,17 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           </div>
         )}
 
-        {/* Mobile & Tablet Touch Card View (< lg) */}
+        {/* Mobile Compact 2-Line Tap List (< lg) -> Tap any order to open full detail & action popup */}
         <div className="lg:hidden border-t border-[#eef2f6]">
           {isLoading ? (
-            <div className="p-2.5 sm:p-4 space-y-2.5 sm:space-y-3">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl border border-[#e2e8f0] p-3 sm:p-4 animate-pulse space-y-2.5"
-                >
-                  <div className="flex justify-between">
-                    <div className="h-4 bg-[#f1f5f9] rounded w-36" />
-                    <div className="h-4 bg-[#f1f5f9] rounded w-24" />
+            <div className="divide-y divide-[#eef2f6]">
+              {Array.from({ length: 5 }).map((_, idx) => (
+                <div key={idx} className="px-3 py-2.5 animate-pulse space-y-1.5">
+                  <div className="flex justify-between gap-2">
+                    <div className="h-3.5 bg-[#f1f5f9] rounded w-36" />
+                    <div className="h-3.5 bg-[#f1f5f9] rounded w-20" />
                   </div>
-                  <div className="h-3.5 bg-[#f1f5f9] rounded w-3/4" />
-                  <div className="h-9 bg-[#f1f5f9] rounded-lg w-full" />
+                  <div className="h-3 bg-[#f1f5f9] rounded w-2/3" />
                 </div>
               ))}
             </div>
@@ -785,360 +797,146 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 : 'Không có đơn chưa trả nào khớp với bộ lọc hiện tại'}
             </div>
           ) : (
-            <div className="p-2.5 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 bg-[#f8fafc]/60">
+            <div className="divide-y divide-[#eef2f6]">
               {displayedOrders.map((order) => {
                 const isDueUnreturned = Boolean(
                   !order.traHang && order.ngayHen && order.ngayHen <= today
                 );
                 const preReturnedCode = extractPreReturnedCode(order.ghiChu);
-                const productCodes = formatProductCodes(order.maHang);
-                const enteredInfo = getOrderEnteredAtInfo(order, enteredAtMap);
-                const elapsedLabel = enteredInfo
-                  ? formatRelativeTimeVN(enteredInfo.timestampMs, nowMs)
-                  : '';
-                const isJustEntered = Boolean(
-                  enteredInfo?.isExact && nowMs - enteredInfo.timestampMs < 3600 * 1000
-                );
-                const elapsedTooltip = enteredInfo
-                  ? enteredInfo.isExact
-                    ? `Nhập dữ liệu lúc: ${formatExactDateTimeVN(enteredInfo.timestampMs)}`
-                    : `Ngày lập đơn: ${formatDateVN(order.ngayLap)}`
-                  : '';
-
                 const canModifyThisOrder =
                   canEditAllOrders ||
                   matchesStaffDisplayName(currentUserName, order.nhanVien);
-                const isOtherStaffRow = !canModifyThisOrder;
-                const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
                 const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
-                const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
-                const rowLockedTooltip = isOtherStaffRow
-                  ? otherStaffLockedTooltip
-                  : !isEditMode
-                  ? lockedTooltip
-                  : '';
 
                 const matchedColRCode = !order.traHang
                   ? activeReturnedWarningMap[order.id] || ''
                   : '';
                 const isFlaggedUnreturned = Boolean(matchedColRCode);
 
-                const cardStyle = isFlaggedUnreturned
-                  ? 'bg-[#fff1f2] border-[#fda4af] ring-1 ring-[#dc2626]/20'
+                const rowTint = isFlaggedUnreturned
+                  ? 'bg-[#fff1f2] border-l-[3px] border-l-[#dc2626]'
                   : isDueUnreturned
-                  ? 'bg-[#fef2f2] border-[#fecdd3]'
+                  ? 'bg-[#fef2f2]/75 border-l-[3px] border-l-[#e11d48]'
                   : order.traHang
-                  ? 'bg-white border-[#a7f3d0]'
-                  : 'bg-white border-[#e2e8f0]';
+                  ? 'bg-white border-l-[3px] border-l-[#10b981]'
+                  : 'bg-white';
 
                 return (
-                  <article
-                    key={order.id}
-                    className={`rounded-xl sm:rounded-2xl border p-3 sm:p-4 space-y-2.5 sm:space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${cardStyle}`}
-                  >
-                    {/* Top Row: Customer + Bold Order Code + Amount + Quick Edit/Delete */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <h3 className="text-[13.5px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a] leading-snug">
-                            {order.khachHang}
-                          </h3>
-                          <span
-                            className={`inline-flex items-center rounded-full px-1.5 sm:px-2 py-0.5 text-[10.5px] sm:text-[11px] md:text-[12.5px] font-semibold ${
-                              order.loaiDon === 'Lấy quầy'
-                                ? 'bg-[#f3e8ff] text-[#7e22ce]'
-                                : 'bg-[#eff6ff] text-[#2563eb]'
-                            }`}
-                          >
-                            {order.loaiDon}
-                          </span>
-                          {isFlaggedUnreturned && (
-                            <span
-                              title={`Trùng cột R trong file Dữ liệu tổng (${matchedColRCode}) nhưng chưa bấm trả`}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#dc2626] px-1.5 py-0.5 text-[10.5px] font-bold text-white shadow-xs"
-                            >
-                              <AlertTriangle className="w-3 h-3 shrink-0" />
-                              <span>Chưa bấm trả</span>
+                  <div key={order.id} className={`${rowTint} transition-colors`}>
+                    <button
+                      type="button"
+                      onClick={() => setMobileDetailOrderId(order.id)}
+                      className="w-full text-left px-3 py-2 flex items-center gap-2 active:bg-[#f1f5f9] cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        {/* Line 1: Full Customer Name + Compact Status Badge (left) & Amount (right) */}
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1 min-w-0">
+                            <span className="text-[12.5px] font-bold text-[#0f172a] leading-snug break-words">
+                              {order.khachHang}
                             </span>
-                          )}
+                            {isFlaggedUnreturned ? (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-[#dc2626] px-1.5 py-[1px] text-[9.5px] font-bold text-white leading-tight shrink-0">
+                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                <span>Chưa bấm trả</span>
+                              </span>
+                            ) : order.traHang ? (
+                              <span className="rounded bg-[#dcfce7] px-1.5 py-[1px] text-[9.5px] font-bold text-[#15803d] leading-tight shrink-0">
+                                Đã trả
+                              </span>
+                            ) : order.daCoHang ? (
+                              <span className="rounded bg-[#d1fae5] px-1.5 py-[1px] text-[9.5px] font-bold text-[#047857] leading-tight shrink-0">
+                                Đã có
+                              </span>
+                            ) : (
+                              <span className="rounded bg-[#fef3c7] px-1.5 py-[1px] text-[9.5px] font-bold text-[#92400e] leading-tight shrink-0">
+                                Chờ hàng
+                              </span>
+                            )}
+                            {preReturnedCode && (
+                              <span className="rounded bg-[#fff7ed] border border-[#fed7aa] px-1 py-[1px] text-[9px] font-bold text-[#c2410c] leading-tight shrink-0">
+                                Trả trước
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[12px] font-extrabold text-[#0f172a] leading-tight tabular-nums whitespace-nowrap shrink-0">
+                            {formatVND(order.tongTien)}
+                          </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] sm:text-[12px] md:text-[13.5px] text-[#64748b] flex-wrap">
-                          <span className="font-mono-code font-bold text-[#0f172a]">
+
+                        {/* Line 2: Full Staff Name (left) & Order Code (right) */}
+                        <div className="flex items-center justify-between gap-2 text-[11px] leading-snug">
+                          <span className="font-medium text-[#475569] truncate">
+                            {order.nhanVien || '—'}
+                          </span>
+                          <span className="font-mono-code text-[10.5px] font-semibold text-[#1e3a8a] whitespace-nowrap shrink-0">
                             {order.maDon || '—'}
                           </span>
-                          <span>·</span>
-                          <span className="tabular-nums">{formatDateVN(order.ngayLap)}</span>
-                          {elapsedLabel && (
-                            <>
-                              <span>·</span>
-                              <span
-                                title={elapsedTooltip}
-                                className={`inline-flex items-center gap-1 text-[10.5px] md:text-[11.5px] font-medium tabular-nums ${
-                                  isJustEntered ? 'text-[#2563eb]' : 'text-[#94a3b8]'
-                                }`}
-                              >
-                                <Clock className="w-2.5 h-2.5 shrink-0" />
-                                <span>{elapsedLabel}</span>
-                              </span>
-                            </>
-                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-start gap-0.5 sm:gap-1 shrink-0">
-                        <div className="text-right mr-0.5 sm:mr-1">
-                          <div className="text-[14px] sm:text-[15px] md:text-[17.5px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
-                            {formatVND(order.tongTien)}
-                          </div>
-                          <div className="text-[10.5px] sm:text-[11px] md:text-[13px] font-medium text-[#64748b] tabular-nums mt-0.5">
-                            SL: {order.soLuong}
-                          </div>
-                        </div>
+                      <ChevronRight className="w-4 h-4 text-[#94a3b8] shrink-0" />
+                    </button>
 
-                        {canEditOrder && (
+                    {/* Slim 1-Row Quick Status Strip shown ONLY while Edit Mode is unlocked */}
+                    {rowCanUpdateStatus && (
+                      <div className="px-3 pb-2 flex items-center gap-1.5">
+                        {order.traHang ? (
                           <button
                             type="button"
-                            disabled={!rowCanEdit}
-                            onClick={() => rowCanEdit && onEditOrder(order)}
-                            title={rowCanEdit ? 'Chỉnh sửa đơn hàng' : rowLockedTooltip}
-                            aria-label="Chỉnh sửa đơn hàng"
-                            className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
-                              rowCanEdit
-                                ? 'text-[#64748b] hover:text-[#243b70] active:bg-[#eff6ff] cursor-pointer'
-                                : isOtherStaffRow
-                                ? 'text-[#cbd5e1] opacity-30 cursor-not-allowed'
-                                : 'text-[#cbd5e1] cursor-not-allowed'
-                            }`}
+                            onClick={() => onToggleReturned(order)}
+                            className="h-7 flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[11px] font-bold text-[#475569] active:scale-[0.98] cursor-pointer"
                           >
-                            <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            <RotateCcw className="w-3 h-3 shrink-0" />
+                            <span>Hoàn tác về Đang theo dõi</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={!rowCanDelete}
-                          onClick={() => rowCanDelete && onDeleteOrder(order)}
-                          title={rowCanDelete ? 'Xóa đơn hàng' : rowLockedTooltip}
-                          aria-label="Xóa đơn hàng"
-                          className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
-                            rowCanDelete
-                              ? 'text-[#64748b] hover:text-[#dc2626] active:bg-[#fee2e2] cursor-pointer'
-                              : isOtherStaffRow
-                              ? 'text-[#cbd5e1] opacity-30 cursor-not-allowed'
-                              : 'text-[#cbd5e1] cursor-not-allowed'
-                          }`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Details Grid */}
-                    <div className="grid grid-cols-2 gap-x-2.5 gap-y-1 sm:gap-y-1.5 text-[11.5px] sm:text-[12px] md:text-[14px] pt-1.5 sm:pt-2 border-t border-black/[0.05]">
-                      <div className="col-span-2 flex items-baseline gap-1.5">
-                        <span className="text-[#64748b] shrink-0">Mã hàng:</span>
-                        <span className="font-semibold text-[#1e293b] break-words">
-                          {productCodes}
-                        </span>
-                      </div>
-
-                      <div className="truncate">
-                        <span className="text-[#64748b]">NV: </span>
-                        <span className="font-medium text-[#334155]">
-                          {order.nhanVien || '—'}
-                        </span>
-                      </div>
-
-                      <div className="text-right tabular-nums">
-                        <span className="text-[#64748b]">Hẹn: </span>
-                        <span
-                          className={`font-semibold ${
-                            isDueUnreturned ? 'text-[#dc2626]' : 'text-[#334155]'
-                          }`}
-                        >
-                          {formatDateVN(order.ngayHen)}
-                        </span>
-                      </div>
-
-                      {(order.ngayNhanHang || order.ngayTra) && (
-                        <>
-                          <div className="tabular-nums text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                            Nhận hàng:{' '}
-                            <span className="text-[#334155] font-medium">
-                              {formatDateVN(order.ngayNhanHang)}
-                            </span>
-                          </div>
-                          <div className="text-right tabular-nums text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                            Ngày trả:{' '}
-                            <span className="text-[#047857] font-semibold">
-                              {formatDateVN(order.ngayTra)}
-                            </span>
-                          </div>
-                        </>
-                      )}
-
-                      {(preReturnedCode || order.ghiChu) && (
-                        <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-0.5 text-[11.5px] sm:text-[12px] md:text-[14px]">
-                          {preReturnedCode && (
-                            <span className="inline-flex items-center rounded-md bg-[#fff7ed] border border-[#fed7aa] px-1.5 py-0.5 text-[11px] font-semibold text-[#c2410c]">
-                              Đã trả trước: {preReturnedCode}
-                            </span>
-                          )}
-                          {order.ghiChu && (
-                            <span className="text-[#64748b] break-words">{order.ghiChu}</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Clear Bottom Action Panel */}
-                    {order.traHang ? (
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#e2e8f0]/80">
-                        <div className="inline-flex items-center gap-1.5 text-[12px] sm:text-[13px] font-bold text-[#047857]">
-                          <PackageCheck className="w-4 h-4 shrink-0" />
-                          <span>
-                            Đã trả khách
-                            {order.ngayTra ? ` · ${formatDateVN(order.ngayTra)}` : ''}
-                          </span>
-                        </div>
-                        {canUpdateOrderStatus && (
-                          <button
-                            type="button"
-                            disabled={!rowCanUpdateStatus}
-                            onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
-                            title={
-                              rowCanUpdateStatus
-                                ? 'Đưa đơn về lại mục Đang theo dõi'
-                                : rowLockedTooltip
-                            }
-                            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-3 py-1.5 text-[12px] font-bold text-[#475569] transition-colors whitespace-nowrap ${
-                              rowCanUpdateStatus
-                                ? 'hover:bg-[#f1f5f9] hover:text-[#0f172a] active:scale-[0.98] cursor-pointer'
-                                : isOtherStaffRow
-                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                                : 'cursor-not-allowed opacity-55'
-                            }`}
-                          >
-                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                            <span>Hoàn tác</span>
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="pt-2 border-t border-black/[0.06]">
-                        <div
-                          className={`grid gap-1.5 sm:gap-2 ${
-                            canUpdateOrderStatus ? 'grid-cols-3' : 'grid-cols-2'
-                          }`}
-                        >
-                          {/* Step 1: Goods arrival status */}
-                          <button
-                            type="button"
-                            disabled={!rowCanUpdateStatus}
-                            onClick={() => rowCanUpdateStatus && onToggleHasGoods(order)}
-                            title={
-                              rowCanUpdateStatus
-                                ? order.daCoHang
-                                  ? 'Bấm để chuyển về Chờ hàng'
-                                  : 'Bấm xác nhận hàng đã về cửa hàng'
-                                : rowLockedTooltip
-                            }
-                            className={`h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-1.5 text-center transition-all ${
-                              rowCanUpdateStatus
-                                ? 'active:scale-[0.98] cursor-pointer'
-                                : isOtherStaffRow
-                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                                : 'cursor-not-allowed opacity-70'
-                            } ${
-                              order.daCoHang
-                                ? 'bg-[#10b981] text-white shadow-xs'
-                                : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
-                            }`}
-                          >
-                            {order.daCoHang ? (
-                              <>
-                                <span className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
-                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Đã có</span>
-                                </span>
-                                <span className="text-[10px] font-medium leading-none opacity-90 whitespace-nowrap">
-                                  Đã nhận hàng
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
-                                  <Clock className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Chờ hàng</span>
-                                </span>
-                                <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
-                                  Bấm để nhận
-                                </span>
-                              </>
-                            )}
-                          </button>
-
-                          {/* Step 2: Deliver Full Order */}
-                          <button
-                            type="button"
-                            disabled={!rowCanUpdateStatus}
-                            onClick={() => rowCanUpdateStatus && onToggleReturned(order)}
-                            title={
-                              rowCanUpdateStatus
-                                ? 'Xác nhận đã trả đủ hàng cho khách'
-                                : rowLockedTooltip
-                            }
-                            className={`h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] px-1.5 text-center transition-all ${
-                              rowCanUpdateStatus
-                                ? 'active:scale-[0.98] cursor-pointer'
-                                : isOtherStaffRow
-                                ? 'cursor-not-allowed opacity-25 grayscale select-none'
-                                : 'cursor-not-allowed opacity-70'
-                            } ${
-                              order.daCoHang
-                                ? 'bg-[#243b70] hover:bg-[#1c2f5c] text-white shadow-xs'
-                                : 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8] hover:bg-[#dbeafe]'
-                            }`}
-                          >
-                            <span className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
-                              <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>Trả đủ</span>
-                            </span>
-                            <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
-                              Bấm để trả
-                            </span>
-                          </button>
-
-                          {/* Step 3: Partial Return */}
-                          {canUpdateOrderStatus && (
+                        ) : (
+                          <>
                             <button
                               type="button"
-                              disabled={!rowCanUpdateStatus}
-                              onClick={() => rowCanUpdateStatus && onPartialReturn(order)}
-                              title={
-                                rowCanUpdateStatus
-                                  ? 'Trả trước một phần sản phẩm trong đơn'
-                                  : rowLockedTooltip
-                              }
-                              className={`h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[10px] border border-[#fdba74] bg-[#fff7ed] px-1.5 text-center text-[#c2410c] transition-colors ${
-                                rowCanUpdateStatus
-                                  ? 'hover:bg-[#ffedd5] active:scale-[0.98] cursor-pointer'
-                                  : isOtherStaffRow
-                                  ? 'opacity-20 grayscale cursor-not-allowed select-none'
-                                  : 'opacity-50 cursor-not-allowed'
+                              onClick={() => onToggleHasGoods(order)}
+                              className={`h-7 flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-bold active:scale-[0.98] cursor-pointer ${
+                                order.daCoHang
+                                  ? 'bg-[#10b981] text-white'
+                                  : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
                               }`}
                             >
-                              <span className="text-[12px] sm:text-[13px] font-bold leading-none whitespace-nowrap">
-                                Trả 1 phần
-                              </span>
-                              <span className="text-[10px] font-medium leading-none opacity-85 whitespace-nowrap">
-                                Bấm để trả
-                              </span>
+                              {order.daCoHang ? (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>Đã có</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                  <span>Chờ hàng</span>
+                                </>
+                              )}
                             </button>
-                          )}
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => onToggleReturned(order)}
+                              className={`h-7 flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-bold active:scale-[0.98] cursor-pointer ${
+                                order.daCoHang
+                                  ? 'bg-[#243b70] text-white'
+                                  : 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]'
+                              }`}
+                            >
+                              <PackageCheck className="w-3 h-3 shrink-0" />
+                              <span>Trả đủ</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onPartialReturn(order)}
+                              className="h-7 flex-1 inline-flex items-center justify-center rounded-lg border border-[#fdba74] bg-[#fff7ed] px-2 text-[11px] font-bold text-[#c2410c] active:scale-[0.98] cursor-pointer"
+                            >
+                              Trả 1 phần
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
-                  </article>
+                  </div>
                 );
               })}
             </div>
@@ -1600,6 +1398,339 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
           </table>
         </div>
       </section>
+
+      {/* Sticky Mobile Save/Cancel Bar when Edit Mode is unlocked */}
+      {isEditMode && (
+        <div className="lg:hidden sticky bottom-2 z-30 flex items-center justify-between gap-2 rounded-xl border border-[#fde68a] bg-[#fffbeb]/95 backdrop-blur-xs px-3 py-2 shadow-[0_6px_20px_rgba(15,23,42,0.14)]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Pencil className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
+            <span className="text-[11.5px] font-bold text-[#92400e] truncate">
+              Đang mở chỉnh sửa
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isSavingTracking}
+              onClick={onCancelEditTracking}
+              className="h-8 rounded-lg border border-[#cbd5e1] bg-white px-3 text-[12px] font-bold text-[#475569] active:scale-[0.98] cursor-pointer"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={isSavingTracking}
+              onClick={onSaveTracking}
+              className="h-8 inline-flex items-center gap-1 rounded-lg bg-[#15803d] px-3.5 text-[12px] font-bold text-white shadow-xs active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+            >
+              {isSavingTracking ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Save className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{isSavingTracking ? 'Đang lưu...' : 'Lưu'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Full Order Detail & Quick Action Popup */}
+      {mobileDetailOrder &&
+        (() => {
+          const order = mobileDetailOrder;
+          const isDueUnreturned = Boolean(
+            !order.traHang && order.ngayHen && order.ngayHen <= today
+          );
+          const preReturnedCode = extractPreReturnedCode(order.ghiChu);
+          const productCodes = formatProductCodes(order.maHang);
+          const enteredInfo = getOrderEnteredAtInfo(order, enteredAtMap);
+          const elapsedLabel = enteredInfo
+            ? formatRelativeTimeVN(enteredInfo.timestampMs, nowMs)
+            : '';
+          const canModifyThisOrder =
+            canEditAllOrders ||
+            matchesStaffDisplayName(currentUserName, order.nhanVien);
+          const rowCanEdit = effectiveCanEdit && canModifyThisOrder;
+          const rowCanUpdateStatus = effectiveCanUpdateStatus && canModifyThisOrder;
+          const rowCanDelete = effectiveCanDelete && canModifyThisOrder;
+          const matchedColRCode = !order.traHang
+            ? activeReturnedWarningMap[order.id] || ''
+            : '';
+          const isFlaggedUnreturned = Boolean(matchedColRCode);
+
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Chi tiết đơn hàng ${order.maDon || order.khachHang}`}
+              onClick={() => setMobileDetailOrderId(null)}
+              className="fixed inset-0 z-50 bg-[#0f172a]/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full sm:max-w-md max-h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[#e2e8f0] flex flex-col overflow-hidden"
+              >
+                {/* Header */}
+                <div className="px-4 py-3 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-[14.5px] font-extrabold text-[#0f172a] leading-snug break-words">
+                        {order.khachHang}
+                      </h3>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                          order.loaiDon === 'Lấy quầy'
+                            ? 'bg-[#f3e8ff] text-[#7e22ce]'
+                            : 'bg-[#eff6ff] text-[#2563eb]'
+                        }`}
+                      >
+                        {order.loaiDon}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] font-mono-code font-bold text-[#1e3a8a]">
+                      {order.maDon || 'Chưa có mã đơn'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDetailOrderId(null)}
+                    aria-label="Đóng chi tiết đơn hàng"
+                    className="w-8 h-8 rounded-lg border border-[#e2e8f0] bg-white text-[#475569] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="p-4 overflow-y-auto space-y-3 text-[12.5px]">
+                  {isFlaggedUnreturned && (
+                    <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] px-3 py-2 flex items-start gap-2 text-[11.5px] text-[#991b1b] font-semibold">
+                      <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
+                      <span>
+                        Cảnh báo: Trùng mã cột R (<strong>{matchedColRCode}</strong>) trong Dữ liệu tổng nhưng chưa bấm trả khách.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Highlight Value & Status */}
+                  <div className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-3.5 py-2.5 flex items-center justify-between gap-2 tabular-nums">
+                    <div>
+                      <div className="text-[10.5px] font-semibold uppercase text-[#64748b]">
+                        Tổng tiền (SL: {order.soLuong})
+                      </div>
+                      <div className="text-[18px] font-extrabold text-[#243b70] leading-tight mt-0.5">
+                        {formatVND(order.tongTien)}
+                      </div>
+                    </div>
+                    <div>
+                      {order.traHang ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2.5 py-1 text-[11.5px] font-bold text-[#15803d]">
+                          <PackageCheck className="w-3.5 h-3.5" />
+                          <span>Đã trả khách</span>
+                        </span>
+                      ) : order.daCoHang ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#d1fae5] px-2.5 py-1 text-[11.5px] font-bold text-[#047857]">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Đã có hàng</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#fef3c7] border border-[#fcd34d] px-2.5 py-1 text-[11.5px] font-bold text-[#92400e]">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Chờ hàng</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Full Order Fields */}
+                  <div className="divide-y divide-[#eef2f6] rounded-xl border border-[#e2e8f0] bg-white px-3">
+                    <div className="py-2 flex items-start justify-between gap-3">
+                      <span className="text-[#64748b] shrink-0">Nhân viên</span>
+                      <span className="font-bold text-[#0f172a] text-right">
+                        {order.nhanVien || '—'}
+                      </span>
+                    </div>
+                    <div className="py-2 flex items-start justify-between gap-3">
+                      <span className="text-[#64748b] shrink-0">Mã hàng</span>
+                      <span className="font-semibold text-[#1e293b] text-right break-words">
+                        {productCodes}
+                      </span>
+                    </div>
+                    <div className="py-2 flex items-start justify-between gap-3 tabular-nums">
+                      <span className="text-[#64748b] shrink-0">Ngày lập</span>
+                      <span className="font-medium text-[#0f172a] text-right">
+                        {formatDateVN(order.ngayLap)}
+                        {elapsedLabel && (
+                          <span className="text-[11px] text-[#64748b] ml-1.5">
+                            ({elapsedLabel})
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="py-2 flex items-start justify-between gap-3 tabular-nums">
+                      <span className="text-[#64748b] shrink-0">Ngày hẹn</span>
+                      <span
+                        className={`font-bold text-right ${
+                          isDueUnreturned ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                        }`}
+                      >
+                        {formatDateVN(order.ngayHen)}
+                        {isDueUnreturned && ' (Đến hạn)'}
+                      </span>
+                    </div>
+                    {order.ngayNhanHang && (
+                      <div className="py-2 flex items-start justify-between gap-3 tabular-nums">
+                        <span className="text-[#64748b] shrink-0">Ngày nhận hàng</span>
+                        <span className="font-semibold text-[#334155] text-right">
+                          {formatDateVN(order.ngayNhanHang)}
+                        </span>
+                      </div>
+                    )}
+                    {order.ngayTra && (
+                      <div className="py-2 flex items-start justify-between gap-3 tabular-nums">
+                        <span className="text-[#64748b] shrink-0">Ngày trả khách</span>
+                        <span className="font-bold text-[#047857] text-right">
+                          {formatDateVN(order.ngayTra)}
+                        </span>
+                      </div>
+                    )}
+                    {preReturnedCode && (
+                      <div className="py-2 flex items-start justify-between gap-3">
+                        <span className="text-[#64748b] shrink-0">Đã trả trước</span>
+                        <span className="font-bold text-[#c2410c] text-right">
+                          {preReturnedCode}
+                        </span>
+                      </div>
+                    )}
+                    {order.ghiChu && (
+                      <div className="py-2 flex items-start justify-between gap-3">
+                        <span className="text-[#64748b] shrink-0">Ghi chú</span>
+                        <span className="text-[#334155] text-right break-words">
+                          {order.ghiChu}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Action Footer */}
+                <div className="px-4 py-3 border-t border-[#e2e8f0] bg-[#f8fafc] space-y-2">
+                  {!isEditMode ? (
+                    canModifyThisOrder && (canEditOrder || canUpdateOrderStatus) ? (
+                      <button
+                        type="button"
+                        onClick={onStartEditTracking}
+                        className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#d97706] active:bg-[#b45309] text-white text-[13px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                        <span>Mở khóa để cập nhật trạng thái / sửa đơn</span>
+                      </button>
+                    ) : (
+                      <div className="text-center text-[11.5px] font-medium text-[#64748b] py-1">
+                        {!canModifyThisOrder
+                          ? otherStaffLockedTooltip
+                          : 'Chế độ chỉ xem'}
+                      </div>
+                    )
+                  ) : !canModifyThisOrder ? (
+                    <div className="text-center text-[11.5px] font-medium text-[#64748b] py-1">
+                      {otherStaffLockedTooltip}
+                    </div>
+                  ) : (
+                    <>
+                      {rowCanUpdateStatus &&
+                        (order.traHang ? (
+                          <button
+                            type="button"
+                            onClick={() => onToggleReturned(order)}
+                            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white text-[12.5px] font-bold text-[#334155] active:bg-[#f1f5f9] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            <span>Hoàn tác — đưa về Đang theo dõi</span>
+                          </button>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onToggleHasGoods(order)}
+                              className={`h-10 inline-flex items-center justify-center gap-1 rounded-xl text-[12px] font-bold active:scale-[0.98] cursor-pointer ${
+                                order.daCoHang
+                                  ? 'bg-[#10b981] text-white'
+                                  : 'bg-[#fef3c7] border border-[#fcd34d] text-[#92400e]'
+                              }`}
+                            >
+                              {order.daCoHang ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Đã có</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Chờ hàng</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onToggleReturned(order)}
+                              className={`h-10 inline-flex items-center justify-center gap-1 rounded-xl text-[12px] font-bold active:scale-[0.98] cursor-pointer ${
+                                order.daCoHang
+                                  ? 'bg-[#243b70] text-white'
+                                  : 'border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]'
+                              }`}
+                            >
+                              <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                              <span>Trả đủ</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMobileDetailOrderId(null);
+                                onPartialReturn(order);
+                              }}
+                              className="h-10 inline-flex items-center justify-center rounded-xl border border-[#fdba74] bg-[#fff7ed] text-[12px] font-bold text-[#c2410c] active:scale-[0.98] cursor-pointer"
+                            >
+                              Trả 1 phần
+                            </button>
+                          </div>
+                        ))}
+
+                      <div className="flex items-center gap-2">
+                        {rowCanEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileDetailOrderId(null);
+                              onEditOrder(order);
+                            }}
+                            className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white text-[12px] font-bold text-[#243b70] active:bg-[#eff6ff] cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sửa thông tin</span>
+                          </button>
+                        )}
+                        {rowCanDelete && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileDetailOrderId(null);
+                              onDeleteOrder(order);
+                            }}
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[12px] font-bold text-[#dc2626] active:bg-[#fee2e2] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Xóa</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

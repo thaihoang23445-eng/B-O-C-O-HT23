@@ -206,9 +206,16 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   const [copiedPhoneKey, setCopiedPhoneKey] = useState<string | null>(null);
   const messageTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Tab 2 calendar selected day
+  // Tab 2 calendar selected day & customer detail popup
   const [selectedCalendarDay, setSelectedCalendarDay] = useState<number>(todayInfo.day);
   const [previewCustomerModal, setPreviewCustomerModal] = useState<BirthdayCustomer | null>(null);
+  const [modalPronounOverride, setModalPronounOverride] = useState<'chị' | 'anh' | null>(null);
+  const [mobileTemplateExpanded, setMobileTemplateExpanded] = useState(false);
+
+  const openCustomerDetail = (customer: BirthdayCustomer) => {
+    setPreviewCustomerModal(customer);
+    setModalPronounOverride(null);
+  };
 
   // Add / Edit & Delete modals
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -888,114 +895,190 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-3.5">
-                    {todayPendingCustomers.map((customer) => {
-                      const tierStyle = getTierBadgeStyle(customer.cap);
-                      const isMsgSelected = selectedMessageCustomerId === customer.id;
-                      return (
-                        <article
-                          key={customer.id}
-                          className={`rounded-xl bg-white border p-2.5 sm:p-4 transition-all flex flex-col justify-between ${
-                            isMsgSelected
-                              ? 'border-[#70441e] ring-1 ring-[#70441e]/25 shadow-sm'
-                              : 'border-[#e8dfd3] hover:border-[#cbb69c]'
-                          }`}
-                        >
-                          <div>
-                            {/* Name + Tier Pill */}
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <h3 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
+                  <>
+                    {/* Mobile Compact 2-Line Tap Rows -> Opens Full Detail & Birthday Message Popup */}
+                    <div className="md:hidden rounded-xl bg-white border border-[#e8dfd3] divide-y divide-[#f1eae1] overflow-hidden">
+                      {todayPendingCustomers.map((customer) => {
+                        const tierStyle = getTierBadgeStyle(customer.cap);
+                        const shortTier = customer.cap
+                          ? customer.cap.replace(/^KH\s+/i, '').replace(/^Thẻ\s+/i, '')
+                          : '';
+                        return (
+                          <div
+                            key={customer.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openCustomerDetail(customer)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openCustomerDetail(customer);
+                              }
+                            }}
+                            className="flex items-center gap-2 px-2.5 py-2 active:bg-[#faf5ee] transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span className="text-[12.5px] font-extrabold text-[#1c140d] uppercase leading-snug">
                                   {customer.tenKh}
-                                </h3>
-                                <p className="mt-0.5 text-[10.5px] sm:text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
-                                  <span className="font-mono-code">{customer.maKh}</span>
-                                  {' · '}
-                                  {customer.ngaySinh}
-                                </p>
-                              </div>
-
-                              {customer.cap && (
-                                <span
-                                  className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
-                                >
+                                </span>
+                                {shortTier && (
                                   <span
-                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
-                                  />
-                                  {customer.cap}
-                                </span>
-                              )}
+                                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
+                                    {shortTier}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#685a4d] tabular-nums">
+                                <a
+                                  href={`tel:${customer.sdt}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="font-semibold text-[#2d231a] hover:text-[#70441e]"
+                                >
+                                  {customer.sdt}
+                                </a>
+                                {renderCopyPhoneBtn(customer.sdt, `today-mb-${customer.id}`, true)}
+                                {customer.dsTichLuy > 0 && (
+                                  <span className="text-[10.5px] font-bold text-[#8b5425]">
+                                    · {formatCurrencyVND(customer.dsTichLuy)}
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
-                            {/* Contact, Address & Revenue */}
-                            <div className="mt-2 sm:mt-3 space-y-1 sm:space-y-1.5 text-[11.5px] sm:text-[12px] md:text-[13px] text-[#4f4338]">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                  <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
-                                  <a
-                                    href={`tel:${customer.sdt}`}
-                                    className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums truncate"
-                                  >
-                                    {customer.sdt}
-                                  </a>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleToggleCared(customer);
+                                }}
+                                title="Xác nhận đã chăm sóc"
+                                aria-label={`Xác nhận đã chăm sóc ${customer.tenKh}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#d97706]/65 bg-[#fffbeb] active:bg-[#fef3c7] px-2 py-1.5 text-[10.5px] font-bold text-[#92400e] cursor-pointer whitespace-nowrap"
+                              >
+                                <Square className="w-3 h-3 text-[#d97706] shrink-0" strokeWidth={2.2} />
+                                <span>Đã CS</span>
+                              </button>
+                              <ChevronRight className="w-4 h-4 text-[#a39585] shrink-0" />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop & Tablet Cards (unchanged) */}
+                    <div className="hidden md:grid md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-3.5">
+                      {todayPendingCustomers.map((customer) => {
+                        const tierStyle = getTierBadgeStyle(customer.cap);
+                        const isMsgSelected = selectedMessageCustomerId === customer.id;
+                        return (
+                          <article
+                            key={customer.id}
+                            className={`rounded-xl bg-white border p-2.5 sm:p-4 transition-all flex flex-col justify-between ${
+                              isMsgSelected
+                                ? 'border-[#70441e] ring-1 ring-[#70441e]/25 shadow-sm'
+                                : 'border-[#e8dfd3] hover:border-[#cbb69c]'
+                            }`}
+                          >
+                            <div>
+                              {/* Name + Tier Pill */}
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <h3 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-extrabold text-[#1c140d] uppercase tracking-[0.01em] leading-snug">
+                                    {customer.tenKh}
+                                  </h3>
+                                  <p className="mt-0.5 text-[10.5px] sm:text-[11px] md:text-[12px] font-medium text-[#8a7c6d] tabular-nums">
+                                    <span className="font-mono-code">{customer.maKh}</span>
+                                    {' · '}
+                                    {customer.ngaySinh}
+                                  </p>
                                 </div>
-                                {renderCopyPhoneBtn(customer.sdt, `today-${customer.id}`, true)}
-                              </div>
 
-                              <div className="flex items-start gap-1.5 sm:gap-2">
-                                <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
-                                <span className="leading-snug text-[#685a4d] line-clamp-2">
-                                  {customer.diaChi || 'Chưa cập nhật địa chỉ'}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 sm:gap-2">
-                                <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
-                                <span className="text-[#685a4d]">
-                                  DS tích lũy:{' '}
-                                  <strong
-                                    className={`tabular-nums ${
-                                      customer.dsTichLuy > 0
-                                        ? 'text-[#8b5425] font-bold'
-                                        : 'text-[#8a7c6d] font-medium'
-                                    }`}
+                                {customer.cap && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
                                   >
-                                    {formatCurrencyVND(customer.dsTichLuy)}
-                                  </strong>
-                                </span>
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
+                                    />
+                                    {customer.cap}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Contact, Address & Revenue */}
+                              <div className="mt-2 sm:mt-3 space-y-1 sm:space-y-1.5 text-[11.5px] sm:text-[12px] md:text-[13px] text-[#4f4338]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                    <Phone className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                                    <a
+                                      href={`tel:${customer.sdt}`}
+                                      className="font-semibold text-[#2d231a] hover:text-[#70441e] tabular-nums truncate"
+                                    >
+                                      {customer.sdt}
+                                    </a>
+                                  </div>
+                                  {renderCopyPhoneBtn(customer.sdt, `today-${customer.id}`, true)}
+                                </div>
+
+                                <div className="flex items-start gap-1.5 sm:gap-2">
+                                  <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
+                                  <span className="leading-snug text-[#685a4d] line-clamp-2">
+                                    {customer.diaChi || 'Chưa cập nhật địa chỉ'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 sm:gap-2">
+                                  <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                                  <span className="text-[#685a4d]">
+                                    DS tích lũy:{' '}
+                                    <strong
+                                      className={`tabular-nums ${
+                                        customer.dsTichLuy > 0
+                                          ? 'text-[#8b5425] font-bold'
+                                          : 'text-[#8a7c6d] font-medium'
+                                      }`}
+                                    >
+                                      {formatCurrencyVND(customer.dsTichLuy)}
+                                    </strong>
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          {/* Footer Actions */}
-                          <div className="mt-2.5 sm:mt-3.5 pt-2 sm:pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleSelectMessageForCustomer(customer)}
-                              className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
-                                isMsgSelected
-                                  ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a]'
-                                  : 'bg-[#f6f1ea] hover:bg-[#ede3d5] text-[#3d3126] border border-[#e6dcd0]'
-                              }`}
-                            >
-                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                              <span>Mẫu tin nhắn</span>
-                            </button>
+                            {/* Footer Actions */}
+                            <div className="mt-2.5 sm:mt-3.5 pt-2 sm:pt-3 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectMessageForCustomer(customer)}
+                                className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                                  isMsgSelected
+                                    ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a]'
+                                    : 'bg-[#f6f1ea] hover:bg-[#ede3d5] text-[#3d3126] border border-[#e6dcd0]'
+                                }`}
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                                <span>Mẫu tin nhắn</span>
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCared(customer)}
-                              title="Bấm để xác nhận đã chăm sóc khách hàng này"
-                              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border-[1.5px] border-[#d97706]/60 bg-[#fffbeb] hover:bg-[#fef3c7] hover:border-[#b45309] active:scale-[0.98] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-bold text-[#92400e] transition-all cursor-pointer"
-                            >
-                              <Square className="w-3.5 h-3.5 text-[#d97706] shrink-0" strokeWidth={2.2} />
-                              <span>Xác nhận đã CS</span>
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCared(customer)}
+                                title="Bấm để xác nhận đã chăm sóc khách hàng này"
+                                className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border-[1.5px] border-[#d97706]/60 bg-[#fffbeb] hover:bg-[#fef3c7] hover:border-[#b45309] active:scale-[0.98] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-bold text-[#92400e] transition-all cursor-pointer"
+                              >
+                                <Square className="w-3.5 h-3.5 text-[#d97706] shrink-0" strokeWidth={2.2} />
+                                <span>Xác nhận đã CS</span>
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </section>
 
@@ -1026,92 +1109,173 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-3">
-                    {todayCaredCustomers.map((customer) => {
-                      const tierStyle = getTierBadgeStyle(customer.cap);
-                      return (
-                        <article
-                          key={customer.id}
-                          className="rounded-xl bg-white border border-[#bfe0cd] p-2.5 sm:p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(21,128,61,0.05)]"
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <h3 className="text-[13px] sm:text-[13.5px] md:text-[15px] font-extrabold text-[#14532d] uppercase leading-snug">
+                  <>
+                    {/* Mobile Compact 2-Line Tap Rows for Cared Customers */}
+                    <div className="md:hidden rounded-xl bg-white border border-[#bfe0cd] divide-y divide-[#e7f4eb] overflow-hidden">
+                      {todayCaredCustomers.map((customer) => {
+                        const tierStyle = getTierBadgeStyle(customer.cap);
+                        const shortTier = customer.cap
+                          ? customer.cap.replace(/^KH\s+/i, '').replace(/^Thẻ\s+/i, '')
+                          : '';
+                        return (
+                          <div
+                            key={customer.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openCustomerDetail(customer)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openCustomerDetail(customer);
+                              }
+                            }}
+                            className="flex items-center gap-2 px-2.5 py-2 active:bg-[#f4faf6] transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span className="text-[12.5px] font-extrabold text-[#14532d] uppercase leading-snug">
                                   {customer.tenKh}
-                                </h3>
-                                <p className="mt-0.5 text-[10.5px] sm:text-[11px] md:text-[12px] font-medium text-[#5f7d6a] tabular-nums">
-                                  <span className="font-mono-code">{customer.maKh}</span>
-                                  {' · '}
-                                  {customer.ngaySinh}
-                                </p>
-                              </div>
-
-                              {customer.cap && (
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
-                                >
+                                </span>
+                                {shortTier && (
                                   <span
-                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
-                                  />
-                                  {customer.cap}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11.5px] sm:text-[12px] text-[#3f5d4a]">
-                              <div className="inline-flex items-center gap-1.5 flex-wrap">
-                                <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
-                                  <Phone className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
-                                  <a href={`tel:${customer.sdt}`} className="hover:underline">
-                                    {customer.sdt}
-                                  </a>
-                                </span>
-                                {renderCopyPhoneBtn(customer.sdt, `cared-${customer.id}`, true)}
+                                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
+                                    {shortTier}
+                                  </span>
+                                )}
                               </div>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10px] sm:text-[10.5px] font-bold text-[#15803d]">
-                                <Check className="w-3 h-3 shrink-0" />
-                                <span>Đã CS</span>
-                              </span>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#3f5d4a] tabular-nums">
+                                <a
+                                  href={`tel:${customer.sdt}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="font-semibold hover:underline"
+                                >
+                                  {customer.sdt}
+                                </a>
+                                {renderCopyPhoneBtn(customer.sdt, `cared-mb-${customer.id}`, true)}
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-bold text-[#15803d]">
+                                  <Check className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Đã CS</span>
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleToggleCared(customer);
+                                }}
+                                title="Hoàn tác trạng thái chăm sóc"
+                                aria-label={`Hoàn tác ${customer.tenKh}`}
+                                className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-[#e2e8f0] active:bg-[#fef2f2] text-[#64748b] hover:text-[#dc2626] cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                              <ChevronRight className="w-4 h-4 text-[#86b899] shrink-0" />
                             </div>
                           </div>
+                        );
+                      })}
+                    </div>
 
-                          <div className="mt-2 sm:mt-3 pt-2 sm:pt-2.5 border-t border-[#e7f4eb] flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleSelectMessageForCustomer(customer)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#f4faf6] hover:bg-[#e6f4ea] border border-[#cde6d6] px-2.5 py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#166534] transition-colors cursor-pointer"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                              <span>Xem tin nhắn</span>
-                            </button>
+                    {/* Desktop & Tablet Cards (unchanged) */}
+                    <div className="hidden md:grid md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-3">
+                      {todayCaredCustomers.map((customer) => {
+                        const tierStyle = getTierBadgeStyle(customer.cap);
+                        return (
+                          <article
+                            key={customer.id}
+                            className="rounded-xl bg-white border border-[#bfe0cd] p-2.5 sm:p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(21,128,61,0.05)]"
+                          >
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <h3 className="text-[13px] sm:text-[13.5px] md:text-[15px] font-extrabold text-[#14532d] uppercase leading-snug">
+                                    {customer.tenKh}
+                                  </h3>
+                                  <p className="mt-0.5 text-[10.5px] sm:text-[11px] md:text-[12px] font-medium text-[#5f7d6a] tabular-nums">
+                                    <span className="font-mono-code">{customer.maKh}</span>
+                                    {' · '}
+                                    {customer.ngaySinh}
+                                  </p>
+                                </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCared(customer)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#fef2f2] border border-[#e2e8f0] hover:border-[#fecaca] px-2.5 py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#64748b] hover:text-[#dc2626] transition-colors cursor-pointer"
-                            >
-                              <RotateCcw className="w-3 h-3 shrink-0" />
-                              <span>Hoàn tác</span>
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
+                                {customer.cap && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`}
+                                    />
+                                    {customer.cap}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11.5px] sm:text-[12px] text-[#3f5d4a]">
+                                <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                  <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
+                                    <Phone className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
+                                    <a href={`tel:${customer.sdt}`} className="hover:underline">
+                                      {customer.sdt}
+                                    </a>
+                                  </span>
+                                  {renderCopyPhoneBtn(customer.sdt, `cared-${customer.id}`, true)}
+                                </div>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[10px] sm:text-[10.5px] font-bold text-[#15803d]">
+                                  <Check className="w-3 h-3 shrink-0" />
+                                  <span>Đã CS</span>
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="mt-2 sm:mt-3 pt-2 sm:pt-2.5 border-t border-[#e7f4eb] flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectMessageForCustomer(customer)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#f4faf6] hover:bg-[#e6f4ea] border border-[#cde6d6] px-2.5 py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#166534] transition-colors cursor-pointer"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                                <span>Xem tin nhắn</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCared(customer)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#fef2f2] border border-[#e2e8f0] hover:border-[#fecaca] px-2.5 py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#64748b] hover:text-[#dc2626] transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3 shrink-0" />
+                                <span>Hoàn tác</span>
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </section>
             </div>
 
-            {/* Right Sticky Message Template Card */}
-            <aside className="rounded-xl sm:rounded-2xl bg-white border border-[#e8dfd3] p-3 sm:p-5 xl:sticky xl:top-5">
+            {/* Right Sticky Message Template Card (Compact collapsible bar on mobile; always open sticky on >= md) */}
+            <aside className="rounded-xl sm:rounded-2xl bg-white border border-[#e8dfd3] p-2.5 sm:p-5 xl:sticky xl:top-5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileTemplateExpanded((v) => !v)}
+                  className="md:pointer-events-none flex items-center gap-1.5 sm:gap-2 min-w-0 text-left cursor-pointer md:cursor-default"
+                >
                   <MessageSquare className="w-4 h-4 text-[#70441e] shrink-0" />
-                  <h2 className="tracking-[-0.015em] text-[14.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
+                  <h2 className="tracking-[-0.015em] text-[13.5px] sm:text-[18px] font-bold text-[#1c140d] truncate">
                     Mẫu tin nhắn chăm sóc
                   </h2>
-                </div>
+                  <span className="md:hidden text-[10.5px] font-semibold text-[#8b5425] shrink-0">
+                    {mobileTemplateExpanded ? 'Thu gọn' : 'Mở xem'}
+                  </span>
+                </button>
 
                 <button
                   type="button"
@@ -1132,87 +1296,89 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 </button>
               </div>
 
-              <div className="mt-1.5 sm:mt-2 text-[11.5px] sm:text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
-                {selectedMessageCustomer ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span>
-                      Cá nhân hóa:{' '}
-                      <strong className="text-[#1c140d]">
-                        {selectedMessageCustomer.tenKh}
-                      </strong>{' '}
-                      ({selectedMessageCustomer.sdt})
-                    </span>
-                    {renderCopyPhoneBtn(
-                      selectedMessageCustomer.sdt,
-                      `msg-${selectedMessageCustomer.id}`,
-                      true
-                    )}
-                  </div>
-                ) : (
-                  'Chọn "Mẫu tin nhắn" trên thẻ khách hàng để cá nhân hóa.'
-                )}
-              </div>
-
-              {/* Quick Pronoun Switcher */}
-              <div className="mt-2 sm:mt-3 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1 rounded-lg bg-[#f5efe6] p-0.5 border border-[#e8dfd3]">
-                  <button
-                    type="button"
-                    onClick={() => setPronounOverride('chị')}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                      activePronoun === 'chị'
-                        ? 'bg-[#6b3f1a] text-white'
-                        : 'text-[#6d5c4e] hover:text-[#1c140d]'
-                    }`}
-                  >
-                    Xưng Chị
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPronounOverride('anh')}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                      activePronoun === 'anh'
-                        ? 'bg-[#6b3f1a] text-white'
-                        : 'text-[#6d5c4e] hover:text-[#1c140d]'
-                    }`}
-                  >
-                    Xưng Anh
-                  </button>
+              <div className={mobileTemplateExpanded ? 'block' : 'hidden md:block'}>
+                <div className="mt-1.5 sm:mt-2 text-[11.5px] sm:text-[12px] md:text-[13px] text-[#7c6d5f] leading-relaxed">
+                  {selectedMessageCustomer ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>
+                        Cá nhân hóa:{' '}
+                        <strong className="text-[#1c140d]">
+                          {selectedMessageCustomer.tenKh}
+                        </strong>{' '}
+                        ({selectedMessageCustomer.sdt})
+                      </span>
+                      {renderCopyPhoneBtn(
+                        selectedMessageCustomer.sdt,
+                        `msg-${selectedMessageCustomer.id}`,
+                        true
+                      )}
+                    </div>
+                  ) : (
+                    'Chọn khách hàng để cá nhân hóa mẫu tin nhắn chúc mừng.'
+                  )}
                 </div>
 
-                {selectedMessageCustomer && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedMessageCustomerId(null);
-                      setPronounOverride(null);
+                {/* Quick Pronoun Switcher */}
+                <div className="mt-2 sm:mt-3 flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1 rounded-lg bg-[#f5efe6] p-0.5 border border-[#e8dfd3]">
+                    <button
+                      type="button"
+                      onClick={() => setPronounOverride('chị')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        activePronoun === 'chị'
+                          ? 'bg-[#6b3f1a] text-white'
+                          : 'text-[#6d5c4e] hover:text-[#1c140d]'
+                      }`}
+                    >
+                      Xưng Chị
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPronounOverride('anh')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        activePronoun === 'anh'
+                          ? 'bg-[#6b3f1a] text-white'
+                          : 'text-[#6d5c4e] hover:text-[#1c140d]'
+                      }`}
+                    >
+                      Xưng Anh
+                    </button>
+                  </div>
+
+                  {selectedMessageCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMessageCustomerId(null);
+                        setPronounOverride(null);
+                      }}
+                      className="text-[11.5px] font-semibold text-[#8b5425] hover:underline cursor-pointer"
+                    >
+                      Mặc định
+                    </button>
+                  )}
+                </div>
+
+                {/* Selectable Soft Beige Message Box */}
+                <div className="mt-2 sm:mt-3 rounded-xl bg-[#f7f2eb] border border-[#eae1d5] p-2.5 sm:p-4">
+                  <textarea
+                    ref={messageTextareaRef}
+                    readOnly
+                    value={activeMessageText}
+                    rows={8}
+                    onClick={(e) => {
+                      e.currentTarget.focus();
+                      e.currentTarget.select();
                     }}
-                    className="text-[11.5px] font-semibold text-[#8b5425] hover:underline cursor-pointer"
-                  >
-                    Mặc định
-                  </button>
-                )}
-              </div>
+                    aria-label="Nội dung mẫu tin nhắn chăm sóc sinh nhật"
+                    className="w-full bg-transparent resize-none focus:outline-none text-[12px] sm:text-[12.5px] md:text-[13.5px] leading-[1.55] sm:leading-[1.65] text-[#2a2018] cursor-text"
+                  />
+                </div>
 
-              {/* Selectable Soft Beige Message Box */}
-              <div className="mt-2 sm:mt-3 rounded-xl bg-[#f7f2eb] border border-[#eae1d5] p-2.5 sm:p-4">
-                <textarea
-                  ref={messageTextareaRef}
-                  readOnly
-                  value={activeMessageText}
-                  rows={8}
-                  onClick={(e) => {
-                    e.currentTarget.focus();
-                    e.currentTarget.select();
-                  }}
-                  aria-label="Nội dung mẫu tin nhắn chăm sóc sinh nhật"
-                  className="w-full bg-transparent resize-none focus:outline-none text-[12px] sm:text-[12.5px] md:text-[13.5px] leading-[1.55] sm:leading-[1.65] text-[#2a2018] cursor-text"
-                />
+                <p className="hidden sm:block mt-2.5 text-[11.5px] md:text-[12px] text-[#8a7c6d]">
+                  Nhấn vào khung văn bản để bôi đen toàn bộ nội dung tin nhắn.
+                </p>
               </div>
-
-              <p className="hidden sm:block mt-2.5 text-[11.5px] md:text-[12px] text-[#8a7c6d]">
-                Nhấn vào khung văn bản để bôi đen toàn bộ nội dung tin nhắn.
-              </p>
             </aside>
           </div>
         )}
@@ -1334,66 +1500,132 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             </section>
 
             {/* Right Warm Sand Day Detail Sidebar */}
-            <aside className="rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-3.5 sm:p-4 xl:sticky xl:top-5">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="tracking-[-0.015em] text-[17px] sm:text-[19px] font-bold text-[#1c140d]">
+            <aside className="rounded-xl sm:rounded-2xl bg-[#f3ece2] border border-[#e7ddd0] p-2.5 sm:p-4 xl:sticky xl:top-5">
+              <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
+                <h3 className="tracking-[-0.015em] text-[15px] sm:text-[19px] font-bold text-[#1c140d]">
                   Ngày {selectedCalendarDay}/12
                 </h3>
-                <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-3 py-0.5 text-[11.5px] font-bold text-white tabular-nums">
+                <span className="inline-flex items-center rounded-full bg-[#6b3f1a] px-2.5 sm:px-3 py-0.5 text-[11px] sm:text-[11.5px] font-bold text-white tabular-nums">
                   {selectedDayCustomers.length} khách
                 </span>
               </div>
 
               {selectedDayCustomers.length === 0 ? (
-                <div className="rounded-xl bg-white border border-[#e8dfd3] py-8 px-4 text-center">
-                  <p className="text-[12.5px] font-medium text-[#7c6d5f]">
+                <div className="rounded-xl bg-white border border-[#e8dfd3] py-6 sm:py-8 px-4 text-center">
+                  <p className="text-[12px] sm:text-[12.5px] font-medium text-[#7c6d5f]">
                     Không có khách hàng sinh nhật ngày {selectedCalendarDay}/12 khớp bộ lọc.
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[680px] overflow-y-auto pr-0.5">
-                  {selectedDayCustomers.map((customer) => {
-                    const tierStyle = getTierBadgeStyle(customer.cap);
-                    return (
-                      <div
-                        key={customer.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setPreviewCustomerModal(customer)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setPreviewCustomerModal(customer);
-                          }
-                        }}
-                        className="w-full text-left rounded-xl bg-white border border-[#e8dfd3] hover:border-[#b59472] p-3 transition-all cursor-pointer group"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12.5px] md:text-[13.5px] font-extrabold text-[#1c140d] uppercase truncate">
-                            {customer.tenKh}
-                          </span>
-                          <ChevronRight className="w-4 h-4 text-[#9a8b7c] group-hover:text-[#70441e] group-hover:translate-x-0.5 transition-all shrink-0" />
-                        </div>
-
-                        <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <span className="text-[11.5px] md:text-[12px] font-semibold text-[#5b4b3c] tabular-nums">
-                              {customer.sdt}
-                            </span>
-                            {renderCopyPhoneBtn(customer.sdt, `cal-${customer.id}`, true)}
+                <>
+                  {/* Mobile Compact 2-Line Tap Rows */}
+                  <div className="md:hidden rounded-xl bg-white border border-[#e8dfd3] divide-y divide-[#f1eae1] overflow-hidden">
+                    {selectedDayCustomers.map((customer) => {
+                      const tierStyle = getTierBadgeStyle(customer.cap);
+                      const shortTier = customer.cap
+                        ? customer.cap.replace(/^KH\s+/i, '').replace(/^Thẻ\s+/i, '')
+                        : '';
+                      return (
+                        <div
+                          key={customer.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => openCustomerDetail(customer)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openCustomerDetail(customer);
+                            }
+                          }}
+                          className="flex items-center gap-2 px-2.5 py-2 active:bg-[#faf5ee] transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              <span className="text-[12.5px] font-extrabold text-[#1c140d] uppercase leading-snug">
+                                {customer.tenKh}
+                              </span>
+                              {shortTier && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
+                                  {shortTier}
+                                </span>
+                              )}
+                              {customer.daChamSoc && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-bold text-[#15803d]">
+                                  <Check className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Đã CS</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#5b4b3c] tabular-nums">
+                              <a
+                                href={`tel:${customer.sdt}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="font-semibold"
+                              >
+                                {customer.sdt}
+                              </a>
+                              {renderCopyPhoneBtn(customer.sdt, `cal-mb-${customer.id}`, true)}
+                              {customer.dsTichLuy > 0 && (
+                                <span className="text-[10.5px] font-bold text-[#8b5425]">
+                                  · {formatCurrencyVND(customer.dsTichLuy)}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          {customer.cap ? (
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${tierStyle.pill}`}
-                            >
-                              {customer.cap}
-                            </span>
-                          ) : null}
+                          <ChevronRight className="w-4 h-4 text-[#a39585] shrink-0" />
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop & Tablet Cards (unchanged) */}
+                  <div className="hidden md:block space-y-2 max-h-[680px] overflow-y-auto pr-0.5">
+                    {selectedDayCustomers.map((customer) => {
+                      const tierStyle = getTierBadgeStyle(customer.cap);
+                      return (
+                        <div
+                          key={customer.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => openCustomerDetail(customer)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openCustomerDetail(customer);
+                            }
+                          }}
+                          className="w-full text-left rounded-xl bg-white border border-[#e8dfd3] hover:border-[#b59472] p-3 transition-all cursor-pointer group"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12.5px] md:text-[13.5px] font-extrabold text-[#1c140d] uppercase truncate">
+                              {customer.tenKh}
+                            </span>
+                            <ChevronRight className="w-4 h-4 text-[#9a8b7c] group-hover:text-[#70441e] group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </div>
+
+                          <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="text-[11.5px] md:text-[12px] font-semibold text-[#5b4b3c] tabular-nums">
+                                {customer.sdt}
+                              </span>
+                              {renderCopyPhoneBtn(customer.sdt, `cal-${customer.id}`, true)}
+                            </div>
+                            {customer.cap ? (
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${tierStyle.pill}`}
+                              >
+                                {customer.cap}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </aside>
           </div>
@@ -1445,7 +1677,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             <td className="py-3.5 px-4 font-bold text-[#1c140d] uppercase">
                               <button
                                 type="button"
-                                onClick={() => setPreviewCustomerModal(customer)}
+                                onClick={() => openCustomerDetail(customer)}
                                 className="text-left hover:text-[#70441e] transition-colors cursor-pointer"
                               >
                                 {customer.tenKh}
@@ -1523,100 +1755,72 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               </div>
             </div>
 
-            {/* Mobile Card List (Compact Zero Horizontal Scroll) */}
-            <div className="md:hidden space-y-2">
+            {/* Mobile Compact 2-Line Tap Rows -> Opens Full Detail, Message & Edit/Delete Popup */}
+            <div className="md:hidden rounded-xl bg-white border border-[#e8dfd3] divide-y divide-[#f1eae1] overflow-hidden">
               {filteredCustomers.length === 0 ? (
-                <div className="rounded-xl bg-white border border-[#e8dfd3] py-8 px-4 text-center text-[12.5px] text-[#8a7c6d]">
+                <div className="py-8 px-4 text-center text-[12.5px] text-[#8a7c6d]">
                   Không có khách hàng nào khớp điều kiện tìm kiếm.
                 </div>
               ) : (
                 filteredCustomers.map((customer) => {
                   const tierStyle = getTierBadgeStyle(customer.cap);
+                  const shortTier = customer.cap
+                    ? customer.cap.replace(/^KH\s+/i, '').replace(/^Thẻ\s+/i, '')
+                    : '';
                   return (
                     <div
                       key={customer.id}
-                      className="rounded-xl bg-white border border-[#e8dfd3] p-2.5"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openCustomerDetail(customer)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openCustomerDetail(customer);
+                        }
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-2 active:bg-[#faf5ee] transition-colors cursor-pointer"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewCustomerModal(customer)}
-                            className="text-left text-[13px] font-extrabold text-[#1c140d] uppercase leading-snug cursor-pointer"
-                          >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span className="text-[12.5px] font-extrabold text-[#1c140d] uppercase leading-snug">
                             {customer.tenKh}
-                          </button>
-                          <p className="text-[10.5px] text-[#8a7c6d] tabular-nums">
-                            <span className="font-mono-code">{customer.maKh}</span>
-                            {' · '}
-                            {customer.ngaySinh}
-                          </p>
+                          </span>
+                          {shortTier && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
+                              {shortTier}
+                            </span>
+                          )}
+                          {customer.daChamSoc && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-bold text-[#15803d]">
+                              <Check className="w-2.5 h-2.5 shrink-0" />
+                              <span>Đã CS</span>
+                            </span>
+                          )}
                         </div>
 
-                        {customer.cap && (
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dot}`} />
-                            {customer.cap}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap text-[11.5px]">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#685a4d] tabular-nums">
                           <a
                             href={`tel:${customer.sdt}`}
-                            className="inline-flex items-center gap-1 font-semibold text-[#3f342b] tabular-nums"
+                            onClick={(e) => e.stopPropagation()}
+                            className="font-semibold text-[#3f342b]"
                           >
-                            <Phone className="w-3 h-3 text-[#9a8b7c]" />
                             {customer.sdt}
                           </a>
                           {renderCopyPhoneBtn(customer.sdt, `list-mb-${customer.id}`, true)}
-                        </div>
-
-                        <span className="tabular-nums">
-                          {customer.dsTichLuy > 0 ? (
-                            <strong className="text-[#8b5425]">
-                              {formatCurrencyVND(customer.dsTichLuy)}
-                            </strong>
-                          ) : (
-                            <span className="text-[#a39585]">DS: —</span>
+                          <span className="text-[#8a7c6d]">· {customer.ngaySinh}</span>
+                          {customer.dsTichLuy > 0 && (
+                            <span className="font-bold text-[#8b5425]">
+                              · {formatCurrencyVND(customer.dsTichLuy)}
+                            </span>
                           )}
-                        </span>
+                        </div>
                       </div>
 
-                      <div className="mt-2 pt-2 border-t border-[#f2ebe2] flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewCustomerModal(customer)}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#70441e] cursor-pointer"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Xem mẫu tin nhắn</span>
-                        </button>
-
-                        {isAdmin && (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(customer)}
-                              className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#f3ece2] cursor-pointer"
-                              aria-label={`Sửa ${customer.tenKh}`}
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(customer)}
-                              className="p-1.5 rounded-lg text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
-                              aria-label={`Xóa ${customer.tenKh}`}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#a39585] shrink-0" />
                     </div>
                   );
                 })
@@ -1626,152 +1830,194 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
         )}
       </div>
 
-      {/* Quick Customer Detail & Birthday Message Modal (when clicking from Calendar or List) */}
-      {previewCustomerModal && (
-        <div
-          className="fixed inset-0 z-50 bg-[#1c140d]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setPreviewCustomerModal(null)}
-        >
+      {/* Quick Customer Detail & Birthday Message Modal */}
+      {previewCustomerModal && (() => {
+        const modalPronoun =
+          modalPronounOverride || inferPronoun(previewCustomerModal.tenKh);
+        const modalMessageText = buildBirthdayMessage(
+          previewCustomerModal,
+          modalPronoun
+        );
+        return (
           <div
-            className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-[#faf7f2] border border-[#e5dacb] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-[#1c140d]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setPreviewCustomerModal(null)}
           >
-            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-4 bg-[#f3ece2] border-b border-[#e6dcd0]">
-              <div className="min-w-0">
-                <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#8a7c6d]">
-                  {previewCustomerModal.maKh} · SINH NHẬT {previewCustomerModal.ngaySinh}
-                </p>
-                <h3 className="mt-0.5 tracking-[-0.015em] text-[19px] font-bold text-[#1c140d] uppercase">
-                  {previewCustomerModal.tenKh}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewCustomerModal(null)}
-                className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#e7dccd] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
-              <div className="rounded-xl bg-white border border-[#e8dfd3] p-3.5 space-y-1.5 text-[12.5px] md:text-[13.5px]">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="inline-flex items-center gap-2">
-                    <span className="inline-flex items-center gap-2 font-semibold text-[#1c140d] tabular-nums">
-                      <Phone className="w-3.5 h-3.5 text-[#8b5425]" />
-                      <a href={`tel:${previewCustomerModal.sdt}`}>
-                        {previewCustomerModal.sdt}
-                      </a>
-                    </span>
-                    {renderCopyPhoneBtn(
-                      previewCustomerModal.sdt,
-                      `modal-${previewCustomerModal.id}`
-                    )}
-                  </div>
-                  {previewCustomerModal.cap && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        getTierBadgeStyle(previewCustomerModal.cap).pill
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          getTierBadgeStyle(previewCustomerModal.cap).dot
-                        }`}
-                      />
-                      {previewCustomerModal.cap}
-                    </span>
-                  )}
+            <div
+              className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-[#faf7f2] border border-[#e5dacb] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 bg-[#f3ece2] border-b border-[#e6dcd0]">
+                <div className="min-w-0">
+                  <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#8a7c6d]">
+                    {previewCustomerModal.maKh} · SINH NHẬT {previewCustomerModal.ngaySinh}
+                  </p>
+                  <h3 className="mt-0.5 tracking-[-0.015em] text-[17px] sm:text-[19px] font-bold text-[#1c140d] uppercase leading-snug">
+                    {previewCustomerModal.tenKh}
+                  </h3>
                 </div>
-
-                <div className="flex items-start gap-2 text-[#685a4d]">
-                  <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
-                  <span>{previewCustomerModal.diaChi || 'Chưa cập nhật địa chỉ'}</span>
-                </div>
-
-                <div className="flex items-center gap-2 text-[#685a4d]">
-                  <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
-                  <span>
-                    DS tích lũy:{' '}
-                    <strong className="text-[#8b5425] tabular-nums">
-                      {formatCurrencyVND(previewCustomerModal.dsTichLuy)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[12px] font-bold text-[#5b4b3c]">
-                    Mẫu tin nhắn chúc mừng sinh nhật
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopyMessage(buildBirthdayMessage(previewCustomerModal))
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#6b3f1a] hover:bg-[#573214] px-2.5 py-1 text-[11.5px] font-semibold text-white cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Sao chép</span>
-                  </button>
-                </div>
-                <textarea
-                  readOnly
-                  rows={9}
-                  value={buildBirthdayMessage(previewCustomerModal)}
-                  onClick={(e) => {
-                    e.currentTarget.focus();
-                    e.currentTarget.select();
-                  }}
-                  className="w-full rounded-xl bg-white border border-[#e8dfd3] p-3 text-[12.5px] leading-relaxed text-[#2a2018] resize-none focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="px-4 sm:px-5 py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
-              {isAdmin ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    const target = previewCustomerModal;
-                    setPreviewCustomerModal(null);
-                    openEditModal(target);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#e3d7c8] px-3.5 py-2 text-[12.5px] font-semibold text-[#4a3b2e] hover:bg-[#faf7f2] cursor-pointer"
+                  onClick={() => setPreviewCustomerModal(null)}
+                  className="p-1.5 rounded-lg text-[#6d5c4e] hover:bg-[#e7dccd] cursor-pointer shrink-0"
                 >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Chỉnh sửa</span>
+                  <X className="w-4 h-4" />
                 </button>
-              ) : (
-                <span />
-              )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleToggleCared(previewCustomerModal)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-bold transition-colors cursor-pointer ${
-                  previewCustomerModal.daChamSoc
-                    ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd] hover:bg-[#dcfce7]'
-                    : 'border-[1.5px] border-[#d97706]/65 bg-[#fffbeb] hover:bg-[#fef3c7] text-[#92400e]'
-                }`}
-              >
-                {previewCustomerModal.daChamSoc ? (
-                  <Check className="w-4 h-4 shrink-0" />
+              <div className="p-3.5 sm:p-5 space-y-3 sm:space-y-3.5 overflow-y-auto">
+                <div className="rounded-xl bg-white border border-[#e8dfd3] p-3 sm:p-3.5 space-y-1.5 text-[12px] sm:text-[12.5px] md:text-[13.5px]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="inline-flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#1c140d] tabular-nums">
+                        <Phone className="w-3.5 h-3.5 text-[#8b5425]" />
+                        <a href={`tel:${previewCustomerModal.sdt}`}>
+                          {previewCustomerModal.sdt}
+                        </a>
+                      </span>
+                      {renderCopyPhoneBtn(
+                        previewCustomerModal.sdt,
+                        `modal-${previewCustomerModal.id}`
+                      )}
+                    </div>
+                    {previewCustomerModal.cap && (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          getTierBadgeStyle(previewCustomerModal.cap).pill
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            getTierBadgeStyle(previewCustomerModal.cap).dot
+                          }`}
+                        />
+                        {previewCustomerModal.cap}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-start gap-2 text-[#685a4d]">
+                    <MapPin className="w-3.5 h-3.5 text-[#9a8b7c] mt-0.5 shrink-0" />
+                    <span>{previewCustomerModal.diaChi || 'Chưa cập nhật địa chỉ'}</span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[#685a4d]">
+                    <Award className="w-3.5 h-3.5 text-[#9a8b7c] shrink-0" />
+                    <span>
+                      DS tích lũy:{' '}
+                      <strong className="text-[#8b5425] tabular-nums">
+                        {formatCurrencyVND(previewCustomerModal.dsTichLuy)}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <div className="inline-flex items-center gap-1 rounded-lg bg-[#f3ece2] p-0.5 border border-[#e6dcd0]">
+                      <button
+                        type="button"
+                        onClick={() => setModalPronounOverride('chị')}
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          modalPronoun === 'chị'
+                            ? 'bg-[#6b3f1a] text-white'
+                            : 'text-[#6d5c4e] hover:text-[#1c140d]'
+                        }`}
+                      >
+                        Xưng Chị
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setModalPronounOverride('anh')}
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          modalPronoun === 'anh'
+                            ? 'bg-[#6b3f1a] text-white'
+                            : 'text-[#6d5c4e] hover:text-[#1c140d]'
+                        }`}
+                      >
+                        Xưng Anh
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyMessage(modalMessageText)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#6b3f1a] hover:bg-[#573214] px-2.5 py-1 text-[11.5px] font-semibold text-white cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Sao chép tin</span>
+                    </button>
+                  </div>
+                  <textarea
+                    readOnly
+                    rows={7}
+                    value={modalMessageText}
+                    onClick={(e) => {
+                      e.currentTarget.focus();
+                      e.currentTarget.select();
+                    }}
+                    className="w-full rounded-xl bg-white border border-[#e8dfd3] p-2.5 sm:p-3 text-[12px] sm:text-[12.5px] leading-relaxed text-[#2a2018] resize-none focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 bg-[#f3ece2] border-t border-[#e6dcd0] flex items-center justify-between gap-2">
+                {isAdmin ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = previewCustomerModal;
+                        setPreviewCustomerModal(null);
+                        openEditModal(target);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#e3d7c8] px-3 py-2 text-[12px] sm:text-[12.5px] font-semibold text-[#4a3b2e] hover:bg-[#faf7f2] cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Sửa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = previewCustomerModal;
+                        setPreviewCustomerModal(null);
+                        setDeleteTarget(target);
+                      }}
+                      aria-label={`Xóa ${previewCustomerModal.tenKh}`}
+                      title="Xóa khách hàng"
+                      className="inline-flex items-center justify-center rounded-xl bg-white border border-[#fecaca] px-2.5 py-2 text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 ) : (
-                  <Square className="w-4 h-4 text-[#d97706] shrink-0" strokeWidth={2.2} />
+                  <span />
                 )}
-                <span>
-                  {previewCustomerModal.daChamSoc
-                    ? 'Đã chăm sóc (Hoàn tác)'
-                    : 'Xác nhận đã chăm sóc'}
-                </span>
-              </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleCared(previewCustomerModal)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 sm:px-4 py-2 text-[12px] sm:text-[12.5px] font-bold transition-colors cursor-pointer ${
+                    previewCustomerModal.daChamSoc
+                      ? 'bg-[#e8f5ee] text-[#156d3e] border border-[#bfe0cd] hover:bg-[#dcfce7]'
+                      : 'border-[1.5px] border-[#d97706]/65 bg-[#fffbeb] hover:bg-[#fef3c7] text-[#92400e]'
+                  }`}
+                >
+                  {previewCustomerModal.daChamSoc ? (
+                    <Check className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Square className="w-4 h-4 text-[#d97706] shrink-0" strokeWidth={2.2} />
+                  )}
+                  <span>
+                    {previewCustomerModal.daChamSoc
+                      ? 'Đã CS (Hoàn tác)'
+                      : 'Xác nhận đã CS'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Add / Edit Customer Modal */}
       {formModalOpen && (

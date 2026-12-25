@@ -154,6 +154,15 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [showFullMonth, setShowFullMonth] = useState(false);
   const [activeChartDayIso, setActiveChartDayIso] = useState<string | null>(null);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
+  const [mobileOverviewPanel, setMobileOverviewPanel] = useState<
+    'target' | 'ranking' | 'daily' | 'week_orders'
+  >('target');
+  const [mobileStaffGroupPanel, setMobileStaffGroupPanel] = useState<
+    'overview' | 'groups' | 'top3m' | 'slow'
+  >('overview');
+  const [mobileGroupMatrixMode, setMobileGroupMatrixMode] = useState<'month' | 'week'>('month');
+  const [mobileTop3mTab, setMobileTop3mTab] = useState<'skus' | 'groups'>('skus');
+  const [mobileKpiPanel, setMobileKpiPanel] = useState<'checklist' | 'sales'>('checklist');
   const [targetConfigOpen, setTargetConfigOpen] = useState(false);
   const [isEditingKpi, setIsEditingKpi] = useState(false);
   const [kpiDraftRows, setKpiDraftRows] = useState<LiveKpiChecklistRow[]>([]);
@@ -945,8 +954,48 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       {/* ==================== TAB 1: TỔNG QUAN ==================== */}
       {activeSubTab === 'overview' && (
         <>
+          {/* Mobile Quick Sub-View Switcher (< md) — avoids excessive vertical scrolling */}
+          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
+            <div
+              role="tablist"
+              aria-label="Chuyển nhanh mục Tổng quan"
+              className="grid grid-cols-4 gap-1"
+            >
+              {(
+                [
+                  { id: 'target', label: 'Target' },
+                  { id: 'ranking', label: 'Xếp hạng' },
+                  { id: 'daily', label: 'Biểu đồ' },
+                  { id: 'week_orders', label: 'Tuần & Đặt' },
+                ] as const
+              ).map((item) => {
+                const active = mobileOverviewPanel === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMobileOverviewPanel(item.id)}
+                    className={`h-8 rounded-lg px-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#243b70] text-white shadow-xs'
+                        : 'text-[#475569] active:bg-[#f1f5f9]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Section 1: TIẾN ĐỘ TARGET CỬA HÀNG */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-6">
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-6 ${
+              mobileOverviewPanel === 'target' ? 'block' : 'hidden md:block'
+            }`}
+          >
             <div className="grid grid-cols-1 xl:grid-cols-[1.05fr_1.45fr] gap-3 sm:gap-5 items-center">
               {/* Left Progress Block */}
               <div>
@@ -1056,11 +1105,15 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </section>
 
-          {/* Section 2: Target hôm nay của từng nhân viên (2-col compact grid on mobile, zero horizontal scroll) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
+          {/* Section 2: Target hôm nay của từng nhân viên (compact table on mobile, 5-col cards on desktop) */}
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-5 ${
+              mobileOverviewPanel === 'target' ? 'block' : 'hidden md:block'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:mb-4">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
+                <h2 className="text-[13px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
                   Target tháng và ngày theo nhân viên
                 </h2>
                 {selectedStaff && (
@@ -1074,12 +1127,87 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   </button>
                 )}
               </div>
-              <span className="inline-flex items-center rounded-full bg-[#eff6ff] px-2.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#243b70] shrink-0">
+              <span className="inline-flex items-center rounded-full bg-[#eff6ff] px-2 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#243b70] shrink-0">
                 {reportData.todayTargetLabel}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+            {/* Mobile Compact Interactive Staff Target Table (< md) */}
+            <div className="md:hidden overflow-hidden rounded-lg border border-[#e6edf7]">
+              <table className="w-full border-collapse text-left tabular-nums">
+                <thead>
+                  <tr className="bg-[#f4f7fc] border-b border-[#e6edf7] text-[9.5px] font-bold uppercase text-[#64748b]">
+                    <th className="py-1.5 pl-2.5 pr-1">Nhân viên</th>
+                    <th className="py-1.5 px-1.5 text-right whitespace-nowrap">Đạt tháng (%)</th>
+                    <th className="py-1.5 pl-1.5 pr-2.5 text-right whitespace-nowrap">Hôm nay / T.Ngày</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef2f6] text-[11.5px]">
+                  {reportData.staff.map((staff) => {
+                    const targetForStaff = staff.monthTarget || staffMonthlyTarget;
+                    const monthPct =
+                      staff.monthPct > 0
+                        ? staff.monthPct
+                        : targetForStaff > 0
+                        ? (staff.monthActual / targetForStaff) * 100
+                        : 0;
+                    const todayPct =
+                      staff.todayTarget > 0 ? (staff.todayActual / staff.todayTarget) * 100 : 0;
+                    const isSelected = selectedStaff === staff.name;
+                    return (
+                      <tr
+                        key={staff.name}
+                        onClick={() => toggleStaffFilter(staff.name)}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected ? 'bg-[#eff6ff]' : 'bg-white active:bg-[#f8fafc]'
+                        }`}
+                      >
+                        <td className="py-2 pl-2.5 pr-1">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0 mt-1"
+                              style={{ backgroundColor: staff.dotColor }}
+                            />
+                            <span className="font-bold text-[#0f172a] leading-snug break-words">
+                              {staff.name}
+                            </span>
+                          </div>
+                          <div className="text-[9.5px] text-[#64748b] pl-3.5">
+                            T: {formatShortVND(targetForStaff)}
+                          </div>
+                        </td>
+                        <td className="py-2 px-1.5 text-right whitespace-nowrap">
+                          <div className="font-extrabold text-[#243b70] leading-tight">
+                            {formatShortVND(staff.monthActual)}
+                          </div>
+                          <div className="text-[10px] font-bold text-[#9333ea] leading-tight">
+                            {formatPctVN(monthPct)}
+                          </div>
+                        </td>
+                        <td className="py-2 pl-1.5 pr-2.5 text-right whitespace-nowrap">
+                          <div
+                            className={`font-bold leading-tight ${
+                              todayPct >= 100
+                                ? 'text-[#15803d]'
+                                : staff.todayActual > 0
+                                ? 'text-[#243b70]'
+                                : 'text-[#64748b]'
+                            }`}
+                          >
+                            {staff.todayActual > 0 ? formatShortVND(staff.todayActual) : '0'}
+                          </div>
+                          <div className="text-[10px] text-[#64748b] leading-tight">
+                            / {formatShortVND(staff.todayTarget)}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
               {reportData.staff.map((staff) => {
                 const targetForStaff = staff.monthTarget || staffMonthlyTarget;
                 const monthPct =
@@ -1167,9 +1295,19 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 3: Ranking Left + Daily Chart & Table Right */}
-          <section className="grid grid-cols-1 xl:grid-cols-[465px_minmax(0,1fr)] gap-2.5 sm:gap-4 items-start">
+          <section
+            className={`grid-cols-1 xl:grid-cols-[465px_minmax(0,1fr)] gap-2.5 sm:gap-4 items-start ${
+              mobileOverviewPanel === 'ranking' || mobileOverviewPanel === 'daily'
+                ? 'grid'
+                : 'hidden md:grid'
+            }`}
+          >
             {/* Left: Bảng xếp hạng Doanh số Cá nhân */}
-            <div className="min-w-0 bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div
+              className={`min-w-0 bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+                mobileOverviewPanel === 'ranking' ? 'block' : 'hidden md:block'
+              }`}
+            >
               <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
                 <div className="min-w-0">
                   <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
@@ -1421,12 +1559,28 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
 
             {/* Right: Doanh số theo từng ngày + Bảng số liệu chi tiết */}
-            <div className="min-w-0 overflow-hidden bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div
+              className={`min-w-0 overflow-hidden bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+                mobileOverviewPanel === 'daily' ? 'block' : 'hidden md:block'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
                 <div className="min-w-0">
-                  <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
-                    Doanh số theo từng ngày
-                  </h2>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
+                      Doanh số theo từng ngày
+                    </h2>
+                    {selectedStaff && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStaff(null)}
+                        className="md:hidden inline-flex items-center gap-0.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-1.5 py-0.5 text-[10px] font-bold text-[#243b70] cursor-pointer shrink-0"
+                      >
+                        <span className="truncate max-w-[90px]">{selectedStaff}</span>
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
                   <p className="text-[11px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5 truncate">
                     {selectedStaff ? `Nhân viên: ${selectedStaff}` : 'Tổng doanh số toàn cửa hàng'}
                   </p>
@@ -1502,145 +1656,159 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
               {/* Responsive Bar Chart — Fits 100% inside card frame on both 10-day and Full-Month views */}
               <div className="w-full pb-1 sm:pb-1.5">
-                <div
-                  className={`relative w-full flex items-end pt-5 sm:pt-7 pb-6 sm:pb-7 pl-9 sm:pl-12 pr-0.5 sm:pr-1.5 ${
-                    showFullMonth ? 'h-[195px] sm:h-[245px]' : 'h-[185px] sm:h-[265px]'
-                  }`}
-                >
-                  {/* Y-axis horizontal gridlines */}
-                  {[1, 0.75, 0.5, 0.25, 0].map((ratio) => {
-                    const yVal = chartMaxY * ratio;
-                    const bottomPct = ratio * 100;
-                    return (
-                      <div
-                        key={ratio}
-                        className="absolute left-9 sm:left-12 right-0.5 sm:right-1.5 border-b border-[#f1f5f9] pointer-events-none"
-                        style={{ bottom: `calc(24px + ${bottomPct * 0.76}%)` }}
-                      >
-                        <span className="absolute -left-9 sm:-left-12 -top-2 w-8 sm:w-10 text-right text-[9.5px] sm:text-[11px] md:text-[12px] font-medium text-[#64748b] tabular-nums">
-                          {ratio === 0 ? '0' : formatShortVND(yVal)}
-                        </span>
-                      </div>
-                    );
-                  })}
-
-                  {/* Bars */}
+                <div className="w-full pt-5 sm:pt-7 pb-6 sm:pb-7 pl-9 sm:pl-12 pr-0.5 sm:pr-1.5">
                   <div
-                    className={`relative z-10 flex-1 min-w-0 h-full flex items-end ${
-                      showFullMonth
-                        ? 'gap-[2px] sm:gap-[3px] md:gap-1'
-                        : 'justify-around gap-1 sm:gap-2.5'
+                    className={`relative w-full ${
+                      showFullMonth ? 'h-[155px] sm:h-[200px]' : 'h-[150px] sm:h-[215px]'
                     }`}
                   >
-                    {chartDailyRows.map((row, rowIdx) => {
-                      const barPct =
-                        chartMaxY > 0 ? (Math.max(0, row.sales) / chartMaxY) * 100 : 0;
-                      const targetPct =
-                        row.dailyTarget && chartMaxY > 0
-                          ? (row.dailyTarget / chartMaxY) * 100
-                          : 0;
-                      const isToday = row.isoDate === effectiveTodayIso;
-                      const isInspected =
-                        showFullMonth && inspectedChartDay?.isoDate === row.isoDate;
-                      const shortDayLabel = row.label.split('-')[0] || row.label;
-                      const numericDay = Number(shortDayLabel) || rowIdx + 1;
-                      const isLastDay = rowIdx === chartDailyRows.length - 1;
-                      const showMobileMonthTick =
-                        numericDay === 1 || numericDay % 5 === 0 || isLastDay;
-
+                    {/* Y-axis horizontal gridlines */}
+                    {[1, 0.75, 0.5, 0.25, 0].map((ratio) => {
+                      const yVal = chartMaxY * ratio;
+                      const bottomPct = ratio * 100;
                       return (
-                        <button
-                          key={row.label}
-                          type="button"
-                          onMouseEnter={() => {
-                            if (showFullMonth) setActiveChartDayIso(row.isoDate);
-                          }}
-                          onFocus={() => {
-                            if (showFullMonth) setActiveChartDayIso(row.isoDate);
-                          }}
-                          onClick={() => {
-                            if (showFullMonth) setActiveChartDayIso(row.isoDate);
-                          }}
-                          aria-label={`Ngày ${row.label}: Doanh số ${formatVND(row.sales)}${
-                            row.dailyTarget ? `, Target ${formatVND(row.dailyTarget)}` : ''
-                          }`}
-                          className={`flex-1 min-w-0 h-full flex flex-col items-center justify-end relative group cursor-pointer focus:outline-none rounded-t-[4px] transition-colors ${
-                            isInspected ? 'bg-[#eff6ff]/90' : showFullMonth ? 'hover:bg-[#f8fafc]' : ''
-                          }`}
+                        <div
+                          key={ratio}
+                          className="absolute left-0 right-0 border-b border-[#f1f5f9] pointer-events-none"
+                          style={{ bottom: `${bottomPct}%` }}
                         >
-                          {/* Dashed crimson daily target line for today & upcoming days */}
-                          {row.dailyTarget && row.dailyTarget > 0 && (
-                            <div
-                              className={`absolute border-dashed border-[#b91c1c] z-20 pointer-events-none ${
-                                showFullMonth
-                                  ? 'left-0 right-0 border-t-[1.5px] sm:border-t-2 opacity-85'
-                                  : 'left-0.5 right-0.5 sm:left-1 sm:right-1 border-t-2'
-                              }`}
-                              style={{ bottom: `${Math.min(95, targetPct * 0.88)}%` }}
-                              title={`Target ngày ${row.label}: ${formatVND(row.dailyTarget)}`}
-                            />
-                          )}
-
-                          {/* Actual bar */}
-                          {row.sales > 0 && (
-                            <div
-                              className={`w-full flex flex-col items-center justify-end h-full ${
-                                showFullMonth ? 'max-w-[18px]' : 'max-w-[24px] sm:max-w-[38px]'
-                              }`}
-                            >
-                              {!showFullMonth && (
-                                <span className="mb-0.5 sm:mb-1 text-[8.5px] sm:text-[10.5px] md:text-[12px] font-bold text-[#243b70] tabular-nums whitespace-nowrap">
-                                  {formatShortVND(row.sales).replace('tr', '')}
-                                  <span className="hidden sm:inline">
-                                    {formatShortVND(row.sales).includes('tr') ? 'tr' : ''}
-                                  </span>
-                                </span>
-                              )}
-                              <div
-                                className={`w-full transition-all ${
-                                  showFullMonth
-                                    ? 'rounded-t-[2px] sm:rounded-t-[3px]'
-                                    : 'rounded-t-[4px] sm:rounded-t-[5px]'
-                                } ${
-                                  isInspected
-                                    ? 'bg-[#2563eb] ring-1 ring-[#1d4ed8]/40'
-                                    : isToday
-                                    ? 'bg-[#3b5bdb] group-hover:bg-[#243b70]'
-                                    : 'bg-[#243b70] group-hover:bg-[#1c2f5c]'
-                                }`}
-                                style={{ height: `${Math.max(4, barPct * 0.88)}%` }}
-                                title={`${row.label}: ${formatVND(row.sales)}`}
-                              />
-                            </div>
-                          )}
-
-                          {showFullMonth ? (
-                            <span
-                              className={`absolute -bottom-5 sm:-bottom-6 tabular-nums whitespace-nowrap leading-none ${
-                                isInspected || isToday
-                                  ? 'font-extrabold text-[#243b70]'
-                                  : 'font-medium text-[#64748b]'
-                              } text-[9px] sm:text-[9.5px] md:text-[10px] ${
-                                showMobileMonthTick ? 'inline' : 'hidden md:inline'
-                              }`}
-                            >
-                              {numericDay}
-                            </span>
-                          ) : (
-                            <span
-                              className={`absolute -bottom-5 sm:-bottom-6 text-[9.5px] sm:text-[11px] md:text-[12.5px] tabular-nums whitespace-nowrap ${
-                                isToday
-                                  ? 'font-bold text-[#243b70]'
-                                  : 'font-medium text-[#64748b]'
-                              }`}
-                            >
-                              <span className="sm:hidden">{shortDayLabel}</span>
-                              <span className="hidden sm:inline">{row.label}</span>
-                            </span>
-                          )}
-                        </button>
+                          <span className="absolute -left-9 sm:-left-12 -top-2 w-8 sm:w-10 text-right text-[9.5px] sm:text-[11px] md:text-[12px] font-medium text-[#64748b] tabular-nums">
+                            {ratio === 0 ? '0' : formatShortVND(yVal)}
+                          </span>
+                        </div>
                       );
                     })}
+
+                    {/* Bars — uses div[role="button"] + absolute bottom-0 bars so iOS Safari never collapses bar heights */}
+                    <div
+                      className={`absolute inset-0 z-10 flex items-stretch ${
+                        showFullMonth
+                          ? 'gap-[2px] sm:gap-[3px] md:gap-1'
+                          : 'justify-around gap-1 sm:gap-2.5'
+                      }`}
+                    >
+                      {chartDailyRows.map((row, rowIdx) => {
+                        const rawBarPct =
+                          chartMaxY > 0 ? (Math.max(0, row.sales) / chartMaxY) * 100 : 0;
+                        const barHeightPct =
+                          row.sales > 0 ? Math.min(100, Math.max(3, rawBarPct)) : 0;
+                        const targetPct =
+                          row.dailyTarget && chartMaxY > 0
+                            ? Math.min(100, (row.dailyTarget / chartMaxY) * 100)
+                            : 0;
+                        const isToday = row.isoDate === effectiveTodayIso;
+                        const isInspected =
+                          showFullMonth && inspectedChartDay?.isoDate === row.isoDate;
+                        const shortDayLabel = row.label.split('-')[0] || row.label;
+                        const numericDay = Number(shortDayLabel) || rowIdx + 1;
+                        const isLastDay = rowIdx === chartDailyRows.length - 1;
+                        const showMobileMonthTick =
+                          numericDay === 1 || numericDay % 5 === 0 || isLastDay;
+
+                        return (
+                          <div
+                            key={row.label}
+                            role="button"
+                            tabIndex={0}
+                            onMouseEnter={() => {
+                              if (showFullMonth) setActiveChartDayIso(row.isoDate);
+                            }}
+                            onFocus={() => {
+                              if (showFullMonth) setActiveChartDayIso(row.isoDate);
+                            }}
+                            onClick={() => {
+                              if (showFullMonth) setActiveChartDayIso(row.isoDate);
+                            }}
+                            onKeyDown={(e) => {
+                              if (showFullMonth && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault();
+                                setActiveChartDayIso(row.isoDate);
+                              }
+                            }}
+                            aria-label={`Ngày ${row.label}: Doanh số ${formatVND(row.sales)}${
+                              row.dailyTarget ? `, Target ${formatVND(row.dailyTarget)}` : ''
+                            }`}
+                            className={`flex-1 min-w-0 h-full relative group cursor-pointer focus:outline-none rounded-t-[4px] transition-colors ${
+                              isInspected
+                                ? 'bg-[#eff6ff]/90'
+                                : showFullMonth
+                                ? 'hover:bg-[#f8fafc]'
+                                : ''
+                            }`}
+                          >
+                            {/* Dashed crimson daily target line for today & upcoming days */}
+                            {row.dailyTarget && row.dailyTarget > 0 && (
+                              <div
+                                className={`absolute border-dashed border-[#b91c1c] z-20 pointer-events-none ${
+                                  showFullMonth
+                                    ? 'left-0 right-0 border-t-[1.5px] sm:border-t-2 opacity-85'
+                                    : 'left-0.5 right-0.5 sm:left-1 sm:right-1 border-t-2'
+                                }`}
+                                style={{ bottom: `${targetPct}%` }}
+                                title={`Target ngày ${row.label}: ${formatVND(row.dailyTarget)}`}
+                              />
+                            )}
+
+                            {/* Actual bar + value label */}
+                            {row.sales > 0 && (
+                              <>
+                                {!showFullMonth && (
+                                  <span
+                                    className="absolute left-1/2 -translate-x-1/2 z-10 text-[8.5px] sm:text-[10.5px] md:text-[12px] font-bold text-[#243b70] tabular-nums whitespace-nowrap pointer-events-none leading-none"
+                                    style={{ bottom: `calc(${barHeightPct}% + 4px)` }}
+                                  >
+                                    {formatShortVND(row.sales).replace('tr', '')}
+                                    <span className="hidden sm:inline">
+                                      {formatShortVND(row.sales).includes('tr') ? 'tr' : ''}
+                                    </span>
+                                  </span>
+                                )}
+                                <div
+                                  className={`absolute bottom-0 left-1/2 -translate-x-1/2 w-full transition-all ${
+                                    showFullMonth
+                                      ? 'max-w-[18px] rounded-t-[2px] sm:rounded-t-[3px]'
+                                      : 'max-w-[24px] sm:max-w-[38px] rounded-t-[4px] sm:rounded-t-[5px]'
+                                  } ${
+                                    isInspected
+                                      ? 'bg-[#2563eb] ring-1 ring-[#1d4ed8]/40'
+                                      : isToday
+                                      ? 'bg-[#3b5bdb] group-hover:bg-[#243b70]'
+                                      : 'bg-[#243b70] group-hover:bg-[#1c2f5c]'
+                                  }`}
+                                  style={{ height: `${barHeightPct}%` }}
+                                  title={`${row.label}: ${formatVND(row.sales)}`}
+                                />
+                              </>
+                            )}
+
+                            {showFullMonth ? (
+                              <span
+                                className={`absolute left-1/2 -translate-x-1/2 -bottom-5 sm:-bottom-6 tabular-nums whitespace-nowrap leading-none ${
+                                  isInspected || isToday
+                                    ? 'font-extrabold text-[#243b70]'
+                                    : 'font-medium text-[#64748b]'
+                                } text-[9px] sm:text-[9.5px] md:text-[10px] ${
+                                  showMobileMonthTick ? 'inline' : 'hidden md:inline'
+                                }`}
+                              >
+                                {numericDay}
+                              </span>
+                            ) : (
+                              <span
+                                className={`absolute left-1/2 -translate-x-1/2 -bottom-5 sm:-bottom-6 text-[9.5px] sm:text-[11px] md:text-[12.5px] tabular-nums whitespace-nowrap ${
+                                  isToday
+                                    ? 'font-bold text-[#243b70]'
+                                    : 'font-medium text-[#64748b]'
+                                }`}
+                              >
+                                <span className="sm:hidden">{shortDayLabel}</span>
+                                <span className="hidden sm:inline">{row.label}</span>
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
 
@@ -1736,7 +1904,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 4: Chỉ tiêu Doanh số theo Tuần (2-col compact grid on mobile) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+              mobileOverviewPanel === 'week_orders' ? 'block' : 'hidden md:block'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
               <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                 Chỉ tiêu Doanh số theo Tuần
@@ -1826,8 +1998,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </section>
 
-          {/* Section 5: Tổng giá trị hàng đặt (2-col compact grid on mobile) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+          {/* Section 5: Tổng giá trị hàng đặt (compact table on mobile, 5-col cards on desktop) */}
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+              mobileOverviewPanel === 'week_orders' ? 'block' : 'hidden md:block'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
               <div className="min-w-0">
                 <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] leading-tight">
@@ -1847,7 +2023,41 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+            {/* Mobile Compact Pending Orders Table (< md) */}
+            <div className="md:hidden overflow-hidden rounded-lg border border-[#e6edf7]">
+              <table className="w-full border-collapse text-left tabular-nums">
+                <thead>
+                  <tr className="bg-[#f4f7fc] border-b border-[#e6edf7] text-[9.5px] font-bold uppercase text-[#64748b]">
+                    <th className="py-1.5 pl-2.5 pr-1">Nhân viên</th>
+                    <th className="py-1.5 px-1.5 text-right">Giá trị đặt</th>
+                    <th className="py-1.5 pl-1.5 pr-2.5 text-right">Tỷ trọng</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef2f6] text-[11.5px]">
+                  {pendingOrdersSummary.byStaff.map((item) => (
+                    <tr key={item.name} className="bg-white">
+                      <td className="py-1.5 pl-2.5 pr-1 max-w-[140px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: item.dotColor }}
+                          />
+                          <span className="font-bold text-[#0f172a] truncate">{item.name}</span>
+                        </div>
+                      </td>
+                      <td className="py-1.5 px-1.5 text-right font-extrabold text-[#243b70] whitespace-nowrap">
+                        {formatVND(item.value)}
+                      </td>
+                      <td className="py-1.5 pl-1.5 pr-2.5 text-right font-bold text-[#475569] whitespace-nowrap">
+                        {formatPctVN(item.pct)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
               {pendingOrdersSummary.byStaff.map((item) => (
                 <div
                   key={item.name}
@@ -1881,23 +2091,104 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       {/* ==================== TAB 2: NHÂN VIÊN & NHÓM HÀNG ==================== */}
       {activeSubTab === 'staff_groups' && (
         <>
-          {/* Section 1: Chỉ số AOV & IPT (2-col compact grid on mobile) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
-            <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] mb-2.5 sm:mb-4">
+          {/* Mobile Quick Sub-View Switcher (< md) — eliminates endless vertical scrolling */}
+          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
+            <div
+              role="tablist"
+              aria-label="Chuyển nhanh mục Nhân viên & Nhóm hàng"
+              className="grid grid-cols-4 gap-1"
+            >
+              {(
+                [
+                  { id: 'overview', label: 'AOV & Tuần' },
+                  { id: 'groups', label: 'Nhóm hàng' },
+                  { id: 'top3m', label: 'Bán chạy 3T' },
+                  { id: 'slow', label: 'Bán chậm' },
+                ] as const
+              ).map((item) => {
+                const active = mobileStaffGroupPanel === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMobileStaffGroupPanel(item.id)}
+                    className={`h-8 rounded-lg px-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#243b70] text-white shadow-xs'
+                        : 'text-[#475569] active:bg-[#f1f5f9]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Section 1: Chỉ số AOV & IPT (compact table on mobile, 5-col cards on desktop) */}
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-5 ${
+              mobileStaffGroupPanel === 'overview' ? 'block' : 'hidden md:block'
+            }`}
+          >
+            <h2 className="text-[13px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] mb-2 sm:mb-4">
               Chỉ số AOV & IPT (Hiện tại & Theo tuần)
             </h2>
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+            {/* Mobile Compact Comparison Table (< md) — ~50% less vertical height & zero orphan card */}
+            <div className="md:hidden overflow-hidden rounded-lg border border-[#e6edf7]">
+              <table className="w-full border-collapse text-left tabular-nums">
+                <thead>
+                  <tr className="bg-[#f4f7fc] border-b border-[#e6edf7] text-[10px] font-bold uppercase text-[#64748b]">
+                    <th className="py-1.5 pl-2.5 pr-1">Nhân viên</th>
+                    <th className="py-1.5 px-1.5 text-right whitespace-nowrap">AOV nay / tuần</th>
+                    <th className="py-1.5 pl-1.5 pr-2.5 text-right whitespace-nowrap">IPT nay / tuần</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef2f6] text-[11.5px]">
+                  {reportData.staff.map((staff) => (
+                    <tr key={staff.name} className="bg-white">
+                      <td className="py-1.5 pl-2.5 pr-1 font-bold text-[#0f172a] leading-snug break-words">
+                        {staff.name}
+                      </td>
+                      <td className="py-1.5 px-1.5 text-right whitespace-nowrap">
+                        <span className="font-extrabold text-[#243b70]">
+                          {formatShortVND(staff.aovCurrent)}
+                        </span>
+                        <span className="text-[#94a3b8] mx-0.5">/</span>
+                        <span className="font-semibold text-[#475569]">
+                          {formatShortVND(staff.aovWeek)}
+                        </span>
+                      </td>
+                      <td className="py-1.5 pl-1.5 pr-2.5 text-right whitespace-nowrap">
+                        <span className="font-extrabold text-[#9333ea]">
+                          {formatDecimalVN(staff.iptCurrent)}
+                        </span>
+                        <span className="text-[#94a3b8] mx-0.5">/</span>
+                        <span className="font-semibold text-[#475569]">
+                          {formatDecimalVN(staff.iptWeek)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Desktop Full 5-Column AOV & IPT Cards (>= md) */}
+            <div className="hidden md:grid md:grid-cols-3 lg:grid-cols-5 gap-3">
               {reportData.staff.map((staff) => (
                 <div
                   key={staff.name}
-                  className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] p-2.5 sm:p-4"
+                  className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] p-4"
                 >
-                  <h3 className="text-[11.5px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] mb-1.5 sm:mb-3 truncate">
+                  <h3 className="text-[13px] md:text-[15px] font-bold text-[#0f172a] mb-3 truncate">
                     {staff.name}
                   </h3>
 
-                  <div className="space-y-1 sm:space-y-1.5 text-[11px] sm:text-[12px] md:text-[14px] tabular-nums">
+                  <div className="space-y-1.5 text-[12px] md:text-[14px] tabular-nums">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[#64748b]">AOV nay:</span>
                       <span className="font-extrabold text-[#243b70]">
@@ -1910,18 +2201,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         {formatShortVND(staff.aovWeek)}
                       </span>
                     </div>
-                    <div className="pt-1 sm:pt-1.5 mt-1 sm:mt-1.5 border-t border-[#e2e8f0]/80 flex items-center justify-between gap-1">
+                    <div className="pt-1.5 mt-1.5 border-t border-[#e2e8f0]/80 flex items-center justify-between gap-1">
                       <span className="text-[#64748b]">IPT nay:</span>
                       <span className="font-extrabold text-[#9333ea]">
                         {formatDecimalVN(staff.iptCurrent)}
-                        <span className="hidden sm:inline"> món/bill</span>
+                        <span> món/bill</span>
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[#64748b]">IPT tuần:</span>
                       <span className="font-bold text-[#0f172a]">
                         {formatDecimalVN(staff.iptWeek)}
-                        <span className="hidden sm:inline"> món/bill</span>
+                        <span> món/bill</span>
                       </span>
                     </div>
                   </div>
@@ -1931,7 +2222,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 2: Doanh số theo Tuần (Zero-scroll compact cards on mobile, heatmap matrix on desktop) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
+              mobileStaffGroupPanel === 'overview' ? 'block' : 'hidden md:block'
+            }`}
+          >
             <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
               <div>
                 <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
@@ -2174,9 +2469,19 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 3: Product Groups Horizontal Bars + Top 3M Best Sellers */}
-          <section className="grid grid-cols-1 xl:grid-cols-2 gap-2.5 sm:gap-4">
+          <section
+            className={`grid-cols-1 xl:grid-cols-2 gap-2.5 sm:gap-4 ${
+              mobileStaffGroupPanel === 'groups' || mobileStaffGroupPanel === 'top3m'
+                ? 'grid'
+                : 'hidden md:grid'
+            }`}
+          >
             {/* Left: Nhóm hàng bán đến ngày hiện tại */}
-            <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+            <div
+              className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+                mobileStaffGroupPanel === 'groups' ? 'block' : 'hidden md:block'
+              }`}
+            >
               <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] mb-2.5 sm:mb-4">
                 Nhóm hàng bán đến hôm nay
               </h2>
@@ -2219,7 +2524,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 : visibleTopGroups3M.reduce((sum, g) => sum + (g.count || 0), 0);
 
               return (
-                <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5">
+                <div
+                  className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+                    mobileStaffGroupPanel === 'top3m' ? 'block' : 'hidden md:block'
+                  }`}
+                >
                   <div className="mb-2.5 sm:mb-4">
                     <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                       Bán chạy 3 tháng ({visibleTopSkus3M.length} mã · {visibleTopGroups3M.length} nhóm)
@@ -2227,6 +2536,32 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <p className="text-[10.5px] sm:text-[11.5px] text-[#64748b] mt-0.5">
                       Đếm theo SL món bán được · Nhóm = Nhóm hàng - Loại vàng - Màu · Không tính 24K &amp; 0K
                     </p>
+                  </div>
+
+                  {/* Mobile 2-tab switcher inside Bán chạy 3 tháng so Top mã & Top nhóm don't stack endlessly */}
+                  <div className="sm:hidden grid grid-cols-2 gap-1 rounded-xl bg-[#f1f5f9] p-1 mb-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setMobileTop3mTab('skus')}
+                      className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
+                        mobileTop3mTab === 'skus'
+                          ? 'bg-white text-[#243b70] shadow-xs'
+                          : 'text-[#64748b]'
+                      }`}
+                    >
+                      Top mã ({visibleTopSkus3M.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTop3mTab('groups')}
+                      className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
+                        mobileTop3mTab === 'groups'
+                          ? 'bg-white text-[#9333ea] shadow-xs'
+                          : 'text-[#64748b]'
+                      }`}
+                    >
+                      Top nhóm ({visibleTopGroups3M.length})
+                    </button>
                   </div>
 
                   {hasLegacyMoneyOnly && (
@@ -2237,7 +2572,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                     {/* Top SKUs */}
-                    <div>
+                    <div className={mobileTop3mTab === 'skus' ? 'block' : 'hidden sm:block'}>
                       <div className="flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
                         <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                           Top mã ({visibleTopSkus3M.length})
@@ -2292,7 +2627,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     </div>
 
                     {/* Top Product Groups */}
-                    <div>
+                    <div className={mobileTop3mTab === 'groups' ? 'block' : 'hidden sm:block'}>
                       <div className="flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
                         <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                           Top nhóm ({visibleTopGroups3M.length})
@@ -2352,10 +2687,46 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 3C: Sản phẩm Bán chậm & Tồn kho (Đối chiếu 3 tháng) */}
-          <SlowMovingProductsCard data={reportData.slowMovingReport} />
+          <div className={mobileStaffGroupPanel === 'slow' ? 'block' : 'hidden md:block'}>
+            <SlowMovingProductsCard data={reportData.slowMovingReport} />
+          </div>
+
+          {/* Mobile Period Toggle for Staff Product Groups (Nguyên tháng vs Tuần này) */}
+          {mobileStaffGroupPanel === 'groups' && (
+            <div className="md:hidden grid grid-cols-2 gap-1 rounded-xl bg-white border border-[#e2e8f0] p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <button
+                type="button"
+                onClick={() => setMobileGroupMatrixMode('month')}
+                className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
+                  mobileGroupMatrixMode === 'month'
+                    ? 'bg-[#243b70] text-white shadow-xs'
+                    : 'text-[#475569]'
+                }`}
+              >
+                Nguyên tháng ({monthGroupTotalsRow.grandTotal} món)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileGroupMatrixMode('week')}
+                className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
+                  mobileGroupMatrixMode === 'week'
+                    ? 'bg-[#243b70] text-white shadow-xs'
+                    : 'text-[#475569]'
+                }`}
+              >
+                Theo tuần ({groupTotalsRow.grandTotal} món)
+              </button>
+            </div>
+          )}
 
           {/* Section 4: Nhóm hàng bán theo Tuần (Zero-scroll pills on mobile, full 15-group matrix on desktop) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
+              mobileStaffGroupPanel === 'groups' && mobileGroupMatrixMode === 'week'
+                ? 'block'
+                : 'hidden md:block'
+            }`}
+          >
             <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                 Nhóm hàng bán theo Tuần
@@ -2493,7 +2864,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           </section>
 
           {/* Section 4B: Nhóm hàng bán từ đầu tháng đến nay (Nguyên tháng) */}
-          <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
+              mobileStaffGroupPanel === 'groups' && mobileGroupMatrixMode === 'month'
+                ? 'block'
+                : 'hidden md:block'
+            }`}
+          >
             <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
               <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
                 <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
@@ -2640,9 +3017,43 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       {/* ==================== TAB 3: CHỈ TIÊU KPI ==================== */}
       {activeSubTab === 'kpi' && (
         <section className="space-y-2.5 sm:space-y-4">
-          <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          {/* Mobile Quick Sub-View Switcher (< md) — splits Checklist vs Sales/AOV/IPT */}
+          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
+            <div
+              role="tablist"
+              aria-label="Chuyển nhanh mục Chỉ tiêu KPI"
+              className="grid grid-cols-2 gap-1"
+            >
+              {(
+                [
+                  { id: 'checklist', label: 'KPI Hoạt động & CSKH' },
+                  { id: 'sales', label: 'Doanh số, AOV & IPT' },
+                ] as const
+              ).map((item) => {
+                const active = mobileKpiPanel === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMobileKpiPanel(item.id)}
+                    className={`h-8 rounded-lg px-2 text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#243b70] text-white shadow-xs'
+                        : 'text-[#475569] active:bg-[#f1f5f9]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <div>
-              <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+              <h2 className="text-[13px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                 Theo dõi Target &amp; Chỉ tiêu KPI
               </h2>
               <p className="text-[11px] sm:text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
@@ -2660,7 +3071,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTargetConfigOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-3 py-1.5 text-[12px] font-bold text-[#1d4ed8] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11.5px] sm:text-[12px] font-bold text-[#1d4ed8] transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                 <span>Sửa Target &amp; Tuần</span>
@@ -2670,7 +3081,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* KPI Activity & Customer Care Checklist (Editable by Admin) */}
           {(reportData.kpiChecklist.length > 0 || isAdmin) && (
-            <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div
+              className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
+                mobileKpiPanel === 'checklist' ? 'block' : 'hidden md:block'
+              }`}
+            >
               <div className="px-3 md:px-6 py-2.5 md:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3198,9 +3613,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           )}
 
           {/* Sales, AOV & IPT KPI Summary Table */}
-          <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-            <div className="px-4 md:px-5 py-3.5 md:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <h3 className="text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+          <div
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
+              mobileKpiPanel === 'sales' ? 'block' : 'hidden md:block'
+            }`}
+          >
+            <div className="px-3 sm:px-4 md:px-5 py-2.5 sm:py-3.5 md:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <h3 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                 Tổng hợp Doanh số, AOV &amp; IPT Cá nhân
               </h3>
               <span className="hidden sm:inline-flex items-center gap-1 text-[11px] md:text-[13px] font-semibold text-[#64748b]">
