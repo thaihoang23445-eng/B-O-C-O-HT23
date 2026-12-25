@@ -172,79 +172,71 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
     <article className="rounded-2xl border border-[#dce3ee] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
       {/* Card Header (Admin management controls only; non-admin sees pure images & files) */}
       {isAdmin && (
-      <div className="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-[#edf1f7] bg-[#fbfcfe] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <span className="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-md bg-[#243b70] text-white text-[11px] font-extrabold tabular-nums shrink-0">
-              #{index + 1}
-            </span>
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold tracking-wide shrink-0 ${badge.badgeClass}`}
-            >
-              {badge.label}
-            </span>
+      <div className="px-3 py-2 border-b border-[#edf1f7] bg-[#fbfcfe] flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+          <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-[#243b70] text-white text-[10.5px] font-extrabold tabular-nums shrink-0">
+            #{index + 1}
+          </span>
+          <span
+            className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold tracking-wide shrink-0 ${badge.badgeClass}`}
+          >
+            {badge.label}
+          </span>
 
-            {isEditingTitle ? (
-              <div className="flex items-center gap-1.5 flex-1 min-w-[180px]">
-                <input
-                  type="text"
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      void handleSaveTitle();
-                    } else if (e.key === 'Escape') {
-                      setTitleDraft(item.title);
-                      setIsEditingTitle(false);
-                    }
-                  }}
-                  maxLength={200}
-                  autoFocus
-                  className="flex-1 min-w-0 h-8 rounded-lg border border-[#93c5fd] bg-white px-2.5 text-[13px] font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#243b70]/25"
-                />
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => void handleSaveTitle()}
-                  aria-label="Lưu tiêu đề"
-                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-[#15803d] hover:bg-[#166534] text-white cursor-pointer shrink-0"
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+          {isEditingTitle ? (
+            <div className="flex items-center gap-1.5 flex-1 min-w-[160px]">
+              <input
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void handleSaveTitle();
+                  } else if (e.key === 'Escape') {
                     setTitleDraft(item.title);
                     setIsEditingTitle(false);
-                  }}
-                  aria-label="Hủy sửa tiêu đề"
-                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#dce3ee] bg-white hover:bg-[#f1f5f9] text-[#475569] cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <h3 className="text-[13.5px] sm:text-[15.5px] font-extrabold text-[#0f172a] leading-snug break-all sm:break-words">
+                  }
+                }}
+                maxLength={200}
+                autoFocus
+                className="flex-1 min-w-0 h-7 rounded-lg border border-[#93c5fd] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#243b70]/25"
+              />
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleSaveTitle()}
+                aria-label="Lưu tiêu đề"
+                className="h-7 w-7 inline-flex items-center justify-center rounded-lg bg-[#15803d] hover:bg-[#166534] text-white cursor-pointer shrink-0"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTitleDraft(item.title);
+                  setIsEditingTitle(false);
+                }}
+                aria-label="Hủy sửa tiêu đề"
+                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dce3ee] bg-white hover:bg-[#f1f5f9] text-[#475569] cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+              <h3 className="text-[13px] sm:text-[14.5px] font-extrabold text-[#0f172a] leading-snug break-all sm:break-words">
                 {item.title}
               </h3>
-            )}
-          </div>
-
-          <p className="mt-1 text-[11px] sm:text-[12px] text-[#64748b] flex items-center gap-1.5 flex-wrap">
-            <span className="font-semibold text-[#475569]">{item.uploadedByName}</span>
-            <span>·</span>
-            <span className="tabular-nums">{formatShortDateVN(item.createdAtIso)}</span>
-            {item.fileSize > 0 && (
-              <>
-                <span>·</span>
-                <span className="tabular-nums">{formatFileSizeVN(item.fileSize)}</span>
-              </>
-            )}
-          </p>
+              <span className="text-[11px] text-[#64748b] tabular-nums hidden sm:inline">
+                {formatShortDateVN(item.createdAtIso)}
+                {item.fileSize > 0 ? ` · ${formatFileSizeVN(item.fileSize)}` : ''}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Actions */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-wrap">
+        {/* Compact Actions */}
+        <div className="flex items-center gap-1 shrink-0">
           {!isEditingTitle && (
             <button
               type="button"
@@ -252,7 +244,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               onClick={() => setIsEditingTitle(true)}
               title="Đổi tên tiêu đề"
               aria-label="Đổi tên tiêu đề"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer"
+              className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] transition-colors cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -264,7 +256,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
             onClick={() => onMove(item.itemId, 'up')}
             title="Đưa lên trên"
             aria-label="Đưa lên trên"
-            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-35 text-[#475569] transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-35 text-[#475569] transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <ArrowUp className="w-3.5 h-3.5" />
           </button>
@@ -275,7 +267,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
             onClick={() => onMove(item.itemId, 'down')}
             title="Đưa xuống dưới"
             aria-label="Đưa xuống dưới"
-            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-35 text-[#475569] transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] disabled:opacity-35 text-[#475569] transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
@@ -285,28 +277,28 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               href={blobUrl}
               download={item.fileName}
               title={`Tải xuống ${item.fileName}`}
-              className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border border-[#cbd7f0] bg-[#eef2fb] hover:bg-[#e0e8f8] text-[11.5px] font-bold text-[#243b70] transition-colors whitespace-nowrap"
+              className="h-7 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-[#cbd7f0] bg-[#eef2fb] hover:bg-[#e0e8f8] text-[11px] font-bold text-[#243b70] transition-colors whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5 shrink-0" />
+              <Download className="w-3 h-3 shrink-0" />
               <span>Tải về</span>
             </a>
           )}
 
           {confirmDelete ? (
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[#fff1f2] border border-[#fecdd3] px-1.5 py-0.5">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-[#fff1f2] border border-[#fecdd3] px-1 py-0.5">
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => void onDelete(item)}
-                className="h-7 px-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
+                className="h-6 px-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-[11px] font-bold text-white cursor-pointer whitespace-nowrap"
               >
-                {isBusy ? 'Đang xóa...' : 'Xác nhận xóa'}
+                {isBusy ? '...' : 'Xóa'}
               </button>
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => setConfirmDelete(false)}
-                className="h-7 px-2 rounded-md bg-white border border-[#e2e8f0] text-[11.5px] font-semibold text-[#475569] cursor-pointer"
+                className="h-6 px-1.5 rounded-md bg-white border border-[#e2e8f0] text-[11px] font-semibold text-[#475569] cursor-pointer"
               >
                 Hủy
               </button>
@@ -318,7 +310,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               onClick={() => setConfirmDelete(true)}
               title="Xóa mục này"
               aria-label="Xóa mục này"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] transition-colors cursor-pointer"
+              className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -447,6 +439,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [uploadingLabel, setUploadingLabel] = useState('');
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PromoTab>('image');
+  const [selectedFileId, setSelectedFileId] = useState<string>('all');
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -632,11 +625,20 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     setHasAutoPickedTab(true);
   }, [isLoading, hasAutoPickedTab, imageCount, fileCount]);
 
-  const visibleItems = activeTab === 'image' ? imageItems : fileItems;
+  const visibleItems = useMemo(() => {
+    if (activeTab === 'image') return imageItems;
+    if (selectedFileId !== 'all') {
+      const matched = fileItems.filter((it) => it.itemId === selectedFileId);
+      if (matched.length > 0) return matched;
+    }
+    return fileItems;
+  }, [activeTab, imageItems, fileItems, selectedFileId]);
 
   return (
     <div
-      className="w-full max-w-6xl mx-auto flex flex-col gap-3 sm:gap-4"
+      className={`w-full mx-auto flex flex-col gap-2.5 sm:gap-3.5 ${
+        activeTab === 'file' ? 'max-w-full' : 'max-w-6xl'
+      }`}
       onDragOver={
         isAdmin
           ? (e) => {
@@ -802,6 +804,40 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
               <span>Danh sách &amp; File ({fileCount})</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Quick File Picker Bar when multiple files exist in Danh sách & File */}
+      {activeTab === 'file' && fileItems.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => setSelectedFileId('all')}
+            className={`px-3 py-1 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+              selectedFileId === 'all'
+                ? 'border-[#243b70] bg-[#243b70] text-white'
+                : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
+            }`}
+          >
+            Tất cả ({fileItems.length})
+          </button>
+          {fileItems.map((fi, idx) => {
+            const active = selectedFileId === fi.itemId;
+            return (
+              <button
+                key={fi.itemId}
+                type="button"
+                onClick={() => setSelectedFileId(fi.itemId)}
+                className={`px-3 py-1 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[220px] truncate ${
+                  active
+                    ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+                    : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
+                }`}
+              >
+                {idx + 1}. {fi.title}
+              </button>
+            );
+          })}
         </div>
       )}
 

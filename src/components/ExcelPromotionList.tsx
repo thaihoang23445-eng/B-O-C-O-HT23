@@ -51,7 +51,6 @@ function detectSheetStructure(sheet: PromotionSheetPreview): {
   const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
   const scanLimit = Math.min(rows.length, 6);
 
-  // Pick the header row: first row with >= 2 non-empty cells that has the highest column density
   let headerRowIdx = 0;
   let bestNonEmpty = 0;
   for (let i = 0; i < scanLimit; i += 1) {
@@ -62,7 +61,6 @@ function detectSheetStructure(sheet: PromotionSheetPreview): {
     }
   }
 
-  // If the entire sheet is single-column, check whether row 0 looks like a header or pure data
   if (maxCols === 1) {
     const firstCell = (rows[0]?.[0] || '').trim();
     const looksLikeHeader =
@@ -86,7 +84,6 @@ function detectSheetStructure(sheet: PromotionSheetPreview): {
     };
   }
 
-  // Collect banner notes above the detected header row
   const bannerLines = rows
     .slice(0, headerRowIdx)
     .map((r) => r.filter((c) => c.trim() !== '').join(' · '))
@@ -103,7 +100,6 @@ function detectSheetStructure(sheet: PromotionSheetPreview): {
     .map((r) => Array.from({ length: maxCols }, (_, idx) => (r[idx] || '').trim()))
     .filter((r) => r.some((cell) => cell !== ''));
 
-  // Determine the best primary column (e.g., Mã SP / Code / Voucher / Tên SP, skipping STT)
   let primaryColIdx = -1;
   for (let c = 0; c < headers.length; c += 1) {
     if (isSttHeader(headers[c])) continue;
@@ -153,7 +149,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
   const [columnFilters, setColumnFilters] = useState<Record<number, string>>({});
   const [copyMode, setCopyMode] = useState<CopyMode>('primary');
   const [viewMode, setViewMode] = useState<ListViewMode>('list');
-  const [visibleLimit, setVisibleLimit] = useState(60);
+  const [visibleLimit, setVisibleLimit] = useState(80);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const safeSheetIdx = Math.min(activeSheetIdx, Math.max(0, sheets.length - 1));
@@ -166,7 +162,12 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
     return detectSheetStructure(activeSheet);
   }, [activeSheet]);
 
-  // Identify useful categorical columns for 1-click filtering
+  const nonSttColCount = useMemo(
+    () => structure.headers.filter((h) => !isSttHeader(h)).length,
+    [structure.headers]
+  );
+  const isCompactSingleCol = nonSttColCount <= 1;
+
   const filterableColumns = useMemo(() => {
     const { headers, dataRows } = structure;
     if (dataRows.length < 2) return [];
@@ -198,7 +199,6 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
 
   const hasAnyFilter = searchQuery.trim() !== '' || activeFilterCount > 0;
 
-  // Filtered rows
   const filteredRows = useMemo(() => {
     const { dataRows } = structure;
     const normQuery = normalizeSearchText(searchQuery);
@@ -234,18 +234,18 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
     setActiveSheetIdx(nextIdx);
     setSearchQuery('');
     setColumnFilters({});
-    setVisibleLimit(60);
+    setVisibleLimit(80);
   };
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setColumnFilters({});
-    setVisibleLimit(60);
+    setVisibleLimit(80);
   };
 
   const formatRowText = (row: string[], mode: CopyMode): string => {
     const { headers, primaryColIdx } = structure;
-    if (mode === 'primary' || headers.length <= 1) {
+    if (mode === 'primary' || nonSttColCount <= 1) {
       return (row[primaryColIdx] || row.find((c) => c.trim() !== '') || '').trim();
     }
     return row
@@ -265,7 +265,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
       await navigator.clipboard.writeText(cleaned);
       setCopiedKey(key);
       onNotify('success', successMessage);
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1600);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
     } catch {
       onNotify('error', 'Trình duyệt chưa cho phép sao chép tự động.');
     }
@@ -280,7 +280,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
       .map((row) => formatRowText(row, copyMode))
       .filter((line) => line !== '');
     const modeLabel =
-      copyMode === 'primary' && structure.headers.length > 1
+      copyMode === 'primary' && nonSttColCount > 1
         ? `cột "${structure.headers[structure.primaryColIdx]}"`
         : 'danh sách';
     void triggerCopy(
@@ -295,22 +295,22 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
   }
 
   const primaryHeaderName = structure.headers[structure.primaryColIdx] || 'Mã / Nội dung';
-  const hasMultipleCols = structure.headers.length > 1;
+  const hasMultipleCols = nonSttColCount > 1;
 
   return (
     <div className="bg-white">
-      {/* Top Extracted List Header (useful especially for non-admin where admin card bar is hidden) */}
+      {/* Compact Header (Non-admin view where admin bar is hidden) */}
       {showTitleHeader && (
-        <div className="px-3.5 py-2.5 sm:px-4 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center justify-between gap-2 flex-wrap">
+        <div className="px-3 py-2 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-lg bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] inline-flex items-center justify-center shrink-0">
-              <FileSpreadsheet className="w-4 h-4" />
+            <span className="w-6 h-6 rounded-md bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] inline-flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-3.5 h-3.5" />
             </span>
-            <h3 className="text-[13.5px] sm:text-[15px] font-extrabold text-[#0f172a] truncate">
+            <h3 className="text-[13px] sm:text-[14.5px] font-extrabold text-[#0f172a] truncate">
               {item.title}
             </h3>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#eef2fb] text-[#243b70] text-[11px] font-extrabold tabular-nums shrink-0">
-              {structure.dataRows.length} mục
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#eef2fb] text-[#243b70] text-[10.5px] font-extrabold tabular-nums shrink-0">
+              {structure.dataRows.length}
             </span>
           </div>
 
@@ -318,26 +318,26 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
             <a
               href={blobUrl}
               download={item.fileName}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] px-2.5 py-1 text-[11.5px] font-bold text-[#243b70] whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] px-2 py-1 text-[11px] font-bold text-[#243b70] whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Tải Excel</span>
+              <Download className="w-3 h-3" />
+              <span>Tải về</span>
             </a>
           )}
         </div>
       )}
 
-      {/* Sheet Switcher Tabs (if Excel has multiple sheets) */}
+      {/* Multi-Sheet Switcher */}
       {sheets.length > 1 && (
-        <div className="px-3.5 py-2 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center gap-1.5 overflow-x-auto">
+        <div className="px-3 py-1.5 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center gap-1.5 overflow-x-auto">
           {sheets.map((sheet, idx) => (
             <button
               key={`${sheet.sheetName}-${idx}`}
               type="button"
               onClick={() => handleSheetChange(idx)}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 idx === safeSheetIdx
-                  ? 'bg-[#047857] text-white shadow-2xs'
+                  ? 'bg-[#047857] text-white'
                   : 'bg-white border border-[#dce3ee] text-[#475569] hover:bg-[#f1f5f9]'
               }`}
             >
@@ -347,199 +347,186 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
         </div>
       )}
 
-      {/* Optional Sheet Title Banner Lines (detected above header row) */}
+      {/* Optional Sheet Title Banner */}
       {structure.bannerLines.length > 0 && (
-        <div className="px-3.5 py-2 bg-[#fffbeb] border-b border-[#fde68a] text-[12px] sm:text-[13px] font-bold text-[#92400e] space-y-0.5">
-          {structure.bannerLines.map((line, idx) => (
-            <p key={idx}>{line}</p>
-          ))}
+        <div className="px-3 py-1.5 bg-[#fffbeb] border-b border-[#fde68a] text-[11.5px] sm:text-[12.5px] font-bold text-[#92400e]">
+          {structure.bannerLines.join(' · ')}
         </div>
       )}
 
-      {/* Search + Filter + Copy Toolbar */}
-      <div className="p-3 sm:px-4 bg-white border-b border-[#edf1f7] space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+      {/* Single-Row Ultra-Compact Search + Filter + Copy Bar */}
+      <div className="px-2.5 py-2 sm:px-3 bg-white border-b border-[#edf1f7] space-y-2">
+        <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+          <div className="relative flex-1 min-w-[140px]">
+            <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setVisibleLimit(60);
+                setVisibleLimit(80);
               }}
-              placeholder={`Tìm nhanh trong ${structure.dataRows.length} mục...`}
-              className="w-full h-[38px] sm:h-[40px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] pl-9 pr-8 text-[13px] sm:text-[14px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
+              placeholder={`Tìm nhanh (${structure.dataRows.length} mục)...`}
+              className="w-full h-[34px] sm:h-[36px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] pl-8 pr-7 text-[12.5px] sm:text-[13.5px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                aria-label="Xóa từ khóa tìm kiếm"
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-[#64748b] hover:bg-[#e2e8f0] inline-flex items-center justify-center cursor-pointer"
+                aria-label="Xóa tìm kiếm"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-[#64748b] hover:bg-[#e2e8f0] inline-flex items-center justify-center cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             )}
           </div>
 
-          {/* Action Buttons: Filter + Copy + View Toggle */}
-          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
-            {filterableColumns.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowFilters((v) => !v)}
-                className={`h-[38px] sm:h-[40px] px-3 rounded-xl border text-[12.5px] sm:text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                  showFilters || activeFilterCount > 0
-                    ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
-                    : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#334155]'
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5 shrink-0" />
-                <span>Lọc{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-              </button>
-            )}
-
-            {hasMultipleCols && (
-              <select
-                value={copyMode}
-                onChange={(e) => setCopyMode(e.target.value as CopyMode)}
-                aria-label="Chọn kiểu sao chép"
-                className="h-[38px] sm:h-[40px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-2.5 text-[12px] sm:text-[13px] font-bold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
-              >
-                <option value="primary">Chép: {primaryHeaderName}</option>
-                <option value="full">Chép: Cả dòng</option>
-              </select>
-            )}
-
+          {filterableColumns.length > 0 && (
             <button
               type="button"
-              disabled={filteredRows.length === 0}
-              onClick={handleCopyFilteredList}
-              className="h-[38px] sm:h-[40px] px-3.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-45 text-white text-[12.5px] sm:text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-2xs"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`h-[34px] sm:h-[36px] px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                showFilters || activeFilterCount > 0
+                  ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+                  : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#334155]'
+              }`}
             >
-              {copiedKey === 'copy_all' ? (
-                <Check className="w-3.5 h-3.5 text-[#86efac] shrink-0" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>Sao chép ({filteredRows.length})</span>
+              <Filter className="w-3.5 h-3.5 shrink-0" />
+              <span>Lọc{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
             </button>
+          )}
 
-            {/* Desktop List / Table View Toggle */}
-            <div className="hidden sm:inline-flex items-center rounded-xl bg-[#f1f5f9] p-0.5 border border-[#e2e8f0]">
+          {hasMultipleCols && (
+            <select
+              value={copyMode}
+              onChange={(e) => setCopyMode(e.target.value as CopyMode)}
+              aria-label="Kiểu sao chép"
+              className="hidden sm:block h-[36px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-2 text-[12px] font-bold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
+            >
+              <option value="primary">Chép: {primaryHeaderName}</option>
+              <option value="full">Chép: Cả dòng</option>
+            </select>
+          )}
+
+          <button
+            type="button"
+            disabled={filteredRows.length === 0}
+            onClick={handleCopyFilteredList}
+            className="h-[34px] sm:h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-45 text-white text-[12px] sm:text-[12.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {copiedKey === 'copy_all' ? (
+              <Check className="w-3.5 h-3.5 text-[#86efac] shrink-0" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>Chép ({filteredRows.length})</span>
+          </button>
+
+          {hasMultipleCols && (
+            <div className="hidden sm:inline-flex items-center rounded-xl bg-[#f1f5f9] p-0.5 border border-[#e2e8f0] shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                title="Xem dạng danh sách"
-                aria-label="Xem dạng danh sách"
-                className={`h-[34px] w-8 rounded-lg inline-flex items-center justify-center cursor-pointer ${
+                title="Dạng danh sách"
+                aria-label="Dạng danh sách"
+                className={`h-[30px] w-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${
                   viewMode === 'list' ? 'bg-white text-[#243b70] shadow-2xs' : 'text-[#64748b]'
                 }`}
               >
-                <LayoutList className="w-4 h-4" />
+                <LayoutList className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                title="Xem dạng bảng"
-                aria-label="Xem dạng bảng"
-                className={`h-[34px] w-8 rounded-lg inline-flex items-center justify-center cursor-pointer ${
+                title="Dạng bảng"
+                aria-label="Dạng bảng"
+                className={`h-[30px] w-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${
                   viewMode === 'table' ? 'bg-white text-[#243b70] shadow-2xs' : 'text-[#64748b]'
                 }`}
               >
-                <Table2 className="w-4 h-4" />
+                <Table2 className="w-3.5 h-3.5" />
               </button>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Expandable Column Filter Bar */}
         {showFilters && filterableColumns.length > 0 && (
-          <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] p-2.5 sm:p-3 space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {filterableColumns.map((col) => {
-                const selectedVal = columnFilters[col.colIdx] || '';
-                return (
-                  <div key={col.colIdx} className="flex flex-col gap-1">
-                    <label className="text-[11px] font-bold text-[#64748b] truncate">
-                      {col.label}
-                    </label>
-                    <select
-                      value={selectedVal}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setColumnFilters((prev) => {
-                          const next = { ...prev };
-                          if (!val) {
-                            delete next[col.colIdx];
-                          } else {
-                            next[col.colIdx] = val;
-                          }
-                          return next;
-                        });
-                        setVisibleLimit(60);
-                      }}
-                      className="h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[12.5px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
-                    >
-                      <option value="">Tất cả ({col.values.length})</option>
-                      {col.values.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] p-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+            {filterableColumns.map((col) => {
+              const selectedVal = columnFilters[col.colIdx] || '';
+              return (
+                <select
+                  key={col.colIdx}
+                  value={selectedVal}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setColumnFilters((prev) => {
+                      const next = { ...prev };
+                      if (!val) delete next[col.colIdx];
+                      else next[col.colIdx] = val;
+                      return next;
+                    });
+                    setVisibleLimit(80);
+                  }}
+                  aria-label={col.label}
+                  className="h-8 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                >
+                  <option value="">
+                    {col.label}: Tất cả ({col.values.length})
+                  </option>
+                  {col.values.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              );
+            })}
           </div>
         )}
 
-        {/* Active Filter Status Summary */}
         {hasAnyFilter && (
-          <div className="flex items-center justify-between gap-2 flex-wrap text-[12px]">
+          <div className="flex items-center justify-between gap-2 text-[11.5px]">
             <span className="font-semibold text-[#475569] tabular-nums">
-              Đang hiển thị <strong className="text-[#243b70]">{filteredRows.length}</strong> /{' '}
-              {structure.dataRows.length} mục khớp bộ lọc
+              Khớp <strong className="text-[#243b70]">{filteredRows.length}</strong> /{' '}
+              {structure.dataRows.length} mục
             </span>
             <button
               type="button"
               onClick={handleClearFilters}
-              className="inline-flex items-center gap-1 font-bold text-[#dc2626] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-0.5 font-bold text-[#dc2626] hover:underline cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
-              <span>Xóa bộ lọc</span>
+              <X className="w-3 h-3" />
+              <span>Xóa lọc</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Extracted Items Body */}
+      {/* Dense Extracted Items Grid / Table */}
       {filteredRows.length === 0 ? (
-        <div className="px-4 py-8 text-center text-[13px] font-semibold text-[#64748b]">
-          Không tìm thấy mục nào phù hợp với bộ lọc đang chọn.
+        <div className="px-4 py-6 text-center text-[12.5px] font-semibold text-[#64748b]">
+          Không tìm thấy mục nào phù hợp.
         </div>
-      ) : viewMode === 'table' ? (
-        /* Optional PC Table View with Per-Row Copy Button */
-        <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
-          <table className="w-full border-collapse text-left text-[12.5px] sm:text-[13.5px]">
+      ) : viewMode === 'table' && hasMultipleCols ? (
+        <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
+          <table className="w-full border-collapse text-left text-[12px] sm:text-[13px]">
             <thead className="sticky top-0 z-10 bg-[#f1f5f9] text-[#1e293b]">
               <tr>
-                <th className="px-3 py-2 font-extrabold border-b border-[#dce3ee] w-11 text-center">
+                <th className="px-2.5 py-1.5 font-extrabold border-b border-[#dce3ee] w-9 text-center">
                   #
                 </th>
                 {structure.headers.map((h, cIdx) => (
                   <th
                     key={cIdx}
-                    className="px-3 py-2 font-extrabold border-b border-[#dce3ee] whitespace-nowrap"
+                    className="px-2.5 py-1.5 font-extrabold border-b border-[#dce3ee] whitespace-nowrap"
                   >
                     {h}
                   </th>
                 ))}
-                <th className="px-3 py-2 font-extrabold border-b border-[#dce3ee] text-right whitespace-nowrap w-24">
-                  Sao chép
+                <th className="px-2.5 py-1.5 font-extrabold border-b border-[#dce3ee] text-right whitespace-nowrap w-20">
+                  Chép
                 </th>
               </tr>
             </thead>
@@ -549,13 +536,13 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                 const textToCopy = formatRowText(row, copyMode);
                 return (
                   <tr key={rowKey} className="hover:bg-[#f8fafc]">
-                    <td className="px-3 py-2 text-center text-[12px] font-bold text-[#94a3b8] tabular-nums">
+                    <td className="px-2.5 py-1.5 text-center text-[11.5px] font-bold text-[#94a3b8] tabular-nums">
                       {rIdx + 1}
                     </td>
                     {row.map((cell, cIdx) => (
                       <td
                         key={cIdx}
-                        className={`px-3 py-2 align-top ${
+                        className={`px-2.5 py-1.5 align-top ${
                           cIdx === structure.primaryColIdx
                             ? 'font-extrabold text-[#0f172a]'
                             : 'text-[#334155]'
@@ -564,29 +551,24 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                         {cell}
                       </td>
                     ))}
-                    <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                    <td className="px-2.5 py-1 text-right whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() =>
-                          void triggerCopy(rowKey, textToCopy, `Đã sao chép "${textToCopy.slice(0, 48)}"`)
+                          void triggerCopy(rowKey, textToCopy, `Đã chép "${textToCopy.slice(0, 48)}"`)
                         }
-                        className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        className={`h-6 px-2 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
                           copiedKey === rowKey
                             ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                            : 'border-[#dce3ee] bg-white hover:bg-[#eef2fb] hover:border-[#cbd7f0] text-[#243b70]'
+                            : 'border-[#dce3ee] bg-white hover:bg-[#eef2fb] text-[#243b70]'
                         }`}
                       >
                         {copiedKey === rowKey ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đã chép</span>
-                          </>
+                          <Check className="w-3 h-3" />
                         ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Chép</span>
-                          </>
+                          <Copy className="w-3 h-3" />
                         )}
+                        <span>{copiedKey === rowKey ? 'Xong' : 'Chép'}</span>
                       </button>
                     </td>
                   </tr>
@@ -596,135 +578,137 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
           </table>
         </div>
       ) : (
-        /* Default Clean Scannable List View (Zero Horizontal Scroll on Mobile) */
-        <ul className="divide-y divide-[#edf1f7] max-h-[540px] overflow-y-auto">
-          {visibleRows.map((row, rIdx) => {
-            const rowKey = `row_${safeSheetIdx}_${rIdx}`;
-            const primaryVal = (
-              row[structure.primaryColIdx] ||
-              row.find((c) => c.trim() !== '') ||
-              ''
-            ).trim();
-            const textToCopy = formatRowText(row, copyMode);
+        /* Dense Responsive Multi-Column Grid: 3-4 cols on PC for short lists, tight rows on Mobile */
+        <div className="p-2 sm:p-2.5 max-h-[460px] overflow-y-auto bg-[#fbfcfe]">
+          <div
+            className={`grid gap-1.5 ${
+              isCompactSingleCol
+                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                : 'grid-cols-1 lg:grid-cols-2'
+            }`}
+          >
+            {visibleRows.map((row, rIdx) => {
+              const rowKey = `row_${safeSheetIdx}_${rIdx}`;
+              const primaryVal = (
+                row[structure.primaryColIdx] ||
+                row.find((c) => c.trim() !== '') ||
+                ''
+              ).trim();
+              const textToCopy = formatRowText(row, copyMode);
 
-            const secondaryPairs = row
-              .map((val, cIdx) => ({
-                colIdx: cIdx,
-                label: structure.headers[cIdx],
-                val: val.trim(),
-              }))
-              .filter(
-                (p) =>
-                  p.colIdx !== structure.primaryColIdx &&
-                  p.val !== '' &&
-                  !isSttHeader(p.label)
-              );
+              const secondaryPairs = isCompactSingleCol
+                ? []
+                : row
+                    .map((val, cIdx) => ({
+                      colIdx: cIdx,
+                      label: structure.headers[cIdx],
+                      val: val.trim(),
+                    }))
+                    .filter(
+                      (p) =>
+                        p.colIdx !== structure.primaryColIdx &&
+                        p.val !== '' &&
+                        !isSttHeader(p.label)
+                    );
 
-            return (
-              <li
-                key={rowKey}
-                className="px-3.5 py-2.5 sm:px-4 sm:py-3 hover:bg-[#f8fafc] flex items-start justify-between gap-2.5 transition-colors"
-              >
-                <div className="min-w-0 flex-1 flex items-start gap-2.5">
-                  <span className="mt-0.5 min-w-[24px] h-5 px-1 rounded-md bg-[#f1f5f9] text-[#64748b] text-[11px] font-extrabold tabular-nums inline-flex items-center justify-center shrink-0">
-                    {rIdx + 1}
-                  </span>
+              const isCopied = copiedKey === rowKey || copiedKey === `${rowKey}_primary`;
 
-                  <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void triggerCopy(
-                          `${rowKey}_primary`,
-                          primaryVal,
-                          `Đã sao chép "${primaryVal.slice(0, 48)}"`
-                        )
-                      }
-                      title="Nhấn để sao chép nhanh"
-                      className="text-left text-[13.5px] sm:text-[15px] font-extrabold text-[#0f172a] hover:text-[#243b70] break-words cursor-pointer leading-snug"
-                    >
-                      {primaryVal}
-                    </button>
-
-                    {secondaryPairs.length > 0 && (
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] sm:text-[12.5px] text-[#475569]">
-                        {secondaryPairs.map((pair) => (
-                          <span
-                            key={pair.colIdx}
-                            className="inline-flex items-baseline gap-1 rounded-md bg-[#f8fafc] border border-[#e2e8f0] px-2 py-0.5 max-w-full"
-                          >
-                            <span className="font-semibold text-[#64748b] shrink-0">
-                              {pair.label}:
-                            </span>
-                            <span className="font-bold text-[#1e293b] break-words">
-                              {pair.val}
-                            </span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Per-Row Quick Copy Button */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    void triggerCopy(
-                      rowKey,
-                      textToCopy,
-                      `Đã sao chép "${textToCopy.slice(0, 48)}"`
-                    )
-                  }
-                  className={`h-8 px-2.5 sm:px-3 rounded-lg border text-[11.5px] sm:text-[12.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
-                    copiedKey === rowKey || copiedKey === `${rowKey}_primary`
-                      ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                      : 'border-[#cbd7f0] bg-[#eef2fb]/70 hover:bg-[#e0e8f8] text-[#243b70]'
-                  }`}
+              return (
+                <div
+                  key={rowKey}
+                  className="rounded-xl border border-[#e2e8f0] bg-white hover:border-[#bfd0ec] px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors"
                 >
-                  {copiedKey === rowKey || copiedKey === `${rowKey}_primary` ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span>Đã chép</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 shrink-0" />
-                      <span>Sao chép</span>
-                    </>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="min-w-0 flex-1 flex items-start gap-2">
+                    <span className="mt-0.5 min-w-[20px] h-5 px-1 rounded-md bg-[#f1f5f9] text-[#64748b] text-[10.5px] font-extrabold tabular-nums inline-flex items-center justify-center shrink-0">
+                      {rIdx + 1}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void triggerCopy(
+                            `${rowKey}_primary`,
+                            primaryVal,
+                            `Đã chép "${primaryVal.slice(0, 48)}"`
+                          )
+                        }
+                        title="Nhấn để sao chép"
+                        className="text-left text-[13px] sm:text-[13.5px] font-extrabold text-[#0f172a] hover:text-[#243b70] break-all sm:break-words cursor-pointer leading-snug"
+                      >
+                        {primaryVal}
+                      </button>
+
+                      {secondaryPairs.length > 0 && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#475569]">
+                          {secondaryPairs.map((pair) => (
+                            <span
+                              key={pair.colIdx}
+                              className="inline-flex items-baseline gap-1 rounded bg-[#f8fafc] border border-[#e2e8f0] px-1.5 py-0.25"
+                            >
+                              <span className="font-semibold text-[#64748b]">{pair.label}:</span>
+                              <span className="font-bold text-[#1e293b]">{pair.val}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void triggerCopy(rowKey, textToCopy, `Đã chép "${textToCopy.slice(0, 48)}"`)
+                    }
+                    className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                      isCopied
+                        ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
+                        : 'border-[#cbd7f0] bg-[#eef2fb]/70 hover:bg-[#e0e8f8] text-[#243b70]'
+                    }`}
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="w-3 h-3 shrink-0" />
+                        <span>Xong</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 shrink-0" />
+                        <span>Chép</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
 
-      {/* Pagination / Footer */}
-      <div className="px-3.5 py-2.5 sm:px-4 bg-[#f8fafc] border-t border-[#edf1f7] flex items-center justify-between gap-2 flex-wrap text-[12px] text-[#64748b]">
-        <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+      {/* Slim Footer */}
+      <div className="px-3 py-1.5 bg-[#f8fafc] border-t border-[#edf1f7] flex items-center justify-between gap-2 flex-wrap text-[11px] text-[#64748b]">
+        <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums truncate">
           <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857] shrink-0" />
-          <span>
-            Hiển thị {visibleRows.length}/{filteredRows.length} mục
-            {hasAnyFilter ? ` (tổng ${structure.dataRows.length})` : ''} · {item.fileName}
+          <span className="truncate">
+            {visibleRows.length}/{filteredRows.length} mục · {item.fileName}
           </span>
         </span>
 
         {filteredRows.length > visibleLimit && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setVisibleLimit((prev) => prev + 60)}
-              className="px-2.5 py-1 rounded-lg border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] text-[12px] font-bold text-[#243b70] cursor-pointer"
+              onClick={() => setVisibleLimit((prev) => prev + 80)}
+              className="px-2 py-0.5 rounded-md border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] text-[11px] font-bold text-[#243b70] cursor-pointer"
             >
-              Xem thêm (+60)
+              +80 mục
             </button>
             <button
               type="button"
               onClick={() => setVisibleLimit(filteredRows.length)}
-              className="px-2.5 py-1 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-[12px] font-bold text-white cursor-pointer"
+              className="px-2 py-0.5 rounded-md bg-[#243b70] hover:bg-[#1c2f5c] text-[11px] font-bold text-white cursor-pointer"
             >
-              Xem tất cả ({filteredRows.length})
+              Tất cả ({filteredRows.length})
             </button>
           </div>
         )}

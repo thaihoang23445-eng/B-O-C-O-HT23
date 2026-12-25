@@ -41,7 +41,7 @@ interface SavedLossRow {
   copyText: string;
 }
 
-// Standard Vietnamese gold weights: 1 Lượng = 10 Chỉ = 100 Phân = 1000 Ly = 37.5g; 1 Carat = 0.2g
+// 1 Lượng = 10 Chỉ = 100 Phân = 1000 Ly = 37.5g; 1 Carat = 0.2g
 const GRAMS_PER_UNIT: Record<WeightUnit, number> = {
   luong: 37.5,
   chi: 3.75,
@@ -60,7 +60,7 @@ const UNIT_LABELS: Record<WeightUnit, string> = {
   carat: 'Carat (ct)',
 };
 
-const ALLOWED_LOSS_PRESETS = [3, 2, 4, 5];
+const ALLOWED_LOSS_PRESETS = [2, 3, 4, 5];
 const HISTORY_STORAGE_KEY = 'ht23_gold_loss_table_v3';
 
 function parseNum(raw: string): number {
@@ -99,7 +99,14 @@ function fmtVnd(val: number): string {
   return `${Math.round(val).toLocaleString('vi-VN')} đ`;
 }
 
-/** Format weight in grams as Vietnamese jewelry notation: e.g. "1 chỉ 2 phân 5,3 ly" */
+function fmtCompactVnd(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return '0';
+  if (val >= 1_000_000) {
+    return `${(val / 1_000_000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',')}tr`;
+  }
+  return `${Math.round(val / 1000)}k`;
+}
+
 function formatChiPhanLy(grams: number): string {
   if (!Number.isFinite(grams) || Math.abs(grams) < 1e-7) return '0 chỉ';
   const sign = grams < 0 ? '-' : '';
@@ -132,23 +139,22 @@ function readSavedRows(): SavedLossRow[] {
 
 function extractShortGoldLabel(name: string): string {
   const upper = name.toUpperCase();
-  if (upper.includes('24K') || upper.includes('999')) return 'Vàng 24K';
-  if (upper.includes('18K') || upper.includes('750')) return 'Vàng 18K';
-  if (upper.includes('14K') || upper.includes('585')) return 'Vàng 14K';
-  if (upper.includes('10K') || upper.includes('417') || upper.includes('416')) return 'Vàng 10K';
-  return name.trim().slice(0, 24);
+  if (upper.includes('24K') || upper.includes('999')) return '24K';
+  if (upper.includes('18K') || upper.includes('750')) return '18K';
+  if (upper.includes('14K') || upper.includes('585')) return '14K';
+  if (upper.includes('10K') || upper.includes('417') || upper.includes('416')) return '10K';
+  return name.trim().slice(0, 14);
 }
 
 export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify }) => {
   const [mobileTab, setMobileTab] = useState<CalcTab>('loss');
 
-  // Live Huy Thanh buyback prices
   const [goldPriceData, setGoldPriceData] = useState<GoldPriceData | null>(() =>
     loadCachedGoldPrice()
   );
   const [isRefreshingGoldPrice, setIsRefreshingGoldPrice] = useState(false);
 
-  // --- Section 1: Bảng tính hao vàng khi chỉnh size ---
+  // --- Section 1: Bảng tính hao vàng chỉnh size ---
   const [inputUnit, setInputUnit] = useState<LossInputUnit>('chi');
   const [initialWeightStr, setInitialWeightStr] = useState('');
   const [afterWeightStr, setAfterWeightStr] = useState('');
@@ -195,15 +201,16 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
     }
   }, [savedRows]);
 
-  // Extract valid buyback price options from live Huy Thanh price board
   const liveBuybackOptions = useMemo(() => {
     if (!goldPriceData?.rows?.length) return [];
-    const items: Array<{ label: string; fullName: string; buybackVnd: number }> = [];
+    const items: Array<{ shortLabel: string; label: string; fullName: string; buybackVnd: number }> = [];
     for (const row of goldPriceData.rows) {
       const price = parseVnd(row.buyPrice);
       if (price > 0) {
+        const shortLabel = extractShortGoldLabel(row.name);
         items.push({
-          label: extractShortGoldLabel(row.name),
+          shortLabel,
+          label: shortLabel.endsWith('K') ? `Vàng ${shortLabel}` : shortLabel,
           fullName: row.name,
           buybackVnd: price,
         });
@@ -212,12 +219,11 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
     return items;
   }, [goldPriceData]);
 
-  // Auto-fill initial buyback price from live Huy Thanh data once available
   useEffect(() => {
     if (hasAutoPickedPrice || buybackPriceStr || liveBuybackOptions.length === 0) return;
     const preferred =
-      liveBuybackOptions.find((o) => o.label.includes('10K')) ||
-      liveBuybackOptions.find((o) => o.label.includes('14K')) ||
+      liveBuybackOptions.find((o) => o.shortLabel === '10K') ||
+      liveBuybackOptions.find((o) => o.shortLabel === '14K') ||
       liveBuybackOptions[0];
     if (preferred) {
       setSelectedGoldType(preferred.label);
@@ -243,7 +249,8 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
   const calc = useMemo(() => {
     const rawInitial = Math.max(0, parseNum(initialWeightStr));
     const rawAfter = Math.max(0, parseNum(afterWeightStr));
-    const hasWeights = initialWeightStr.trim() !== '' && afterWeightStr.trim() !== '' && rawInitial > 0;
+    const hasWeights =
+      initialWeightStr.trim() !== '' && afterWeightStr.trim() !== '' && rawInitial > 0;
 
     const initialChi = inputUnit === 'chi' ? rawInitial : round3(rawInitial / 3.75);
     const afterChi = inputUnit === 'chi' ? rawAfter : round3(rawAfter / 3.75);
@@ -251,16 +258,9 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
     const allowedPct = Math.min(100, Math.max(0, parseNum(allowedPctStr)));
     const buybackPrice = parseVnd(buybackPriceStr);
 
-    // 1. Chênh lệch thực tế = Trọng lượng ban đầu - Trọng lượng sau chỉnh
     const diffChi = hasWeights ? round3(initialChi - afterChi) : 0;
-
-    // 2. Hao vàng quy định = Trọng lượng ban đầu × % được phép (lấy 3 chữ số thập phân)
     const allowedLossChi = initialChi > 0 ? trunc3(initialChi * (allowedPct / 100)) : 0;
-
-    // 3. Lượng vàng vượt định mức = Chênh lệch - Hao vàng quy định (chỉ tính phần vượt)
     const excessChi = hasWeights && diffChi > allowedLossChi ? round3(diffChi - allowedLossChi) : 0;
-
-    // 4. Thành tiền quy đổi = Vàng vượt mức × Giá mua lại loại vàng
     const exactAmountVnd = Math.round(excessChi * buybackPrice);
     const roundedAmountVnd = Math.round(exactAmountVnd / 1000) * 1000;
 
@@ -283,7 +283,6 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
     };
   }, [inputUnit, initialWeightStr, afterWeightStr, allowedPctStr, buybackPriceStr]);
 
-  // --- Handlers for Section 2 (Unit converter) ---
   const handleConvInputChange = (unit: WeightUnit, rawValue: string) => {
     const val = Math.max(0, parseNum(rawValue));
     const grams = val * GRAMS_PER_UNIT[unit];
@@ -405,155 +404,139 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
   }, [savedRows]);
 
   return (
-    <div className="w-full space-y-3 sm:space-y-4 lg:space-y-5">
-      {/* Mobile-only 2-Tab Switcher (PC shows full 2-row workspace) */}
+    <div className="w-full space-y-2.5 lg:space-y-3.5">
+      {/* Mobile-only Compact 2-Tab Switcher */}
       <div className="lg:hidden inline-flex w-full items-center gap-1 rounded-xl bg-[#edf1f7] p-1 border border-[#dce3ee]">
         <button
           type="button"
           onClick={() => setMobileTab('loss')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
             mobileTab === 'loss'
               ? 'bg-[#243b70] text-white shadow-xs'
               : 'text-[#475569] hover:text-[#0f172a]'
           }`}
         >
-          <Scale className="w-4 h-4 shrink-0" />
+          <Scale className="w-3.5 h-3.5 shrink-0" />
           <span>Bảng tính hao vàng</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMobileTab('convert')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
             mobileTab === 'convert'
               ? 'bg-[#243b70] text-white shadow-xs'
               : 'text-[#475569] hover:text-[#0f172a]'
           }`}
         >
-          <ArrowRightLeft className="w-4 h-4 shrink-0" />
+          <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
           <span>Quy đổi trọng lượng</span>
         </button>
       </div>
 
-      {/* ==================== ROW 1: BẢNG TÍNH HAO VÀNG ==================== */}
+      {/* ==================== ROW 1: BẢNG TÍNH HAO VÀNG (COMPACT) ==================== */}
       <div
         className={`${
           mobileTab === 'loss' ? 'grid' : 'hidden lg:grid'
-        } grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 xl:gap-5 items-stretch`}
+        } grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-4 items-stretch`}
       >
-        {/* Left: Input Form (5 cols on PC) */}
-        <section className="lg:col-span-5 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_10px_rgba(15,23,42,0.04)] p-4 sm:p-5 lg:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#eef2f6]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 lg:w-11 lg:h-11 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
-                  <Scale className="w-5 h-5 lg:w-6 lg:h-6" />
+        {/* Left: Compact Input Form (5 cols on PC) */}
+        <section className="lg:col-span-5 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 lg:gap-3">
+          <div className="space-y-2.5 lg:space-y-3">
+            {/* Single-Line Header + Unit Toggle + Reset */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eef2f6]">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                  <Scale className="w-4 h-4" />
                 </div>
-                <div>
-                  <h2 className="text-[15px] sm:text-[17px] lg:text-[20px] font-extrabold text-[#0f172a] leading-tight">
-                    Bảng tính hao vàng chỉnh size
-                  </h2>
-                  <p className="text-[12px] lg:text-[13.5px] text-[#64748b] mt-0.5">
-                    Miễn phí hao tự nhiên trong ngưỡng cho phép (3%)
-                  </p>
-                </div>
+                <h2 className="text-[14px] sm:text-[15.5px] lg:text-[17px] font-extrabold text-[#0f172a] truncate">
+                  Nhập số liệu chỉnh size
+                </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={handleResetInputs}
-                className="inline-flex items-center gap-1 h-8 lg:h-9 px-2.5 lg:px-3 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] text-[11.5px] lg:text-[13px] font-semibold text-[#64748b] cursor-pointer shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Nhập mới</span>
-              </button>
-            </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="inline-flex items-center rounded-lg bg-[#f1f5f9] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setInputUnit('chi')}
+                    className={`px-2 py-0.5 rounded-md text-[11.5px] lg:text-[12.5px] font-bold cursor-pointer ${
+                      inputUnit === 'chi' ? 'bg-[#243b70] text-white' : 'text-[#64748b]'
+                    }`}
+                  >
+                    Chỉ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInputUnit('gram')}
+                    className={`px-2 py-0.5 rounded-md text-[11.5px] lg:text-[12.5px] font-bold cursor-pointer ${
+                      inputUnit === 'gram' ? 'bg-[#243b70] text-white' : 'text-[#64748b]'
+                    }`}
+                  >
+                    Gram
+                  </button>
+                </div>
 
-            {/* Unit selector */}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] lg:text-[14.5px] font-bold text-[#334155]">
-                Đơn vị trọng lượng
-              </span>
-              <div className="inline-flex items-center gap-1 rounded-xl bg-[#f1f5f9] p-1">
                 <button
                   type="button"
-                  onClick={() => setInputUnit('chi')}
-                  className={`px-3.5 py-1 rounded-lg text-[12px] lg:text-[13.5px] font-bold cursor-pointer transition-colors ${
-                    inputUnit === 'chi'
-                      ? 'bg-[#243b70] text-white shadow-xs'
-                      : 'text-[#64748b] hover:text-[#0f172a]'
-                  }`}
+                  onClick={handleResetInputs}
+                  title="Nhập mới"
+                  className="h-7 w-7 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] text-[#64748b] inline-flex items-center justify-center cursor-pointer"
                 >
-                  Chỉ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInputUnit('gram')}
-                  className={`px-3.5 py-1 rounded-lg text-[12px] lg:text-[13.5px] font-bold cursor-pointer transition-colors ${
-                    inputUnit === 'gram'
-                      ? 'bg-[#243b70] text-white shadow-xs'
-                      : 'text-[#64748b] hover:text-[#0f172a]'
-                  }`}
-                >
-                  Gram (g)
+                  <RotateCcw className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* Initial & After weights */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[12px] sm:text-[13px] lg:text-[14.5px] font-bold text-[#334155] mb-1.5">
-                  Trọng lượng ban đầu ({inputUnit === 'chi' ? 'chỉ' : 'g'})
+            {/* 3-Column Compact Weight + Allowed % Row */}
+            <div className="grid grid-cols-12 gap-2">
+              <div className="col-span-5">
+                <label className="block text-[11.5px] lg:text-[13px] font-bold text-[#334155] mb-1">
+                  Ban đầu ({inputUnit === 'chi' ? 'chỉ' : 'g'})
                 </label>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={initialWeightStr}
                   onChange={(e) => setInitialWeightStr(e.target.value)}
-                  placeholder={inputUnit === 'chi' ? 'VD: 0.787' : 'VD: 2.95'}
-                  className="w-full h-[44px] lg:h-[50px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[16px] lg:text-[20px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                  placeholder={inputUnit === 'chi' ? '0.787' : '2.95'}
+                  className="w-full h-[38px] lg:h-[42px] rounded-xl border border-[#cbd5e1] bg-white px-2.5 lg:px-3 text-[15px] lg:text-[17px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
                 />
-                {inputUnit === 'gram' && calc.initialChi > 0 && (
-                  <p className="mt-1 text-[11.5px] font-semibold text-[#64748b] tabular-nums">
-                    = {fmtNum(calc.initialChi, 3)} chỉ
-                  </p>
-                )}
               </div>
 
-              <div>
-                <label className="block text-[12px] sm:text-[13px] lg:text-[14.5px] font-bold text-[#334155] mb-1.5">
-                  Trọng lượng sau chỉnh ({inputUnit === 'chi' ? 'chỉ' : 'g'})
+              <div className="col-span-5">
+                <label className="block text-[11.5px] lg:text-[13px] font-bold text-[#334155] mb-1">
+                  Sau chỉnh ({inputUnit === 'chi' ? 'chỉ' : 'g'})
                 </label>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={afterWeightStr}
                   onChange={(e) => setAfterWeightStr(e.target.value)}
-                  placeholder={inputUnit === 'chi' ? 'VD: 0.747' : 'VD: 2.80'}
-                  className="w-full h-[44px] lg:h-[50px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[16px] lg:text-[20px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                  placeholder={inputUnit === 'chi' ? '0.747' : '2.80'}
+                  className="w-full h-[38px] lg:h-[42px] rounded-xl border border-[#cbd5e1] bg-white px-2.5 lg:px-3 text-[15px] lg:text-[17px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
                 />
-                {inputUnit === 'gram' && calc.afterChi > 0 && (
-                  <p className="mt-1 text-[11.5px] font-semibold text-[#64748b] tabular-nums">
-                    = {fmtNum(calc.afterChi, 3)} chỉ
-                  </p>
-                )}
               </div>
-            </div>
 
-            {/* Allowed loss % */}
-            <div className="space-y-1.5">
-              <label className="block text-[12px] sm:text-[13px] lg:text-[14.5px] font-bold text-[#334155]">
-                Định mức hao cho phép (%)
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="col-span-2">
+                <label className="block text-[11.5px] lg:text-[13px] font-bold text-[#334155] mb-1 truncate">
+                  Hao %
+                </label>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={allowedPctStr}
                   onChange={(e) => setAllowedPctStr(e.target.value)}
-                  className="w-22 h-[40px] lg:h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-3 text-[15px] lg:text-[17px] font-black text-[#243b70] tabular-nums focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[38px] lg:h-[42px] rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-2 text-center text-[14px] lg:text-[16px] font-black text-[#243b70] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
                 />
+              </div>
+            </div>
+
+            {/* Quick Allowed % Chips + Gram->Chi Conversion Hint */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] lg:text-[12px] font-semibold text-[#64748b] mr-0.5">
+                  Định mức:
+                </span>
                 {ALLOWED_LOSS_PRESETS.map((pct) => {
                   const active = Math.abs(parseNum(allowedPctStr) - pct) < 1e-6;
                   return (
@@ -561,35 +544,41 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                       key={pct}
                       type="button"
                       onClick={() => setAllowedPctStr(String(pct))}
-                      className={`h-[36px] lg:h-[42px] px-3 lg:px-3.5 rounded-xl border text-[12.5px] lg:text-[14px] font-bold tabular-nums cursor-pointer transition-colors ${
+                      className={`h-6 px-2 rounded-md border text-[11px] lg:text-[12px] font-bold tabular-nums cursor-pointer ${
                         active
                           ? 'border-[#243b70] bg-[#243b70] text-white'
                           : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eef2f6] text-[#475569]'
                       }`}
                     >
-                      {pct}%{pct === 3 ? ' (Chuẩn)' : ''}
+                      {pct}%
                     </button>
                   );
                 })}
               </div>
+
+              {inputUnit === 'gram' && (calc.initialChi > 0 || calc.afterChi > 0) && (
+                <span className="text-[11px] font-semibold text-[#64748b] tabular-nums">
+                  {fmtNum(calc.initialChi, 3)} → {fmtNum(calc.afterChi, 3)} chỉ
+                </span>
+              )}
             </div>
 
-            {/* Buyback price + live Huy Thanh selector */}
-            <div className="space-y-2.5 pt-3 border-t border-[#eef2f6]">
+            {/* Buyback Price + Single-Line Live Huy Thanh Quick Chips */}
+            <div className="space-y-1.5 pt-2 border-t border-[#eef2f6]">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[12px] sm:text-[13px] lg:text-[14.5px] font-bold text-[#334155]">
+                <label className="text-[11.5px] lg:text-[13px] font-bold text-[#334155]">
                   Loại vàng &amp; Giá mua lại (đ/chỉ)
                 </label>
                 <button
                   type="button"
                   disabled={isRefreshingGoldPrice}
                   onClick={() => void handleRefreshLivePrices()}
-                  className="inline-flex items-center gap-1 text-[11.5px] lg:text-[13px] font-bold text-[#243b70] hover:underline cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-[11px] lg:text-[12px] font-bold text-[#243b70] hover:underline cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 ${isRefreshingGoldPrice ? 'animate-spin' : ''}`}
+                    className={`w-3 h-3 ${isRefreshingGoldPrice ? 'animate-spin' : ''}`}
                   />
-                  <span>Cập nhật giá HT</span>
+                  <span>Giá HT hôm nay</span>
                 </button>
               </div>
 
@@ -598,8 +587,8 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   type="text"
                   value={selectedGoldType}
                   onChange={(e) => setSelectedGoldType(e.target.value)}
-                  placeholder="VD: Vàng 10K"
-                  className="col-span-5 h-[42px] lg:h-[48px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-3 text-[13.5px] lg:text-[15.5px] font-bold text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                  placeholder="Vàng 10K"
+                  className="col-span-5 h-[38px] lg:h-[40px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-2.5 text-[13px] lg:text-[14.5px] font-bold text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none"
                 />
                 <input
                   type="text"
@@ -609,420 +598,366 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                     const num = parseVnd(e.target.value);
                     setBuybackPriceStr(num > 0 ? num.toLocaleString('vi-VN') : '');
                   }}
-                  placeholder="VD: 5.311.000"
-                  className="col-span-7 h-[42px] lg:h-[48px] rounded-xl border border-[#cbd5e1] bg-white px-3.5 text-[15px] lg:text-[18px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
+                  placeholder="5.311.000"
+                  className="col-span-7 h-[38px] lg:h-[40px] rounded-xl border border-[#cbd5e1] bg-white px-3 text-[14.5px] lg:text-[16px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
                 />
               </div>
 
               {liveBuybackOptions.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] lg:text-[12.5px] font-semibold text-[#64748b]">
-                    Giá mua lại Huy Thành ({goldPriceData?.updatedAtText || 'Hôm nay'}):
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {liveBuybackOptions.slice(0, 6).map((opt) => {
-                      const isSelected =
-                        parseVnd(buybackPriceStr) === opt.buybackVnd &&
-                        selectedGoldType === opt.label;
-                      return (
-                        <button
-                          key={opt.fullName}
-                          type="button"
-                          onClick={() => {
-                            setSelectedGoldType(opt.label);
-                            setBuybackPriceStr(opt.buybackVnd.toLocaleString('vi-VN'));
-                          }}
-                          className={`rounded-xl border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
-                              : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eef2fb]/60 text-[#334155]'
-                          }`}
-                        >
-                          <div className="text-[11.5px] lg:text-[13px] font-extrabold truncate">
-                            {opt.label}
-                          </div>
-                          <div className="text-[11px] lg:text-[12.5px] font-bold text-[#64748b] tabular-nums">
-                            {opt.buybackVnd.toLocaleString('vi-VN')} đ
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {liveBuybackOptions.slice(0, 6).map((opt) => {
+                    const isSelected =
+                      parseVnd(buybackPriceStr) === opt.buybackVnd &&
+                      selectedGoldType === opt.label;
+                    return (
+                      <button
+                        key={opt.fullName}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGoldType(opt.label);
+                          setBuybackPriceStr(opt.buybackVnd.toLocaleString('vi-VN'));
+                        }}
+                        title={`${opt.fullName}: ${opt.buybackVnd.toLocaleString('vi-VN')} đ/chỉ`}
+                        className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] lg:text-[12px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap ${
+                          isSelected
+                            ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+                            : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eef2fb]/60 text-[#475569]'
+                        }`}
+                      >
+                        <span className="font-extrabold">{opt.shortLabel}</span> ·{' '}
+                        {fmtCompactVnd(opt.buybackVnd)}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Note + Add to Table / Copy */}
-          <div className="space-y-2.5 pt-3 border-t border-[#eef2f6]">
+          {/* Compact Note + Action Row */}
+          <div className="pt-2 border-t border-[#eef2f6] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <input
               type="text"
               value={noteStr}
               onChange={(e) => setNoteStr(e.target.value)}
-              placeholder="Ghi chú mã sản phẩm / tên khách (tùy chọn)..."
+              placeholder="Mã SP / Tên khách..."
               maxLength={100}
-              className="w-full h-[40px] lg:h-[44px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-3.5 text-[13px] lg:text-[14.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
+              className="flex-1 min-w-0 h-[36px] lg:h-[38px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-3 text-[12.5px] lg:text-[13.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleAddRowToTable}
-                className="h-[42px] lg:h-[46px] px-3.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[13px] lg:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-[36px] lg:h-[38px] px-3 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[12.5px] lg:text-[13.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-4 h-4 lg:w-5 lg:h-5 shrink-0" />
-                <span>Thêm vào bảng</span>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Lưu bảng</span>
               </button>
               <button
                 type="button"
                 disabled={!calc.hasWeights}
                 onClick={() => void handleCopyText('current_loss', buildCopyText())}
-                className="h-[42px] lg:h-[46px] px-3.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] disabled:opacity-50 text-[#0f172a] text-[13px] lg:text-[15px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-[36px] lg:h-[38px] px-3 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] disabled:opacity-50 text-[#0f172a] text-[12.5px] lg:text-[13.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 {copiedId === 'current_loss' ? (
-                  <Check className="w-4 h-4 lg:w-5 lg:h-5 text-[#15803d] shrink-0" />
+                  <Check className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
                 ) : (
-                  <Copy className="w-4 h-4 lg:w-5 lg:h-5 shrink-0" />
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>Chép kết quả</span>
+                <span>Chép</span>
               </button>
             </div>
           </div>
         </section>
 
-        {/* Right: Clean Structured Gold Loss Calculation Table (7 cols on PC) */}
-        <section className="lg:col-span-7 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_10px_rgba(15,23,42,0.04)] p-4 sm:p-5 lg:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-4">
-            {/* Top 3 KPI Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 lg:gap-3">
-              <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] p-3.5 lg:p-4">
-                <p className="text-[11.5px] lg:text-[13px] font-bold text-[#64748b]">
-                  Chênh lệch thực tế
-                </p>
-                <p className="mt-1 text-[20px] lg:text-[24px] font-black text-[#0f172a] tabular-nums leading-tight">
-                  {calc.hasWeights
-                    ? `${calc.isWeightIncreased ? '+' : ''}${fmtNum(Math.abs(calc.diffChi), 3)} chỉ`
-                    : '—'}
-                </p>
-                <p className="mt-0.5 text-[11.5px] lg:text-[13px] font-medium text-[#64748b] tabular-nums">
-                  {calc.hasWeights ? `${fmtNum(Math.abs(calc.diffChi) * 3.75, 3)} g` : 'Chờ nhập trọng lượng'}
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] p-3.5 lg:p-4">
-                <p className="text-[11.5px] lg:text-[13px] font-bold text-[#64748b]">
-                  Vàng hao vượt định mức
-                </p>
-                <p
-                  className={`mt-1 text-[20px] lg:text-[24px] font-black tabular-nums leading-tight ${
-                    calc.excessChi > 0
-                      ? 'text-[#dc2626]'
-                      : calc.hasWeights
-                      ? 'text-[#15803d]'
-                      : 'text-[#0f172a]'
-                  }`}
-                >
-                  {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
-                </p>
-                <p className="mt-0.5 text-[11.5px] lg:text-[13px] font-medium text-[#64748b] tabular-nums">
-                  {calc.hasWeights
-                    ? calc.excessChi > 0
-                      ? formatChiPhanLy(calc.excessChi * 3.75)
-                      : `Trong mức cho phép (${fmtNum(calc.allowedPct, 2)}%)`
-                    : `Cho phép ${fmtNum(calc.allowedPct, 2)}%`}
-                </p>
-              </div>
-
-              <div
-                className={`rounded-xl border p-3.5 lg:p-4 ${
-                  calc.excessChi > 0
-                    ? 'bg-[#243b70] border-[#243b70] text-white'
-                    : calc.hasWeights
-                    ? 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
-                    : 'bg-[#eef2fb] border-[#cbd7f0] text-[#243b70]'
-                }`}
-              >
-                <p
-                  className={`text-[11.5px] lg:text-[13px] font-bold ${
-                    calc.excessChi > 0 ? 'text-white/80' : 'opacity-80'
-                  }`}
-                >
-                  Thành tiền hao vàng
-                </p>
-                <p className="mt-1 text-[22px] lg:text-[26px] font-black tabular-nums leading-tight">
-                  {!calc.hasWeights
-                    ? '—'
-                    : calc.excessChi > 0
-                    ? `~${fmtVnd(calc.roundedAmountVnd)}`
-                    : '0 đ'}
-                </p>
-                <p
-                  className={`mt-0.5 text-[11.5px] lg:text-[13px] font-semibold tabular-nums ${
-                    calc.excessChi > 0 ? 'text-white/85' : 'opacity-80'
-                  }`}
-                >
-                  {!calc.hasWeights
-                    ? 'Tự động tính & làm tròn'
-                    : calc.excessChi > 0
-                    ? `Chính xác: ${fmtVnd(calc.exactAmountVnd)}`
-                    : calc.isWeightIncreased
-                    ? 'Trọng lượng tăng, không hao'
-                    : 'Miễn phí hao tự nhiên'}
-                </p>
-              </div>
+        {/* Right: Compact 3-KPI Strip + 4-Row Breakdown Table (7 cols on PC) */}
+        <section className="lg:col-span-7 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 lg:gap-3">
+          {/* Always 3-column horizontal KPI bar (zero vertical stacking on mobile!) */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
+              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
+                Chênh lệch
+              </p>
+              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[21px] font-black text-[#0f172a] tabular-nums leading-tight truncate">
+                {calc.hasWeights
+                  ? `${calc.isWeightIncreased ? '+' : ''}${fmtNum(Math.abs(calc.diffChi), 3)} chỉ`
+                  : '—'}
+              </p>
+              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
+                {calc.hasWeights ? `${fmtNum(Math.abs(calc.diffChi) * 3.75, 2)} g` : 'Ban đầu − Sau'}
+              </p>
             </div>
 
-            {/* Clean Calculation Table */}
-            <div className="rounded-xl border border-[#dce3ee] overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#f8fafc] border-b border-[#dce3ee] flex items-center justify-between gap-2">
-                <h3 className="text-[13.5px] lg:text-[15.5px] font-extrabold text-[#0f172a]">
-                  Chi tiết bảng tính (4 bước)
-                </h3>
-                <span className="text-[11.5px] lg:text-[13px] font-semibold text-[#64748b] tabular-nums">
-                  1 chỉ = 3,75g
-                </span>
-              </div>
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
+              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
+                Vượt mức ({fmtNum(calc.allowedPct, 2)}%)
+              </p>
+              <p
+                className={`mt-0.5 text-[15px] sm:text-[18px] lg:text-[21px] font-black tabular-nums leading-tight truncate ${
+                  calc.excessChi > 0
+                    ? 'text-[#dc2626]'
+                    : calc.hasWeights
+                    ? 'text-[#15803d]'
+                    : 'text-[#0f172a]'
+                }`}
+              >
+                {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
+              </p>
+              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
+                {calc.hasWeights
+                  ? calc.excessChi > 0
+                    ? formatChiPhanLy(calc.excessChi * 3.75)
+                    : 'Miễn phí'
+                  : `Cho phép ${fmtNum(calc.allowedLossChi, 3)} chỉ`}
+              </p>
+            </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#f1f5f9]/70 border-b border-[#e2e8f0] text-[11.5px] lg:text-[13px] font-bold text-[#475569] uppercase tracking-wider">
-                      <th className="py-2.5 px-3.5 lg:px-4 w-10 text-center">#</th>
-                      <th className="py-2.5 px-3 lg:px-4">Hạng mục</th>
-                      <th className="py-2.5 px-3 lg:px-4">Phép tính áp dụng</th>
-                      <th className="py-2.5 px-3.5 lg:px-4 text-right whitespace-nowrap">Kết quả</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#eef2f6] text-[13px] lg:text-[15px]">
-                    {/* Row 1 */}
-                    <tr className="hover:bg-[#f8fafc]/70">
-                      <td className="py-3 px-3.5 lg:px-4 text-center font-extrabold text-[#243b70]">
-                        1
-                      </td>
-                      <td className="py-3 px-3 lg:px-4">
-                        <div className="font-bold text-[#0f172a]">Độ chênh lệch thực tế</div>
-                        <div className="text-[11.5px] lg:text-[13px] text-[#64748b]">
-                          Ban đầu − Sau chỉnh
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 lg:px-4 font-semibold text-[#334155] tabular-nums">
-                        {calc.hasWeights
-                          ? `${fmtNum(calc.initialChi, 3)} chỉ − ${fmtNum(calc.afterChi, 3)} chỉ`
-                          : 'Trọng lượng ban đầu − Trọng lượng sau chỉnh'}
-                      </td>
-                      <td className="py-3 px-3.5 lg:px-4 text-right font-black text-[#0f172a] tabular-nums whitespace-nowrap">
-                        {calc.hasWeights ? `${fmtNum(calc.diffChi, 3)} chỉ` : '—'}
-                      </td>
-                    </tr>
-
-                    {/* Row 2 */}
-                    <tr className="hover:bg-[#f8fafc]/70">
-                      <td className="py-3 px-3.5 lg:px-4 text-center font-extrabold text-[#243b70]">
-                        2
-                      </td>
-                      <td className="py-3 px-3 lg:px-4">
-                        <div className="font-bold text-[#0f172a]">
-                          Hao vàng được phép ({fmtNum(calc.allowedPct, 2)}%)
-                        </div>
-                        <div className="text-[11.5px] lg:text-[13px] text-[#64748b]">
-                          Hao tự nhiên khi gia công (miễn phí)
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 lg:px-4 font-semibold text-[#334155] tabular-nums">
-                        {calc.initialChi > 0
-                          ? `${fmtNum(calc.initialChi, 3)} chỉ × ${fmtNum(calc.allowedPct, 2)}%`
-                          : `Trọng lượng ban đầu × ${fmtNum(calc.allowedPct, 2)}%`}
-                      </td>
-                      <td className="py-3 px-3.5 lg:px-4 text-right font-black text-[#243b70] tabular-nums whitespace-nowrap">
-                        {calc.initialChi > 0 ? `${fmtNum(calc.allowedLossChi, 3)} chỉ` : '—'}
-                      </td>
-                    </tr>
-
-                    {/* Row 3 */}
-                    <tr className="hover:bg-[#f8fafc]/70">
-                      <td className="py-3 px-3.5 lg:px-4 text-center font-extrabold text-[#243b70]">
-                        3
-                      </td>
-                      <td className="py-3 px-3 lg:px-4">
-                        <div className="font-bold text-[#0f172a]">Vàng hao vượt định mức</div>
-                        <div className="text-[11.5px] lg:text-[13px] text-[#64748b]">
-                          Chỉ tính phần vượt quá {fmtNum(calc.allowedPct, 2)}%
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 lg:px-4 font-semibold text-[#334155] tabular-nums">
-                        {!calc.hasWeights
-                          ? 'Chênh lệch − Hao vàng quy định'
-                          : calc.isWeightIncreased
-                          ? 'Trọng lượng tăng, không bị hao'
-                          : calc.isWithinAllowed
-                          ? `${fmtNum(calc.diffChi, 3)} ≤ ${fmtNum(calc.allowedLossChi, 3)} chỉ (miễn phí)`
-                          : `${fmtNum(calc.diffChi, 3)} chỉ − ${fmtNum(calc.allowedLossChi, 3)} chỉ`}
-                      </td>
-                      <td
-                        className={`py-3 px-3.5 lg:px-4 text-right font-black tabular-nums whitespace-nowrap ${
-                          calc.excessChi > 0
-                            ? 'text-[#dc2626]'
-                            : calc.hasWeights
-                            ? 'text-[#15803d]'
-                            : 'text-[#0f172a]'
-                        }`}
-                      >
-                        {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
-                      </td>
-                    </tr>
-
-                    {/* Row 4 */}
-                    <tr className="bg-[#f8fafc]">
-                      <td className="py-3.5 px-3.5 lg:px-4 text-center font-extrabold text-[#243b70]">
-                        4
-                      </td>
-                      <td className="py-3.5 px-3 lg:px-4">
-                        <div className="font-extrabold text-[#0f172a]">Thành tiền quy đổi</div>
-                        <div className="text-[11.5px] lg:text-[13px] text-[#64748b]">
-                          {selectedGoldType || 'Loại vàng'} ·{' '}
-                          {calc.buybackPrice > 0
-                            ? `${fmtVnd(calc.buybackPrice)}/chỉ`
-                            : 'Chưa nhập giá mua lại'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-3 lg:px-4 font-semibold text-[#334155] tabular-nums">
-                        {calc.hasWeights && calc.buybackPrice > 0
-                          ? `${fmtNum(calc.excessChi, 3)} chỉ × ${fmtVnd(calc.buybackPrice)}`
-                          : 'Vàng vượt mức × Giá mua lại'}
-                      </td>
-                      <td className="py-3.5 px-3.5 lg:px-4 text-right tabular-nums whitespace-nowrap">
-                        {!calc.hasWeights ? (
-                          <span className="font-black text-[#0f172a]">—</span>
-                        ) : calc.excessChi > 0 ? (
-                          <div>
-                            <div className="font-black text-[16px] lg:text-[19px] text-[#243b70]">
-                              {fmtVnd(calc.exactAmountVnd)}
-                            </div>
-                            <div className="text-[12px] lg:text-[13.5px] font-extrabold text-[#dc2626]">
-                              Làm tròn: ~{fmtVnd(calc.roundedAmountVnd)}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="font-black text-[#15803d]">0 đ</span>
-                        )}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+            <div
+              className={`rounded-xl border px-2.5 py-2 lg:px-3.5 lg:py-2.5 ${
+                calc.excessChi > 0
+                  ? 'bg-[#243b70] border-[#243b70] text-white'
+                  : calc.hasWeights
+                  ? 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
+                  : 'bg-[#eef2fb] border-[#cbd7f0] text-[#243b70]'
+              }`}
+            >
+              <p
+                className={`text-[10.5px] lg:text-[12px] font-bold truncate ${
+                  calc.excessChi > 0 ? 'text-white/80' : 'opacity-80'
+                }`}
+              >
+                Thành tiền
+              </p>
+              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[21px] font-black tabular-nums leading-tight truncate">
+                {!calc.hasWeights
+                  ? '—'
+                  : calc.excessChi > 0
+                  ? `~${fmtVnd(calc.roundedAmountVnd)}`
+                  : '0 đ'}
+              </p>
+              <p
+                className={`text-[10.5px] lg:text-[12px] font-semibold tabular-nums truncate ${
+                  calc.excessChi > 0 ? 'text-white/85' : 'opacity-80'
+                }`}
+              >
+                {!calc.hasWeights
+                  ? 'Làm tròn nghìn'
+                  : calc.excessChi > 0
+                  ? fmtVnd(calc.exactAmountVnd)
+                  : 'Không tính phí'}
+              </p>
             </div>
           </div>
 
-          {/* Status note bar */}
-          <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-[12px] lg:text-[13.5px]">
-            {calc.hasWeights && calc.isWithinAllowed ? (
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#15803d]">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Hao vàng thực tế ({fmtNum(calc.diffChi, 3)} chỉ) nằm trong định mức{' '}
-                {fmtNum(calc.allowedPct, 2)}% ({fmtNum(calc.allowedLossChi, 3)} chỉ) — không thu phí.
-              </span>
-            ) : calc.hasWeights && calc.isWeightIncreased ? (
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#1d4ed8]">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Sản phẩm tăng thêm {fmtNum(Math.abs(calc.diffChi), 3)} chỉ sau khi chỉnh size.
-              </span>
-            ) : calc.hasWeights && calc.excessChi > 0 && calc.buybackPrice === 0 ? (
-              <span className="font-bold text-[#b45309]">
-                Vui lòng chọn hoặc nhập giá mua lại của loại vàng để quy đổi thành tiền.
-              </span>
-            ) : (
-              <span className="text-[#64748b] font-medium">
-                Nhập trọng lượng ban đầu &amp; sau chỉnh bên trái để hệ thống tự động tính chi tiết.
-              </span>
-            )}
+          {/* Dense 4-Step Calculation Table */}
+          <div className="rounded-xl border border-[#dce3ee] overflow-hidden flex-1 flex flex-col justify-between">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] lg:text-[12.5px] font-bold text-[#475569] uppercase">
+                    <th className="py-2 px-2.5 lg:px-3.5 w-8 text-center">#</th>
+                    <th className="py-2 px-2 lg:px-3">Bước tính hao vàng</th>
+                    <th className="py-2 px-2 lg:px-3 hidden sm:table-cell">Phép tính</th>
+                    <th className="py-2 px-2.5 lg:px-3.5 text-right whitespace-nowrap">Kết quả</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef2f6] text-[12.5px] lg:text-[14px]">
+                  <tr>
+                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                      1
+                    </td>
+                    <td className="py-2 px-2 lg:px-3">
+                      <span className="font-bold text-[#0f172a]">Chênh lệch thực tế</span>
+                      <div className="sm:hidden text-[11px] text-[#64748b] tabular-nums">
+                        {calc.hasWeights
+                          ? `${fmtNum(calc.initialChi, 3)} − ${fmtNum(calc.afterChi, 3)} chỉ`
+                          : 'Ban đầu − Sau chỉnh'}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2 lg:px-3 hidden sm:table-cell font-semibold text-[#475569] tabular-nums">
+                      {calc.hasWeights
+                        ? `${fmtNum(calc.initialChi, 3)} − ${fmtNum(calc.afterChi, 3)} chỉ`
+                        : 'Ban đầu − Sau chỉnh'}
+                    </td>
+                    <td className="py-2 px-2.5 lg:px-3.5 text-right font-black text-[#0f172a] tabular-nums whitespace-nowrap">
+                      {calc.hasWeights ? `${fmtNum(calc.diffChi, 3)} chỉ` : '—'}
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                      2
+                    </td>
+                    <td className="py-2 px-2 lg:px-3">
+                      <span className="font-bold text-[#0f172a]">
+                        Hao cho phép ({fmtNum(calc.allowedPct, 2)}%)
+                      </span>
+                      <div className="sm:hidden text-[11px] text-[#64748b] tabular-nums">
+                        {calc.initialChi > 0
+                          ? `${fmtNum(calc.initialChi, 3)} × ${fmtNum(calc.allowedPct, 2)}% (miễn phí)`
+                          : 'Hao tự nhiên miễn phí'}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2 lg:px-3 hidden sm:table-cell font-semibold text-[#475569] tabular-nums">
+                      {calc.initialChi > 0
+                        ? `${fmtNum(calc.initialChi, 3)} × ${fmtNum(calc.allowedPct, 2)}% (miễn phí)`
+                        : `Ban đầu × ${fmtNum(calc.allowedPct, 2)}%`}
+                    </td>
+                    <td className="py-2 px-2.5 lg:px-3.5 text-right font-black text-[#243b70] tabular-nums whitespace-nowrap">
+                      {calc.initialChi > 0 ? `${fmtNum(calc.allowedLossChi, 3)} chỉ` : '—'}
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                      3
+                    </td>
+                    <td className="py-2 px-2 lg:px-3">
+                      <span className="font-bold text-[#0f172a]">Vàng vượt định mức</span>
+                      <div className="sm:hidden text-[11px] text-[#64748b] tabular-nums">
+                        {!calc.hasWeights
+                          ? 'Chênh lệch − Cho phép'
+                          : calc.isWithinAllowed
+                          ? 'Trong ngưỡng cho phép'
+                          : `${fmtNum(calc.diffChi, 3)} − ${fmtNum(calc.allowedLossChi, 3)} chỉ`}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2 lg:px-3 hidden sm:table-cell font-semibold text-[#475569] tabular-nums">
+                      {!calc.hasWeights
+                        ? 'Chênh lệch − Cho phép'
+                        : calc.isWeightIncreased
+                        ? 'Tăng trọng lượng, không hao'
+                        : calc.isWithinAllowed
+                        ? `${fmtNum(calc.diffChi, 3)} ≤ ${fmtNum(calc.allowedLossChi, 3)} chỉ (miễn phí)`
+                        : `${fmtNum(calc.diffChi, 3)} − ${fmtNum(calc.allowedLossChi, 3)} chỉ`}
+                    </td>
+                    <td
+                      className={`py-2 px-2.5 lg:px-3.5 text-right font-black tabular-nums whitespace-nowrap ${
+                        calc.excessChi > 0
+                          ? 'text-[#dc2626]'
+                          : calc.hasWeights
+                          ? 'text-[#15803d]'
+                          : 'text-[#0f172a]'
+                      }`}
+                    >
+                      {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
+                    </td>
+                  </tr>
+
+                  <tr className="bg-[#f8fafc]">
+                    <td className="py-2.5 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                      4
+                    </td>
+                    <td className="py-2.5 px-2 lg:px-3">
+                      <span className="font-extrabold text-[#0f172a]">Thành tiền quy đổi</span>
+                      <div className="sm:hidden text-[11px] text-[#64748b] tabular-nums">
+                        {calc.hasWeights && calc.buybackPrice > 0
+                          ? `${fmtNum(calc.excessChi, 3)} × ${fmtVnd(calc.buybackPrice)}`
+                          : selectedGoldType}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 lg:px-3 hidden sm:table-cell font-semibold text-[#475569] tabular-nums">
+                      {calc.hasWeights && calc.buybackPrice > 0
+                        ? `${fmtNum(calc.excessChi, 3)} chỉ × ${fmtVnd(calc.buybackPrice)}`
+                        : `${selectedGoldType || 'Loại vàng'} × Giá mua lại`}
+                    </td>
+                    <td className="py-2.5 px-2.5 lg:px-3.5 text-right tabular-nums whitespace-nowrap">
+                      {!calc.hasWeights ? (
+                        <span className="font-black text-[#0f172a]">—</span>
+                      ) : calc.excessChi > 0 ? (
+                        <span className="font-black text-[#243b70] text-[14px] lg:text-[16px]">
+                          {fmtVnd(calc.exactAmountVnd)}{' '}
+                          <span className="text-[#dc2626]">(~{fmtVnd(calc.roundedAmountVnd)})</span>
+                        </span>
+                      ) : (
+                        <span className="font-black text-[#15803d]">0 đ (Miễn phí)</span>
+                      )}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Compact Status Footer inside Table */}
+            <div className="px-3 py-1.5 bg-[#f8fafc] border-t border-[#e2e8f0] text-[11.5px] lg:text-[12.5px] flex items-center justify-between gap-2">
+              {calc.hasWeights && calc.isWithinAllowed ? (
+                <span className="inline-flex items-center gap-1 font-bold text-[#15803d]">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  Hao trong định mức {fmtNum(calc.allowedPct, 2)}% — không thu phí.
+                </span>
+              ) : calc.hasWeights && calc.isWeightIncreased ? (
+                <span className="inline-flex items-center gap-1 font-bold text-[#1d4ed8]">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  Tăng thêm {fmtNum(Math.abs(calc.diffChi), 3)} chỉ sau chỉnh size.
+                </span>
+              ) : (
+                <span className="text-[#64748b] font-medium">
+                  Chỉ tính phần hao vượt quá {fmtNum(calc.allowedPct, 2)}% · 1 chỉ = 3,75g
+                </span>
+              )}
+            </div>
           </div>
         </section>
       </div>
 
       {/* ==================== MULTI-ITEM SAVED SUMMARY TABLE ==================== */}
       {savedRows.length > 0 && (
-        <section className="bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
-          <div className="px-4 py-3 lg:px-6 lg:py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-[14px] lg:text-[16.5px] font-extrabold text-[#0f172a]">
-                Bảng tổng hợp hao vàng ({savedRows.length} sản phẩm)
-              </h3>
-            </div>
+        <section className="bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] overflow-hidden">
+          <div className="px-3.5 py-2 lg:px-5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+            <h3 className="text-[13px] lg:text-[15px] font-extrabold text-[#0f172a]">
+              Bảng tổng hợp ({savedRows.length} sản phẩm)
+            </h3>
             <button
               type="button"
               onClick={() => setSavedRows([])}
-              className="text-[12px] lg:text-[13.5px] font-bold text-[#dc2626] hover:underline cursor-pointer"
+              className="text-[11.5px] lg:text-[12.5px] font-bold text-[#dc2626] hover:underline cursor-pointer"
             >
-              Xóa toàn bộ bảng
+              Xóa bảng
             </button>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11.5px] lg:text-[13px] font-bold text-[#475569] uppercase">
-                  <th className="py-2.5 px-3.5 lg:px-4">Sản phẩm / Ghi chú</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Ban đầu</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Sau chỉnh</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Chênh lệch</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Cho phép</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Vượt mức</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Giá mua lại</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Thành tiền</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Thao tác</th>
+                <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] lg:text-[12px] font-bold text-[#475569] uppercase">
+                  <th className="py-2 px-3">Sản phẩm</th>
+                  <th className="py-2 px-2.5 text-right whitespace-nowrap">Ban đầu → Sau</th>
+                  <th className="py-2 px-2.5 text-right whitespace-nowrap">Chênh lệch</th>
+                  <th className="py-2 px-2.5 text-right whitespace-nowrap">Vượt mức</th>
+                  <th className="py-2 px-2.5 text-right whitespace-nowrap">Thành tiền</th>
+                  <th className="py-2 px-2.5 text-right whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#eef2f6] text-[12.5px] lg:text-[14px]">
+              <tbody className="divide-y divide-[#eef2f6] text-[12px] lg:text-[13.5px]">
                 {savedRows.map((row) => (
                   <tr key={row.id} className="hover:bg-[#f8fafc]/80">
-                    <td className="py-2.5 px-3.5 lg:px-4">
-                      <div className="font-bold text-[#0f172a]">{row.label}</div>
-                      <div className="text-[11px] lg:text-[12.5px] text-[#64748b]">
-                        {row.goldType} · {row.createdAt}
-                      </div>
+                    <td className="py-2 px-3">
+                      <span className="font-bold text-[#0f172a]">{row.label}</span>
+                      <span className="ml-1.5 text-[11px] text-[#64748b]">{row.goldType}</span>
                     </td>
-                    <td className="py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap">
-                      {fmtNum(row.initialChi, 3)} chỉ
+                    <td className="py-2 px-2.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                      {fmtNum(row.initialChi, 3)} → {fmtNum(row.afterChi, 3)}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap">
-                      {fmtNum(row.afterChi, 3)} chỉ
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                    <td className="py-2 px-2.5 text-right font-bold tabular-nums whitespace-nowrap">
                       {fmtNum(row.diffChi, 3)} chỉ
                     </td>
-                    <td className="py-2.5 px-3 text-right text-[#64748b] tabular-nums whitespace-nowrap">
-                      {fmtNum(row.allowedLossChi, 3)} chỉ ({fmtNum(row.allowedPct, 2)}%)
-                    </td>
                     <td
-                      className={`py-2.5 px-3 text-right font-extrabold tabular-nums whitespace-nowrap ${
+                      className={`py-2 px-2.5 text-right font-extrabold tabular-nums whitespace-nowrap ${
                         row.excessChi > 0 ? 'text-[#dc2626]' : 'text-[#15803d]'
                       }`}
                     >
                       {fmtNum(row.excessChi, 3)} chỉ
                     </td>
-                    <td className="py-2.5 px-3 text-right text-[#475569] tabular-nums whitespace-nowrap">
-                      {fmtVnd(row.buybackPrice)}
+                    <td className="py-2 px-2.5 text-right font-black text-[#243b70] tabular-nums whitespace-nowrap">
+                      {row.excessChi > 0 ? `~${fmtVnd(row.roundedAmountVnd)}` : '0 đ'}
                     </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
-                      {row.excessChi > 0 ? (
-                        <div>
-                          <div className="font-black text-[#243b70]">
-                            ~{fmtVnd(row.roundedAmountVnd)}
-                          </div>
-                          <div className="text-[11px] text-[#64748b]">
-                            ({fmtVnd(row.exactAmountVnd)})
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="font-bold text-[#15803d]">0 đ</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => void handleCopyText(row.id, row.copyText)}
                           aria-label="Sao chép"
-                          className="h-8 w-8 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] inline-flex items-center justify-center cursor-pointer"
+                          className="h-7 w-7 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] inline-flex items-center justify-center cursor-pointer"
                         >
                           {copiedId === row.id ? (
                             <Check className="w-3.5 h-3.5 text-[#15803d]" />
@@ -1034,7 +969,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                           type="button"
                           onClick={() => setSavedRows((prev) => prev.filter((x) => x.id !== row.id))}
                           aria-label="Xóa dòng"
-                          className="h-8 w-8 rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] inline-flex items-center justify-center cursor-pointer"
+                          className="h-7 w-7 rounded-md border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] inline-flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1044,21 +979,17 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                 ))}
               </tbody>
               <tfoot>
-                <tr className="bg-[#eef2fb] border-t border-[#cbd7f0] text-[13px] lg:text-[15px] font-black text-[#243b70]">
-                  <td colSpan={5} className="py-3 px-3.5 lg:px-4">
-                    TỔNG CỘNG ({savedRows.length} sản phẩm)
+                <tr className="bg-[#eef2fb] border-t border-[#cbd7f0] text-[12.5px] lg:text-[14px] font-black text-[#243b70]">
+                  <td colSpan={3} className="py-2 px-3">
+                    TỔNG CỘNG ({savedRows.length})
                   </td>
-                  <td className="py-3 px-3 text-right text-[#dc2626] tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-2.5 text-right text-[#dc2626] tabular-nums whitespace-nowrap">
                     {fmtNum(savedTotals.excessChi, 3)} chỉ
                   </td>
-                  <td className="py-3 px-3" />
-                  <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap">
-                    <div>~{fmtVnd(savedTotals.roundedVnd)}</div>
-                    <div className="text-[11px] font-semibold text-[#475569]">
-                      ({fmtVnd(savedTotals.exactVnd)})
-                    </div>
+                  <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap">
+                    ~{fmtVnd(savedTotals.roundedVnd)}
                   </td>
-                  <td className="py-3 px-3" />
+                  <td className="py-2 px-2.5" />
                 </tr>
               </tfoot>
             </table>
@@ -1066,38 +997,31 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
         </section>
       )}
 
-      {/* ==================== ROW 2: QUY ĐỔI ĐƠN VỊ TRỌNG LƯỢNG (CHỈ, GRAM, PHÂN, LY, LƯỢNG, CARAT) ==================== */}
+      {/* ==================== ROW 2: QUY ĐỔI ĐƠN VỊ TRỌNG LƯỢNG (COMPACT) ==================== */}
       <div className={mobileTab === 'convert' ? 'block' : 'hidden lg:block'}>
-        <section className="w-full bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_10px_rgba(15,23,42,0.04)] p-4 sm:p-5 lg:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#eef2f6]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 lg:w-11 lg:h-11 rounded-xl bg-[#eff6ff] text-[#1d4ed8] flex items-center justify-center shrink-0">
-                <ArrowRightLeft className="w-5 h-5 lg:w-6 lg:h-6" />
+        <section className="w-full bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#eef2f6]">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-[#eff6ff] text-[#1d4ed8] flex items-center justify-center shrink-0">
+                <ArrowRightLeft className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-[15px] sm:text-[17px] lg:text-[20px] font-extrabold text-[#0f172a] leading-tight">
-                  Quy đổi đơn vị trọng lượng vàng &amp; đá (Carat)
-                </h2>
-                <p className="text-[12px] sm:text-[13px] lg:text-[14px] text-[#64748b] mt-0.5">
-                  Nhập vào bất kỳ ô nào — tự động quy đổi chuẩn ngành vàng &amp; Carat (1 ct = 0,2g)
-                </p>
-              </div>
+              <h2 className="text-[14px] sm:text-[15.5px] lg:text-[17px] font-extrabold text-[#0f172a]">
+                Quy đổi đơn vị trọng lượng &amp; Carat
+              </h2>
             </div>
 
-            <div className="rounded-xl bg-[#eef2fb]/80 border border-[#cbd7f0] px-3.5 py-2 flex items-center gap-2">
-              <span className="text-[12px] lg:text-[13.5px] font-bold text-[#475569]">
-                Đọc theo chỉ · phân · ly:
-              </span>
-              <span className="text-[14px] lg:text-[17px] font-black text-[#243b70] tabular-nums">
+            <div className="rounded-lg bg-[#eef2fb]/80 border border-[#cbd7f0] px-2.5 py-1 flex items-center gap-1.5 text-[12px] lg:text-[13.5px]">
+              <span className="font-bold text-[#475569]">Đọc:</span>
+              <span className="font-black text-[#243b70] tabular-nums">
                 {formatChiPhanLy(convGram)}
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 lg:gap-3.5">
+          <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 lg:gap-2.5">
             {(['chi', 'gram', 'phan', 'ly', 'luong', 'carat'] as WeightUnit[]).map((u) => (
               <div key={u}>
-                <label className="block text-[12px] lg:text-[14px] font-bold text-[#334155] mb-1.5">
+                <label className="block text-[11px] lg:text-[12.5px] font-bold text-[#334155] mb-1 truncate">
                   {UNIT_LABELS[u]}
                 </label>
                 <input
@@ -1106,7 +1030,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   value={convInputs[u]}
                   onChange={(e) => handleConvInputChange(u, e.target.value)}
                   placeholder="0"
-                  className={`w-full h-[42px] lg:h-[48px] rounded-xl border bg-white px-3.5 text-[15px] lg:text-[18px] font-extrabold tabular-nums focus:border-[#243b70] focus:outline-none ${
+                  className={`w-full h-[36px] lg:h-[40px] rounded-xl border bg-white px-2.5 text-[14px] lg:text-[16px] font-extrabold tabular-nums focus:border-[#243b70] focus:outline-none ${
                     u === 'carat'
                       ? 'border-[#bfd0ec] text-[#1d4ed8]'
                       : 'border-[#dce3ee] text-[#0f172a]'
@@ -1116,26 +1040,9 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             ))}
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
-            <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-2">
-              <p className="text-[11px] lg:text-[12.5px] font-semibold text-[#64748b]">1 Lượng (Cây)</p>
-              <p className="text-[13px] lg:text-[15px] font-extrabold text-[#0f172a] tabular-nums">
-                10 chỉ · 37,5g · 187,5 ct
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-2">
-              <p className="text-[11px] lg:text-[12.5px] font-semibold text-[#64748b]">1 Chỉ</p>
-              <p className="text-[13px] lg:text-[15px] font-extrabold text-[#0f172a] tabular-nums">
-                10 phân · 3,75g · 18,75 ct
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-2">
-              <p className="text-[11px] lg:text-[12.5px] font-semibold text-[#64748b]">1 Carat (ct)</p>
-              <p className="text-[13px] lg:text-[15px] font-extrabold text-[#1d4ed8] tabular-nums">
-                0,2g · 5,33 ly · 0,0533 chỉ
-              </p>
-            </div>
-          </div>
+          <p className="text-[11px] lg:text-[12.5px] font-semibold text-[#64748b] tabular-nums text-center">
+            1 Lượng = 10 chỉ = 37,5g · 1 Chỉ = 10 phân = 3,75g = 18,75 ct · 1 Carat = 0,2g = 5,33 ly
+          </p>
         </section>
       </div>
     </div>
