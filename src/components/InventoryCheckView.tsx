@@ -1182,37 +1182,37 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   };
 
   return (
-    <div className="space-y-2.5 sm:space-y-4">
+    <div className="space-y-2 sm:space-y-4">
       {/* Main 2-Tab Mode Switcher: Quét hàng vs Đối chiếu kiểm kê (Lệch & Chưa scan) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 rounded-xl bg-[#e6edf7] border border-[#cbd5e1] p-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex sm:inline-flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#e6edf7] border border-[#cbd5e1] p-0.5 sm:p-1 w-full sm:w-auto overflow-hidden">
           <button
             type="button"
             onClick={() => setActiveTab('scan')}
-            className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 sm:px-5 py-1.5 text-[13px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-1 sm:flex-initial min-w-0 min-h-[32px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'scan'
                 ? 'bg-[#243b70] text-white shadow-xs'
                 : 'text-[#334155] hover:text-[#0f172a]'
             }`}
           >
-            <ScanBarcode className="w-4 h-4 shrink-0" />
-            <span>Quét mã & Danh sách</span>
+            <ScanBarcode className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>Quét mã &amp; Danh sách</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('reconcile')}
-            className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 sm:px-5 py-1.5 text-[13px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-[1.2] sm:flex-initial min-w-0 min-h-[32px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'reconcile'
                 ? 'bg-[#0e7490] text-white shadow-xs'
                 : 'text-[#334155] hover:text-[#0f172a]'
             }`}
           >
-            <ClipboardCheck className="w-4 h-4 shrink-0" />
+            <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span>Đối chiếu kiểm kê</span>
             {stats.totalIssues > 0 && (
               <span
-                className={`inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11px] font-extrabold tabular-nums ${
+                className={`inline-flex items-center justify-center h-[17px] sm:h-[20px] px-1.5 rounded-full text-[9.5px] sm:text-[11px] font-extrabold tabular-nums leading-none shrink-0 ${
                   activeTab === 'reconcile'
                     ? 'bg-white/25 text-white'
                     : 'bg-[#fef3c7] text-[#b45309]'
@@ -1238,9 +1238,9 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                className="min-h-[30px] sm:min-h-[38px] inline-flex items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
               >
-                <Upload className="w-4 h-4 shrink-0" />
+                <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>Nhập file Excel</span>
               </button>
             </>
@@ -1252,9 +1252,9 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               exportInventoryToExcel(mergedItems, extraItems, meta);
               onNotify?.('success', 'Đã xuất file Excel báo cáo đối chiếu kiểm kê.');
             }}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3 py-1.5 text-[12.5px] font-bold text-[#047857] cursor-pointer whitespace-nowrap"
+            className="min-h-[30px] sm:min-h-[38px] inline-flex items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11.5px] sm:text-[12.5px] font-bold text-[#047857] cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4 shrink-0" />
+            <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span>Xuất Excel</span>
           </button>
 
@@ -1263,9 +1263,9 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               type="button"
               onClick={() => setResetConfirmOpen(true)}
               title="Đặt lại phiên kiểm kê"
-              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] px-3 py-1.5 text-[12.5px] font-semibold text-[#be123c] cursor-pointer whitespace-nowrap"
+              className="min-h-[30px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg sm:rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#be123c] cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span>Kiểm lại</span>
             </button>
           )}
@@ -1273,17 +1273,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       </div>
 
       {/* Scanner & Quick Barcode Input Card */}
-      <section className="rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2.5">
-        <div className="flex flex-col md:flex-row md:items-center gap-2">
+      <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-2 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-1.5 sm:space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => {
               unlockScanAudio();
               setScannerOpen(true);
             }}
-            className="h-[44px] sm:h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-4 sm:px-5 text-[14px] font-extrabold text-white shadow-[0_4px_14px_rgba(14,116,144,0.28)] transition-all cursor-pointer whitespace-nowrap shrink-0"
+            className="h-[34px] sm:h-[46px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-3 sm:px-5 text-[12px] sm:text-[14px] font-extrabold text-white shadow-[0_4px_14px_rgba(14,116,144,0.28)] transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <QrCode className="w-5 h-5 shrink-0" />
+            <QrCode className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             <span>Quét mã QR / Barcode</span>
           </button>
 
@@ -1292,27 +1292,27 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             className="flex-1 flex items-center gap-1.5 min-w-0"
           >
             <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={quickBarcode}
                 onChange={(e) => setQuickBarcode(e.target.value)}
-                placeholder="Bắn / nhập mã Barcode kiểm nhanh (vd: KL2602940)..."
-                className="w-full h-[44px] sm:h-[46px] rounded-xl border border-[#cbd5e1] bg-[#f8fafc] focus:bg-white pl-9 pr-3 text-[13.5px] font-mono-code uppercase text-[#0f172a] placeholder:font-sans placeholder:normal-case placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none transition-colors"
+                placeholder="Nhập mã Barcode kiểm nhanh..."
+                className="w-full h-[34px] sm:h-[46px] rounded-lg sm:rounded-xl border border-[#cbd5e1] bg-[#f8fafc] focus:bg-white pl-8 sm:pl-9 pr-2.5 sm:pr-3 text-[12px] sm:text-[13.5px] font-mono-code uppercase text-[#0f172a] placeholder:font-sans placeholder:normal-case placeholder:text-[#94a3b8] focus:border-[#0e7490] focus:outline-none transition-colors"
               />
             </div>
             <button
               type="submit"
-              className="h-[44px] sm:h-[46px] px-4 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+              className="h-[34px] sm:h-[46px] px-3 sm:px-4 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[12px] sm:text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
             >
               Scan
             </button>
           </form>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#64748b] pt-1.5 border-t border-[#f1f5f9]">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <FileSpreadsheet className="w-4 h-4 text-[#059669] shrink-0" />
+        <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-2 text-[11px] sm:text-[12px] text-[#64748b] pt-1 sm:pt-1.5 border-t border-[#f1f5f9]">
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+            <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#059669] shrink-0" />
             <span className="font-semibold text-[#334155] truncate">
               File đang kiểm: <strong>{meta.fileName}</strong>
             </span>

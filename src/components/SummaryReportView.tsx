@@ -155,14 +155,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [activeChartDayIso, setActiveChartDayIso] = useState<string | null>(null);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
   const [mobileOverviewPanel, setMobileOverviewPanel] = useState<
-    'target' | 'ranking' | 'daily' | 'week_orders'
+    'target' | 'ranking' | 'daily' | 'orders' | 'metrics_sales'
   >('target');
   const [mobileStaffGroupPanel, setMobileStaffGroupPanel] = useState<
-    'overview' | 'groups' | 'top3m' | 'slow'
-  >('overview');
+    'groups' | 'top3m' | 'slow'
+  >('groups');
   const [mobileGroupMatrixMode, setMobileGroupMatrixMode] = useState<'month' | 'week'>('month');
   const [mobileTop3mTab, setMobileTop3mTab] = useState<'skus' | 'groups'>('skus');
-  const [mobileKpiPanel, setMobileKpiPanel] = useState<'checklist' | 'sales'>('checklist');
   const [targetConfigOpen, setTargetConfigOpen] = useState(false);
   const [isEditingKpi, setIsEditingKpi] = useState(false);
   const [kpiDraftRows, setKpiDraftRows] = useState<LiveKpiChecklistRow[]>([]);
@@ -959,14 +958,15 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             <div
               role="tablist"
               aria-label="Chuyển nhanh mục Tổng quan"
-              className="grid grid-cols-4 gap-1"
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar"
             >
               {(
                 [
                   { id: 'target', label: 'Target' },
                   { id: 'ranking', label: 'Xếp hạng' },
                   { id: 'daily', label: 'Biểu đồ' },
-                  { id: 'week_orders', label: 'Tuần & Đặt' },
+                  { id: 'orders', label: 'Đặt hàng' },
+                  { id: 'metrics_sales', label: 'Chỉ số&Doanh số' },
                 ] as const
               ).map((item) => {
                 const active = mobileOverviewPanel === item.id;
@@ -977,7 +977,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setMobileOverviewPanel(item.id)}
-                    className={`h-8 rounded-lg px-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
+                    className={`flex-1 min-w-fit h-8 rounded-lg px-2 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#243b70] text-white shadow-xs'
                         : 'text-[#475569] active:bg-[#f1f5f9]'
@@ -1903,10 +1903,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </section>
 
-          {/* Section 4: Chỉ tiêu Doanh số theo Tuần (2-col compact grid on mobile) */}
+          {/* Section 4: Chỉ tiêu Doanh số theo Tuần (inside Target on mobile, Overview on desktop) */}
           <section
             className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
-              mobileOverviewPanel === 'week_orders' ? 'block' : 'hidden md:block'
+              mobileOverviewPanel === 'target' ? 'block' : 'hidden md:block'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
@@ -1998,10 +1998,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </section>
 
-          {/* Section 5: Tổng giá trị hàng đặt (compact table on mobile, 5-col cards on desktop) */}
+          {/* Section 5: Tổng giá trị hàng đặt (compact table on mobile under Đặt hàng, 5-col cards on desktop) */}
           <section
             className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
-              mobileOverviewPanel === 'week_orders' ? 'block' : 'hidden md:block'
+              mobileOverviewPanel === 'orders' ? 'block' : 'hidden md:block'
             }`}
           >
             <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
@@ -2085,59 +2085,179 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               ))}
             </div>
           </section>
-        </>
-      )}
+          {/* Section 6: Tổng hợp Doanh số, AOV & IPT Cá nhân (under Chỉ số&Doanh số on mobile, Overview on desktop) */}
+          <section
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
+              mobileOverviewPanel === 'metrics_sales' ? 'block' : 'hidden md:block'
+            }`}
+          >
+            <div className="px-3 sm:px-4 md:px-5 py-2.5 sm:py-3.5 md:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+                Tổng hợp Doanh số, AOV &amp; IPT Cá nhân
+              </h2>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] md:text-[13px] font-semibold text-[#64748b]">
+                <Cloud className="w-3.5 h-3.5 text-[#243b70]" />
+                <span>Tự tính từ Dữ liệu tổng &amp; lưu đám mây</span>
+              </span>
+            </div>
 
-      {/* ==================== TAB 2: NHÂN VIÊN & NHÓM HÀNG ==================== */}
-      {activeSubTab === 'staff_groups' && (
-        <>
-          {/* Mobile Quick Sub-View Switcher (< md) — eliminates endless vertical scrolling */}
-          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
-            <div
-              role="tablist"
-              aria-label="Chuyển nhanh mục Nhân viên & Nhóm hàng"
-              className="grid grid-cols-4 gap-1"
-            >
-              {(
-                [
-                  { id: 'overview', label: 'AOV & Tuần' },
-                  { id: 'groups', label: 'Nhóm hàng' },
-                  { id: 'top3m', label: 'Bán chạy 3T' },
-                  { id: 'slow', label: 'Bán chậm' },
-                ] as const
-              ).map((item) => {
-                const active = mobileStaffGroupPanel === item.id;
+            {/* Mobile Compact Cards (< md) */}
+            <div className="md:hidden divide-y divide-[#eef2f6]">
+              {reportData.staff.map((staff) => {
+                const targetForStaff = staff.monthTarget || staffMonthlyTarget;
+                const pct =
+                  staff.monthPct > 0
+                    ? staff.monthPct
+                    : targetForStaff > 0
+                    ? (staff.monthActual / targetForStaff) * 100
+                    : 0;
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setMobileStaffGroupPanel(item.id)}
-                    className={`h-8 rounded-lg px-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
-                      active
-                        ? 'bg-[#243b70] text-white shadow-xs'
-                        : 'text-[#475569] active:bg-[#f1f5f9]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
+                  <div key={staff.name} className="px-2.5 py-2 space-y-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: staff.dotColor }}
+                        />
+                        <span className="text-[12px] font-bold text-[#0f172a] truncate">
+                          {staff.name}
+                        </span>
+                      </div>
+                      <span
+                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                          staff.projectedPct >= 100
+                            ? 'bg-[#dcfce7] text-[#15803d]'
+                            : 'bg-[#f1f5f9] text-[#475569]'
+                        }`}
+                      >
+                        DK {formatPctVN(staff.projectedPct)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10.5px]">
+                      <div className="truncate">
+                        <span className="text-[#64748b]">Đạt: </span>
+                        <strong className="font-bold text-[#243b70]">
+                          {formatShortVND(staff.monthActual)}
+                        </strong>
+                      </div>
+                      <div className="truncate">
+                        <span className="text-[#64748b]">Target: </span>
+                        <span className="font-semibold text-[#475569]">
+                          {formatShortVND(targetForStaff)}
+                        </span>
+                      </div>
+                      <div className="text-right truncate">
+                        <span className="text-[#64748b]">%: </span>
+                        <strong className="font-bold text-[#9333ea]">{formatPctVN(pct)}</strong>
+                      </div>
+                      <div className="truncate">
+                        <span className="text-[#64748b]">Ngày: </span>
+                        <strong className="font-semibold text-[#0f172a]">
+                          {formatShortVND(staff.todayTarget)}
+                        </strong>
+                      </div>
+                      <div className="truncate">
+                        <span className="text-[#64748b]">AOV: </span>
+                        <strong className="font-semibold text-[#243b70]">
+                          {formatShortVND(staff.aovCurrent)}
+                        </strong>
+                      </div>
+                      <div className="text-right truncate">
+                        <span className="text-[#64748b]">IPT: </span>
+                        <strong className="font-bold text-[#9333ea]">
+                          {formatDecimalVN(staff.iptCurrent)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>
-          </div>
 
-          {/* Section 1: Chỉ số AOV & IPT (compact table on mobile, 5-col cards on desktop) */}
+            {/* Desktop Full Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[960px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-3 pl-5 pr-3">Nhân viên</th>
+                    <th className="py-3 px-3 text-right">Target tháng</th>
+                    <th className="py-3 px-3 text-right">Thực đạt</th>
+                    <th className="py-3 px-3 text-right">Target ngày</th>
+                    <th className="py-3 px-3 text-right">AOV</th>
+                    <th className="py-3 px-3 text-right">IPT</th>
+                    <th className="py-3 px-3 text-right">Đạt (%)</th>
+                    <th className="py-3 pl-3 pr-5 text-right">Dự kiến cuối tháng</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef2f6] text-[15px] tabular-nums">
+                  {reportData.staff.map((staff) => {
+                    const targetForStaff = staff.monthTarget || staffMonthlyTarget;
+                    const pct =
+                      staff.monthPct > 0
+                        ? staff.monthPct
+                        : targetForStaff > 0
+                        ? (staff.monthActual / targetForStaff) * 100
+                        : 0;
+                    return (
+                      <tr key={staff.name} className="hover:bg-[#f8fafc]">
+                        <td className="py-3.5 pl-5 pr-3 font-bold text-[#0f172a]">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: staff.dotColor }}
+                            />
+                            <span>{staff.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-right text-[#64748b]">
+                          {formatVND(targetForStaff)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-bold text-[#243b70]">
+                          {formatVND(staff.monthActual)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-semibold text-[#0f172a]">
+                          {formatShortVND(staff.todayTarget)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-semibold text-[#243b70]">
+                          {formatShortVND(staff.aovCurrent)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-bold text-[#9333ea]">
+                          {formatDecimalVN(staff.iptCurrent)} món/bill
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-bold text-[#9333ea]">
+                          {formatPctVN(pct)}
+                        </td>
+                        <td className="py-3.5 pl-3 pr-5 text-right">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13.5px] font-bold ${
+                              staff.projectedPct >= 100
+                                ? 'bg-[#dcfce7] text-[#15803d]'
+                                : 'bg-[#f1f5f9] text-[#475569]'
+                            }`}
+                          >
+                            {formatPctVN(staff.projectedPct)}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Section 7: Chỉ số AOV & IPT (Hiện tại & Theo tuần) (under Chỉ số&Doanh số on mobile, Overview on desktop) */}
           <section
             className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-5 ${
-              mobileStaffGroupPanel === 'overview' ? 'block' : 'hidden md:block'
+              mobileOverviewPanel === 'metrics_sales' ? 'block' : 'hidden md:block'
             }`}
           >
             <h2 className="text-[13px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] mb-2 sm:mb-4">
-              Chỉ số AOV & IPT (Hiện tại & Theo tuần)
+              Chỉ số AOV &amp; IPT (Hiện tại &amp; Theo tuần)
             </h2>
 
-            {/* Mobile Compact Comparison Table (< md) — ~50% less vertical height & zero orphan card */}
+            {/* Mobile Compact Comparison Table (< md) */}
             <div className="md:hidden overflow-hidden rounded-lg border border-[#e6edf7]">
               <table className="w-full border-collapse text-left tabular-nums">
                 <thead>
@@ -2221,10 +2341,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </div>
           </section>
 
-          {/* Section 2: Doanh số theo Tuần (Zero-scroll compact cards on mobile, heatmap matrix on desktop) */}
+          {/* Section 8: Doanh số theo Tuần (under Chỉ số&Doanh số on mobile, Overview on desktop) */}
           <section
             className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
-              mobileStaffGroupPanel === 'overview' ? 'block' : 'hidden md:block'
+              mobileOverviewPanel === 'metrics_sales' ? 'block' : 'hidden md:block'
             }`}
           >
             <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
@@ -2467,6 +2587,46 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </table>
             </div>
           </section>
+        </>
+      )}
+
+      {/* ==================== TAB 2: NHÓM HÀNG ==================== */}
+      {activeSubTab === 'staff_groups' && (
+        <>
+          {/* Mobile Quick Sub-View Switcher (< md) — eliminates endless vertical scrolling */}
+          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
+            <div
+              role="tablist"
+              aria-label="Chuyển nhanh mục Nhóm hàng"
+              className="grid grid-cols-3 gap-1"
+            >
+              {(
+                [
+                  { id: 'groups', label: 'Nhóm hàng' },
+                  { id: 'top3m', label: 'Bán chạy 3T' },
+                  { id: 'slow', label: 'Bán chậm' },
+                ] as const
+              ).map((item) => {
+                const active = mobileStaffGroupPanel === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMobileStaffGroupPanel(item.id)}
+                    className={`h-8 rounded-lg px-1.5 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#243b70] text-white shadow-xs'
+                        : 'text-[#475569] active:bg-[#f1f5f9]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Section 3: Product Groups Horizontal Bars + Top 3M Best Sellers */}
           <section
@@ -3017,40 +3177,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       {/* ==================== TAB 3: CHỈ TIÊU KPI ==================== */}
       {activeSubTab === 'kpi' && (
         <section className="space-y-2.5 sm:space-y-4">
-          {/* Mobile Quick Sub-View Switcher (< md) — splits Checklist vs Sales/AOV/IPT */}
-          <div className="md:hidden sticky top-1 z-20 rounded-xl border border-[#e2e8f0] bg-white/95 backdrop-blur-xs p-1 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
-            <div
-              role="tablist"
-              aria-label="Chuyển nhanh mục Chỉ tiêu KPI"
-              className="grid grid-cols-2 gap-1"
-            >
-              {(
-                [
-                  { id: 'checklist', label: 'KPI Hoạt động & CSKH' },
-                  { id: 'sales', label: 'Doanh số, AOV & IPT' },
-                ] as const
-              ).map((item) => {
-                const active = mobileKpiPanel === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setMobileKpiPanel(item.id)}
-                    className={`h-8 rounded-lg px-2 text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
-                      active
-                        ? 'bg-[#243b70] text-white shadow-xs'
-                        : 'text-[#475569] active:bg-[#f1f5f9]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <div>
               <h2 className="text-[13px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
@@ -3081,11 +3207,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* KPI Activity & Customer Care Checklist (Editable by Admin) */}
           {(reportData.kpiChecklist.length > 0 || isAdmin) && (
-            <div
-              className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
-                mobileKpiPanel === 'checklist' ? 'block' : 'hidden md:block'
-              }`}
-            >
+            <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
               <div className="px-3 md:px-6 py-2.5 md:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3611,168 +3733,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </div>
             </div>
           )}
-
-          {/* Sales, AOV & IPT KPI Summary Table */}
-          <div
-            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${
-              mobileKpiPanel === 'sales' ? 'block' : 'hidden md:block'
-            }`}
-          >
-            <div className="px-3 sm:px-4 md:px-5 py-2.5 sm:py-3.5 md:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <h3 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
-                Tổng hợp Doanh số, AOV &amp; IPT Cá nhân
-              </h3>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] md:text-[13px] font-semibold text-[#64748b]">
-                <Cloud className="w-3.5 h-3.5 text-[#243b70]" />
-                <span>Tự tính từ Dữ liệu tổng &amp; lưu đám mây</span>
-              </span>
-            </div>
-
-            {/* Mobile Compact Cards (< md) */}
-            <div className="md:hidden divide-y divide-[#eef2f6]">
-              {reportData.staff.map((staff) => {
-                const targetForStaff = staff.monthTarget || staffMonthlyTarget;
-                const pct =
-                  staff.monthPct > 0
-                    ? staff.monthPct
-                    : targetForStaff > 0
-                    ? (staff.monthActual / targetForStaff) * 100
-                    : 0;
-                return (
-                  <div key={staff.name} className="px-2.5 py-2 space-y-1 tabular-nums">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: staff.dotColor }}
-                        />
-                        <span className="text-[12px] font-bold text-[#0f172a] truncate">
-                          {staff.name}
-                        </span>
-                      </div>
-                      <span
-                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
-                          staff.projectedPct >= 100
-                            ? 'bg-[#dcfce7] text-[#15803d]'
-                            : 'bg-[#f1f5f9] text-[#475569]'
-                        }`}
-                      >
-                        DK {formatPctVN(staff.projectedPct)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10.5px]">
-                      <div className="truncate">
-                        <span className="text-[#64748b]">Đạt: </span>
-                        <strong className="font-bold text-[#243b70]">
-                          {formatShortVND(staff.monthActual)}
-                        </strong>
-                      </div>
-                      <div className="truncate">
-                        <span className="text-[#64748b]">Target: </span>
-                        <span className="font-semibold text-[#475569]">
-                          {formatShortVND(targetForStaff)}
-                        </span>
-                      </div>
-                      <div className="text-right truncate">
-                        <span className="text-[#64748b]">%: </span>
-                        <strong className="font-bold text-[#9333ea]">{formatPctVN(pct)}</strong>
-                      </div>
-                      <div className="truncate">
-                        <span className="text-[#64748b]">Ngày: </span>
-                        <strong className="font-semibold text-[#0f172a]">
-                          {formatShortVND(staff.todayTarget)}
-                        </strong>
-                      </div>
-                      <div className="truncate">
-                        <span className="text-[#64748b]">AOV: </span>
-                        <strong className="font-semibold text-[#243b70]">
-                          {formatShortVND(staff.aovCurrent)}
-                        </strong>
-                      </div>
-                      <div className="text-right truncate">
-                        <span className="text-[#64748b]">IPT: </span>
-                        <strong className="font-bold text-[#9333ea]">
-                          {formatDecimalVN(staff.iptCurrent)}
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Desktop Full Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[960px] text-left border-collapse">
-                <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                    <th className="py-3 pl-5 pr-3">Nhân viên</th>
-                    <th className="py-3 px-3 text-right">Target tháng</th>
-                    <th className="py-3 px-3 text-right">Thực đạt</th>
-                    <th className="py-3 px-3 text-right">Target ngày</th>
-                    <th className="py-3 px-3 text-right">AOV</th>
-                    <th className="py-3 px-3 text-right">IPT</th>
-                    <th className="py-3 px-3 text-right">Đạt (%)</th>
-                    <th className="py-3 pl-3 pr-5 text-right">Dự kiến cuối tháng</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#eef2f6] text-[15px] tabular-nums">
-                  {reportData.staff.map((staff) => {
-                    const targetForStaff = staff.monthTarget || staffMonthlyTarget;
-                    const pct =
-                      staff.monthPct > 0
-                        ? staff.monthPct
-                        : targetForStaff > 0
-                        ? (staff.monthActual / targetForStaff) * 100
-                        : 0;
-                    return (
-                      <tr key={staff.name} className="hover:bg-[#f8fafc]">
-                        <td className="py-3.5 pl-5 pr-3 font-bold text-[#0f172a]">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: staff.dotColor }}
-                            />
-                            <span>{staff.name}</span>
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-3 text-right text-[#64748b]">
-                          {formatVND(targetForStaff)}
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-[#243b70]">
-                          {formatVND(staff.monthActual)}
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-semibold text-[#0f172a]">
-                          {formatShortVND(staff.todayTarget)}
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-semibold text-[#243b70]">
-                          {formatShortVND(staff.aovCurrent)}
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-[#9333ea]">
-                          {formatDecimalVN(staff.iptCurrent)} món/bill
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-[#9333ea]">
-                          {formatPctVN(pct)}
-                        </td>
-                        <td className="py-3.5 pl-3 pr-5 text-right">
-                          <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13.5px] font-bold ${
-                              staff.projectedPct >= 100
-                                ? 'bg-[#dcfce7] text-[#15803d]'
-                                : 'bg-[#f1f5f9] text-[#475569]'
-                            }`}
-                          >
-                            {formatPctVN(staff.projectedPct)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
         </section>
       )}
 

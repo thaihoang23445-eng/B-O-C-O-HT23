@@ -2344,18 +2344,18 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   return (
     <div className="space-y-2.5 sm:space-y-4">
       {/* Month Archive Switcher Bar: live Google Sheet is bound to current month; past months remain saved for review */}
-      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-3 sm:px-4 py-2.5 sm:py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 overflow-hidden">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#243b70] shrink-0">
-            <Calendar className="w-4 h-4" />
+      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2.5 sm:px-4 py-1.5 sm:py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 sm:gap-2.5 overflow-hidden">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <span className="inline-flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#243b70] shrink-0">
+            <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-2">
-              <span className="text-[13px] sm:text-[14px] font-extrabold text-[#0f172a] leading-tight">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-2">
+              <span className="text-[12px] sm:text-[14px] font-extrabold text-[#0f172a] leading-tight">
                 Báo cáo thưởng: <span className="text-[#243b70]">{bonusMonthLabel}</span>
               </span>
               <span
-                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold leading-tight ${
+                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[9.5px] sm:text-[11px] font-bold leading-none sm:leading-tight ${
                   isArchivedMonth
                     ? 'bg-[#fef3c7] text-[#92400e]'
                     : 'bg-[#dcfce7] text-[#15803d]'
@@ -2374,7 +2374,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto lg:shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2 w-full lg:w-auto lg:shrink-0">
           {rawIsAdmin && (
             validLinkedSheetUrl ? (
               <div className="flex items-center w-full sm:w-auto">
@@ -2383,9 +2383,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Mở Google Sheet đang liên kết với Báo cáo thưởng"
-                  className="flex-1 sm:flex-initial h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 rounded-l-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3 sm:px-2.5 text-[12px] font-bold text-[#047857] whitespace-nowrap transition-colors"
+                  className="flex-1 sm:flex-initial h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-l-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-2.5 text-[11.5px] sm:text-[12px] font-bold text-[#047857] whitespace-nowrap transition-colors"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>Mở Google Sheet</span>
                 </a>
                 <button
@@ -2393,9 +2393,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   onClick={handleOpenSheetLinkModal}
                   title="Cập nhật link Google Sheet đang liên kết"
                   aria-label="Cập nhật link Google Sheet"
-                  className="h-9 sm:h-8 w-9 sm:w-7 inline-flex items-center justify-center rounded-r-lg border border-l-0 border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] cursor-pointer transition-colors shrink-0"
+                  className="h-7 sm:h-8 w-8 sm:w-7 inline-flex items-center justify-center rounded-r-lg border border-l-0 border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] cursor-pointer transition-colors shrink-0"
                 >
-                  <Pencil className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                  <Pencil className="w-3 h-3" />
                 </button>
               </div>
             ) : (
@@ -2403,15 +2403,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 type="button"
                 onClick={handleOpenSheetLinkModal}
                 title="Gắn và mở link Google Sheet đang liên kết với Báo cáo thưởng"
-                className="w-full sm:w-auto h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3 sm:px-2.5 text-[12px] font-bold text-[#047857] cursor-pointer whitespace-nowrap transition-colors"
+                className="w-full sm:w-auto h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-2.5 text-[11.5px] sm:text-[12px] font-bold text-[#047857] cursor-pointer whitespace-nowrap transition-colors"
               >
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span>Mở Google Sheet</span>
               </button>
             )
           )}
 
-          <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 w-full sm:w-auto min-w-0">
             <button
               type="button"
               disabled={!canGoPrev}
@@ -2424,16 +2424,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   : 'Tính từ Tháng 12/2026 trở về sau'
               }
               aria-label="Tháng trước"
-              className="w-9 h-9 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             <select
               aria-label="Chọn tháng xem Báo cáo thưởng"
               value={activeMonthId}
               onChange={(e) => onChangeMonth(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 h-9 sm:h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-2.5 text-[12.5px] sm:text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none cursor-pointer"
+              className="flex-1 sm:flex-initial min-w-0 h-7 sm:h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-2 sm:px-2.5 text-[11.5px] sm:text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none cursor-pointer"
             >
               {monthOptions.map((mId) => (
                 <option key={mId} value={mId}>
@@ -2455,9 +2455,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   : 'Đang ở tháng hiện tại'
               }
               aria-label="Tháng sau"
-              className="w-9 h-9 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
 
@@ -2466,9 +2466,9 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               type="button"
               onClick={() => onChangeMonth(currentMonthIdVN)}
               title={`Quay về ${formatMonthLabelVN(currentMonthIdVN)} (liên kết Google Sheet)`}
-              className="w-full sm:w-auto h-9 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3 sm:px-2.5 text-[12px] sm:text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+              <RotateCcw className="w-3 h-3" />
               <span>Tháng nay</span>
             </button>
           )}

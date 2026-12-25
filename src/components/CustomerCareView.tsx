@@ -604,28 +604,28 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
   return (
     <div className="min-h-screen bg-[#faf7f2] text-[#1c140d] pb-18 md:pb-10">
-      <div className="w-full px-2.5 sm:px-5 lg:px-7 pt-2.5 sm:pt-6">
+      <div className="w-full px-2.5 sm:px-5 lg:px-7 pt-2 sm:pt-6">
         {/* Top Header */}
-        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3.5 mb-2.5 sm:mb-5">
-          <div className="flex flex-col gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-2 sm:gap-3.5 min-w-0">
-              <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
+        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-3.5 mb-2 sm:mb-5">
+          <div className="flex flex-col gap-1.5 sm:gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-1.5 sm:gap-3.5 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-3.5 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={onBackHome}
                   aria-label="Quay lại trang bắt đầu"
                   title="Về trang bắt đầu"
-                  className="min-h-[36px] min-w-[36px] sm:min-h-[38px] px-2 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
+                  className="min-h-[32px] min-w-[32px] sm:min-h-[38px] px-1.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[12px] md:text-[13.5px] font-semibold text-[#5b4b3c] transition-colors cursor-pointer shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span className="hidden sm:inline">Trang chủ</span>
                 </button>
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-[9.5px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.16em] text-[#8a7c6d] truncate">
+                  <p className="text-[9px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.16em] text-[#8a7c6d] truncate leading-tight">
                     HUY THANH · HT23 · THÁNG 12
                   </p>
-                  <h1 className="text-[15.5px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight truncate">
+                  <h1 className="text-[14.5px] sm:text-[26px] md:text-[32px] font-extrabold tracking-[-0.02em] text-[#1c140d] leading-tight truncate">
                     CHĂM SÓC SINH NHẬT{' '}
                     <span className="text-[#8b5425] tabular-nums">
                       ({customers.length})
@@ -643,9 +643,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   disabled={isSyncing}
                   title="Tải lại dữ liệu từ đám mây"
                   aria-label="Tải lại dữ liệu từ đám mây"
-                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-[#e5dacb] bg-white active:bg-[#f3ece2] text-[#5b4b3c] cursor-pointer disabled:opacity-60"
+                  className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-[#e5dacb] bg-white active:bg-[#f3ece2] text-[#5b4b3c] cursor-pointer disabled:opacity-60"
                 >
-                  <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 </button>
               </div>
             </div>
@@ -653,7 +653,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             {/* Mobile balanced primary actions row (Đính kèm + Thêm khách hàng) */}
             {(canImportExcel || isAdmin) && (
               <div
-                className={`lg:hidden grid gap-2 ${
+                className={`lg:hidden grid gap-1.5 ${
                   canImportExcel && isAdmin ? 'grid-cols-2' : 'grid-cols-1'
                 }`}
               >
@@ -667,7 +667,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     disabled={importParsing}
                     title="Đính kèm file dữ liệu khách hàng (Excel / CSV)"
                     aria-label="Đính kèm file khách hàng"
-                    className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-3 text-[12px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6c2a8] bg-[#f6efe4] active:bg-[#eadfcf] px-2.5 text-[11.5px] font-bold text-[#6b3f1a] cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
                     {importParsing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -682,7 +682,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     type="button"
                     onClick={openAddModal}
                     aria-label="Thêm khách hàng"
-                    className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#6b3f1a] active:scale-[0.98] px-3 text-[12px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                    className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#6b3f1a] active:scale-[0.98] px-2.5 text-[11.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Thêm khách hàng</span>
@@ -693,7 +693,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           </div>
 
           {/* Right Action Controls: 3-Tab Switcher + Desktop Attachment/Refresh/Add */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 shrink-0">
             <div className="hidden sm:flex items-center gap-2">
               {notificationBell}
               <PWAInstallButton />
@@ -701,44 +701,44 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
             <nav
               aria-label="Chuyển chế độ xem chăm sóc khách hàng"
-              className="w-full lg:w-auto grid grid-cols-3 lg:inline-flex items-center gap-1 rounded-xl bg-[#f1e9de] border border-[#e6dcd0] p-1"
+              className="w-full lg:w-auto grid grid-cols-3 lg:inline-flex items-center gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-[#f1e9de] border border-[#e6dcd0] p-0.5 sm:p-1"
             >
               <button
                 type="button"
                 onClick={() => setActiveTab('today')}
-                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-md sm:rounded-lg px-1.5 sm:px-3.5 py-1 sm:py-2 text-[11px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'today'
                     ? 'bg-[#6b3f1a] text-white shadow-xs'
                     : 'text-[#3f342b] hover:text-[#1c140d]'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span>Hôm nay ({todayAllCustomers.length})</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('calendar')}
-                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-md sm:rounded-lg px-1.5 sm:px-3.5 py-1 sm:py-2 text-[11px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'calendar'
                     ? 'bg-[#6b3f1a] text-white shadow-xs'
                     : 'text-[#3f342b] hover:text-[#1c140d]'
                 }`}
               >
-                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span>Lịch T12</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('list')}
-                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-md sm:rounded-lg px-1.5 sm:px-3.5 py-1 sm:py-2 text-[11px] sm:text-[12px] md:text-[13.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'list'
                     ? 'bg-[#6b3f1a] text-white shadow-xs'
                     : 'text-[#3f342b] hover:text-[#1c140d]'
                 }`}
               >
-                <Users className="w-3.5 h-3.5 shrink-0" />
+                <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span>Danh sách</span>
               </button>
             </nav>
@@ -790,31 +790,31 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
         {/* Search & Tier Filter Bar */}
         <section
           aria-label="Tìm kiếm và lọc hạng thẻ"
-          className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-3 mb-2.5 sm:mb-5"
+          className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-3 mb-2 sm:mb-5"
         >
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <div className="relative w-full sm:w-[240px] md:w-[260px]">
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9a8b7c] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9a8b7c] absolute left-2.5 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm tên, SĐT, mã KH..."
-                className="w-full pl-8.5 sm:pl-9 pr-8 py-1.5 sm:py-2 rounded-xl bg-white border border-[#e5dacb] focus:border-[#70441e] focus:outline-none focus:ring-2 focus:ring-[#70441e]/15 text-[12.5px] md:text-[13.5px] text-[#1c140d] placeholder:text-[#a69889]"
+                className="w-full h-8 sm:h-auto pl-8 sm:pl-9 pr-7 py-1 sm:py-2 rounded-lg sm:rounded-xl bg-white border border-[#e5dacb] focus:border-[#70441e] focus:outline-none focus:ring-2 focus:ring-[#70441e]/15 text-[12px] md:text-[13.5px] text-[#1c140d] placeholder:text-[#a69889]"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Xóa tìm kiếm"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9a8b7c] hover:text-[#4a3b2e] cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9a8b7c] hover:text-[#4a3b2e] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar max-w-full py-0.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar max-w-full py-0">
               {TIER_FILTERS.map((tier) => {
                 const active = tierFilter === tier.id;
                 return (
@@ -822,7 +822,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     key={tier.id}
                     type="button"
                     onClick={() => setTierFilter(tier.id)}
-                    className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3.5 py-0.5 sm:py-1.5 text-[10.5px] sm:text-[11.5px] md:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#6b3f1a] text-white border border-[#6b3f1a] shadow-xs'
                         : 'bg-white text-[#3f342b] border border-[#e5dacb] hover:border-[#c8b6a0]'

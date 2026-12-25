@@ -936,17 +936,17 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     <div className="space-y-2 sm:space-y-3.5">
       {/* Sub-mode Switcher for Admin, HTJ1231, HTJ213: Phân ca nhân viên vs Phân ca Thợ kim hoàn */}
       {allowAllStaffSelection && (
-        <div className="inline-flex items-center gap-1 rounded-xl bg-[#edf1f7] border border-[#dbe3ef] p-1 w-full sm:w-auto overflow-x-auto no-scrollbar">
+        <div className="flex sm:inline-flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#edf1f7] border border-[#dbe3ef] p-0.5 sm:p-1 w-full sm:w-auto overflow-hidden">
           <button
             type="button"
             onClick={() => handleSelectSubMode('staff')}
-            className={`flex-1 sm:flex-initial min-h-[34px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 sm:px-4 py-1.5 text-[12px] sm:text-[13px] md:text-[14.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-1 sm:flex-initial min-w-0 min-h-[30px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-[8px] sm:rounded-[9px] px-1.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-[13px] md:text-[14.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeSubMode === 'staff'
                 ? 'bg-[#243b70] text-white shadow-xs'
                 : 'text-[#475569] hover:text-[#0f172a]'
             }`}
           >
-            <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <Users className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
             <span>Lịch phân ca nhân viên</span>
             <span
               className={`hidden md:inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
@@ -962,13 +962,13 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           <button
             type="button"
             onClick={() => handleSelectSubMode('jeweler')}
-            className={`flex-1 sm:flex-initial min-h-[34px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-[9px] px-3 sm:px-4 py-1.5 text-[12px] sm:text-[13px] md:text-[14.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-1 sm:flex-initial min-w-0 min-h-[30px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-[8px] sm:rounded-[9px] px-1.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-[13px] md:text-[14.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeSubMode === 'jeweler'
                 ? 'bg-[#243b70] text-white shadow-xs'
                 : 'text-[#475569] hover:text-[#0f172a]'
             }`}
           >
-            <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <Gem className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
             <span>Phân ca Thợ kim hoàn</span>
             <span
               className={`hidden md:inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
@@ -984,26 +984,26 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       )}
 
       {/* Top Controls: Month/Year Selector + Search + Export Buttons */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
         {/* Month & Year Picker */}
-        <div className="inline-flex items-center gap-1 rounded-xl border border-[#cbd5e1] bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)] shrink-0">
+        <div className="inline-flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#cbd5e1] bg-white p-0.5 sm:p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)] shrink-0">
           <button
             type="button"
             onClick={() => handleStepMonth(-1)}
             aria-label="Tháng trước"
             title="Tháng trước"
-            className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg inline-flex items-center justify-center text-[#475569] hover:bg-[#f1f5f9] hover:text-[#243b70] transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 sm:w-8.5 sm:h-8.5 rounded-lg inline-flex items-center justify-center text-[#475569] hover:bg-[#f1f5f9] hover:text-[#243b70] transition-colors cursor-pointer shrink-0"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
 
-          <div className="inline-flex items-center gap-1.5 px-1.5 flex-1 sm:flex-initial justify-center">
-            <CalendarDays className="w-4 h-4 text-[#243b70] shrink-0" />
+          <div className="inline-flex items-center gap-1 sm:gap-1.5 px-1 sm:px-1.5 flex-1 sm:flex-initial justify-center">
+            <CalendarDays className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#243b70] shrink-0" />
             <select
               aria-label="Chọn tháng"
               value={selectedMonth}
               onChange={(e) => onChangeMonthYear(selectedYear, Number(e.target.value))}
-              className="h-[32px] sm:h-[34px] rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2 text-[12.5px] sm:text-[13.5px] md:text-[14.5px] font-extrabold text-[#243b70] focus:border-[#243b70] focus:outline-none cursor-pointer"
+              className="h-[28px] sm:h-[34px] rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-1.5 sm:px-2 text-[11.5px] sm:text-[13.5px] md:text-[14.5px] font-extrabold text-[#243b70] focus:border-[#243b70] focus:outline-none cursor-pointer"
             >
               {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
                 <option key={m} value={m}>
@@ -1015,7 +1015,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               aria-label="Chọn năm"
               value={selectedYear}
               onChange={(e) => onChangeMonthYear(Number(e.target.value), selectedMonth)}
-              className="h-[32px] sm:h-[34px] rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-2 text-[12.5px] sm:text-[13.5px] md:text-[14.5px] font-bold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer tabular-nums"
+              className="h-[28px] sm:h-[34px] rounded-lg bg-[#f8fafc] border border-[#e2e8f0] px-1.5 sm:px-2 text-[11.5px] sm:text-[13.5px] md:text-[14.5px] font-bold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer tabular-nums"
             >
               {[2024, 2025, 2026, 2027, 2028].map((y) => (
                 <option key={y} value={y}>
@@ -1030,9 +1030,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             onClick={() => handleStepMonth(1)}
             aria-label="Tháng sau"
             title="Tháng sau"
-            className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg inline-flex items-center justify-center text-[#475569] hover:bg-[#f1f5f9] hover:text-[#243b70] transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 sm:w-8.5 sm:h-8.5 rounded-lg inline-flex items-center justify-center text-[#475569] hover:bg-[#f1f5f9] hover:text-[#243b70] transition-colors cursor-pointer shrink-0"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
         </div>
 

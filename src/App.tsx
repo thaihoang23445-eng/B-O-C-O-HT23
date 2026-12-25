@@ -3849,7 +3849,7 @@ export default function App() {
                   }`}
                 >
                   <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span>Nhân viên & Nhóm hàng</span>
+                  <span>Nhóm hàng</span>
                 </button>
 
                 <button
@@ -3983,53 +3983,34 @@ export default function App() {
           </div>
         </header>
 
-        {/* Mobile Action Bar for Lịch làm việc (clean 2-row grid, zero horizontal overflow) */}
+        {/* Mobile Action Bar for Lịch làm việc (ultra-compact, zero clipping or overflow) */}
         {activeModule === 'schedule' && scheduleSubMode === 'staff' && (
-          <div className="sm:hidden flex flex-col gap-1.5 mb-2.5">
-            <div
-              className={`grid gap-1.5 ${
-                permissions.canManageScheduleStaff && !isScheduleLocked
-                  ? 'grid-cols-2'
-                  : 'grid-cols-1'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setScheduleRegTrigger((c) => c + 1)}
-                className="h-9.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.98] px-3 text-[12.5px] font-extrabold text-white shadow-[0_3px_10px_rgba(79,70,229,0.24)] transition-transform cursor-pointer whitespace-nowrap"
-              >
-                <CalendarPlus className="w-4 h-4 text-white shrink-0" />
-                <span>Đăng kí ca</span>
-              </button>
-
-              {permissions.canManageScheduleStaff && !isScheduleLocked && (
+          <div className="sm:hidden mb-2 space-y-1.5">
+            {permissions.canSaveOfficialSchedule && !(permissions.canManageScheduleStaff && !isScheduleLocked) ? (
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                  className="h-9.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] active:bg-[#1c2f5c] px-3 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                  onClick={() => setScheduleRegTrigger((c) => c + 1)}
+                  className="flex-[1.35] min-w-0 h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.98] px-2 text-[11px] font-extrabold text-white shadow-[0_2px_6px_rgba(79,70,229,0.22)] transition-transform cursor-pointer whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Thêm NV</span>
+                  <CalendarPlus className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Đăng kí ca</span>
                 </button>
-              )}
-            </div>
 
-            {permissions.canSaveOfficialSchedule && (
-              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   disabled={isSavingSchedule || isScheduleLocked}
                   onClick={() => void handleSaveOfficialSchedule()}
-                  className={`h-9 inline-flex items-center justify-center gap-1 rounded-xl px-2 text-[12px] font-bold text-white shadow-xs whitespace-nowrap ${
+                  className={`flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-bold text-white shadow-xs whitespace-nowrap ${
                     isScheduleLocked
                       ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
                       : 'bg-[#15803d] active:bg-[#166534] disabled:opacity-60 cursor-pointer'
                   }`}
                 >
-                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <Check className="w-3 h-3 shrink-0" />
                   <span>
                     {isSavingSchedule
-                      ? 'Đang lưu...'
+                      ? 'Lưu...'
                       : isScheduleLocked
                       ? 'Đã lưu'
                       : 'Lưu ca'}
@@ -4040,13 +4021,13 @@ export default function App() {
                   type="button"
                   disabled={!isScheduleLocked || isSavingSchedule}
                   onClick={() => void handleUnlockSchedule()}
-                  className={`h-9 inline-flex items-center justify-center gap-1 rounded-xl px-2 text-[12px] font-bold shadow-xs whitespace-nowrap ${
+                  className={`flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-bold shadow-xs whitespace-nowrap ${
                     isScheduleLocked
                       ? 'bg-[#d97706] active:bg-[#b45309] text-white cursor-pointer'
                       : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
                   }`}
                 >
-                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <Pencil className="w-3 h-3 shrink-0" />
                   <span>Sửa ca</span>
                 </button>
 
@@ -4055,16 +4036,99 @@ export default function App() {
                   disabled={isScheduleLocked || isSavingSchedule}
                   onClick={() => void handleCancelEditSchedule()}
                   title="Hủy các chỉnh sửa ca chưa lưu và khóa lại"
-                  className={`h-9 inline-flex items-center justify-center gap-1 rounded-xl px-2 text-[12px] font-bold shadow-xs whitespace-nowrap ${
+                  className={`flex-[0.8] min-w-0 h-8 inline-flex items-center justify-center gap-0.5 rounded-lg px-1.5 text-[11px] font-bold shadow-xs whitespace-nowrap ${
                     isScheduleLocked
                       ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
                       : 'border border-[#cbd5e1] bg-white active:bg-[#fef2f2] active:border-[#fca5a5] text-[#475569] disabled:opacity-60 cursor-pointer'
                   }`}
                 >
-                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <X className="w-3 h-3 shrink-0" />
                   <span>Hủy</span>
                 </button>
               </div>
+            ) : (
+              <>
+                <div
+                  className={`grid gap-1.5 ${
+                    permissions.canManageScheduleStaff && !isScheduleLocked
+                      ? 'grid-cols-2'
+                      : 'grid-cols-1'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setScheduleRegTrigger((c) => c + 1)}
+                    className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] active:scale-[0.98] px-2.5 text-[11.5px] font-extrabold text-white shadow-[0_2px_6px_rgba(79,70,229,0.22)] transition-transform cursor-pointer whitespace-nowrap"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5 text-white shrink-0" />
+                    <span>Đăng kí ca</span>
+                  </button>
+
+                  {permissions.canManageScheduleStaff && !isScheduleLocked && (
+                    <button
+                      type="button"
+                      onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
+                      className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] active:bg-[#1c2f5c] px-2.5 text-[11.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Thêm NV</span>
+                    </button>
+                  )}
+                </div>
+
+                {permissions.canSaveOfficialSchedule && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isSavingSchedule || isScheduleLocked}
+                      onClick={() => void handleSaveOfficialSchedule()}
+                      className={`h-8 inline-flex items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-bold text-white shadow-xs whitespace-nowrap ${
+                        isScheduleLocked
+                          ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
+                          : 'bg-[#15803d] active:bg-[#166534] disabled:opacity-60 cursor-pointer'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isSavingSchedule
+                          ? 'Đang lưu...'
+                          : isScheduleLocked
+                          ? 'Đã lưu'
+                          : 'Lưu ca'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!isScheduleLocked || isSavingSchedule}
+                      onClick={() => void handleUnlockSchedule()}
+                      className={`h-8 inline-flex items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-bold shadow-xs whitespace-nowrap ${
+                        isScheduleLocked
+                          ? 'bg-[#d97706] active:bg-[#b45309] text-white cursor-pointer'
+                          : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sửa ca</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isScheduleLocked || isSavingSchedule}
+                      onClick={() => void handleCancelEditSchedule()}
+                      title="Hủy các chỉnh sửa ca chưa lưu và khóa lại"
+                      className={`h-8 inline-flex items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-bold shadow-xs whitespace-nowrap ${
+                        isScheduleLocked
+                          ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
+                          : 'border border-[#cbd5e1] bg-white active:bg-[#fef2f2] active:border-[#fca5a5] text-[#475569] disabled:opacity-60 cursor-pointer'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5 shrink-0" />
+                      <span>Hủy</span>
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -4120,7 +4184,7 @@ export default function App() {
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>NV & Nhóm</span>
+              <span>Nhóm hàng</span>
             </button>
 
             <button
