@@ -5,7 +5,6 @@ import {
   Check,
   Download,
   ExternalLink,
-  FileSpreadsheet,
   FileText,
   FileUp,
   Image as ImageIcon,
@@ -31,6 +30,7 @@ import {
   uploadPromotionItems,
 } from '../services/promotionsApi';
 import { formatCloudSyncError } from '../firebase';
+import { ExcelPromotionList } from './ExcelPromotionList';
 
 interface PromotionsViewProps {
   currentUser: AuthUser;
@@ -38,7 +38,7 @@ interface PromotionsViewProps {
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
-type FilterMode = 'all' | 'image' | 'file';
+type PromoTab = 'image' | 'file';
 
 function formatShortDateVN(iso: string): string {
   const ts = Date.parse(iso);
@@ -106,6 +106,7 @@ interface PromotionCardProps {
   onRename: (itemId: string, nextTitle: string) => Promise<void>;
   onDelete: (item: PromotionItem) => Promise<void>;
   onOpenZoom: (item: PromotionItem) => void;
+  onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
 const PromotionCard: React.FC<PromotionCardProps> = ({
@@ -118,11 +119,11 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
   onRename,
   onDelete,
   onOpenZoom,
+  onNotify,
 }) => {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(item.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
 
   useEffect(() => {
     setTitleDraft(item.title);
@@ -143,10 +144,16 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
   }, [blobUrl]);
 
   const isBusy = busyItemId === item.itemId;
+  const lowerName = item.fileName.toLowerCase();
   const isPdf =
     item.kind === 'file' &&
-    (item.mimeType.toLowerCase().includes('pdf') || item.fileName.toLowerCase().endsWith('.pdf'));
-  const hasTable = item.kind === 'file' && item.tablePreview.length > 0;
+    (item.mimeType.toLowerCase().includes('pdf') || lowerName.endsWith('.pdf'));
+  const isSpreadsheet =
+    item.kind === 'file' &&
+    (item.tablePreview.length > 0 ||
+      lowerName.endsWith('.xlsx') ||
+      lowerName.endsWith('.xls') ||
+      lowerName.endsWith('.csv'));
   const hasText = item.kind === 'file' && item.textPreview.trim().length > 0;
   const badge = getFileBadgeLabel(item);
 
@@ -160,10 +167,6 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
     await onRename(item.itemId, trimmed);
     setIsEditingTitle(false);
   };
-
-  const activeSheet = hasTable
-    ? item.tablePreview[Math.min(activeSheetIdx, item.tablePreview.length - 1)]
-    : null;
 
   return (
     <article className="rounded-2xl border border-[#dce3ee] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
@@ -375,72 +378,13 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
             </div>
           </div>
         </div>
-      ) : hasTable && activeSheet ? (
-        <div className="bg-white">
-          {item.tablePreview.length > 1 && (
-            <div className="px-3 pt-2.5 pb-1.5 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center gap-1.5 overflow-x-auto">
-              {item.tablePreview.map((sheet, sIdx) => (
-                <button
-                  key={`${sheet.sheetName}-${sIdx}`}
-                  type="button"
-                  onClick={() => setActiveSheetIdx(sIdx)}
-                  className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    sIdx === activeSheetIdx
-                      ? 'bg-[#047857] text-white'
-                      : 'bg-white border border-[#dce3ee] text-[#475569] hover:bg-[#f1f5f9]'
-                  }`}
-                >
-                  {sheet.sheetName}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-            <table className="w-full border-collapse text-left text-[12px] sm:text-[13px]">
-              {activeSheet.rows.length > 0 && (
-                <thead className="sticky top-0 z-10 bg-[#f1f5f9] text-[#1e293b]">
-                  <tr>
-                    {activeSheet.rows[0].map((cell, cIdx) => (
-                      <th
-                        key={cIdx}
-                        className="px-2.5 py-2 font-extrabold border-b border-r border-[#dce3ee] last:border-r-0 whitespace-nowrap"
-                      >
-                        {cell || `Cột ${cIdx + 1}`}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-              )}
-              <tbody>
-                {activeSheet.rows.slice(1).map((row, rIdx) => (
-                  <tr
-                    key={rIdx}
-                    className={rIdx % 2 === 0 ? 'bg-white' : 'bg-[#f8fafc]'}
-                  >
-                    {row.map((cell, cIdx) => (
-                      <td
-                        key={cIdx}
-                        className="px-2.5 py-1.5 text-[#334155] border-b border-r border-[#edf1f7] last:border-r-0 align-top"
-                      >
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="px-3 py-2 bg-[#f8fafc] border-t border-[#edf1f7] flex items-center justify-between gap-2 text-[11.5px] text-[#64748b] flex-wrap">
-            <span className="inline-flex items-center gap-1.5">
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
-              <span>
-                Hiển thị {activeSheet.rows.length}/{activeSheet.totalRows} dòng · {item.fileName}
-              </span>
-            </span>
-          </div>
-        </div>
+      ) : isSpreadsheet ? (
+        <ExcelPromotionList
+          item={item}
+          blobUrl={blobUrl}
+          showTitleHeader={!isAdmin}
+          onNotify={onNotify}
+        />
       ) : hasText ? (
         <div className="p-3.5 sm:p-5 bg-[#fcfdff]">
           <pre className="whitespace-pre-wrap break-words font-sans text-[13px] sm:text-[14px] leading-relaxed text-[#1e293b] max-h-[520px] overflow-y-auto">
@@ -502,7 +446,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState('');
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
-  const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  const [activeTab, setActiveTab] = useState<PromoTab>('image');
+  const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -586,6 +531,13 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         name: currentUser.name,
       });
       if (created.length > 0) {
+        const hasUploadedFile = created.some((it) => it.kind === 'file');
+        const hasUploadedImage = created.some((it) => it.kind === 'image');
+        if (hasUploadedFile && !hasUploadedImage) {
+          setActiveTab('file');
+        } else if (hasUploadedImage && !hasUploadedFile) {
+          setActiveTab('image');
+        }
         onNotify(
           'success',
           `Đã thêm ${created.length} ${kind === 'image' ? 'hình ảnh' : 'tài liệu'} khuyến mãi.`
@@ -605,13 +557,18 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     }
   };
 
-  const handleMove = async (itemId: string, direction: 'up' | 'down') => {
+  const handleMove = async (itemId: string, direction: 'up' | 'down', swapWithItemId?: string) => {
     setBusyItemId(itemId);
     try {
-      await reorderPromotionItem(itemId, direction, {
-        code: currentUser.code,
-        name: currentUser.name,
-      });
+      await reorderPromotionItem(
+        itemId,
+        direction,
+        {
+          code: currentUser.code,
+          name: currentUser.name,
+        },
+        swapWithItemId
+      );
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể đổi thứ tự mục này.'));
     } finally {
@@ -661,24 +618,25 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     void handleUploadFiles(dropped, allImages ? 'image' : 'file');
   };
 
-  const imageCount = useMemo(
-    () => items.filter((it) => it.kind === 'image').length,
-    [items]
-  );
-  const fileCount = useMemo(
-    () => items.filter((it) => it.kind === 'file').length,
-    [items]
-  );
+  const imageItems = useMemo(() => items.filter((it) => it.kind === 'image'), [items]);
+  const fileItems = useMemo(() => items.filter((it) => it.kind === 'file'), [items]);
+  const imageCount = imageItems.length;
+  const fileCount = fileItems.length;
 
-  const visibleItems = useMemo(() => {
-    if (filterMode === 'image') return items.filter((it) => it.kind === 'image');
-    if (filterMode === 'file') return items.filter((it) => it.kind === 'file');
-    return items;
-  }, [items, filterMode]);
+  // On first load, if there are no images yet but there are files/Excel lists, open the File tab
+  useEffect(() => {
+    if (isLoading || hasAutoPickedTab) return;
+    if (imageCount === 0 && fileCount > 0) {
+      setActiveTab('file');
+    }
+    setHasAutoPickedTab(true);
+  }, [isLoading, hasAutoPickedTab, imageCount, fileCount]);
+
+  const visibleItems = activeTab === 'image' ? imageItems : fileItems;
 
   return (
     <div
-      className="max-w-4xl mx-auto flex flex-col gap-3 sm:gap-4"
+      className="w-full max-w-6xl mx-auto flex flex-col gap-3 sm:gap-4"
       onDragOver={
         isAdmin
           ? (e) => {
@@ -767,45 +725,34 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
             </button>
           </div>
 
-          {/* Filter & Refresh */}
+          {/* Two Separate Section Tabs + Refresh */}
           <div className="flex items-center justify-between sm:justify-end gap-1.5">
-            {items.length > 0 && (
-              <div className="inline-flex items-center gap-1 rounded-xl bg-[#f1f5f9] p-1">
-                <button
-                  type="button"
-                  onClick={() => setFilterMode('all')}
-                  className={`px-2.5 py-1 rounded-lg text-[11.5px] sm:text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    filterMode === 'all'
-                      ? 'bg-white text-[#0f172a] shadow-xs'
-                      : 'text-[#64748b] hover:text-[#0f172a]'
-                  }`}
-                >
-                  Tất cả ({items.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterMode('image')}
-                  className={`px-2.5 py-1 rounded-lg text-[11.5px] sm:text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    filterMode === 'image'
-                      ? 'bg-white text-[#be123c] shadow-xs'
-                      : 'text-[#64748b] hover:text-[#0f172a]'
-                  }`}
-                >
-                  Hình ({imageCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterMode('file')}
-                  className={`px-2.5 py-1 rounded-lg text-[11.5px] sm:text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    filterMode === 'file'
-                      ? 'bg-white text-[#243b70] shadow-xs'
-                      : 'text-[#64748b] hover:text-[#0f172a]'
-                  }`}
-                >
-                  File ({fileCount})
-                </button>
-              </div>
-            )}
+            <div className="inline-flex items-center gap-1 rounded-xl bg-[#f1f5f9] p-1 border border-[#e2e8f0]">
+              <button
+                type="button"
+                onClick={() => setActiveTab('image')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'image'
+                    ? 'bg-white text-[#be123c] shadow-xs'
+                    : 'text-[#64748b] hover:text-[#0f172a]'
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Hình ảnh ({imageCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('file')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'file'
+                    ? 'bg-white text-[#243b70] shadow-xs'
+                    : 'text-[#64748b] hover:text-[#0f172a]'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                <span>Danh sách &amp; File ({fileCount})</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -827,47 +774,38 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           </div>
         )}
       </section>
-      ) : items.length > 0 ? (
+      ) : (
         <div className="flex items-center justify-start">
-          <div className="inline-flex items-center gap-1 rounded-xl bg-[#eef2f6] p-1 border border-[#e2e8f0]">
+          <div className="inline-flex w-full sm:w-auto items-center gap-1 rounded-xl bg-[#eef2f6] p-1 border border-[#dce3ee]">
             <button
               type="button"
-              onClick={() => setFilterMode('all')}
-              className={`px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                filterMode === 'all'
-                  ? 'bg-white text-[#0f172a] shadow-xs'
-                  : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              Tất cả ({items.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('image')}
-              className={`px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                filterMode === 'image'
+              onClick={() => setActiveTab('image')}
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] sm:text-[13.5px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'image'
                   ? 'bg-white text-[#be123c] shadow-xs'
                   : 'text-[#64748b] hover:text-[#0f172a]'
               }`}
             >
-              Hình ({imageCount})
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span>Hình ảnh ({imageCount})</span>
             </button>
             <button
               type="button"
-              onClick={() => setFilterMode('file')}
-              className={`px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                filterMode === 'file'
+              onClick={() => setActiveTab('file')}
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] sm:text-[13.5px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'file'
                   ? 'bg-white text-[#243b70] shadow-xs'
                   : 'text-[#64748b] hover:text-[#0f172a]'
               }`}
             >
-              File ({fileCount})
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>Danh sách &amp; File ({fileCount})</span>
             </button>
           </div>
         </div>
-      ) : null}
+      )}
 
-      {/* Vertical Top-to-Bottom Display Stream */}
+      {/* Vertical Top-to-Bottom Display Stream for Active Section */}
       {isLoading ? (
         <div className="rounded-2xl border border-[#dce3ee] bg-white p-10 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
           <Loader2 className="w-7 h-7 animate-spin text-[#243b70]" />
@@ -875,60 +813,80 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         </div>
       ) : visibleItems.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white px-5 py-10 sm:py-14 text-center flex flex-col items-center justify-center gap-3">
-          <div className="w-14 h-14 rounded-2xl bg-[#fff1f2] text-[#e11d48] flex items-center justify-center">
-            <Tag className="w-7 h-7" />
+          <div
+            className={`w-14 h-14 rounded-2xl flex items-center justify-center ${
+              activeTab === 'image'
+                ? 'bg-[#fff1f2] text-[#e11d48]'
+                : 'bg-[#eef2fb] text-[#243b70]'
+            }`}
+          >
+            {activeTab === 'image' ? <Tag className="w-7 h-7" /> : <FileText className="w-7 h-7" />}
           </div>
           <div>
             <h2 className="text-[16px] sm:text-[18px] font-extrabold text-[#0f172a]">
-              {items.length === 0
-                ? 'Chưa có hình ảnh hay tài liệu khuyến mãi nào'
-                : 'Không có mục nào thuộc bộ lọc đang chọn'}
+              {activeTab === 'image'
+                ? 'Chưa có hình ảnh khuyến mãi nào'
+                : 'Chưa có danh sách Excel hoặc tệp tin nào'}
             </h2>
             <p className="mt-1 text-[12.5px] sm:text-[13.5px] text-[#64748b] max-w-md mx-auto">
-              {items.length === 0
-                ? isAdmin
-                  ? 'Nhấn "Nhập hình" để tải poster/ảnh ưu đãi hoặc "Nhập file" (PDF, Excel, Word, TXT) — tất cả sẽ hiển thị dọc từ trên xuống dưới và đồng bộ toàn cửa hàng.'
-                  : 'Quản lý cửa hàng chưa đăng chương trình khuyến mãi nào.'
-                : 'Chọn "Tất cả" để xem đầy đủ hình ảnh và tài liệu đã tải lên.'}
+              {isAdmin
+                ? activeTab === 'image'
+                  ? 'Nhấn "Nhập hình" để tải poster hoặc ảnh ưu đãi — hiển thị dọc từ trên xuống dưới.'
+                  : 'Nhấn "Nhập file" để tải lên file Excel, PDF, Word — file Excel sẽ tự động trích xuất thành danh sách có lọc và sao chép.'
+                : activeTab === 'image'
+                ? 'Quản lý cửa hàng chưa đăng hình ảnh khuyến mãi nào.'
+                : 'Quản lý cửa hàng chưa đăng danh sách hoặc tệp tin khuyến mãi nào.'}
             </p>
           </div>
-          {isAdmin && items.length === 0 && (
+          {isAdmin && (
             <div className="mt-1 flex items-center gap-2 flex-wrap justify-center">
-              <button
-                type="button"
-                onClick={() => imageInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#fff1f2] hover:bg-[#ffe4e6] border border-[#fecdd3] px-3.5 py-2 text-[13px] font-bold text-[#be123c] cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4" />
-                <span>Chọn hình ảnh</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef2fb] hover:bg-[#e0e8f8] border border-[#cbd7f0] px-3.5 py-2 text-[13px] font-bold text-[#243b70] cursor-pointer"
-              >
-                <FileText className="w-4 h-4" />
-                <span>Chọn tệp tin</span>
-              </button>
+              {activeTab === 'image' ? (
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#fff1f2] hover:bg-[#ffe4e6] border border-[#fecdd3] px-3.5 py-2 text-[13px] font-bold text-[#be123c] cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  <span>Chọn hình ảnh</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef2fb] hover:bg-[#e0e8f8] border border-[#cbd7f0] px-3.5 py-2 text-[13px] font-bold text-[#243b70] cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Chọn file / Excel</span>
+                </button>
+              )}
             </div>
           )}
         </div>
       ) : (
         <div className="flex flex-col gap-3.5 sm:gap-5">
-          {visibleItems.map((item) => {
-            const globalIndex = items.findIndex((x) => x.itemId === item.itemId);
+          {visibleItems.map((item, localIdx) => {
+            const prevItem = localIdx > 0 ? visibleItems[localIdx - 1] : null;
+            const nextItem =
+              localIdx < visibleItems.length - 1 ? visibleItems[localIdx + 1] : null;
             return (
               <PromotionCard
                 key={item.itemId}
                 item={item}
-                index={globalIndex >= 0 ? globalIndex : 0}
-                total={items.length}
+                index={localIdx}
+                total={visibleItems.length}
                 isAdmin={isAdmin}
                 busyItemId={busyItemId}
-                onMove={(id, dir) => void handleMove(id, dir)}
+                onMove={(id, dir) =>
+                  void handleMove(
+                    id,
+                    dir,
+                    dir === 'up' ? prevItem?.itemId : nextItem?.itemId
+                  )
+                }
                 onRename={handleRename}
                 onDelete={handleDelete}
                 onOpenZoom={setZoomItem}
+                onNotify={onNotify}
               />
             );
           })}

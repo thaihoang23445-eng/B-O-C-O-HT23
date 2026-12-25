@@ -251,12 +251,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </header>
 
-        {/* 8-Module Full-Width Symmetric Grid: 2x4 on Mobile, 4x2 equal cards on Desktop */}
+        {/* 8-Module Full-Width Symmetric Grid: 2x4 on Mobile, 4x2 bold full-screen cards on Desktop */}
         <section
           aria-label="Danh mục chức năng"
-          className="w-full shrink-0 lg:shrink lg:flex-[0.82] lg:min-h-[210px] flex"
+          className="w-full shrink-0 lg:shrink lg:flex-[0.95] lg:min-h-[240px] flex"
         >
-          <div className="w-full grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-rows-2 gap-2 sm:gap-3 lg:gap-3.5">
+          <div className="w-full grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-rows-2 gap-2 sm:gap-3 lg:gap-4">
             {modules.map((mod) => {
               const Icon = mod.icon;
               return (
@@ -264,36 +264,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={mod.id}
                   type="button"
                   onClick={() => onSelectModule(mod.id)}
-                  className={`group w-full lg:h-full text-left flex items-center justify-between gap-2 sm:gap-3 rounded-xl sm:rounded-2xl border bg-white px-2.5 py-2.5 sm:px-3.5 sm:py-3.5 lg:px-4 lg:py-3.5 xl:px-5 xl:py-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_rgba(15,23,42,0.09)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 cursor-pointer ${
+                  className={`group w-full lg:h-full text-left flex items-center justify-between gap-2 sm:gap-3 lg:gap-3.5 rounded-xl sm:rounded-2xl border bg-white px-2.5 py-2.5 sm:px-3.5 sm:py-3.5 lg:px-5 lg:py-4 xl:px-6 xl:py-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_rgba(15,23,42,0.09)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 cursor-pointer ${
                     mod.featured
                       ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/12 hover:border-[#243b70]'
                       : `border-[#dce3ee] ${mod.hoverBorder}`
                   }`}
                 >
-                  <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 min-w-0 flex-1">
                     <div
-                      className={`w-8 h-8 sm:w-10 sm:h-10 lg:w-11 lg:h-11 xl:w-13 xl:h-13 rounded-lg sm:rounded-xl lg:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
+                      className={`w-8 h-8 sm:w-10 sm:h-10 lg:w-12 lg:h-12 xl:w-14 xl:h-14 rounded-lg sm:rounded-xl lg:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
                     >
-                      <Icon className="w-4 h-4 sm:w-5 sm:h-5 lg:w-5.5 lg:h-5.5 xl:w-6.5 xl:h-6.5" />
+                      <Icon className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6 xl:w-7 xl:h-7" />
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <h2 className="text-[12px] sm:text-[14px] lg:text-[15px] xl:text-[17.5px] font-extrabold text-[#0f172a] tracking-[-0.02em] leading-snug group-hover:text-[#243b70] transition-colors">
+                      <h2 className="text-[12px] sm:text-[14px] lg:text-[16.5px] xl:text-[19px] 2xl:text-[21px] font-extrabold text-[#0f172a] tracking-[-0.02em] leading-snug group-hover:text-[#243b70] transition-colors">
                         {mod.title}
                       </h2>
                       <p className="sm:hidden mt-0.5 text-[10.5px] text-[#64748b] leading-tight truncate">
                         {mod.shortDesc}
                       </p>
-                      <p className="hidden sm:block mt-0.5 lg:mt-1 text-[11.5px] lg:text-[12px] xl:text-[13.5px] text-[#475569] leading-snug line-clamp-2">
+                      <p className="hidden sm:block mt-0.5 lg:mt-1 text-[11.5px] lg:text-[13px] xl:text-[14.5px] text-[#475569] leading-snug line-clamp-2">
                         {mod.subtitle}
                       </p>
                     </div>
                   </div>
 
                   <span
-                    className={`hidden xl:inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#f1f5f9] text-[#475569] transition-colors shrink-0 ${mod.hoverArrow}`}
+                    className={`hidden 2xl:inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#f1f5f9] text-[#475569] transition-colors shrink-0 ${mod.hoverArrow}`}
                   >
-                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="w-4.5 h-4.5 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </button>
               );

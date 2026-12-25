@@ -640,7 +640,8 @@ export async function renamePromotionItem(
 export async function reorderPromotionItem(
   itemId: string,
   direction: 'up' | 'down',
-  actor?: { code?: string; name?: string } | null
+  actor?: { code?: string; name?: string } | null,
+  swapWithItemId?: string
 ): Promise<string[]> {
   const { actorCode, updatedByUid } = getActorIdentity(actor);
   const metaRef = doc(db, META_COLLECTION, STORE_ID);
@@ -652,12 +653,20 @@ export async function reorderPromotionItem(
     : [];
   const idx = currentIds.indexOf(itemId);
   if (idx === -1) return currentIds;
-  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-  if (targetIdx < 0 || targetIdx >= currentIds.length) return currentIds;
 
   const nextIds = [...currentIds];
-  const [moved] = nextIds.splice(idx, 1);
-  nextIds.splice(targetIdx, 0, moved);
+  if (swapWithItemId) {
+    const swapIdx = currentIds.indexOf(swapWithItemId);
+    if (swapIdx === -1 || swapIdx === idx) return currentIds;
+    const temp = nextIds[idx];
+    nextIds[idx] = nextIds[swapIdx];
+    nextIds[swapIdx] = temp;
+  } else {
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= currentIds.length) return currentIds;
+    const [moved] = nextIds.splice(idx, 1);
+    nextIds.splice(targetIdx, 0, moved);
+  }
 
   const currentRevision =
     typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
@@ -751,9 +760,78 @@ export function dataUrlToBlobUrl(dataUrl: string, fallbackMime = 'application/oc
   }
 }
 
+export function extractFullExcelSheetsFromDataUrl(dataUrl: string): PromotionSheetPreview[] {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return [];
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return [];
+    const header = dataUrl.slice(5, commaIdx);
+    const isBase64 = header.includes(';base64');
+    const body = dataUrl.slice(commaIdx + 1);
+
+    let workbook: XLSX.WorkBook;
+    if (isBase64) {
+      const binaryStr = atob(body);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i += 1) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      workbook = XLSX.read(bytes, { type: 'array' });
+    } else {
+      const decoded = decodeURIComponent(body);
+      workbook = XLSX.read(decoded, { type: 'string' });
+    }
+
+    const sheets: PromotionSheetPreview[] = [];
+    for (const sheetName of workbook.SheetNames) {
+      const sheet = workbook.Sheets[sheetName];
+      if (!sheet) continue;
+      const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+        header: 1,
+        defval: '',
+        raw: false,
+      });
+      const nonEmptyRows = rawRows.filter(
+        (row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')
+      );
+      if (nonEmptyRows.length === 0) continue;
+
+      let maxCol = 0;
+      for (const row of nonEmptyRows) {
+        if (!Array.isArray(row)) continue;
+        for (let c = row.length - 1; c >= 0; c -= 1) {
+          if (String(row[c] ?? '').trim() !== '') {
+            if (c + 1 > maxCol) maxCol = c + 1;
+            break;
+          }
+        }
+      }
+      if (maxCol === 0) continue;
+
+      const normalizedRows = nonEmptyRows.map((row) =>
+        Array.from({ length: maxCol }, (_, idx) => {
+          const val = Array.isArray(row) ? row[idx] : '';
+          return String(val ?? '').trim();
+        })
+      );
+
+      sheets.push({
+        sheetName: sheetName.slice(0, 80),
+        rows: normalizedRows,
+        totalRows: normalizedRows.length,
+        totalCols: maxCol,
+      });
+    }
+    return sheets;
+  } catch {
+    return [];
+  }
+}
+
 export function formatFileSizeVN(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace('.', ',')} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB`;
 }
+
