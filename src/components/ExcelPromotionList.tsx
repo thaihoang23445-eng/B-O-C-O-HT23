@@ -1,7 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Check,
-  Copy,
   Download,
   FileSpreadsheet,
   Filter,
@@ -17,10 +15,9 @@ interface ExcelPromotionListProps {
   item: PromotionItem;
   blobUrl: string | null;
   showTitleHeader?: boolean;
-  onNotify: (type: 'success' | 'error', message: string) => void;
+  onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
-type CopyMode = 'primary' | 'full';
 type ListViewMode = 'list' | 'table';
 
 function normalizeSearchText(str: string): string {
@@ -133,7 +130,6 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
   item,
   blobUrl,
   showTitleHeader = true,
-  onNotify,
 }) => {
   const sheets = useMemo<PromotionSheetPreview[]>(() => {
     if (item.dataUrl) {
@@ -147,10 +143,8 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [columnFilters, setColumnFilters] = useState<Record<number, string>>({});
-  const [copyMode, setCopyMode] = useState<CopyMode>('primary');
   const [viewMode, setViewMode] = useState<ListViewMode>('list');
-  const [visibleLimit, setVisibleLimit] = useState(80);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(100);
 
   const safeSheetIdx = Math.min(activeSheetIdx, Math.max(0, sheets.length - 1));
   const activeSheet = sheets[safeSheetIdx] || null;
@@ -234,67 +228,19 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
     setActiveSheetIdx(nextIdx);
     setSearchQuery('');
     setColumnFilters({});
-    setVisibleLimit(80);
+    setVisibleLimit(100);
   };
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setColumnFilters({});
-    setVisibleLimit(80);
-  };
-
-  const formatRowText = (row: string[], mode: CopyMode): string => {
-    const { headers, primaryColIdx } = structure;
-    if (mode === 'primary' || nonSttColCount <= 1) {
-      return (row[primaryColIdx] || row.find((c) => c.trim() !== '') || '').trim();
-    }
-    return row
-      .map((cell, idx) => ({ cell: cell.trim(), label: headers[idx] }))
-      .filter((x) => x.cell !== '' && !isSttHeader(x.label))
-      .map((x) => x.cell)
-      .join(' - ');
-  };
-
-  const triggerCopy = async (key: string, text: string, successMessage: string) => {
-    const cleaned = text.trim();
-    if (!cleaned) {
-      onNotify('error', 'Không có nội dung để sao chép.');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(cleaned);
-      setCopiedKey(key);
-      onNotify('success', successMessage);
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
-    } catch {
-      onNotify('error', 'Trình duyệt chưa cho phép sao chép tự động.');
-    }
-  };
-
-  const handleCopyFilteredList = () => {
-    if (filteredRows.length === 0) {
-      onNotify('error', 'Danh sách đang lọc không có mục nào để sao chép.');
-      return;
-    }
-    const lines = filteredRows
-      .map((row) => formatRowText(row, copyMode))
-      .filter((line) => line !== '');
-    const modeLabel =
-      copyMode === 'primary' && nonSttColCount > 1
-        ? `cột "${structure.headers[structure.primaryColIdx]}"`
-        : 'danh sách';
-    void triggerCopy(
-      'copy_all',
-      lines.join('\n'),
-      `Đã sao chép ${lines.length} mục (${modeLabel}).`
-    );
+    setVisibleLimit(100);
   };
 
   if (!activeSheet || structure.dataRows.length === 0) {
     return null;
   }
 
-  const primaryHeaderName = structure.headers[structure.primaryColIdx] || 'Mã / Nội dung';
   const hasMultipleCols = nonSttColCount > 1;
 
   return (
@@ -354,19 +300,19 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
         </div>
       )}
 
-      {/* Single-Row Ultra-Compact Search + Filter + Copy Bar */}
+      {/* Single-Row Ultra-Compact Search + Filter Bar */}
       <div className="px-2.5 py-2 sm:px-3 bg-white border-b border-[#edf1f7] space-y-2">
-        <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
-          <div className="relative flex-1 min-w-[140px]">
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setVisibleLimit(80);
+                setVisibleLimit(100);
               }}
-              placeholder={`Tìm nhanh (${structure.dataRows.length} mục)...`}
+              placeholder={`Tìm nhanh trong ${structure.dataRows.length} mục...`}
               className="w-full h-[34px] sm:h-[36px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] pl-8 pr-7 text-[12.5px] sm:text-[13.5px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
             />
             {searchQuery && (
@@ -395,32 +341,6 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
               <span>Lọc{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
             </button>
           )}
-
-          {hasMultipleCols && (
-            <select
-              value={copyMode}
-              onChange={(e) => setCopyMode(e.target.value as CopyMode)}
-              aria-label="Kiểu sao chép"
-              className="hidden sm:block h-[36px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-2 text-[12px] font-bold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer"
-            >
-              <option value="primary">Chép: {primaryHeaderName}</option>
-              <option value="full">Chép: Cả dòng</option>
-            </select>
-          )}
-
-          <button
-            type="button"
-            disabled={filteredRows.length === 0}
-            onClick={handleCopyFilteredList}
-            className="h-[34px] sm:h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-45 text-white text-[12px] sm:text-[12.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {copiedKey === 'copy_all' ? (
-              <Check className="w-3.5 h-3.5 text-[#86efac] shrink-0" />
-            ) : (
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>Chép ({filteredRows.length})</span>
-          </button>
 
           {hasMultipleCols && (
             <div className="hidden sm:inline-flex items-center rounded-xl bg-[#f1f5f9] p-0.5 border border-[#e2e8f0] shrink-0">
@@ -467,7 +387,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                       else next[col.colIdx] = val;
                       return next;
                     });
-                    setVisibleLimit(80);
+                    setVisibleLimit(100);
                   }}
                   aria-label={col.label}
                   className="h-8 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
@@ -504,7 +424,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
         )}
       </div>
 
-      {/* Dense Extracted Items Grid / Table */}
+      {/* Dense Extracted Items Grid / Table (No Copy Buttons) */}
       {filteredRows.length === 0 ? (
         <div className="px-4 py-6 text-center text-[12.5px] font-semibold text-[#64748b]">
           Không tìm thấy mục nào phù hợp.
@@ -525,76 +445,47 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                     {h}
                   </th>
                 ))}
-                <th className="px-2.5 py-1.5 font-extrabold border-b border-[#dce3ee] text-right whitespace-nowrap w-20">
-                  Chép
-                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf1f7]">
-              {visibleRows.map((row, rIdx) => {
-                const rowKey = `tbl_${safeSheetIdx}_${rIdx}`;
-                const textToCopy = formatRowText(row, copyMode);
-                return (
-                  <tr key={rowKey} className="hover:bg-[#f8fafc]">
-                    <td className="px-2.5 py-1.5 text-center text-[11.5px] font-bold text-[#94a3b8] tabular-nums">
-                      {rIdx + 1}
+              {visibleRows.map((row, rIdx) => (
+                <tr key={`tbl_${safeSheetIdx}_${rIdx}`} className="hover:bg-[#f8fafc]">
+                  <td className="px-2.5 py-1.5 text-center text-[11.5px] font-bold text-[#94a3b8] tabular-nums">
+                    {rIdx + 1}
+                  </td>
+                  {row.map((cell, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className={`px-2.5 py-1.5 align-top select-text ${
+                        cIdx === structure.primaryColIdx
+                          ? 'font-extrabold text-[#0f172a]'
+                          : 'text-[#334155]'
+                      }`}
+                    >
+                      {cell}
                     </td>
-                    {row.map((cell, cIdx) => (
-                      <td
-                        key={cIdx}
-                        className={`px-2.5 py-1.5 align-top ${
-                          cIdx === structure.primaryColIdx
-                            ? 'font-extrabold text-[#0f172a]'
-                            : 'text-[#334155]'
-                        }`}
-                      >
-                        {cell}
-                      </td>
-                    ))}
-                    <td className="px-2.5 py-1 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void triggerCopy(rowKey, textToCopy, `Đã chép "${textToCopy.slice(0, 48)}"`)
-                        }
-                        className={`h-6 px-2 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                          copiedKey === rowKey
-                            ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                            : 'border-[#dce3ee] bg-white hover:bg-[#eef2fb] text-[#243b70]'
-                        }`}
-                      >
-                        {copiedKey === rowKey ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        <span>{copiedKey === rowKey ? 'Xong' : 'Chép'}</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       ) : (
-        /* Dense Responsive Multi-Column Grid: 3-4 cols on PC for short lists, tight rows on Mobile */
-        <div className="p-2 sm:p-2.5 max-h-[460px] overflow-y-auto bg-[#fbfcfe]">
+        /* Dense Responsive Multi-Column Grid: 2 cols on mobile & 4-5 cols on PC for short single-column lists */
+        <div className="p-2 sm:p-2.5 max-h-[480px] overflow-y-auto bg-[#fbfcfe]">
           <div
             className={`grid gap-1.5 ${
               isCompactSingleCol
-                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
                 : 'grid-cols-1 lg:grid-cols-2'
             }`}
           >
             {visibleRows.map((row, rIdx) => {
-              const rowKey = `row_${safeSheetIdx}_${rIdx}`;
               const primaryVal = (
                 row[structure.primaryColIdx] ||
                 row.find((c) => c.trim() !== '') ||
                 ''
               ).trim();
-              const textToCopy = formatRowText(row, copyMode);
 
               const secondaryPairs = isCompactSingleCol
                 ? []
@@ -611,73 +502,34 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                         !isSttHeader(p.label)
                     );
 
-              const isCopied = copiedKey === rowKey || copiedKey === `${rowKey}_primary`;
-
               return (
                 <div
-                  key={rowKey}
-                  className="rounded-xl border border-[#e2e8f0] bg-white hover:border-[#bfd0ec] px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors"
+                  key={`row_${safeSheetIdx}_${rIdx}`}
+                  className="rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-1.5 flex items-start gap-2"
                 >
-                  <div className="min-w-0 flex-1 flex items-start gap-2">
-                    <span className="mt-0.5 min-w-[20px] h-5 px-1 rounded-md bg-[#f1f5f9] text-[#64748b] text-[10.5px] font-extrabold tabular-nums inline-flex items-center justify-center shrink-0">
-                      {rIdx + 1}
-                    </span>
+                  <span className="mt-0.5 min-w-[20px] h-5 px-1 rounded-md bg-[#f1f5f9] text-[#64748b] text-[10.5px] font-extrabold tabular-nums inline-flex items-center justify-center shrink-0">
+                    {rIdx + 1}
+                  </span>
 
-                    <div className="min-w-0 flex-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void triggerCopy(
-                            `${rowKey}_primary`,
-                            primaryVal,
-                            `Đã chép "${primaryVal.slice(0, 48)}"`
-                          )
-                        }
-                        title="Nhấn để sao chép"
-                        className="text-left text-[13px] sm:text-[13.5px] font-extrabold text-[#0f172a] hover:text-[#243b70] break-all sm:break-words cursor-pointer leading-snug"
-                      >
-                        {primaryVal}
-                      </button>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12.5px] sm:text-[13.5px] font-extrabold text-[#0f172a] break-all sm:break-words leading-snug select-text">
+                      {primaryVal}
+                    </p>
 
-                      {secondaryPairs.length > 0 && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#475569]">
-                          {secondaryPairs.map((pair) => (
-                            <span
-                              key={pair.colIdx}
-                              className="inline-flex items-baseline gap-1 rounded bg-[#f8fafc] border border-[#e2e8f0] px-1.5 py-0.25"
-                            >
-                              <span className="font-semibold text-[#64748b]">{pair.label}:</span>
-                              <span className="font-bold text-[#1e293b]">{pair.val}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void triggerCopy(rowKey, textToCopy, `Đã chép "${textToCopy.slice(0, 48)}"`)
-                    }
-                    className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
-                      isCopied
-                        ? 'border-[#86efac] bg-[#dcfce7] text-[#15803d]'
-                        : 'border-[#cbd7f0] bg-[#eef2fb]/70 hover:bg-[#e0e8f8] text-[#243b70]'
-                    }`}
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="w-3 h-3 shrink-0" />
-                        <span>Xong</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3 shrink-0" />
-                        <span>Chép</span>
-                      </>
+                    {secondaryPairs.length > 0 && (
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#475569]">
+                        {secondaryPairs.map((pair) => (
+                          <span
+                            key={pair.colIdx}
+                            className="inline-flex items-baseline gap-1 rounded bg-[#f8fafc] border border-[#e2e8f0] px-1.5 py-0.25"
+                          >
+                            <span className="font-semibold text-[#64748b]">{pair.label}:</span>
+                            <span className="font-bold text-[#1e293b]">{pair.val}</span>
+                          </span>
+                        ))}
+                      </div>
                     )}
-                  </button>
+                  </div>
                 </div>
               );
             })}
@@ -698,10 +550,10 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setVisibleLimit((prev) => prev + 80)}
+              onClick={() => setVisibleLimit((prev) => prev + 100)}
               className="px-2 py-0.5 rounded-md border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] text-[11px] font-bold text-[#243b70] cursor-pointer"
             >
-              +80 mục
+              +100 mục
             </button>
             <button
               type="button"
