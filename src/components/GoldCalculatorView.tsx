@@ -700,26 +700,26 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
         <section className="lg:col-span-7 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 lg:gap-3">
           {/* Always 3-column horizontal KPI bar (zero vertical stacking on mobile!) */}
           <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
-              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-4 lg:py-3">
+              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-bold text-[#64748b] truncate">
                 Chênh lệch
               </p>
-              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[21px] font-black text-[#0f172a] tabular-nums leading-tight truncate">
+              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[24px] xl:text-[28px] 2xl:text-[32px] font-black text-[#0f172a] tabular-nums leading-tight truncate">
                 {calc.hasWeights
                   ? `${calc.isWeightIncreased ? '+' : ''}${fmtNum(Math.abs(calc.diffChi), 3)} chỉ`
                   : '—'}
               </p>
-              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
+              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-medium text-[#64748b] tabular-nums truncate">
                 {calc.hasWeights ? `${fmtNum(Math.abs(calc.diffChi) * 3.75, 2)} g` : 'Ban đầu − Sau'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
-              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-4 lg:py-3">
+              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-bold text-[#64748b] truncate">
                 Vượt mức ({fmtNum(calc.allowedPct, 2)}%)
               </p>
               <p
-                className={`mt-0.5 text-[15px] sm:text-[18px] lg:text-[21px] font-black tabular-nums leading-tight truncate ${
+                className={`mt-0.5 text-[15px] sm:text-[18px] lg:text-[24px] xl:text-[28px] 2xl:text-[32px] font-black tabular-nums leading-tight truncate ${
                   calc.excessChi > 0
                     ? 'text-[#dc2626]'
                     : calc.hasWeights
@@ -729,7 +729,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               >
                 {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
               </p>
-              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
+              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-medium text-[#64748b] tabular-nums truncate">
                 {calc.hasWeights
                   ? calc.excessChi > 0
                     ? formatChiPhanLy(calc.excessChi * 3.75)
@@ -739,7 +739,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             </div>
 
             <div
-              className={`rounded-xl border px-2.5 py-2 lg:px-3.5 lg:py-2.5 ${
+              className={`rounded-xl border px-2.5 py-2 lg:px-4 lg:py-3 ${
                 calc.excessChi > 0
                   ? 'bg-[#243b70] border-[#243b70] text-white'
                   : calc.hasWeights
@@ -748,13 +748,13 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               }`}
             >
               <p
-                className={`text-[10.5px] lg:text-[12px] font-bold truncate ${
+                className={`text-[10.5px] lg:text-[13px] xl:text-[14px] font-bold truncate ${
                   calc.excessChi > 0 ? 'text-white/80' : 'opacity-80'
                 }`}
               >
                 Thành tiền
               </p>
-              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[21px] font-black tabular-nums leading-tight truncate">
+              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[24px] xl:text-[28px] 2xl:text-[32px] font-black tabular-nums leading-tight truncate">
                 {!calc.hasWeights
                   ? '—'
                   : calc.excessChi > 0
@@ -762,7 +762,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   : '0 đ'}
               </p>
               <p
-                className={`text-[10.5px] lg:text-[12px] font-semibold tabular-nums truncate ${
+                className={`text-[10.5px] lg:text-[13px] xl:text-[14px] font-semibold tabular-nums truncate ${
                   calc.excessChi > 0 ? 'text-white/85' : 'opacity-80'
                 }`}
               >
@@ -780,14 +780,14 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] lg:text-[12.5px] font-bold text-[#475569] uppercase">
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] lg:text-[13.5px] xl:text-[14.5px] font-bold text-[#475569] uppercase">
                     <th className="py-2 px-2.5 lg:px-3.5 w-8 text-center">#</th>
                     <th className="py-2 px-2 lg:px-3">Bước tính hao vàng</th>
                     <th className="py-2 px-2 lg:px-3 hidden sm:table-cell">Phép tính</th>
                     <th className="py-2 px-2.5 lg:px-3.5 text-right whitespace-nowrap">Kết quả</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#eef2f6] text-[12.5px] lg:text-[14px]">
+                <tbody className="divide-y divide-[#eef2f6] text-[12.5px] lg:text-[15.5px] xl:text-[17px] 2xl:text-[18.5px]">
                   <tr>
                     <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
                       1

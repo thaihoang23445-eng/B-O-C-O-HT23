@@ -1019,10 +1019,10 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </div>
 
                 <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-1.5 sm:gap-2">
-                  <span className="text-[20px] sm:text-[24px] md:text-[42px] font-extrabold tracking-[-0.03em] text-[#243b70] tabular-nums leading-none">
+                  <span className="text-[20px] sm:text-[24px] md:text-[42px] xl:text-[48px] 2xl:text-[56px] font-extrabold tracking-[-0.03em] text-[#243b70] tabular-nums leading-none">
                     {formatVND(storeActual)}
                   </span>
-                  <span className="text-[12px] sm:text-[13.5px] md:text-[16.5px] font-semibold text-[#64748b] tabular-nums">
+                  <span className="text-[12px] sm:text-[13.5px] md:text-[16.5px] xl:text-[20px] 2xl:text-[23px] font-semibold text-[#64748b] tabular-nums">
                     / {formatVND(effectiveMonthTarget)}
                   </span>
                 </div>
@@ -1062,44 +1062,44 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               {/* Right 3 Metric Sub-Cards (3-col compact row on mobile) */}
               <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
                 <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-4 sm:py-3.5">
-                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#64748b] leading-tight">
+                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] font-medium text-[#64748b] leading-tight">
                     <span className="sm:hidden">Dự kiến tháng</span>
                     <span className="hidden sm:inline">Dự kiến đạt cuối tháng</span>
                   </p>
                   <p
-                    className={`mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] font-extrabold tabular-nums leading-tight ${
+                    className={`mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold tabular-nums leading-tight ${
                       projectedMonthPct >= 100 ? 'text-[#15803d]' : 'text-[#0f172a]'
                     }`}
                   >
                     {formatPctVN(projectedMonthPct)}
                   </p>
-                  <p className="mt-0.5 sm:mt-1 text-[10.5px] sm:text-[12px] md:text-[14px] font-bold text-[#243b70] tabular-nums truncate">
+                  <p className="mt-0.5 sm:mt-1 text-[10.5px] sm:text-[12px] md:text-[14px] xl:text-[16.5px] 2xl:text-[18.5px] font-bold text-[#243b70] tabular-nums truncate">
                     {formatShortVND(projectedMonthEnd)}
                   </p>
                 </div>
 
                 <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-4 sm:py-3.5">
-                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#64748b] leading-tight">
+                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] font-medium text-[#64748b] leading-tight">
                     <span className="sm:hidden">Cả hàng đặt</span>
                     <span className="hidden sm:inline">Dự kiến (nếu trả hết hàng đặt)</span>
                   </p>
-                  <p className="mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] font-extrabold text-[#15803d] tabular-nums leading-tight">
+                  <p className="mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#15803d] tabular-nums leading-tight">
                     {formatPctVN(projectedWithOrdersPct)}
                   </p>
-                  <p className="mt-0.5 sm:mt-1 text-[10.5px] sm:text-[12px] md:text-[14px] font-bold text-[#15803d] tabular-nums truncate">
+                  <p className="mt-0.5 sm:mt-1 text-[10.5px] sm:text-[12px] md:text-[14px] xl:text-[16.5px] 2xl:text-[18.5px] font-bold text-[#15803d] tabular-nums truncate">
                     {formatShortVND(projectedWithOrders)}
                   </p>
                 </div>
 
                 <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-4 sm:py-3.5">
-                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] font-medium text-[#64748b] leading-tight">
+                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] font-medium text-[#64748b] leading-tight">
                     <span className="sm:hidden">Target hôm nay</span>
                     <span className="hidden sm:inline">Target hôm nay (Cửa hàng)</span>
                   </p>
-                  <p className="mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] font-extrabold text-[#9333ea] tabular-nums leading-tight truncate">
+                  <p className="mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#9333ea] tabular-nums leading-tight truncate">
                     {formatShortVND(reportData.storeTodayTarget)}
                   </p>
-                  <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] truncate">
+                  <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] text-[#64748b] truncate">
                     {staffCount} NV
                     <span className="hidden sm:inline"> · Nhấp tên để lọc</span>
                   </p>

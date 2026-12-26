@@ -28,6 +28,18 @@
     }
   }
 
+  @media (min-width: 1280px) {
+    body {
+      font-size: 16.5px;
+    }
+  }
+
+  @media (min-width: 1536px) {
+    body {
+      font-size: 18px;
+    }
+  }
+
   .font-mono-code {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }

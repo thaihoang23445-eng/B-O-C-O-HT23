@@ -266,7 +266,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   {revenueSummary.totalCount} đơn
                 </span>
               </div>
-              <div className="sm:mt-2 text-[14px] md:text-[22px] font-extrabold text-[#243b70] tracking-[-0.02em] tabular-nums whitespace-nowrap">
+              <div className="sm:mt-2 text-[14px] md:text-[22px] xl:text-[26px] 2xl:text-[30px] font-extrabold text-[#243b70] tracking-[-0.02em] tabular-nums whitespace-nowrap">
                 {formatVND(revenueSummary.totalValue)}
               </div>
             </button>
@@ -315,7 +315,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                             {staff.count} đơn
                           </span>
                         </div>
-                        <div className="mt-1 sm:mt-2 text-[13.5px] sm:text-[15px] md:text-[20px] font-extrabold text-[#243b70] tracking-[-0.02em] tabular-nums">
+                        <div className="mt-1 sm:mt-2 text-[13.5px] sm:text-[15px] md:text-[20px] xl:text-[23px] 2xl:text-[26px] font-extrabold text-[#243b70] tracking-[-0.02em] tabular-nums">
                           {formatVND(staff.value)}
                         </div>
                       </button>
@@ -341,7 +341,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
             <AlertTriangle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span className="truncate">Đến hạn</span>
           </div>
-          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] font-extrabold text-[#dc2626] leading-none tabular-nums">
+          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#dc2626] leading-none tabular-nums">
             {kpis.dueUnreturned}
           </div>
         </button>
@@ -355,11 +355,11 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               : 'border-[#e2e8f0] hover:border-[#cbd5e1]'
           }`}
         >
-          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] font-semibold text-[#475569] truncate">
+          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] xl:text-[15.5px] font-semibold text-[#475569] truncate">
             <span className="sm:hidden">Chưa trả</span>
             <span className="hidden sm:inline">Tổng đơn chưa trả</span>
           </div>
-          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] font-extrabold text-[#0f172a] leading-none tabular-nums">
+          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#0f172a] leading-none tabular-nums">
             {kpis.totalUnreturned}
           </div>
         </button>
@@ -373,10 +373,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               : 'border-[#fde68a] hover:border-[#fcd34d]'
           }`}
         >
-          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] font-semibold text-[#d97706] truncate">
+          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] xl:text-[15.5px] font-semibold text-[#d97706] truncate">
             Chưa có hàng
           </div>
-          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] font-extrabold text-[#d97706] leading-none tabular-nums">
+          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#d97706] leading-none tabular-nums">
             {kpis.noGoods}
           </div>
         </button>
@@ -390,10 +390,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               : 'border-[#a7f3d0] hover:border-[#6ee7b7]'
           }`}
         >
-          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] font-semibold text-[#059669] truncate">
+          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] xl:text-[15.5px] font-semibold text-[#059669] truncate">
             Có hàng chưa trả
           </div>
-          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] font-extrabold text-[#059669] leading-none tabular-nums">
+          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#059669] leading-none tabular-nums">
             {kpis.hasGoodsUnreturned}
           </div>
         </button>
@@ -407,10 +407,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               : 'border-[#fed7aa] hover:border-[#fdba74]'
           }`}
         >
-          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] font-semibold text-[#ea580c] truncate">
+          <div className="text-[10.5px] sm:text-[11.5px] md:text-[14px] xl:text-[15.5px] font-semibold text-[#ea580c] truncate">
             Đến hạn chưa có hàng
           </div>
-          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] font-extrabold text-[#ea580c] leading-none tabular-nums">
+          <div className="mt-1 sm:mt-2 text-[18px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#ea580c] leading-none tabular-nums">
             {kpis.dueNoGoods}
           </div>
         </button>
@@ -826,7 +826,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
               )}
             </colgroup>
             <thead>
-              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[10px] xl:text-[11px] 2xl:text-[12px] font-semibold uppercase tracking-[0.02em] text-[#64748b]">
+              <tr className="bg-[#f8fafc] border-y border-[#e2e8f0]/90 text-[10.5px] xl:text-[12px] 2xl:text-[13.5px] font-semibold uppercase tracking-[0.02em] text-[#64748b]">
                 <th className="py-2.5 pl-2.5 xl:pl-3.5 pr-1 whitespace-nowrap">Ngày lập</th>
                 <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Mã đơn</th>
                 <th className="py-2.5 px-1 xl:px-1.5 whitespace-nowrap">Khách hàng</th>
@@ -852,7 +852,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                 <th className="py-2.5 pl-1 pr-2.5 xl:pr-3.5 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#eef2f6] text-[11px] xl:text-[12.5px] 2xl:text-[13.5px]">
+            <tbody className="divide-y divide-[#eef2f6] text-[11.5px] xl:text-[13.5px] 2xl:text-[15px]">
               {isLoading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
@@ -931,7 +931,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         className="py-2.5 px-1 xl:px-1.5 align-middle"
                         title={order.maDon || ''}
                       >
-                        <div className="font-mono-code text-[10.5px] xl:text-[12px] 2xl:text-[13px] font-bold text-[#0f172a] truncate">
+                        <div className="font-mono-code text-[10.5px] xl:text-[13px] 2xl:text-[14.5px] font-bold text-[#0f172a] truncate">
                           {order.maDon || '—'}
                         </div>
                       </td>
