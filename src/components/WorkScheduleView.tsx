@@ -1232,7 +1232,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             className={`w-full text-left border-collapse ${
               isFullMonth
                 ? 'min-w-[1480px] md:min-w-[2650px]'
-                : 'table-fixed md:table-auto md:min-w-[980px]'
+                : 'table-fixed md:min-w-[980px]'
             }`}
           >
             <thead>
@@ -1430,9 +1430,9 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                               }${isScheduleLocked && isAdmin ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''}`}
                               className={`w-full ${
                                 isFullMonth
-                                  ? 'h-[28px] md:h-[34px] px-0.5 md:px-1.5'
-                                  : 'h-[30px] sm:h-[34px] md:h-[36px] px-0.5 sm:px-1.5 md:px-2'
-                              } rounded-[6px] md:rounded-[8px] border text-[10px] sm:text-[11.5px] md:text-[13px] xl:text-[13.5px] font-extrabold transition-all flex items-center justify-center leading-none ${
+                                  ? 'h-[28px] md:h-[34px] px-0.5 md:px-1.5 rounded-[6px] md:rounded-[8px]'
+                                  : 'max-w-[40px] md:max-w-none aspect-square md:aspect-auto md:h-[45px] mx-auto px-0.5 sm:px-1 md:px-2 rounded-[8px]'
+                              } border text-[10px] sm:text-[11.5px] md:text-[13px] xl:text-[13.5px] font-extrabold transition-all flex items-center justify-center leading-none ${
                                 canEditShifts
                                   ? 'active:scale-[0.95] cursor-pointer'
                                   : 'cursor-default opacity-95'
@@ -1495,7 +1495,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             className={`w-full text-left border-collapse ${
               isFullMonth
                 ? 'min-w-[1550px] md:min-w-[3450px]'
-                : 'table-fixed md:table-auto md:min-w-[1040px]'
+                : 'table-fixed md:min-w-[1040px]'
             }`}
           >
             <thead>
