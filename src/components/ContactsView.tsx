@@ -61,6 +61,55 @@ interface DepartmentFormState {
 
 const REGION_PRESETS = ['MIỀN NAM', 'MIỀN TRUNG', 'MIỀN BẮC', ''] as const;
 
+const REGION_ORDER: Record<string, number> = {
+  'MIỀN NAM': 0,
+  'MIỀN TRUNG': 1,
+  'MIỀN BẮC': 2,
+};
+
+function normalizeGroupKey(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+function groupStoresByRegionAndCity(items: ShippingContactItem[]): ShippingContactItem[] {
+  const regionBuckets = new Map<string, ShippingContactItem[]>();
+  for (const item of items) {
+    const rKey = normalizeGroupKey(item.region);
+    const bucket = regionBuckets.get(rKey);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      regionBuckets.set(rKey, [item]);
+    }
+  }
+
+  const sortedRegionKeys = Array.from(regionBuckets.keys()).sort((a, b) => {
+    const rankA = REGION_ORDER[a] ?? 99;
+    const rankB = REGION_ORDER[b] ?? 99;
+    if (rankA !== rankB) return rankA - rankB;
+    return 0;
+  });
+
+  const result: ShippingContactItem[] = [];
+  for (const rKey of sortedRegionKeys) {
+    const regionItems = regionBuckets.get(rKey) ?? [];
+    const cityBuckets = new Map<string, ShippingContactItem[]>();
+    for (const item of regionItems) {
+      const cKey = normalizeGroupKey(item.city);
+      const cBucket = cityBuckets.get(cKey);
+      if (cBucket) {
+        cBucket.push(item);
+      } else {
+        cityBuckets.set(cKey, [item]);
+      }
+    }
+    for (const cItems of cityBuckets.values()) {
+      result.push(...cItems);
+    }
+  }
+  return result;
+}
+
 function computeRowSpans<T>(items: T[], getKey: (item: T) => string): number[] {
   const spans = new Array<number>(items.length).fill(1);
   let i = 0;
@@ -120,7 +169,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const storeContacts = useMemo(
-    () => contactsData.shippingContacts.filter((item) => item.region.trim() !== ''),
+    () =>
+      groupStoresByRegionAndCity(
+        contactsData.shippingContacts.filter((item) => item.region.trim() !== '')
+      ),
     [contactsData.shippingContacts]
   );
 
@@ -132,7 +184,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const filteredStores = useMemo(() => {
     return storeContacts.filter((item) => {
       if (regionFilter !== 'all') {
-        if (item.region.trim().toUpperCase() !== regionFilter) return false;
+        if (normalizeGroupKey(item.region) !== regionFilter) return false;
       }
 
       if (!normalizedQuery) return true;
@@ -170,14 +222,15 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   const shippingCitySpans = useMemo(
     () =>
-      computeRowSpans(filteredStores, (it) =>
-        it.city ? `${it.region}::${it.city}` : ''
-      ),
+      computeRowSpans(filteredStores, (it) => {
+        const cityKey = normalizeGroupKey(it.city);
+        return cityKey ? `${normalizeGroupKey(it.region)}::${cityKey}` : '';
+      }),
     [filteredStores]
   );
 
   const shippingRegionSpans = useMemo(
-    () => computeRowSpans(filteredStores, (it) => it.region),
+    () => computeRowSpans(filteredStores, (it) => normalizeGroupKey(it.region)),
     [filteredStores]
   );
 
@@ -246,11 +299,15 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
       const saved = await saveStoreContacts(
         (current) => {
-          const nextShipping = isEdit
+          const updated = isEdit
             ? current.shippingContacts.map((it) => (it.id === entryId ? entry : it))
             : [...current.shippingContacts, entry];
+          const internalRows = updated.filter((it) => it.region.trim() === '');
+          const storeRows = groupStoresByRegionAndCity(
+            updated.filter((it) => it.region.trim() !== '')
+          );
           return {
-            shippingContacts: nextShipping,
+            shippingContacts: [...internalRows, ...storeRows],
             departmentContacts: current.departmentContacts,
           };
         },
