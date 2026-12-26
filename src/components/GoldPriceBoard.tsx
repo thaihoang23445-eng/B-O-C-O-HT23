@@ -126,14 +126,14 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
       <div
         className={`${
           compact
-            ? 'px-4 sm:px-5 py-3 bg-white border-b border-[#eef2f7] gap-x-2 gap-y-1'
+            ? 'px-3 sm:px-5 py-2 sm:py-3 bg-white border-b border-[#eef2f7] gap-x-2 gap-y-1'
             : 'px-3 sm:px-4 lg:px-5 py-2 sm:py-2.5 bg-gradient-to-r from-[#fffbeb] via-[#fef7d8] to-[#fffbeb] border-b border-[#edd99f] gap-x-3 gap-y-1'
         } flex flex-wrap items-center justify-between shrink-0`}
       >
-        <div className="min-w-0 flex items-center gap-2.5">
+        <div className="min-w-0 flex items-center gap-2 sm:gap-2.5">
           {compact && (
-            <span className="w-8 h-8 rounded-xl bg-[#fffbeb] text-[#d97706] inline-flex items-center justify-center shrink-0">
-              <Coins className="w-4 h-4" strokeWidth={2.2} />
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-[#fffbeb] text-[#d97706] inline-flex items-center justify-center shrink-0">
+              <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.2} />
             </span>
           )}
           <div className="min-w-0">
@@ -141,9 +141,9 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
               <h2
                 className={`${
                   compact
-                    ? 'text-[14px] sm:text-[14.5px] font-bold'
-                    : 'text-[14px] sm:text-[15.5px] lg:text-[17px] xl:text-[18.5px] font-extrabold'
-                } text-[#0f172a] tracking-[-0.02em] whitespace-nowrap`}
+                    ? 'text-[13px] sm:text-[14.5px] font-bold leading-snug'
+                    : 'text-[14px] sm:text-[15.5px] lg:text-[17px] xl:text-[18.5px] font-extrabold leading-tight'
+                } text-[#0f172a] tracking-[-0.02em]`}
               >
                 Bảng giá vàng hôm nay
               </h2>
@@ -211,7 +211,7 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
       {/* Inline error notice when cached data exists */}
       {error && data && (
         <div className="px-3.5 py-1.5 bg-[#fef2f2] border-b border-[#fecaca] text-[11px] text-[#b91c1c] flex items-center justify-between gap-2 shrink-0">
-          <span className="truncate">{error} (Dữ liệu gần nhất)</span>
+          <span className="leading-snug">{error} (Dữ liệu gần nhất)</span>
           <button
             type="button"
             onClick={() => void loadPrices(true)}
@@ -313,10 +313,10 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
                       <td
                         className={
                           compact
-                            ? `py-2 pl-3.5 pr-2 leading-snug ${
+                            ? `py-1.5 sm:py-2 pl-3 sm:pl-3.5 pr-2 leading-snug ${
                                 isFlagship
-                                  ? 'text-[12px] sm:text-[12.5px] font-extrabold text-[#92400e]'
-                                  : 'text-[11.5px] sm:text-[12px] font-semibold text-[#1e293b]'
+                                  ? 'text-[11.5px] sm:text-[12.5px] font-extrabold text-[#92400e]'
+                                  : 'text-[11px] sm:text-[12px] font-semibold text-[#1e293b]'
                               }`
                             : `py-2 sm:py-2.5 pl-3 sm:pl-4 lg:pl-5 pr-2 leading-snug ${
                                 isFlagship
@@ -330,12 +330,12 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
                       <td
                         className={
                           compact
-                            ? `py-2 px-2 text-right tabular-nums whitespace-nowrap ${
+                            ? `py-1.5 sm:py-2 px-1.5 sm:px-2 text-right tabular-nums whitespace-nowrap ${
                                 buyEmpty
-                                  ? 'text-[11.5px] text-[#94a3b8]'
+                                  ? 'text-[11px] sm:text-[11.5px] text-[#94a3b8]'
                                   : isFlagship
-                                    ? 'text-[12.5px] sm:text-[13px] font-extrabold text-[#0f172a]'
-                                    : 'text-[12px] sm:text-[12.5px] font-bold text-[#1e293b]'
+                                    ? 'text-[12px] sm:text-[13px] font-extrabold text-[#0f172a]'
+                                    : 'text-[11.5px] sm:text-[12.5px] font-bold text-[#1e293b]'
                               }`
                             : `py-2 sm:py-2.5 px-2 sm:px-4 lg:px-5 text-right tabular-nums whitespace-nowrap ${
                                 buyEmpty
@@ -358,12 +358,12 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
                       <td
                         className={
                           compact
-                            ? `py-2 pl-2 pr-3.5 text-right tabular-nums whitespace-nowrap ${
+                            ? `py-1.5 sm:py-2 pl-1.5 sm:pl-2 pr-3 sm:pr-3.5 text-right tabular-nums whitespace-nowrap ${
                                 sellEmpty
-                                  ? 'text-[11.5px] text-[#94a3b8]'
+                                  ? 'text-[11px] sm:text-[11.5px] text-[#94a3b8]'
                                   : isFlagship
-                                    ? 'text-[12.5px] sm:text-[13px] font-extrabold text-[#b45309]'
-                                    : 'text-[12px] sm:text-[12.5px] font-bold text-[#2563eb]'
+                                    ? 'text-[12px] sm:text-[13px] font-extrabold text-[#b45309]'
+                                    : 'text-[11.5px] sm:text-[12.5px] font-bold text-[#2563eb]'
                               }`
                             : `py-2 sm:py-2.5 pl-2 pr-3 sm:pr-4 lg:pr-5 text-right tabular-nums whitespace-nowrap ${
                                 sellEmpty

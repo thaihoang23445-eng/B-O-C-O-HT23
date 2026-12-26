@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   FileUp,
+  FolderPlus,
   Image as ImageIcon,
   ImagePlus,
   ListChecks,
@@ -23,12 +24,15 @@ import {
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type {
+  ProcedureGroupMeta,
   PromotionItem,
   PromotionItemKind,
   PromotionSection,
 } from '../types/promotion';
 import {
+  createProcedureGroup,
   dataUrlToBlobUrl,
+  deleteProcedureGroup,
   deletePromotionItem,
   fetchPromotionItemsByIds,
   formatFileSizeVN,
@@ -101,7 +105,7 @@ function getFileBadgeLabel(item: PromotionItem): { label: string; badgeClass: st
   const ext = lower.includes('.') ? lower.split('.').pop()?.toUpperCase().slice(0, 6) : '';
   return {
     label: ext || 'TỆP',
-    badgeClass: 'bg-[#eef2fb] text-[#243b70] border-[#cbd7f0]',
+    badgeClass: 'bg-[#eff6ff] text-[#2563eb] border-[#bfdbfe]',
   };
 }
 
@@ -183,7 +187,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
       {isAdmin && (
       <div className="px-3 py-2 border-b border-[#edf1f7] bg-[#fbfcfe] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
-          <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-[#243b70] text-white text-[10.5px] font-extrabold tabular-nums shrink-0">
+          <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-[#2563eb] text-white text-[10.5px] font-extrabold tabular-nums shrink-0">
             #{index + 1}
           </span>
           <span
@@ -208,7 +212,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
                 }}
                 maxLength={200}
                 autoFocus
-                className="flex-1 min-w-0 h-7 rounded-lg border border-[#93c5fd] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#243b70]/25"
+                className="flex-1 min-w-0 h-7 rounded-lg border border-[#93c5fd] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/25"
               />
               <button
                 type="button"
@@ -286,7 +290,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               href={blobUrl}
               download={item.fileName}
               title={`Tải xuống ${item.fileName}`}
-              className="h-7 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-[#cbd7f0] bg-[#eef2fb] hover:bg-[#e0e8f8] text-[11px] font-bold text-[#243b70] transition-colors whitespace-nowrap"
+              className="h-7 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[11px] font-bold text-[#2563eb] transition-colors whitespace-nowrap"
             >
               <Download className="w-3 h-3 shrink-0" />
               <span>Tải về</span>
@@ -371,7 +375,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
                 href={blobUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-3 py-1.5 text-[12px] font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white px-3 py-1.5 text-[12px] font-bold transition-colors whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Mở xem toàn màn hình</span>
@@ -395,7 +399,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
       ) : (
         <div className="p-4 sm:p-6 bg-[#f8fafc] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-[#eff6ff] text-[#2563eb] flex items-center justify-center shrink-0">
               <FileText className="w-5.5 h-5.5" />
             </div>
             <div className="min-w-0">
@@ -414,7 +418,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
                 href={blobUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] text-[#243b70] px-3 py-2 text-[12.5px] font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#bfdbfe] bg-white hover:bg-[#eff6ff] text-[#2563eb] px-3 py-2 text-[12.5px] font-bold transition-colors whitespace-nowrap"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>Mở file</span>
@@ -422,7 +426,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               <a
                 href={blobUrl}
                 download={item.fileName}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white px-3.5 py-2 text-[12.5px] font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white px-3.5 py-2 text-[12.5px] font-bold transition-colors whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
                 <span>Tải xuống</span>
@@ -442,6 +446,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
 }) => {
   const [items, setItems] = useState<PromotionItem[]>([]);
   const [itemIds, setItemIds] = useState<string[]>([]);
+  const [metaProcedureGroups, setMetaProcedureGroups] = useState<ProcedureGroupMeta[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -453,6 +458,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [isRenamingProcedureTab, setIsRenamingProcedureTab] = useState(false);
   const [procedureTitleDraft, setProcedureTitleDraft] = useState('');
   const [isSavingProcedureGroupName, setIsSavingProcedureGroupName] = useState(false);
+  const [isCreatingProcedureGroup, setIsCreatingProcedureGroup] = useState(false);
+  const [isDeletingProcedureGroup, setIsDeletingProcedureGroup] = useState(false);
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -498,6 +505,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           prev !== null && prev.idsKey === idsKey && prev.revision !== meta.revision;
         lastMetaRef.current = { idsKey, revision: meta.revision };
         setItemIds(meta.itemIds);
+        setMetaProcedureGroups(meta.procedureGroups);
         void loadItemsForIds(meta.itemIds, shouldForceRefresh);
       },
       (err) => {
@@ -670,7 +678,11 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     const dropped = Array.from(e.dataTransfer.files || []);
     if (dropped.length === 0) return;
     const allImages = dropped.every((f) => f.type.startsWith('image/'));
-    void handleUploadFiles(dropped, allImages ? 'image' : 'file');
+    const targetGroup =
+      activeTab === 'procedures' && activeProcedureGroup
+        ? { groupId: activeProcedureGroup.groupId, groupName: activeProcedureGroup.name }
+        : null;
+    void handleUploadFiles(dropped, allImages ? 'image' : 'file', targetGroup);
   };
 
   const imageItems = useMemo(
@@ -694,26 +706,45 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     [items]
   );
 
-  // Group Quy trình items by upload batch (groupId) so each upload creates ONE sub-section containing all its images/files
+  // Merge legacy item-derived groups and persistent registered groups (including empty newly-created tabs) in stable order
   const procedureGroups = useMemo(() => {
-    const groups: Array<{ groupId: string; name: string; items: PromotionItem[] }> = [];
-    const byId = new Map<string, { groupId: string; name: string; items: PromotionItem[] }>();
+    const itemsByGroup = new Map<string, PromotionItem[]>();
+    const legacyOrder: Array<{ groupId: string; name: string }> = [];
+    const registeredIds = new Set(metaProcedureGroups.map((g) => g.groupId));
+
     for (const it of procedureItems) {
       const gId = it.groupId || it.itemId;
-      let existing = byId.get(gId);
-      if (!existing) {
-        existing = {
-          groupId: gId,
-          name: it.groupName || it.title,
-          items: [],
-        };
-        byId.set(gId, existing);
-        groups.push(existing);
+      const existing = itemsByGroup.get(gId);
+      if (existing) {
+        existing.push(it);
+      } else {
+        itemsByGroup.set(gId, [it]);
+        if (!registeredIds.has(gId)) {
+          legacyOrder.push({
+            groupId: gId,
+            name: it.groupName || it.title,
+          });
+        }
       }
-      existing.items.push(it);
+    }
+
+    const groups: Array<{ groupId: string; name: string; items: PromotionItem[] }> = [];
+    for (const legacy of legacyOrder) {
+      groups.push({
+        groupId: legacy.groupId,
+        name: legacy.name,
+        items: itemsByGroup.get(legacy.groupId) ?? [],
+      });
+    }
+    for (const reg of metaProcedureGroups) {
+      groups.push({
+        groupId: reg.groupId,
+        name: reg.name,
+        items: itemsByGroup.get(reg.groupId) ?? [],
+      });
     }
     return groups;
-  }, [procedureItems]);
+  }, [procedureItems, metaProcedureGroups]);
 
   const imageCount = imageItems.length;
   const fileCount = fileItems.length;
@@ -771,6 +802,34 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     setProcedureTitleDraft(activeProcedureGroup?.name ?? '');
   }, [effectiveSelectedProcedureGroupId, activeProcedureGroup?.name]);
 
+  const handleCreateProcedureGroup = async () => {
+    if (isCreatingProcedureGroup) return;
+    setIsCreatingProcedureGroup(true);
+    try {
+      const nextNum = procedureGroups.length + 1;
+      const defaultName = `Quy trình ${nextNum}`;
+      const created = await createProcedureGroup(defaultName, {
+        code: currentUser.code,
+        name: currentUser.name,
+      });
+      setMetaProcedureGroups((prev) =>
+        prev.some((g) => g.groupId === created.groupId) ? prev : [...prev, created]
+      );
+      setActiveTab('procedures');
+      setSelectedProcedureGroupId(created.groupId);
+      setProcedureTitleDraft(created.name);
+      setIsRenamingProcedureTab(false);
+      onNotify(
+        'success',
+        `Đã tạo mục "${created.name}". Bạn có thể thêm ảnh vào mục này hoặc đổi tên mục.`
+      );
+    } catch (err) {
+      onNotify('error', formatCloudSyncError(err, 'Không thể tạo mục Quy trình mới.'));
+    } finally {
+      setIsCreatingProcedureGroup(false);
+    }
+  };
+
   const handleSaveProcedureTabTitle = async () => {
     if (!activeProcedureGroup) return;
     const trimmed = procedureTitleDraft.trim();
@@ -782,20 +841,53 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     setIsSavingProcedureGroupName(true);
     try {
       const targetIds = activeProcedureGroup.items.map((it) => it.itemId);
-      const saved = await renameProcedureGroup(targetIds, trimmed, {
+      const saved = await renameProcedureGroup(activeProcedureGroup.groupId, targetIds, trimmed, {
         code: currentUser.code,
         name: currentUser.name,
       });
       const idSet = new Set(targetIds);
-      setItems((prev) =>
-        prev.map((it) => (idSet.has(it.itemId) ? { ...it, groupName: saved } : it))
-      );
+      if (targetIds.length > 0) {
+        setItems((prev) =>
+          prev.map((it) => (idSet.has(it.itemId) ? { ...it, groupName: saved } : it))
+        );
+      }
+      setMetaProcedureGroups((prev) => {
+        const exists = prev.some((g) => g.groupId === activeProcedureGroup.groupId);
+        if (exists) {
+          return prev.map((g) =>
+            g.groupId === activeProcedureGroup.groupId ? { ...g, name: saved } : g
+          );
+        }
+        return [{ groupId: activeProcedureGroup.groupId, name: saved }, ...prev];
+      });
       onNotify('success', 'Đã đổi tên mục Quy trình.');
       setIsRenamingProcedureTab(false);
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể đổi tên mục Quy trình.'));
     } finally {
       setIsSavingProcedureGroupName(false);
+    }
+  };
+
+  const handleDeleteEmptyProcedureGroup = async () => {
+    if (!activeProcedureGroup || activeProcedureGroup.items.length > 0 || isDeletingProcedureGroup) {
+      return;
+    }
+    setIsDeletingProcedureGroup(true);
+    try {
+      const removedName = activeProcedureGroup.name;
+      await deleteProcedureGroup(activeProcedureGroup.groupId, [], {
+        code: currentUser.code,
+        name: currentUser.name,
+      });
+      setMetaProcedureGroups((prev) =>
+        prev.filter((g) => g.groupId !== activeProcedureGroup.groupId)
+      );
+      onNotify('success', `Đã xóa mục trống "${removedName}".`);
+    } catch (err) {
+      onNotify('error', formatCloudSyncError(err, 'Không thể xóa mục Quy trình này.'));
+    } finally {
+      setIsDeletingProcedureGroup(false);
     }
   };
 
@@ -920,7 +1012,14 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
-                void handleUploadFiles(e.target.files, 'image');
+                const targetGroup =
+                  activeTab === 'procedures' && activeProcedureGroup
+                    ? {
+                        groupId: activeProcedureGroup.groupId,
+                        groupName: activeProcedureGroup.name,
+                      }
+                    : null;
+                void handleUploadFiles(e.target.files, 'image', targetGroup);
               }
             }}
           />
@@ -932,7 +1031,14 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
-                void handleUploadFiles(e.target.files, 'file');
+                const targetGroup =
+                  activeTab === 'procedures' && activeProcedureGroup
+                    ? {
+                        groupId: activeProcedureGroup.groupId,
+                        groupName: activeProcedureGroup.name,
+                      }
+                    : null;
+                void handleUploadFiles(e.target.files, 'file', targetGroup);
               }
             }}
           />
@@ -966,7 +1072,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           }`}
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-            {/* Two Primary Buttons: Nhập hình & Nhập file (uploads directly into current section) */}
+            {/* Two Primary Buttons: Nhập hình & Nhập file (uploads directly into current section / selected procedure sub-section) */}
             <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
@@ -979,7 +1085,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 ) : (
                   <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>{activeTab === 'procedures' ? 'Tạo mục hình mới' : 'Nhập hình'}</span>
+                <span>Nhập hình</span>
               </button>
 
               <button
@@ -1083,7 +1189,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 key={fi.itemId}
                 type="button"
                 onClick={() => setSelectedFileId(fi.itemId)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[240px] truncate ${
+                className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
                   active
                     ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-2xs'
                     : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
@@ -1096,9 +1202,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         </div>
       )}
 
-      {/* Sub-Section Picker Bar for Quy trình: each upload batch creates ONE grouped sub-section containing all its images */}
-      {activeTab === 'procedures' && procedureGroups.length > 0 && (
-        <div className="rounded-2xl border border-[#e9d5ff] bg-[#faf5ff]/80 px-2.5 py-2 flex flex-col gap-2">
+      {/* Sub-Section Picker Bar for Quy trình: switch between sub-sections, create new sub-section (+ Thêm mục), add images into chosen sub-section, or rename */}
+      {activeTab === 'procedures' && (isAdmin || procedureGroups.length > 0) && (
+        <div className="rounded-2xl border border-[#ddd6fe] bg-[#faf5ff]/85 px-2.5 py-2 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
               {procedureGroups.map((grp, idx) => {
@@ -1109,53 +1215,92 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                     type="button"
                     onClick={() => setSelectedProcedureGroupId(grp.groupId)}
                     title={grp.name}
-                    className={`px-2.5 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[260px] truncate shrink-0 inline-flex items-center gap-1.5 ${
+                    className={`px-2.5 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0 inline-flex items-center gap-1.5 ${
                       active
                         ? 'border-[#6d28d9] bg-[#6d28d9] text-white shadow-xs'
                         : 'border-[#ddd6fe] bg-white hover:bg-[#f5f3ff] text-[#4c1d95]'
                     }`}
                   >
-                    <span className="truncate">
+                    <span>
                       {idx + 1}. {grp.name}
                     </span>
-                    {grp.items.length > 1 && (
-                      <span
-                        className={`text-[10.5px] font-bold tabular-nums shrink-0 ${
-                          active ? 'text-white/85' : 'text-[#7c3aed]'
-                        }`}
-                      >
-                        ({grp.items.length})
-                      </span>
-                    )}
+                    <span
+                      className={`text-[10.5px] font-bold tabular-nums shrink-0 ${
+                        active ? 'text-white/85' : 'text-[#7c3aed]'
+                      }`}
+                    >
+                      ({grp.items.length})
+                    </span>
                   </button>
                 );
               })}
+
+              {procedureGroups.length === 0 && isAdmin && (
+                <span className="text-[12px] font-medium text-[#6d28d9]/80 px-1">
+                  Nhấn &ldquo;Thêm mục&rdquo; để tạo mục quy trình mới rồi chọn thêm ảnh vào.
+                </span>
+              )}
             </div>
 
-            {isAdmin && activeProcedureGroup && !isRenamingProcedureTab && (
-              <div className="flex items-center gap-1.5 shrink-0">
+            {isAdmin && !isRenamingProcedureTab && (
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                 <button
                   type="button"
-                  disabled={isUploading}
-                  onClick={() => appendProcedureImageInputRef.current?.click()}
-                  title="Thêm hình ảnh vào mục quy trình đang chọn"
-                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[11.5px] sm:text-[12.5px] font-bold text-[#6d28d9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  disabled={isCreatingProcedureGroup}
+                  onClick={() => void handleCreateProcedureGroup()}
+                  title="Tạo thêm mục quy trình mới"
+                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl bg-[#6d28d9] hover:bg-[#5b21b6] disabled:opacity-60 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Thêm ảnh</span>
+                  {isCreatingProcedureGroup ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>Thêm mục</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={isSavingProcedureGroupName}
-                  onClick={() => {
-                    setProcedureTitleDraft(activeProcedureGroup.name);
-                    setIsRenamingProcedureTab(true);
-                  }}
-                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[11.5px] sm:text-[12.5px] font-bold text-[#6d28d9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span>Sửa tên mục</span>
-                </button>
+
+                {activeProcedureGroup && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => appendProcedureImageInputRef.current?.click()}
+                      title={`Thêm hình ảnh vào mục "${activeProcedureGroup.name}"`}
+                      className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[11.5px] sm:text-[12.5px] font-bold text-[#6d28d9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Thêm ảnh</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingProcedureGroupName}
+                      onClick={() => {
+                        setProcedureTitleDraft(activeProcedureGroup.name);
+                        setIsRenamingProcedureTab(true);
+                      }}
+                      className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[11.5px] sm:text-[12.5px] font-bold text-[#6d28d9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sửa tên mục</span>
+                    </button>
+                    {activeProcedureGroup.items.length === 0 && (
+                      <button
+                        type="button"
+                        disabled={isDeletingProcedureGroup}
+                        onClick={() => void handleDeleteEmptyProcedureGroup()}
+                        title="Xóa mục trống này"
+                        aria-label="Xóa mục trống này"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] transition-colors cursor-pointer shrink-0"
+                      >
+                        {isDeletingProcedureGroup ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -1248,6 +1393,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 ? 'Chưa có hình ảnh hoặc tài liệu Hậu mãi nào'
                 : activeTab === 'regulations'
                 ? 'Chưa có hình ảnh hoặc tài liệu Quy định nào'
+                : activeProcedureGroup
+                ? `Mục "${activeProcedureGroup.name}" chưa có ảnh nào`
                 : 'Chưa có mục Quy trình nào'}
             </h2>
             <p className="mt-1 text-[12px] sm:text-[13px] text-[#64748b] max-w-md mx-auto">
@@ -1260,7 +1407,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                   ? 'Nhấn "Nhập hình" hoặc "Nhập file" để tải ảnh, PDF, Excel chính sách Hậu mãi & bảo hành.'
                   : activeTab === 'regulations'
                   ? 'Nhấn "Nhập hình" hoặc "Nhập file" để tải ảnh, PDF, Excel tài liệu Quy định cửa hàng.'
-                  : 'Nhấn "Tạo mục hình mới" hoặc "Nhập file" — tất cả hình ảnh chọn trong cùng một lần tải lên sẽ nằm chung trong 1 mục riêng và có thể sửa tên mục.'
+                  : activeProcedureGroup
+                  ? `Nhấn "Thêm ảnh" hoặc "Chọn file / Excel" bên dưới để tải trực tiếp vào mục "${activeProcedureGroup.name}".`
+                  : 'Nhấn "Thêm mục" để tạo các mục Quy trình riêng, sau đó chọn mục bất kỳ để thêm hình ảnh hoặc tài liệu vào.'
                 : activeTab === 'image'
                 ? 'Quản lý cửa hàng chưa đăng hình ảnh khuyến mãi nào.'
                 : activeTab === 'file'
@@ -1274,17 +1423,36 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           </div>
           {isAdmin && (
             <div className="mt-1 flex items-center gap-2 flex-wrap justify-center">
+              {activeTab === 'procedures' && !activeProcedureGroup && (
+                <button
+                  type="button"
+                  disabled={isCreatingProcedureGroup}
+                  onClick={() => void handleCreateProcedureGroup()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#6d28d9] hover:bg-[#5b21b6] px-3.5 py-1.5 text-[12.5px] font-bold text-white cursor-pointer"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  <span>Thêm mục mới</span>
+                </button>
+              )}
               {(activeTab === 'image' ||
                 activeTab === 'after_sales' ||
                 activeTab === 'regulations' ||
                 activeTab === 'procedures') && (
                 <button
                   type="button"
-                  onClick={() => imageInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#fff1f2] hover:bg-[#ffe4e6] border border-[#fecdd3] px-3 py-1.5 text-[12.5px] font-bold text-[#be123c] cursor-pointer"
+                  onClick={() =>
+                    activeTab === 'procedures' && activeProcedureGroup
+                      ? appendProcedureImageInputRef.current?.click()
+                      : imageInputRef.current?.click()
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] px-3 py-1.5 text-[12.5px] font-bold text-[#2563eb] cursor-pointer"
                 >
                   <ImageIcon className="w-4 h-4" />
-                  <span>Chọn hình ảnh</span>
+                  <span>
+                    {activeTab === 'procedures' && activeProcedureGroup
+                      ? 'Thêm ảnh vào mục này'
+                      : 'Chọn hình ảnh'}
+                  </span>
                 </button>
               )}
               {(activeTab === 'file' ||
@@ -1294,7 +1462,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef2fb] hover:bg-[#e0e8f8] border border-[#cbd7f0] px-3 py-1.5 text-[12.5px] font-bold text-[#2563eb] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#f8fafc] hover:bg-[#eff6ff] border border-[#dce3ee] px-3 py-1.5 text-[12.5px] font-bold text-[#334155] cursor-pointer"
                 >
                   <FileText className="w-4 h-4" />
                   <span>Chọn file / Excel</span>

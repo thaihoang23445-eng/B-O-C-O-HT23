@@ -2629,6 +2629,11 @@ export default function App() {
     [permissions.isAdmin, currentUser?.code, currentUser?.name, showToast]
   );
 
+  // Sync customer care list on startup so the Overview KPI always reflects live Firestore state
+  useEffect(() => {
+    void loadCustomerCareData();
+  }, [loadCustomerCareData]);
+
   // Automatically sync Bonus Report & run daily Drive scans for both Chỉ tiêu KPI and KPI Tiktok
   // Runs on app open, on calendar day rollover, every 15 minutes, and when returning to the app
   useEffect(() => {
@@ -3596,26 +3601,23 @@ export default function App() {
     { eyebrow: string; title: string; titleAccent?: string }
   > = {
     orders: {
-      eyebrow:
-        activeTab === 'entry'
-          ? `QUẢN LÝ ĐƠN ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`
-          : `THEO DÕI ĐẶT HÀNG · ${orders.length} ĐƠN HIỆN CÓ`,
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title:
         activeTab === 'entry'
           ? 'Nhập đơn đặt hàng'
           : 'Theo dõi trạng thái đơn hàng',
     },
     summary: {
-      eyebrow: `HT23 RETAIL ANALYTICS · ${liveReportData.todayTargetLabel}`,
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: liveReportData.title,
     },
     bonus: {
-      eyebrow: `BÁO CÁO THƯỞNG · ${formatMonthLabelVN(bonusMonthId).toUpperCase()}`,
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: activeBonusTabMeta.titlePrefix,
       titleAccent: activeBonusTabMeta.titleAccent,
     },
     schedule: {
-      eyebrow: `HT23 · 102 QUANG TRUNG · THÁNG ${scheduleMonth}/${scheduleYear}`,
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title:
         permissions.canSelectAllStaff && scheduleSubMode === 'jeweler'
           ? 'Phân ca Thợ kim hoàn'
@@ -3626,15 +3628,15 @@ export default function App() {
           : `(${scheduleStore.staff.length} nhân sự)`,
     },
     inventory: {
-      eyebrow: 'HT23 · KHO 23 · NHẬP EXCEL · QUÉT QR · ĐỐI CHIẾU KIỂM KÊ',
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'Kiểm kê hàng hóa',
     },
     promotions: {
-      eyebrow: 'HT23 · 102 QUANG TRUNG · KHUYẾN MÃI · HẬU MÃI · QUY ĐỊNH',
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'CTKM, Hậu mãi, Quy định',
     },
     gold_calc: {
-      eyebrow: 'HT23 · 102 QUANG TRUNG · CÔNG CỤ KIM HOÀN',
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'Tính trọng lượng & hao vàng',
     },
   };
@@ -3660,13 +3662,16 @@ export default function App() {
       {activeModule === 'home' ? (
         <HomeView
           orders={orders}
-          staffList={scheduleStore.staff.map((s) => s.name)}
+          birthdayCustomers={birthdayCustomers}
           reportData={liveReportData}
           scheduleStore={scheduleStore}
           scheduleYear={scheduleYear}
           scheduleMonth={scheduleMonth}
           bonusTotalReward={bonusTotalReward}
           goldRefreshSignal={goldRefreshSignal}
+          currentUser={currentUser}
+          isAdmin={currentUser.role === 'admin'}
+          onNotify={showToast}
           onSelectModule={handleSelectModuleFromShell}
         />
       ) : activeModule === 'customer_care' ? (
@@ -3692,10 +3697,10 @@ export default function App() {
             <header className="flex items-center justify-between gap-1.5 sm:gap-3 mb-2 sm:mb-3">
               <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[9.5px] sm:text-[11px] md:text-[12px] font-semibold uppercase tracking-[0.04em] sm:tracking-[0.1em] text-[#64748b] leading-tight tabular-nums sm:truncate">
+                  <p className="text-[9.5px] sm:text-[11px] md:text-[12px] font-semibold uppercase tracking-[0.04em] sm:tracking-[0.1em] text-[#64748b] leading-tight tabular-nums">
                     {activeHeaderMeta?.eyebrow}
                   </p>
-                  <h1 className="mt-0.5 text-[14.5px] sm:text-[17px] md:text-[20px] font-extrabold tracking-[-0.02em] text-[#0f172a] leading-[1.2] sm:leading-tight sm:truncate">
+                  <h1 className="mt-0.5 text-[14.5px] sm:text-[17px] md:text-[20px] font-extrabold tracking-[-0.02em] text-[#0f172a] leading-[1.2] sm:leading-tight">
                     {activeHeaderMeta?.title}
                     {activeHeaderMeta?.titleAccent && (
                       <span className="text-[#2563eb]"> {activeHeaderMeta.titleAccent}</span>

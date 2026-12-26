@@ -1109,6 +1109,19 @@ service cloud.firestore {
       return id is string && id.size() >= 8 && id.size() <= 72 && id.matches('^ht23_pm_[a-zA-Z0-9_\\-]+_[0-5]$');
     }
 
+    function isValidProcedureGroupMeta(item) {
+      return item is map &&
+        item.keys().hasAll(['groupId', 'name']) &&
+        item.keys().hasOnly(['groupId', 'name']) &&
+        item.groupId is string &&
+        item.groupId.size() >= 1 &&
+        item.groupId.size() <= 64 &&
+        item.groupId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        item.name is string &&
+        item.name.size() >= 1 &&
+        item.name.size() <= 200;
+    }
+
     function isValidStorePromotionsMeta(data, storeId) {
       return data.keys().hasAll([
           'storeId',
@@ -1122,6 +1135,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'storeId',
           'itemIds',
+          'procedureGroups',
           'revision',
           'updatedByCode',
           'updatedByUid',
@@ -1133,6 +1147,11 @@ service cloud.firestore {
         data.itemIds is list &&
         data.itemIds.size() <= 120 &&
         (data.itemIds.size() == 0 || isValidPromotionItemId(data.itemIds[0])) &&
+        (!('procedureGroups' in data) || (
+          data.procedureGroups is list &&
+          data.procedureGroups.size() <= 40 &&
+          (data.procedureGroups.size() == 0 || isValidProcedureGroupMeta(data.procedureGroups[0]))
+        )) &&
         data.revision is int &&
         data.revision >= 1 &&
         isValidStaffCode(data.updatedByCode) &&
@@ -1246,6 +1265,68 @@ service cloud.firestore {
         data.data.size() >= 1 &&
         data.data.size() <= 700000 &&
         isValidChunkActorUid(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidReminderItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'content',
+          'priority',
+          'done',
+          'createdByName',
+          'createdByCode',
+          'createdAtIso'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'content',
+          'priority',
+          'done',
+          'createdByName',
+          'createdByCode',
+          'createdAtIso'
+        ]) &&
+        item.id is string && item.id.size() >= 4 && item.id.size() <= 80 && item.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        item.content is string && item.content.size() >= 1 && item.content.size() <= 400 &&
+        item.priority in ['normal', 'important', 'urgent'] &&
+        item.done is bool &&
+        item.createdByName is string && item.createdByName.size() >= 1 && item.createdByName.size() <= 100 &&
+        item.createdByCode is string && item.createdByCode.size() >= 1 && item.createdByCode.size() <= 32 && item.createdByCode.matches('^[A-Z0-9_\\-]+$') &&
+        item.createdAtIso is string && item.createdAtIso.size() >= 10 && item.createdAtIso.size() <= 64;
+    }
+
+    function isValidStoreReminders(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'revision',
+          'items',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'revision',
+          'items',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.items is list &&
+        data.items.size() <= 40 &&
+        (data.items.size() == 0 || isValidReminderItem(data.items[0])) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -1551,7 +1632,7 @@ service cloud.firestore {
         isValidStorePromotionsMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'procedureGroups', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
@@ -1602,6 +1683,20 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['data', 'updatedByUid', 'updatedAt']);
       allow delete: if isValidPromotionChunkId(chunkId) &&
         (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
+    }
+
+    match /store_reminders/{storeId} {
+      // HT23 Overview Reminders board (bounded to 40 reminders, managed by admin)
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreReminders(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreReminders(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'items', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
   }
 }

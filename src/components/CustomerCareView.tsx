@@ -631,7 +631,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                 <div className="min-w-0 flex-1">
                   <p className="text-[9px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.16em] text-[#64748b] truncate leading-tight">
-                    HUY THANH · HT23 · THÁNG 12
+                    HUY THANH · HT23 · 102 QUANG TRUNG
                   </p>
                   <h1 className="text-[14.5px] sm:text-[18px] md:text-[21px] font-extrabold tracking-[-0.02em] text-[#0f172a] leading-tight truncate">
                     CHĂM SÓC SINH NHẬT{' '}

@@ -12,6 +12,7 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { readPersistedUserSync } from './authApi';
 import { publishActivityNotification } from './activityNotificationApi';
 import type {
+  ProcedureGroupMeta,
   PromotionItem,
   PromotionItemKind,
   PromotionSection,
@@ -25,6 +26,7 @@ const ITEMS_COLLECTION = 'store_promotion_items';
 const CHUNKS_COLLECTION = 'store_promotion_chunks';
 
 const MAX_PROMOTION_ITEMS = 120;
+const MAX_PROCEDURE_GROUPS = 40;
 const INLINE_DATA_MAX_CHARS = 620_000;
 const CHUNK_SIZE_CHARS = 620_000;
 const MAX_CHUNKS = 6;
@@ -294,6 +296,37 @@ function parseTablePreviewJson(raw: unknown): PromotionSheetPreview[] {
   }
 }
 
+function parseProcedureGroups(raw: unknown): ProcedureGroupMeta[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const groups: ProcedureGroupMeta[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rawId = typeof (entry as { groupId?: unknown }).groupId === 'string'
+      ? (entry as { groupId: string }).groupId.trim()
+      : '';
+    const rawName = typeof (entry as { name?: unknown }).name === 'string'
+      ? (entry as { name: string }).name.trim()
+      : '';
+    if (
+      !rawId ||
+      rawId.length > 64 ||
+      !/^[a-zA-Z0-9_-]+$/.test(rawId) ||
+      !rawName ||
+      seen.has(rawId)
+    ) {
+      continue;
+    }
+    seen.add(rawId);
+    groups.push({
+      groupId: rawId,
+      name: rawName.slice(0, 200),
+    });
+    if (groups.length >= MAX_PROCEDURE_GROUPS) break;
+  }
+  return groups;
+}
+
 export function subscribePromotionsMeta(
   onMeta: (meta: PromotionsMeta) => void,
   onError?: (error: FirestoreError) => void
@@ -303,7 +336,7 @@ export function subscribePromotionsMeta(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
-        onMeta({ itemIds: [], revision: 0 });
+        onMeta({ itemIds: [], procedureGroups: [], revision: 0 });
         return;
       }
       const data = snap.data();
@@ -312,6 +345,7 @@ export function subscribePromotionsMeta(
         : [];
       onMeta({
         itemIds: rawIds,
+        procedureGroups: parseProcedureGroups(data.procedureGroups),
         revision: typeof data.revision === 'number' ? data.revision : 1,
       });
     },
@@ -530,6 +564,10 @@ export async function uploadPromotionItems(
       ? metaSnap.data().revision
       : 0;
 
+  const existingProcedureGroups = metaSnap.exists()
+    ? parseProcedureGroups(metaSnap.data().procedureGroups)
+    : [];
+
   if (existingIds.length + files.length > MAX_PROMOTION_ITEMS) {
     throw new Error(
       `Danh sách khuyến mãi tối đa ${MAX_PROMOTION_ITEMS} mục (hiện có ${existingIds.length} mục). Vui lòng xóa bớt mục cũ trước khi thêm mới.`
@@ -544,7 +582,10 @@ export async function uploadPromotionItems(
 
   const resolvedGroupId =
     section === 'procedures'
-      ? (groupOptions?.groupId || generateProcedureGroupId()).trim().slice(0, 64)
+      ? (groupOptions?.groupId || generateProcedureGroupId())
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '')
+          .slice(0, 64) || generateProcedureGroupId()
       : undefined;
   const resolvedGroupName =
     section === 'procedures'
@@ -553,20 +594,35 @@ export async function uploadPromotionItems(
           .slice(0, 200)
       : undefined;
 
+  let nextProcedureGroups: ProcedureGroupMeta[] | null = null;
+  if (section === 'procedures' && resolvedGroupId && resolvedGroupName) {
+    const alreadyExists = existingProcedureGroups.some((g) => g.groupId === resolvedGroupId);
+    if (!alreadyExists && existingProcedureGroups.length < MAX_PROCEDURE_GROUPS) {
+      nextProcedureGroups = [
+        ...existingProcedureGroups,
+        { groupId: resolvedGroupId, name: resolvedGroupName },
+      ];
+    }
+  }
+
   const createdAtIso = new Date().toISOString();
   const nextIds = [...existingIds, ...preparedItems.map((p) => p.itemId)];
 
   const batch = writeBatch(db);
   if (metaSnap.exists()) {
-    batch.update(metaRef, {
+    const metaUpdate: Record<string, unknown> = {
       itemIds: nextIds,
       revision: existingRevision + 1,
       updatedByCode: actorCode,
       updatedByUid,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (nextProcedureGroups) {
+      metaUpdate.procedureGroups = nextProcedureGroups;
+    }
+    batch.update(metaRef, metaUpdate);
   } else {
-    batch.set(metaRef, {
+    const metaCreate: Record<string, unknown> = {
       storeId: STORE_ID,
       itemIds: nextIds,
       revision: 1,
@@ -574,7 +630,11 @@ export async function uploadPromotionItems(
       updatedByUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (nextProcedureGroups) {
+      metaCreate.procedureGroups = nextProcedureGroups;
+    }
+    batch.set(metaRef, metaCreate);
   }
 
   const createdItems: PromotionItem[] = [];
@@ -716,7 +776,64 @@ export async function renamePromotionItem(
   }
 }
 
+export async function createProcedureGroup(
+  name: string,
+  actor?: { code?: string; name?: string } | null
+): Promise<ProcedureGroupMeta> {
+  const cleanedName = name.trim().slice(0, 200);
+  if (!cleanedName) {
+    throw new Error('Tên mục không được để trống.');
+  }
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const metaRef = doc(db, META_COLLECTION, STORE_ID);
+  const metaSnap = await getDoc(metaRef);
+  const existingGroups = metaSnap.exists()
+    ? parseProcedureGroups(metaSnap.data().procedureGroups)
+    : [];
+
+  if (existingGroups.length >= MAX_PROCEDURE_GROUPS) {
+    throw new Error(`Tối đa ${MAX_PROCEDURE_GROUPS} mục Quy trình. Vui lòng xóa bớt mục cũ.`);
+  }
+
+  const newGroup: ProcedureGroupMeta = {
+    groupId: generateProcedureGroupId(),
+    name: cleanedName,
+  };
+  const nextGroups = [...existingGroups, newGroup];
+
+  try {
+    if (metaSnap.exists()) {
+      const currentRevision =
+        typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
+      await updateDoc(metaRef, {
+        procedureGroups: nextGroups,
+        revision: currentRevision + 1,
+        updatedByCode: actorCode,
+        updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const batch = writeBatch(db);
+      batch.set(metaRef, {
+        storeId: STORE_ID,
+        itemIds: [],
+        procedureGroups: nextGroups,
+        revision: 1,
+        updatedByCode: actorCode,
+        updatedByUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    }
+    return newGroup;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${META_COLLECTION}/${STORE_ID}`);
+  }
+}
+
 export async function renameProcedureGroup(
+  groupId: string,
   itemIds: string[],
   newGroupName: string,
   actor?: { code?: string; name?: string } | null
@@ -725,7 +842,10 @@ export async function renameProcedureGroup(
   if (!cleanedName) {
     throw new Error('Tên mục không được để trống.');
   }
-  if (itemIds.length === 0) return cleanedName;
+  const cleanedGroupId = groupId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!cleanedGroupId) {
+    throw new Error('Mã mục không hợp lệ.');
+  }
   const { actorCode, updatedByUid } = getActorIdentity(actor);
 
   const batch = writeBatch(db);
@@ -744,7 +864,18 @@ export async function renameProcedureGroup(
     if (metaSnap.exists()) {
       const currentRevision =
         typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
+      const existingGroups = parseProcedureGroups(metaSnap.data().procedureGroups);
+      const found = existingGroups.some((g) => g.groupId === cleanedGroupId);
+      const nextGroups = found
+        ? existingGroups.map((g) =>
+            g.groupId === cleanedGroupId ? { ...g, name: cleanedName } : g
+          )
+        : existingGroups.length < MAX_PROCEDURE_GROUPS
+        ? [{ groupId: cleanedGroupId, name: cleanedName }, ...existingGroups]
+        : existingGroups;
+
       batch.update(metaRef, {
+        procedureGroups: nextGroups,
         revision: currentRevision + 1,
         updatedByCode: actorCode,
         updatedByUid,
@@ -760,7 +891,56 @@ export async function renameProcedureGroup(
     }
     return cleanedName;
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `${ITEMS_COLLECTION}/${itemIds[0]}`);
+    handleFirestoreError(error, OperationType.UPDATE, `${META_COLLECTION}/${STORE_ID}`);
+  }
+}
+
+export async function deleteProcedureGroup(
+  groupId: string,
+  itemsInGroup: Array<Pick<PromotionItem, 'itemId' | 'chunkCount'>>,
+  actor?: { code?: string; name?: string } | null
+): Promise<void> {
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const metaRef = doc(db, META_COLLECTION, STORE_ID);
+  const metaSnap = await getDoc(metaRef);
+  if (!metaSnap.exists()) return;
+
+  const existingIds: string[] = Array.isArray(metaSnap.data().itemIds)
+    ? (metaSnap.data().itemIds as unknown[]).filter(
+        (id: unknown): id is string => typeof id === 'string'
+      )
+    : [];
+  const existingGroups = parseProcedureGroups(metaSnap.data().procedureGroups);
+  const currentRevision =
+    typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
+
+  const removeIdSet = new Set(itemsInGroup.map((it) => it.itemId));
+  const nextIds = existingIds.filter((id) => !removeIdSet.has(id));
+  const nextGroups = existingGroups.filter((g) => g.groupId !== groupId);
+
+  const batch = writeBatch(db);
+  batch.update(metaRef, {
+    itemIds: nextIds,
+    procedureGroups: nextGroups,
+    revision: currentRevision + 1,
+    updatedByCode: actorCode,
+    updatedByUid,
+    updatedAt: serverTimestamp(),
+  });
+  for (const item of itemsInGroup) {
+    batch.delete(doc(db, ITEMS_COLLECTION, item.itemId));
+    for (let idx = 0; idx < item.chunkCount; idx += 1) {
+      batch.delete(doc(db, CHUNKS_COLLECTION, `${item.itemId}_${idx}`));
+    }
+  }
+
+  try {
+    await batch.commit();
+    for (const item of itemsInGroup) {
+      itemMemoryCache.delete(item.itemId);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${META_COLLECTION}/${STORE_ID}`);
   }
 }
 

@@ -700,26 +700,26 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
         <section className="lg:col-span-7 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-2.5 sm:p-3 flex flex-col justify-between gap-2 lg:gap-2.5">
           {/* Always 3-column horizontal KPI bar (zero vertical stacking on mobile!) */}
           <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
-              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2 py-2 sm:px-2.5 lg:px-3.5 lg:py-2.5 min-w-0">
+              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] leading-snug">
                 Chênh lệch
               </p>
-              <p className="mt-0.5 text-[15px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black text-[#0f172a] tabular-nums leading-tight truncate">
+              <p className="mt-0.5 text-[14px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black text-[#0f172a] tabular-nums leading-tight break-words">
                 {calc.hasWeights
                   ? `${calc.isWeightIncreased ? '+' : ''}${fmtNum(Math.abs(calc.diffChi), 3)} chỉ`
                   : '—'}
               </p>
-              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
+              <p className="text-[10px] sm:text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums leading-snug break-words">
                 {calc.hasWeights ? `${fmtNum(Math.abs(calc.diffChi) * 3.75, 2)} g` : 'Ban đầu − Sau'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
-              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2 py-2 sm:px-2.5 lg:px-3.5 lg:py-2.5 min-w-0">
+              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] leading-snug">
                 Vượt mức ({fmtNum(calc.allowedPct, 2)}%)
               </p>
               <p
-                className={`mt-0.5 text-[15px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black tabular-nums leading-tight truncate ${
+                className={`mt-0.5 text-[14px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black tabular-nums leading-tight break-words ${
                   calc.excessChi > 0
                     ? 'text-[#dc2626]'
                     : calc.hasWeights
@@ -729,7 +729,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               >
                 {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
               </p>
-              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
+              <p className="text-[10px] sm:text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums leading-snug break-words">
                 {calc.hasWeights
                   ? calc.excessChi > 0
                     ? formatChiPhanLy(calc.excessChi * 3.75)
@@ -739,7 +739,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             </div>
 
             <div
-              className={`rounded-xl border px-2.5 py-2 lg:px-3.5 lg:py-2.5 ${
+              className={`rounded-xl border px-2 py-2 sm:px-2.5 lg:px-3.5 lg:py-2.5 min-w-0 ${
                 calc.excessChi > 0
                   ? 'bg-[#2563eb] border-[#2563eb] text-white'
                   : calc.hasWeights
@@ -748,13 +748,13 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               }`}
             >
               <p
-                className={`text-[10.5px] lg:text-[12px] font-bold truncate ${
+                className={`text-[10.5px] lg:text-[12px] font-bold leading-snug ${
                   calc.excessChi > 0 ? 'text-white/80' : 'opacity-80'
                 }`}
               >
                 Thành tiền
               </p>
-              <p className="mt-0.5 text-[15px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black tabular-nums leading-tight truncate">
+              <p className="mt-0.5 text-[14px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black tabular-nums leading-tight break-words">
                 {!calc.hasWeights
                   ? '—'
                   : calc.excessChi > 0
@@ -762,7 +762,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   : '0 đ'}
               </p>
               <p
-                className={`text-[10.5px] lg:text-[12px] font-semibold tabular-nums truncate ${
+                className={`text-[10px] sm:text-[10.5px] lg:text-[12px] font-semibold tabular-nums leading-snug break-words ${
                   calc.excessChi > 0 ? 'text-white/85' : 'opacity-80'
                 }`}
               >

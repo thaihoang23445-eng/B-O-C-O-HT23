@@ -1254,6 +1254,10 @@
           "type": "array",
           "description": "Ordered list (max 120) of StorePromotionItem document IDs displayed top-to-bottom."
         },
+        "procedureGroups": {
+          "type": "array",
+          "description": "Optional ordered list (max 40) of custom procedure sub-sections ({ groupId, name }) so empty and populated procedure tabs persist across reloads."
+        },
         "revision": {
           "type": "integer",
           "description": "Monotonically increasing revision counter."
@@ -1502,6 +1506,60 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreReminders": {
+      "title": "StoreReminders",
+      "description": "Bounded list (max 40) of store-wide reminders created by admins and displayed on the HT23 Overview dashboard.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing revision counter."
+        },
+        "items": {
+          "type": "array",
+          "description": "Up to 40 active and completed reminder records."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when reminders collection doc was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "revision",
+        "items",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1642,6 +1700,12 @@
         "$ref": "#/entities/StorePromotionChunk"
       },
       "description": "Bounded payload chunks (max 6 x 700KB) for multi-chunk promotion files."
+    },
+    "/store_reminders/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreReminders"
+      },
+      "description": "Cloud-synced store reminders board (max 40 items) managed by admins on the Overview page."
     }
   }
 }

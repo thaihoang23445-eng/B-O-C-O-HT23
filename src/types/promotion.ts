@@ -27,7 +27,13 @@ export interface PromotionItem {
   createdAtIso: string;
 }
 
+export interface ProcedureGroupMeta {
+  groupId: string;
+  name: string;
+}
+
 export interface PromotionsMeta {
   itemIds: string[];
+  procedureGroups: ProcedureGroupMeta[];
   revision: number;
 }

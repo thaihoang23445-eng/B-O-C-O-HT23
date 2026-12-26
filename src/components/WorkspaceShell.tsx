@@ -238,7 +238,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               {getInitials(currentUser.name)}
             </span>
             <div className="hidden lg:flex flex-col leading-tight min-w-0">
-              <span className="text-[12px] font-semibold text-[#0f172a] truncate max-w-[125px]">
+              <span className="text-[12px] font-semibold text-[#0f172a] whitespace-nowrap">
                 {currentUser.name}
               </span>
               <span className="text-[10.5px] font-medium text-[#64748b] inline-flex items-center gap-1">
@@ -292,10 +292,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             >
               <div className="px-3 py-2.5 border-b border-[#eef2f7] flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-[12.5px] font-bold text-[#0f172a] truncate">
+                  <p className="text-[12.5px] font-bold text-[#0f172a] leading-snug break-words">
                     {currentUser.name}
                   </p>
-                  <p className="text-[11px] text-[#64748b] truncate">
+                  <p className="text-[11px] text-[#64748b] leading-snug break-words">
                     {currentUser.role === 'admin' ? 'Quản lý' : 'Nhân viên'} · {currentUser.code}
                   </p>
                 </div>
