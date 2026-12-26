@@ -30,6 +30,7 @@ import {
   dataUrlToBlobUrl,
   deleteArchiveFile,
   deleteArchiveFolder,
+  ensureArchiveItemPayload,
   extractFullExcelSheetsFromDataUrl,
   fetchArchiveItemsByIds,
   formatFileSizeVN,
@@ -131,6 +132,8 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   const [previewItem, setPreviewItem] = useState<ArchiveFileItem | null>(null);
   const [previewSheetIdx, setPreviewSheetIdx] = useState(0);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [isLoadingPreviewPayload, setIsLoadingPreviewPayload] = useState(false);
+  const [loadingPayloadItemId, setLoadingPayloadItemId] = useState<string | null>(null);
 
   const [editFileTarget, setEditFileTarget] = useState<ArchiveFileItem | null>(null);
   const [editTitleDraft, setEditTitleDraft] = useState('');
@@ -368,19 +371,63 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
     }
   };
 
-  const handleDownloadFile = (item: ArchiveFileItem) => {
-    if (!item.dataUrl) {
+  const hydrateItemPayload = useCallback(async (item: ArchiveFileItem): Promise<ArchiveFileItem> => {
+    if (item.dataUrl || item.chunkCount <= 0) return item;
+    const hydrated = await ensureArchiveItemPayload(item);
+    setItems((prev) =>
+      prev.map((it) => (it.itemId === hydrated.itemId ? { ...it, dataUrl: hydrated.dataUrl } : it))
+    );
+    return hydrated;
+  }, []);
+
+  const handleOpenPreview = useCallback(
+    async (item: ArchiveFileItem) => {
+      setPreviewSheetIdx(0);
+      setPreviewItem(item);
+      if (item.dataUrl || item.chunkCount <= 0) {
+        setIsLoadingPreviewPayload(false);
+        return;
+      }
+      setIsLoadingPreviewPayload(true);
+      try {
+        const hydrated = await hydrateItemPayload(item);
+        setPreviewItem((cur) =>
+          cur && cur.itemId === hydrated.itemId ? hydrated : cur
+        );
+      } catch (err) {
+        onNotify('error', formatCloudSyncError(err, 'Không thể tải nội dung file từ đám mây.'));
+      } finally {
+        setIsLoadingPreviewPayload(false);
+      }
+    },
+    [hydrateItemPayload, onNotify]
+  );
+
+  const handleDownloadFile = async (item: ArchiveFileItem) => {
+    let target = item;
+    if (!target.dataUrl && target.chunkCount > 0) {
+      setLoadingPayloadItemId(target.itemId);
+      try {
+        target = await hydrateItemPayload(target);
+      } catch (err) {
+        onNotify('error', formatCloudSyncError(err, 'Không thể tải nội dung file để tải về.'));
+        return;
+      } finally {
+        setLoadingPayloadItemId((cur) => (cur === item.itemId ? null : cur));
+      }
+    }
+    if (!target.dataUrl) {
       onNotify('error', 'File này vượt giới hạn dung lượng lưu file gốc, chỉ có bản xem bảng.');
       return;
     }
-    const blobUrl = dataUrlToBlobUrl(item.dataUrl, item.mimeType);
+    const blobUrl = dataUrlToBlobUrl(target.dataUrl, target.mimeType);
     if (!blobUrl) {
       onNotify('error', 'Không thể tạo liên kết tải xuống cho file này.');
       return;
     }
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = item.fileName || item.title;
+    a.download = target.fileName || target.title;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -806,10 +853,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                       <div className="min-w-0 flex-1">
                         <button
                           type="button"
-                          onClick={() => {
-                            setPreviewSheetIdx(0);
-                            setPreviewItem(item);
-                          }}
+                          onClick={() => void handleOpenPreview(item)}
                           className="text-left text-[13.5px] font-bold text-[#0f172a] hover:text-[#2563eb] transition-colors cursor-pointer break-words leading-snug"
                         >
                           {item.title}
@@ -844,10 +888,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                       <button
                         type="button"
-                        onClick={() => {
-                          setPreviewSheetIdx(0);
-                          setPreviewItem(item);
-                        }}
+                        onClick={() => void handleOpenPreview(item)}
                         className="h-8 px-2.5 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] hover:border-[#bfdbfe] hover:text-[#2563eb] text-[12px] font-semibold text-[#334155] inline-flex items-center gap-1 cursor-pointer transition-colors"
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -856,11 +897,16 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleDownloadFile(item)}
-                        className="h-8 px-2.5 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[12px] font-bold text-[#2563eb] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        disabled={loadingPayloadItemId === item.itemId}
+                        onClick={() => void handleDownloadFile(item)}
+                        className="h-8 px-2.5 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] disabled:opacity-60 text-[12px] font-bold text-[#2563eb] inline-flex items-center gap-1 cursor-pointer transition-colors"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Tải về</span>
+                        {loadingPayloadItemId === item.itemId ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>{loadingPayloadItemId === item.itemId ? 'Đang tải...' : 'Tải về'}</span>
                       </button>
 
                       {editable && (
@@ -1213,11 +1259,16 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleDownloadFile(previewItem)}
-                  className="h-8.5 px-3 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  disabled={loadingPayloadItemId === previewItem.itemId}
+                  onClick={() => void handleDownloadFile(previewItem)}
+                  className="h-8.5 px-3 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Tải về</span>
+                  {loadingPayloadItemId === previewItem.itemId ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{loadingPayloadItemId === previewItem.itemId ? 'Đang tải...' : 'Tải về'}</span>
                 </button>
                 <button
                   type="button"
@@ -1230,7 +1281,15 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
             </div>
 
             <div className="flex-1 overflow-auto p-3 sm:p-4 bg-[#f8fafc]">
-              {previewItem.fileCategory === 'excel' && previewExcelSheets.length > 0 ? (
+              {isLoadingPreviewPayload &&
+              !previewItem.dataUrl &&
+              previewItem.chunkCount > 0 &&
+              !(previewItem.fileCategory === 'excel' && previewExcelSheets.length > 0) ? (
+                <div className="py-16 px-4 flex flex-col items-center justify-center gap-2.5 bg-white rounded-xl border border-[#e2e8f0] text-[#475569]">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#2563eb]" />
+                  <p className="text-[13px] font-semibold">Đang tải nội dung file từ đám mây...</p>
+                </div>
+              ) : previewItem.fileCategory === 'excel' && previewExcelSheets.length > 0 ? (
                 <div className="flex flex-col gap-2.5">
                   {previewExcelSheets.length > 1 && (
                     <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -1329,11 +1388,20 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDownloadFile(previewItem)}
-                    className="mt-1 h-10 px-5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer"
+                    disabled={loadingPayloadItemId === previewItem.itemId}
+                    onClick={() => void handleDownloadFile(previewItem)}
+                    className="mt-1 h-10 px-5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
-                    <span>Tải file về máy</span>
+                    {loadingPayloadItemId === previewItem.itemId ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>
+                      {loadingPayloadItemId === previewItem.itemId
+                        ? 'Đang tải file...'
+                        : 'Tải file về máy'}
+                    </span>
                   </button>
                 </div>
               )}

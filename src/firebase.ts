@@ -15,6 +15,10 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -50,7 +54,24 @@ export const firebaseApp = initializeApp(firebaseConfig);
 const firestoreDatabaseId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   'ai-studio-qunlnthng-beb64db8-6a87-4c6b-ad95-d997ae38c0e7';
-export const db = getFirestore(firebaseApp, firestoreDatabaseId);
+
+function createCloudFirestore(): Firestore {
+  try {
+    return initializeFirestore(
+      firebaseApp,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(firebaseApp, firestoreDatabaseId);
+  }
+}
+
+export const db: Firestore = createCloudFirestore();
 
 function createCloudAuth(): Auth {
   try {

@@ -106,12 +106,15 @@ export function normalizeDepartmentContact(raw: unknown): DepartmentContactItem 
     typeof obj.contactName === 'string' ? obj.contactName.trim().slice(0, 240) : '';
   const contactInfo =
     typeof obj.contactInfo === 'string' ? obj.contactInfo.trim().slice(0, 160) : '';
+  const address =
+    typeof obj.address === 'string' ? obj.address.trim().slice(0, 300) : '';
   return {
     id: sanitizeId(obj.id, 'dept'),
     group,
     department,
     contactName,
     contactInfo,
+    address,
   };
 }
 

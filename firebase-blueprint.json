@@ -1591,7 +1591,7 @@
         },
         "departmentContacts": {
           "type": "array",
-          "description": "Bounded list (max 100) of department contact rows { id, group ('hr' | 'merchandise' | 'accounting' | 'it' | legacy 'department' | 'utility' | 'document'), department, contactName, contactInfo }."
+          "description": "Bounded list (max 100) of department contact rows { id, group ('hr' | 'merchandise' | 'accounting' | 'it' | legacy 'department' | 'utility' | 'document'), department, contactName, contactInfo, address? (max 300) }."
         },
         "updatedByCode": {
           "type": "string",

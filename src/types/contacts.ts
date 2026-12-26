@@ -20,6 +20,7 @@ export interface DepartmentContactItem {
   department: string;
   contactName: string;
   contactInfo: string;
+  address?: string;
 }
 
 export interface StoreContactsData {

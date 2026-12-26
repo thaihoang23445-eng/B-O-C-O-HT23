@@ -382,9 +382,36 @@ export function subscribePromotionsMeta(
   );
 }
 
-async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem | null> {
+const inFlightPromotionPayload = new Map<string, Promise<PromotionItem>>();
+
+async function mapWithConcurrency<T, R>(
+  list: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (list.length === 0) return [];
+  const results = new Array<R>(list.length);
+  let cursor = 0;
+  const workerCount = Math.min(limit, list.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < list.length) {
+        const idx = cursor++;
+        results[idx] = await worker(list[idx], idx);
+      }
+    })
+  );
+  return results;
+}
+
+async function fetchSinglePromotionItem(
+  itemId: string,
+  includeChunks = false
+): Promise<PromotionItem | null> {
   const cached = itemMemoryCache.get(itemId);
-  if (cached) return cached;
+  if (cached && (!includeChunks || cached.chunkCount <= 0 || cached.dataUrl.length > 0)) {
+    return cached;
+  }
 
   const itemRef = doc(db, ITEMS_COLLECTION, itemId);
   try {
@@ -394,15 +421,17 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
     const chunkCount = typeof d.chunkCount === 'number' ? d.chunkCount : 0;
     let fullDataUrl = typeof d.inlineData === 'string' ? d.inlineData : '';
 
-    if (chunkCount > 0) {
-      const chunkSnaps = await Promise.all(
-        Array.from({ length: chunkCount }, (_, idx) =>
-          getDoc(doc(db, CHUNKS_COLLECTION, `${itemId}_${idx}`))
-        )
+    if (includeChunks && chunkCount > 0 && !fullDataUrl) {
+      const chunkSnaps = await mapWithConcurrency(
+        Array.from({ length: chunkCount }, (_, idx) => idx),
+        4,
+        (idx) => getDoc(doc(db, CHUNKS_COLLECTION, `${itemId}_${idx}`))
       );
       fullDataUrl = chunkSnaps
         .map((cs) => (cs.exists() && typeof cs.data().data === 'string' ? cs.data().data : ''))
         .join('');
+    } else if (cached && cached.dataUrl) {
+      fullDataUrl = cached.dataUrl;
     }
 
     const rawSection = d.section;
@@ -456,15 +485,64 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
   }
 }
 
+export async function ensurePromotionItemPayload(
+  item: PromotionItem
+): Promise<PromotionItem> {
+  if (item.dataUrl || item.chunkCount <= 0) {
+    return item;
+  }
+  const cached = itemMemoryCache.get(item.itemId);
+  if (cached && cached.dataUrl) {
+    return cached;
+  }
+  const existingPromise = inFlightPromotionPayload.get(item.itemId);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const loadPromise = (async () => {
+    try {
+      const chunkSnaps = await mapWithConcurrency(
+        Array.from({ length: item.chunkCount }, (_, idx) => idx),
+        4,
+        (idx) => getDoc(doc(db, CHUNKS_COLLECTION, `${item.itemId}_${idx}`))
+      );
+      const fullDataUrl = chunkSnaps
+        .map((cs) => (cs.exists() && typeof cs.data().data === 'string' ? cs.data().data : ''))
+        .join('');
+      const hydrated: PromotionItem = {
+        ...item,
+        dataUrl: fullDataUrl,
+      };
+      itemMemoryCache.set(item.itemId, hydrated);
+      return hydrated;
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.GET,
+        `${CHUNKS_COLLECTION}/${item.itemId}_0`
+      );
+    } finally {
+      inFlightPromotionPayload.delete(item.itemId);
+    }
+  })();
+
+  inFlightPromotionPayload.set(item.itemId, loadPromise);
+  return loadPromise;
+}
+
 export async function fetchPromotionItemsByIds(
   itemIds: string[],
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; includeChunks?: boolean }
 ): Promise<PromotionItem[]> {
   if (options?.forceRefresh) {
     itemMemoryCache.clear();
   }
   if (itemIds.length === 0) return [];
-  const results = await Promise.all(itemIds.map((id) => fetchSinglePromotionItem(id)));
+  const includeChunks = Boolean(options?.includeChunks);
+  const results = await mapWithConcurrency(itemIds, 6, (id) =>
+    fetchSinglePromotionItem(id, includeChunks)
+  );
   return results.filter((item): item is PromotionItem => item !== null);
 }
 

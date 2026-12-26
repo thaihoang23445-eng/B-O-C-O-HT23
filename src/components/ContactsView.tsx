@@ -5,6 +5,7 @@ import {
   Copy,
   Loader2,
   Mail,
+  MapPin,
   Pencil,
   Phone,
   Plus,
@@ -41,7 +42,7 @@ interface ContactsViewProps {
 }
 
 type RegionFilter = 'all' | 'MIỀN NAM' | 'MIỀN TRUNG' | 'MIỀN BẮC';
-type MobileSectionView = 'both' | 'shipping' | 'departments';
+type MobileSectionView = 'shipping' | 'departments';
 
 interface ShippingFormState {
   id: string | null;
@@ -59,6 +60,7 @@ interface DepartmentFormState {
   department: string;
   contactName: string;
   contactInfo: string;
+  address: string;
 }
 
 const REGION_PRESETS = ['MIỀN NAM', 'MIỀN TRUNG', 'MIỀN BẮC', ''] as const;
@@ -116,6 +118,40 @@ function resolveInternalShippingCategory(item: ShippingContactItem): DepartmentC
   }
   if (haystack.includes('PHẦN MỀM') || /\b(IT|BI)\b/.test(haystack)) return 'it';
   return 'merchandise';
+}
+
+function parseInternalShippingDetail(
+  detail: string,
+  phoneFallback?: string
+): { contactName: string; phone: string; address: string } {
+  const raw = detail.trim();
+  const phoneRegex = /(?:\+84|0)(?:[\s.\-]?\d){8,10}/;
+  const match = phoneRegex.exec(raw);
+  if (match && typeof match.index === 'number') {
+    const before = raw
+      .slice(0, match.index)
+      .replace(/[\s\-–:,]+$/g, '')
+      .trim();
+    const after = raw
+      .slice(match.index + match[0].length)
+      .replace(/^[\s\-–:,]+/g, '')
+      .trim();
+    const digits = match[0].replace(/\D/g, '');
+    const phone =
+      digits.length >= 9 && digits.length <= 12
+        ? digits
+        : extractFirstPhoneNumber(phoneFallback);
+    return {
+      contactName: before,
+      phone,
+      address: after,
+    };
+  }
+  return {
+    contactName: '',
+    phone: extractFirstPhoneNumber(phoneFallback),
+    address: raw,
+  };
 }
 
 type UnifiedContactEntry =
@@ -206,7 +242,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('all');
-  const [mobileSection, setMobileSection] = useState<MobileSectionView>('both');
+  const [mobileSection, setMobileSection] = useState<MobileSectionView>('shipping');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -269,7 +305,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const filteredDepartments = useMemo(() => {
     if (!normalizedQuery) return contactsData.departmentContacts;
     return contactsData.departmentContacts.filter((item) => {
-      const haystack = `${item.department} ${item.contactName} ${item.contactInfo}`.toLowerCase();
+      const haystack = `${item.department} ${item.contactName} ${item.contactInfo} ${item.address || ''}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
   }, [contactsData.departmentContacts, normalizedQuery]);
@@ -435,6 +471,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       department: '',
       contactName: '',
       contactInfo: '',
+      address: '',
     });
   };
 
@@ -445,6 +482,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       department: item.department,
       contactName: item.contactName,
       contactInfo: item.contactInfo,
+      address: item.address || '',
     });
   };
 
@@ -469,6 +507,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         department,
         contactName: departmentModal.contactName.trim(),
         contactInfo: departmentModal.contactInfo.trim(),
+        address: departmentModal.address.trim(),
       };
 
       const saved = await saveStoreContacts(
@@ -565,8 +604,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               const row = entry.item;
               const isYellow = row.highlight === 'yellow';
               const isRed = row.highlight === 'red';
-              const phoneDigits =
-                extractFirstPhoneNumber(row.phone) || extractFirstPhoneNumber(row.detail);
+              const parsed = parseInternalShippingDetail(row.detail, row.phone);
+              const phoneDigits = parsed.phone;
               const label = entry.departmentLabel;
 
               return (
@@ -577,15 +616,17 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   }`}
                 >
                   <div className="min-w-0 flex-1 leading-[1.35]">
-                    <p
-                      className={`text-[11.5px] break-words ${
-                        isYellow || isRed
-                          ? 'font-extrabold text-[#dc2626]'
-                          : 'font-medium text-[#0f172a]'
-                      }`}
-                    >
-                      {row.detail}
-                    </p>
+                    {parsed.contactName && (
+                      <p
+                        className={`text-[11.5px] break-words ${
+                          isYellow || isRed
+                            ? 'font-extrabold text-[#dc2626]'
+                            : 'font-bold text-[#0f172a]'
+                        }`}
+                      >
+                        {parsed.contactName}
+                      </p>
+                    )}
                     {phoneDigits && (
                       <a
                         href={`tel:${phoneDigits}`}
@@ -594,6 +635,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         <Phone className="w-3 h-3 shrink-0" />
                         <span>{phoneDigits}</span>
                       </a>
+                    )}
+                    {parsed.address && (
+                      <p
+                        className={`mt-0.5 text-[11px] leading-[1.35] break-words flex items-start gap-1 ${
+                          isYellow || isRed
+                            ? 'font-bold text-[#dc2626]'
+                            : 'font-medium text-[#475569]'
+                        }`}
+                      >
+                        <MapPin className="w-3 h-3 shrink-0 mt-0.5 opacity-80" />
+                        <span>{parsed.address}</span>
+                      </p>
                     )}
                   </div>
                   <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1">
@@ -706,6 +759,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </a>
                     )}
                   </div>
+                  {row.address && (
+                    <p className="mt-0.5 text-[11px] text-[#475569] leading-[1.35] break-words flex items-start gap-1">
+                      <MapPin className="w-3 h-3 shrink-0 mt-0.5 text-[#64748b]" />
+                      <span>{row.address}</span>
+                    </p>
+                  )}
                 </div>
                 <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1">
                   {phoneDigits && (
@@ -816,14 +875,17 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           <table className="w-full border-collapse text-[12px] sm:text-[12.5px]">
             <thead>
               <tr className="bg-[#f8fafc] border-b border-[#cbd5e1] text-[11px] font-bold text-[#475569]">
-                <th className="px-2.5 py-2 text-center border-r border-[#cbd5e1]/80 w-[26%]">
+                <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 w-[19%]">
                   Bộ phận
                 </th>
-                <th className="px-2.5 py-2 text-left border-r border-[#cbd5e1]/80">
+                <th className="px-2 py-2 text-left border-r border-[#cbd5e1]/80 w-[22%]">
                   Người liên hệ
                 </th>
-                <th className="px-2.5 py-2 text-center border-r border-[#cbd5e1]/80 w-[28%] whitespace-nowrap">
+                <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 w-[21%] whitespace-nowrap">
                   SĐT / Ghi chú
+                </th>
+                <th className="px-2.5 py-2 text-left border-r border-[#cbd5e1]/80">
+                  Địa chỉ
                 </th>
                 <th className="px-2 py-2 text-center whitespace-nowrap w-[1%]">
                   Thao tác
@@ -839,7 +901,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   <React.Fragment key={sec.id}>
                     <tr className={`border-b border-[#cbd5e1]/80 ${sec.headerClass}`}>
                       <td
-                        colSpan={4}
+                        colSpan={5}
                         className="px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.03em]"
                       >
                         <div className="flex items-center justify-between">
@@ -853,7 +915,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     {sec.items.length === 0 ? (
                       <tr className="border-b border-[#cbd5e1]/80 bg-white">
                         <td
-                          colSpan={4}
+                          colSpan={5}
                           className="px-3 py-2.5 text-center text-[12px] text-[#94a3b8] italic"
                         >
                           Chưa có liên hệ trong mục {sec.label}.
@@ -867,9 +929,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           const row = entry.item;
                           const isYellow = row.highlight === 'yellow';
                           const isRed = row.highlight === 'red';
-                          const phoneDigits =
-                            extractFirstPhoneNumber(row.phone) ||
-                            extractFirstPhoneNumber(row.detail);
+                          const parsed = parseInternalShippingDetail(row.detail, row.phone);
+                          const phoneDigits = parsed.phone;
                           const label = entry.departmentLabel;
 
                           return (
@@ -884,7 +945,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               {span > 0 && (
                                 <td
                                   rowSpan={span}
-                                  className={`align-middle px-2.5 py-2 font-extrabold text-center border-r border-[#cbd5e1]/80 w-[26%] leading-snug ${
+                                  className={`align-middle px-2 py-2 font-extrabold text-center border-r border-[#cbd5e1]/80 w-[19%] leading-snug ${
                                     isYellow
                                       ? 'bg-[#fef08a] text-[#dc2626]'
                                       : 'bg-[#fef2f2]/80 text-[#dc2626]'
@@ -899,20 +960,22 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 </td>
                               )}
                               <td
-                                className={`px-2.5 py-2 text-left border-r border-[#cbd5e1]/80 leading-snug ${
+                                className={`px-2 py-2 text-left border-r border-[#cbd5e1]/80 w-[22%] leading-snug ${
                                   isYellow || isRed
                                     ? 'font-extrabold text-[#dc2626]'
-                                    : 'font-medium text-[#0f172a]'
+                                    : 'font-semibold text-[#0f172a]'
                                 }`}
                               >
-                                <span className="break-words">{row.detail}</span>
+                                <span className="break-words">
+                                  {parsed.contactName || '—'}
+                                </span>
                               </td>
-                              <td className="px-2.5 py-2 text-center font-bold text-[#0f172a] border-r border-[#cbd5e1]/80 w-[28%] tabular-nums leading-snug">
+                              <td className="px-2 py-2 text-center font-bold text-[#0f172a] border-r border-[#cbd5e1]/80 w-[21%] tabular-nums leading-snug">
                                 {phoneDigits ? (
                                   <a
                                     href={`tel:${phoneDigits}`}
                                     title={`Gọi ${phoneDigits}`}
-                                    className="inline-flex items-center justify-center gap-1.5 text-[#2563eb] hover:underline"
+                                    className="inline-flex items-center justify-center gap-1 text-[#2563eb] hover:underline"
                                   >
                                     <span className="font-bold">{phoneDigits}</span>
                                     <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] transition-colors shrink-0">
@@ -922,6 +985,17 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 ) : (
                                   <span className="text-[#94a3b8] font-normal">—</span>
                                 )}
+                              </td>
+                              <td
+                                className={`px-2.5 py-2 text-left border-r border-[#cbd5e1]/80 leading-snug ${
+                                  isYellow || isRed
+                                    ? 'font-bold text-[#dc2626]'
+                                    : 'font-medium text-[#334155]'
+                                }`}
+                              >
+                                <span className="break-words">
+                                  {parsed.address || '—'}
+                                </span>
                               </td>
                               <td className="px-1.5 py-1.5 w-[1%] whitespace-nowrap">
                                 <div className="inline-flex items-center gap-0.5">
@@ -1003,12 +1077,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             {span > 0 && (
                               <td
                                 rowSpan={span}
-                                className={`align-middle px-2.5 py-2 font-bold text-center border-r border-[#cbd5e1]/80 w-[26%] leading-snug ${sec.deptCellClass}`}
+                                className={`align-middle px-2 py-2 font-bold text-center border-r border-[#cbd5e1]/80 w-[19%] leading-snug ${sec.deptCellClass}`}
                               >
                                 {row.department}
                               </td>
                             )}
-                            <td className="px-2.5 py-2 text-left text-[#0f172a] border-r border-[#cbd5e1]/80 leading-snug">
+                            <td className="px-2 py-2 text-left text-[#0f172a] border-r border-[#cbd5e1]/80 w-[22%] leading-snug">
                               <div className="flex flex-col items-start justify-center gap-0.5">
                                 <span className="font-medium break-words">
                                   {row.contactName || '—'}
@@ -1016,7 +1090,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 {emailAddr && (
                                   <a
                                     href={`mailto:${emailAddr}`}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline break-all"
                                   >
                                     <Mail className="w-3 h-3 shrink-0" />
                                     <span>{emailAddr}</span>
@@ -1024,10 +1098,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 )}
                               </div>
                             </td>
-                            <td className="px-2.5 py-2 text-center font-semibold text-[#0f172a] border-r border-[#cbd5e1]/80 w-[28%] tabular-nums leading-snug">
+                            <td className="px-2 py-2 text-center font-semibold text-[#0f172a] border-r border-[#cbd5e1]/80 w-[21%] tabular-nums leading-snug">
                               <div className="flex flex-col items-center justify-center gap-1">
                                 {row.contactInfo && (
-                                  <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                  <div className="inline-flex items-center justify-center gap-1 flex-wrap">
                                     <span className="break-words">{row.contactInfo}</span>
                                     {infoHasPhone && phoneDigits && (
                                       <a
@@ -1044,7 +1118,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   <a
                                     href={`tel:${phoneDigits}`}
                                     title={`Gọi ${phoneDigits}`}
-                                    className="inline-flex items-center justify-center gap-1.5 text-[#2563eb] hover:underline font-bold"
+                                    className="inline-flex items-center justify-center gap-1 text-[#2563eb] hover:underline font-bold"
                                   >
                                     <span>{phoneDigits}</span>
                                     <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] transition-colors shrink-0">
@@ -1056,6 +1130,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   <span className="text-[#94a3b8] font-normal">—</span>
                                 )}
                               </div>
+                            </td>
+                            <td className="px-2.5 py-2 text-left text-[#334155] border-r border-[#cbd5e1]/80 leading-snug">
+                              {row.address ? (
+                                <span className="break-words">{row.address}</span>
+                              ) : (
+                                <span className="text-[#94a3b8]">—</span>
+                              )}
                             </td>
                             <td className="px-1.5 py-1.5 w-[1%] whitespace-nowrap">
                               <div className="inline-flex items-center gap-0.5">
@@ -1182,9 +1263,55 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           )}
         </div>
 
-        {/* Region Filter + Mobile Section Switcher */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
-          <div className="grid grid-cols-4 sm:flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl bg-[#f1f5f9] border border-[#e2e8f0]">
+        {/* Mobile 2-Section Switcher: Danh sách cửa hàng / Danh sách các bộ phận */}
+        <div
+          role="tablist"
+          aria-label="Chọn danh sách liên hệ"
+          className="xl:hidden grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#f1f5f9] border border-[#e2e8f0]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileSection === 'shipping'}
+            onClick={() => setMobileSection('shipping')}
+            className={`px-2 py-2 rounded-lg text-[11.5px] sm:text-[12.5px] font-extrabold leading-tight transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 text-center ${
+              mobileSection === 'shipping'
+                ? 'bg-white text-[#dc2626] shadow-xs ring-1 ring-[#cbd5e1]/60'
+                : 'text-[#64748b] hover:text-[#0f172a]'
+            }`}
+          >
+            <Truck className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+            <span>
+              Danh sách cửa hàng{' '}
+              <span className="tabular-nums opacity-80">({filteredStores.length})</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileSection === 'departments'}
+            onClick={() => setMobileSection('departments')}
+            className={`px-2 py-2 rounded-lg text-[11.5px] sm:text-[12.5px] font-extrabold leading-tight transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 text-center ${
+              mobileSection === 'departments'
+                ? 'bg-white text-[#2563eb] shadow-xs ring-1 ring-[#cbd5e1]/60'
+                : 'text-[#64748b] hover:text-[#0f172a]'
+            }`}
+          >
+            <Building2 className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+            <span>
+              Danh sách các bộ phận{' '}
+              <span className="tabular-nums opacity-80">({unifiedDepartmentRows.totalCount})</span>
+            </span>
+          </button>
+        </div>
+
+        {/* Region Filter (shown on desktop always, and on mobile when viewing Danh sách cửa hàng) */}
+        <div
+          className={`${
+            mobileSection === 'departments' ? 'hidden xl:flex' : 'flex'
+          } flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2`}
+        >
+          <div className="grid grid-cols-4 sm:flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl bg-[#f1f5f9] border border-[#e2e8f0] w-full sm:w-auto">
             {(
               [
                 { id: 'all', full: `Tất cả cửa hàng (${storeContacts.length})`, short: `Tất cả (${storeContacts.length})` },
@@ -1208,35 +1335,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               </button>
             ))}
           </div>
-
-          <div className="xl:hidden grid grid-cols-3 sm:flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl bg-[#f1f5f9] border border-[#e2e8f0] shrink-0">
-            {(
-              [
-                { id: 'both', label: 'Cả 2 bảng', short: 'Cả 2' },
-                { id: 'shipping', label: 'Cửa hàng', short: 'Cửa hàng' },
-                { id: 'departments', label: 'Bộ phận', short: 'Bộ phận' },
-              ] as Array<{ id: MobileSectionView; label: string; short: string }>
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setMobileSection(opt.id)}
-                className={`sm:flex-initial px-1.5 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-[12px] font-bold whitespace-nowrap transition-colors cursor-pointer text-center ${
-                  mobileSection === opt.id
-                    ? 'bg-white text-[#0f172a] shadow-2xs'
-                    : 'text-[#64748b] hover:text-[#0f172a]'
-                }`}
-              >
-                <span className="sm:hidden">{opt.short}</span>
-                <span className="hidden sm:inline">{opt.label}</span>
-              </button>
-            ))}
-          </div>
         </div>
       </section>
 
       {/* Main Two-Column Directory Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.42fr)_minmax(0,1.08fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.22fr)_minmax(0,1.28fr)] gap-3 items-start">
         {/* LEFT TABLE: DANH SÁCH CỬA HÀNG */}
         <section
           className={`rounded-2xl border border-[#cbd5e1] bg-white overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)] ${
@@ -1867,6 +1970,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   }
                   placeholder="VD: 0818290081 hoặc SỬA PM, TẠO MÃ NV"
                   className="w-full h-9.5 px-3 rounded-xl border border-[#cbd5e1] text-[13px] text-[#0f172a] tabular-nums focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-bold text-[#334155] mb-1">
+                  Địa chỉ
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={departmentModal.address}
+                  onChange={(e) =>
+                    setDepartmentModal((prev) =>
+                      prev ? { ...prev, address: e.target.value } : null
+                    )
+                  }
+                  placeholder="VD: 23/100 Đội Cấn - Ba Đình - Hà Nội"
+                  className="w-full h-9.5 px-3 rounded-xl border border-[#cbd5e1] text-[13px] text-[#0f172a] focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
                 />
               </div>
 

@@ -1360,12 +1360,13 @@ service cloud.firestore {
     function isValidDepartmentContactItem(item) {
       return item is map &&
         item.keys().hasAll(['id', 'group', 'department', 'contactName', 'contactInfo']) &&
-        item.keys().hasOnly(['id', 'group', 'department', 'contactName', 'contactInfo']) &&
+        item.keys().hasOnly(['id', 'group', 'department', 'contactName', 'contactInfo', 'address']) &&
         item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$') &&
         item.group in ['hr', 'merchandise', 'accounting', 'it', 'department', 'utility', 'document'] &&
         item.department is string && item.department.size() >= 1 && item.department.size() <= 120 &&
         item.contactName is string && item.contactName.size() <= 240 &&
-        item.contactInfo is string && item.contactInfo.size() <= 160;
+        item.contactInfo is string && item.contactInfo.size() <= 160 &&
+        (!('address' in item) || (item.address is string && item.address.size() <= 300));
     }
 
     function isValidStoreContacts(data, storeId) {

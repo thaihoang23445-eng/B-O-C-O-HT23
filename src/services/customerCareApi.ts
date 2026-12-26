@@ -207,21 +207,29 @@ export function subscribeBirthdayCustomersFromCloud(
   const metaPath = `store_customer_care_meta/${CUSTOMER_CARE_STORE_ID}`;
   const metaRef = doc(db, 'store_customer_care_meta', CUSTOMER_CARE_STORE_ID);
   let activeFetchId = 0;
+  let lastRevisionKey: string | null = null;
 
   return onSnapshot(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
+        lastRevisionKey = null;
         onData(null);
         return;
       }
       const meta = snap.data() as Record<string, unknown>;
       const chunkCount = clampInt(meta.chunkCount ?? 0, 0, CUSTOMER_MAX_CHUNKS);
+      const revision = typeof meta.revision === 'number' ? meta.revision : 0;
+      const revisionKey = `${revision}:${chunkCount}`;
+      if (revision > 0 && revisionKey === lastRevisionKey) {
+        return;
+      }
       const fetchId = ++activeFetchId;
 
       void readCustomerChunks(chunkCount)
         .then((customers) => {
           if (fetchId === activeFetchId) {
+            lastRevisionKey = revisionKey;
             onData(customers);
           }
         })

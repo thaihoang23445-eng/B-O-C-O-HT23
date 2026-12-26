@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Award,
@@ -151,30 +151,7 @@ import type { SummarySubTab } from './data/ht23ReportData';
 import { BONUS_STAFF_LIST, type BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
 import { WorkspaceShell } from './components/WorkspaceShell';
-import { OrderEntryView } from './components/OrderEntryView';
-import { OrderTrackingView } from './components/OrderTrackingView';
-import { OrderDataImportModal } from './components/OrderDataImportModal';
-import { SummaryReportView } from './components/SummaryReportView';
-import { MultiMonthPdfExportModal } from './components/MultiMonthPdfExportModal';
-import { SheetImportBar } from './components/SheetImportBar';
-import { BonusReportView } from './components/BonusReportView';
-import { WorkScheduleView } from './components/WorkScheduleView';
-import { CustomerCareView } from './components/CustomerCareView';
-import { InventoryCheckView } from './components/InventoryCheckView';
-import { PromotionsView } from './components/PromotionsView';
-import { GoldCalculatorView } from './components/GoldCalculatorView';
-import { ContactsView } from './components/ContactsView';
-import { FileArchiveView } from './components/FileArchiveView';
 import { LoginView } from './components/LoginView';
-import {
-  AccountManagementModal,
-  ChangePasswordModal,
-} from './components/AccountManagementModal';
-import {
-  DeleteConfirmModal,
-  EditOrderModal,
-  PartialReturnModal,
-} from './components/OrderModals';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { usePinchSpringBack } from './hooks/usePinchSpringBack';
 import {
@@ -193,8 +170,79 @@ import {
   subscribeManagedAccountsFromCloud,
   syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
-import { exportCombinedReportPdf } from './services/pdfExport';
 import { NotificationCenter } from './components/NotificationCenter';
+
+// Code-split secondary views & heavy modals so initial Home/Login load stays fast
+const OrderEntryView = lazy(() =>
+  import('./components/OrderEntryView').then((m) => ({ default: m.OrderEntryView }))
+);
+const OrderTrackingView = lazy(() =>
+  import('./components/OrderTrackingView').then((m) => ({ default: m.OrderTrackingView }))
+);
+const OrderDataImportModal = lazy(() =>
+  import('./components/OrderDataImportModal').then((m) => ({ default: m.OrderDataImportModal }))
+);
+const SummaryReportView = lazy(() =>
+  import('./components/SummaryReportView').then((m) => ({ default: m.SummaryReportView }))
+);
+const MultiMonthPdfExportModal = lazy(() =>
+  import('./components/MultiMonthPdfExportModal').then((m) => ({
+    default: m.MultiMonthPdfExportModal,
+  }))
+);
+const SheetImportBar = lazy(() =>
+  import('./components/SheetImportBar').then((m) => ({ default: m.SheetImportBar }))
+);
+const BonusReportView = lazy(() =>
+  import('./components/BonusReportView').then((m) => ({ default: m.BonusReportView }))
+);
+const WorkScheduleView = lazy(() =>
+  import('./components/WorkScheduleView').then((m) => ({ default: m.WorkScheduleView }))
+);
+const CustomerCareView = lazy(() =>
+  import('./components/CustomerCareView').then((m) => ({ default: m.CustomerCareView }))
+);
+const InventoryCheckView = lazy(() =>
+  import('./components/InventoryCheckView').then((m) => ({ default: m.InventoryCheckView }))
+);
+const PromotionsView = lazy(() =>
+  import('./components/PromotionsView').then((m) => ({ default: m.PromotionsView }))
+);
+const GoldCalculatorView = lazy(() =>
+  import('./components/GoldCalculatorView').then((m) => ({ default: m.GoldCalculatorView }))
+);
+const ContactsView = lazy(() =>
+  import('./components/ContactsView').then((m) => ({ default: m.ContactsView }))
+);
+const FileArchiveView = lazy(() =>
+  import('./components/FileArchiveView').then((m) => ({ default: m.FileArchiveView }))
+);
+const AccountManagementModal = lazy(() =>
+  import('./components/AccountManagementModal').then((m) => ({
+    default: m.AccountManagementModal,
+  }))
+);
+const ChangePasswordModal = lazy(() =>
+  import('./components/AccountManagementModal').then((m) => ({
+    default: m.ChangePasswordModal,
+  }))
+);
+const DeleteConfirmModal = lazy(() =>
+  import('./components/OrderModals').then((m) => ({ default: m.DeleteConfirmModal }))
+);
+const EditOrderModal = lazy(() =>
+  import('./components/OrderModals').then((m) => ({ default: m.EditOrderModal }))
+);
+const PartialReturnModal = lazy(() =>
+  import('./components/OrderModals').then((m) => ({ default: m.PartialReturnModal }))
+);
+
+const ModuleLoadingFallback = () => (
+  <div className="w-full py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
+    <Loader2 className="w-6 h-6 animate-spin text-[#2563eb]" />
+    <span className="text-[13px] font-semibold">Đang tải...</span>
+  </div>
+);
 import {
   type ActivityNotificationItem,
   disableWebPushNotifications,
@@ -354,7 +402,7 @@ export default function App() {
   );
   const [reportData, setReportData] = useState<HT23ReportData>(() => {
     const initialMonthId = getCurrentMonthIdVN();
-    const initialOrders = loadInitialOrders();
+    const initialOrders = orders;
     const cachedForCurrent = loadCachedSummaryReportForMonth(initialMonthId);
     let base: HT23ReportData;
     if (cachedForCurrent) {
@@ -1463,6 +1511,7 @@ export default function App() {
             : baseArchived;
         }
 
+        const { exportCombinedReportPdf } = await import('./services/pdfExport');
         await exportCombinedReportPdf({
           reportData: recalculatedTarget,
           bonusData: latestBonus,
@@ -1742,13 +1791,6 @@ export default function App() {
         }
       }
     );
-
-    // Ensure current live Bonus Report is archived to Firestore once user signs in
-    const liveSnap = bonusDataRef.current;
-    if (liveSnap && liveSnap.lastSyncedAt) {
-      const curMonth = getCurrentBonusMonthIdVN();
-      void saveBonusReportMonthToCloud(curMonth, { ...liveSnap, monthId: curMonth }, actor);
-    }
 
     // If an offline month rollover occurred before app opened, archive the previous month to cloud if missing
     const pendingOld = pendingOfflineBonusArchiveRef.current;
@@ -2640,88 +2682,67 @@ export default function App() {
     [permissions.isAdmin, currentUser?.code, currentUser?.name, showToast]
   );
 
-  // Sync customer care list on startup so the Overview KPI always reflects live Firestore state
-  useEffect(() => {
-    void loadCustomerCareData();
-  }, [loadCustomerCareData]);
+  const lastBgBonusSyncAtRef = useRef<number>(0);
 
   // Automatically sync Bonus Report & run daily Drive scans for both Chỉ tiêu KPI and KPI Tiktok
-  // Runs on app open, on calendar day rollover, every 15 minutes, and when returning to the app
+  // Deferred slightly after login so initial Home render & Firestore listeners complete without congestion
   useEffect(() => {
-    void loadBonusData({ background: true });
+    if (!currentUser) return;
+
+    const triggerBackgroundSync = (respectCooldown: boolean) => {
+      const now = Date.now();
+      if (respectCooldown && now - lastBgBonusSyncAtRef.current < 2 * 60_000) {
+        return;
+      }
+      lastBgBonusSyncAtRef.current = now;
+      void loadBonusData({ background: true });
+    };
 
     const runScheduledDailyDriveScans = () => {
       const todayIso = getTodayVN();
       if (summaryMonthIdRef.current === getCurrentMonthIdVN()) {
         const needsDailyKpiScan = shouldRunDailyDriveKpiScan(todayIso);
-        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
-          forceRefresh: needsDailyKpiScan,
-        });
+        if (needsDailyKpiScan) {
+          void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+            forceRefresh: true,
+          });
+        }
       }
       if (shouldRunDailyTiktokDriveScan(todayIso)) {
         void autoScanKpiTiktokDrive();
       }
     };
 
-    runScheduledDailyDriveScans();
+    const startupTimerId = window.setTimeout(() => {
+      triggerBackgroundSync(true);
+      runScheduledDailyDriveScans();
+    }, 1800);
 
     const intervalId = window.setInterval(() => {
-      void loadBonusData({ background: true });
-      const todayIso = getTodayVN();
-      if (
-        summaryMonthIdRef.current === getCurrentMonthIdVN() &&
-        shouldRunDailyDriveKpiScan(todayIso)
-      ) {
-        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
-          forceRefresh: true,
-        });
-      }
-      if (shouldRunDailyTiktokDriveScan(todayIso)) {
-        void autoScanKpiTiktokDrive();
-      }
+      triggerBackgroundSync(false);
+      runScheduledDailyDriveScans();
     }, 15 * 60_000);
 
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      void loadBonusData({ background: true });
-      const todayIso = getTodayVN();
-      if (
-        summaryMonthIdRef.current === getCurrentMonthIdVN() &&
-        shouldRunDailyDriveKpiScan(todayIso)
-      ) {
-        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
-          forceRefresh: true,
-        });
-      }
-      if (shouldRunDailyTiktokDriveScan(todayIso)) {
-        void autoScanKpiTiktokDrive();
-      }
+      triggerBackgroundSync(true);
+      runScheduledDailyDriveScans();
     };
 
     const onOnline = () => {
-      void loadBonusData({ background: true });
-      const todayIso = getTodayVN();
-      if (
-        summaryMonthIdRef.current === getCurrentMonthIdVN() &&
-        shouldRunDailyDriveKpiScan(todayIso)
-      ) {
-        void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
-          forceRefresh: true,
-        });
-      }
-      if (shouldRunDailyTiktokDriveScan(todayIso)) {
-        void autoScanKpiTiktokDrive();
-      }
+      triggerBackgroundSync(false);
+      runScheduledDailyDriveScans();
     };
 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
     return () => {
+      window.clearTimeout(startupTimerId);
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
     };
-  }, [loadBonusData, syncDriveKpiCounts, autoScanKpiTiktokDrive]);
+  }, [currentUser, loadBonusData, syncDriveKpiCounts, autoScanKpiTiktokDrive]);
 
   // Automatically sync Bonus Report sheets from Google Sheets when opening Báo cáo thưởng or switching sub-tabs
   useEffect(() => {
@@ -3694,17 +3715,19 @@ export default function App() {
           onSelectModule={handleSelectModuleFromShell}
         />
       ) : activeModule === 'customer_care' ? (
-        <CustomerCareView
-          customers={birthdayCustomers}
-          isSyncing={isSyncingCustomerCare}
-          isAdmin={permissions.canManageCustomerCare}
-          canImportExcel={permissions.canImportCustomerCareExcel}
-          embeddedInShell
-          onCommitCustomers={handleCommitBirthdayCustomers}
-          onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
-          onBackHome={() => handleSelectModuleFromShell('home')}
-          onNotify={showToast}
-        />
+        <Suspense fallback={<ModuleLoadingFallback />}>
+          <CustomerCareView
+            customers={birthdayCustomers}
+            isSyncing={isSyncingCustomerCare}
+            isAdmin={permissions.canManageCustomerCare}
+            canImportExcel={permissions.canImportCustomerCareExcel}
+            embeddedInShell
+            onCommitCustomers={handleCommitBirthdayCustomers}
+            onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
+            onBackHome={() => handleSelectModuleFromShell('home')}
+            onNotify={showToast}
+          />
+        </Suspense>
       ) : (
         <div
           className={`flex-1 bg-[#f4f7fb] text-[#0f172a] ${
@@ -4257,6 +4280,7 @@ export default function App() {
 
         {/* Active Module Content */}
         <main>
+          <Suspense fallback={<ModuleLoadingFallback />}>
           {activeModule === 'orders' && activeTab === 'entry' && (
             <OrderEntryView
               orders={orders}
@@ -4444,6 +4468,7 @@ export default function App() {
               onNotify={showToast}
             />
           )}
+          </Suspense>
         </main>
           </div>
         </div>
@@ -4503,65 +4528,79 @@ export default function App() {
         </nav>
       )}
 
-      {/* Account & Password Modals (accessible from persistent top bar in any module) */}
-      {permissions.canManageAccounts && (
-        <AccountManagementModal
-          open={accountManagerOpen}
-          currentUser={currentUser}
-          storeStaff={scheduleStore.staff}
-          onClose={() => setAccountManagerOpen(false)}
-          onNotify={showToast}
-          onDirectoryChanged={handleAccountDirectoryChanged}
-        />
-      )}
+      {/* Account & Password Modals (lazy-loaded only when opened) */}
+      <Suspense fallback={null}>
+        {permissions.canManageAccounts && accountManagerOpen && (
+          <AccountManagementModal
+            open={accountManagerOpen}
+            currentUser={currentUser}
+            storeStaff={scheduleStore.staff}
+            onClose={() => setAccountManagerOpen(false)}
+            onNotify={showToast}
+            onDirectoryChanged={handleAccountDirectoryChanged}
+          />
+        )}
 
-      <ChangePasswordModal
-        open={changePasswordOpen}
-        onClose={() => setChangePasswordOpen(false)}
-        onNotify={showToast}
-      />
+        {changePasswordOpen && (
+          <ChangePasswordModal
+            open={changePasswordOpen}
+            onClose={() => setChangePasswordOpen(false)}
+            onNotify={showToast}
+          />
+        )}
 
-      {/* Order & Report Modals */}
-      <OrderDataImportModal
-        isOpen={permissions.isAdmin && orderImportModalOpen}
-        existingOrders={orders}
-        staffList={staffList}
-        canSelectAllStaff={permissions.canSelectAllStaff}
-        currentUserName={currentUser.name}
-        onClose={() => setOrderImportModalOpen(false)}
-        onError={(msg) => showToast('error', msg)}
-        onCommitOrders={handleCommitImportedOrders}
-      />
+        {/* Order & Report Modals */}
+        {permissions.isAdmin && orderImportModalOpen && (
+          <OrderDataImportModal
+            isOpen={orderImportModalOpen}
+            existingOrders={orders}
+            staffList={staffList}
+            canSelectAllStaff={permissions.canSelectAllStaff}
+            currentUserName={currentUser.name}
+            onClose={() => setOrderImportModalOpen(false)}
+            onError={(msg) => showToast('error', msg)}
+            onCommitOrders={handleCommitImportedOrders}
+          />
+        )}
 
-      <PartialReturnModal
-        order={partialReturnTarget}
-        onClose={() => setPartialReturnTarget(null)}
-        onConfirm={handleConfirmPartialReturn}
-      />
+        {partialReturnTarget && (
+          <PartialReturnModal
+            order={partialReturnTarget}
+            onClose={() => setPartialReturnTarget(null)}
+            onConfirm={handleConfirmPartialReturn}
+          />
+        )}
 
-      <EditOrderModal
-        order={editTarget}
-        staffList={staffList}
-        canSelectAllStaff={permissions.canSelectAllStaff}
-        currentUserName={currentUser.name}
-        onClose={() => setEditTarget(null)}
-        onSave={handleSaveEditOrder}
-      />
+        {editTarget && (
+          <EditOrderModal
+            order={editTarget}
+            staffList={staffList}
+            canSelectAllStaff={permissions.canSelectAllStaff}
+            currentUserName={currentUser.name}
+            onClose={() => setEditTarget(null)}
+            onSave={handleSaveEditOrder}
+          />
+        )}
 
-      <DeleteConfirmModal
-        order={deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={handleConfirmDeleteOrder}
-      />
+        {deleteTarget && (
+          <DeleteConfirmModal
+            order={deleteTarget}
+            onClose={() => setDeleteTarget(null)}
+            onConfirm={handleConfirmDeleteOrder}
+          />
+        )}
 
-      <MultiMonthPdfExportModal
-        open={permissions.canExportSummaryPdf && pdfExportModalOpen}
-        activeMonthId={summaryMonthId}
-        availableMonths={availableSummaryMonths}
-        isExporting={isExportingPdf}
-        onClose={() => setPdfExportModalOpen(false)}
-        onConfirmExport={handleExportPdfForMonth}
-      />
+        {permissions.canExportSummaryPdf && pdfExportModalOpen && (
+          <MultiMonthPdfExportModal
+            open={pdfExportModalOpen}
+            activeMonthId={summaryMonthId}
+            availableMonths={availableSummaryMonths}
+            isExporting={isExportingPdf}
+            onClose={() => setPdfExportModalOpen(false)}
+            onConfirmExport={handleExportPdfForMonth}
+          />
+        )}
+      </Suspense>
 
       {renderLiveActivityBanner()}
 

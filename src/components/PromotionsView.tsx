@@ -37,6 +37,7 @@ import {
   dataUrlToBlobUrl,
   deleteProcedureGroup,
   deletePromotionItem,
+  ensurePromotionItemPayload,
   fetchPromotionItemsByIds,
   formatFileSizeVN,
   renameProcedureGroup,
@@ -167,6 +168,7 @@ interface PromotionCardProps {
   total: number;
   isAdmin: boolean;
   busyItemId: string | null;
+  isLoadingPayload?: boolean;
   onMove: (itemId: string, dir: 'up' | 'down') => void;
   onRename: (itemId: string, nextTitle: string) => Promise<void>;
   onDelete: (item: PromotionItem) => Promise<void>;
@@ -180,6 +182,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
   total,
   isAdmin,
   busyItemId,
+  isLoadingPayload = false,
   onMove,
   onRename,
   onDelete,
@@ -194,11 +197,11 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
     setTitleDraft(item.title);
   }, [item.title]);
 
-  // Create & cleanly revoke a Blob URL for PDF viewing and reliable file downloads
+  // Create & cleanly revoke a Blob URL only for non-image files (PDF viewing / file downloads)
   const blobUrl = useMemo(() => {
-    if (!item.dataUrl) return null;
+    if (item.kind === 'image' || !item.dataUrl) return null;
     return dataUrlToBlobUrl(item.dataUrl, item.mimeType);
-  }, [item.dataUrl, item.mimeType]);
+  }, [item.kind, item.dataUrl, item.mimeType]);
 
   useEffect(() => {
     return () => {
@@ -207,6 +210,19 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
       }
     };
   }, [blobUrl]);
+
+  const handleDownloadImage = () => {
+    if (!item.dataUrl) return;
+    const url = dataUrlToBlobUrl(item.dataUrl, item.mimeType);
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
 
   const isBusy = busyItemId === item.itemId;
   const lowerName = item.fileName.toLowerCase();
@@ -337,7 +353,17 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
 
-          {blobUrl && (
+          {item.kind === 'image' && item.dataUrl ? (
+            <button
+              type="button"
+              onClick={handleDownloadImage}
+              title={`Tải xuống ${item.fileName}`}
+              className="h-7 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[11px] font-bold text-[#2563eb] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3 h-3 shrink-0" />
+              <span>Tải về</span>
+            </button>
+          ) : blobUrl ? (
             <a
               href={blobUrl}
               download={item.fileName}
@@ -347,7 +373,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               <Download className="w-3 h-3 shrink-0" />
               <span>Tải về</span>
             </a>
-          )}
+          ) : null}
 
           {confirmDelete ? (
             <div className="inline-flex items-center gap-1 rounded-lg bg-[#fff1f2] border border-[#fecdd3] px-1 py-0.5">
@@ -397,6 +423,7 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               src={item.dataUrl}
               alt={item.title}
               loading="lazy"
+              decoding="async"
               className="w-full h-auto block mx-auto"
             />
           </button>
@@ -410,6 +437,15 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               <span>Phóng to</span>
             </button>
           )}
+        </div>
+      ) : (isLoadingPayload || (item.chunkCount > 0 && !item.dataUrl)) &&
+        !isSpreadsheet &&
+        !hasText ? (
+        <div className="p-8 bg-[#f8fafc] flex items-center justify-center gap-2.5 text-[#475569]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#2563eb]" />
+          <span className="text-[12.5px] font-semibold">
+            Đang tải nội dung {item.kind === 'image' ? 'hình ảnh' : 'tệp'} từ đám mây...
+          </span>
         </div>
       ) : isPdf && blobUrl ? (
         <div className="bg-[#f1f5f9]">
@@ -519,6 +555,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [loadingPayloadIds, setLoadingPayloadIds] = useState<Record<string, boolean>>({});
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1156,6 +1193,59 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     [activeTab, visibleItems]
   );
 
+  // Lazy-load multi-chunk file/image payloads ONLY for items currently visible in the active tab
+  useEffect(() => {
+    const pending = visibleItems.filter((it) => it.chunkCount > 0 && !it.dataUrl);
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+    const pendingIds = pending.map((it) => it.itemId);
+    setLoadingPayloadIds((prev) => {
+      const next = { ...prev };
+      for (const id of pendingIds) next[id] = true;
+      return next;
+    });
+
+    const hydrateVisible = async () => {
+      let cursor = 0;
+      const workerCount = Math.min(2, pending.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (!cancelled && cursor < pending.length) {
+            const target = pending[cursor++];
+            try {
+              const hydrated = await ensurePromotionItemPayload(target);
+              if (cancelled) return;
+              setItems((prev) =>
+                prev.map((it) =>
+                  it.itemId === hydrated.itemId
+                    ? { ...it, dataUrl: hydrated.dataUrl }
+                    : it
+                )
+              );
+            } catch {
+              // Keep card usable with preview/fallback
+            } finally {
+              if (!cancelled) {
+                setLoadingPayloadIds((prev) => {
+                  if (!prev[target.itemId]) return prev;
+                  const next = { ...prev };
+                  delete next[target.itemId];
+                  return next;
+                });
+              }
+            }
+          }
+        })
+      );
+    };
+
+    void hydrateVisible();
+    return () => {
+      cancelled = true;
+    };
+  }, [visibleItems]);
+
   const sectionTabs: Array<{
     id: PromoTab;
     label: string;
@@ -1788,6 +1878,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 total={tabItems.length}
                 isAdmin={isAdmin}
                 busyItemId={busyItemId}
+                isLoadingPayload={Boolean(loadingPayloadIds[item.itemId])}
                 onMove={(id, dir) =>
                   void handleMove(
                     id,
