@@ -357,7 +357,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   const handleToggleDone = async (id: string) => {
-    if (!isAdmin || busyReminderId) return;
+    if (busyReminderId) return;
     setBusyReminderId(id);
     try {
       const next = await toggleStoreReminderDone(id, {
@@ -985,27 +985,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   ) : (
                     <>
                       <div className="flex items-start gap-2 sm:gap-2.5 min-w-0 flex-1">
-                        {isAdmin ? (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleToggleDone(item.id)}
-                            title={item.done ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
-                            className="mt-0.5 text-[#64748b] hover:text-[#2563eb] transition-colors cursor-pointer shrink-0"
-                          >
-                            {item.done ? (
-                              <CheckCircle2 className="w-4 h-4 text-[#0ea75b]" />
-                            ) : (
-                              <Circle className="w-4 h-4 text-[#cbd5e1] hover:text-[#2563eb]" />
-                            )}
-                          </button>
-                        ) : (
-                          <span
-                            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-                              item.done ? 'bg-[#cbd5e1]' : pMeta.dotClass
-                            }`}
-                          />
-                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleToggleDone(item.id)}
+                          title={item.done ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
+                          aria-label={item.done ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
+                          className="mt-0.5 text-[#64748b] hover:text-[#2563eb] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          {item.done ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#0ea75b]" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-[#cbd5e1] hover:text-[#2563eb]" />
+                          )}
+                        </button>
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
