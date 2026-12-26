@@ -1132,6 +1132,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const groupBarTheme = isStoreRulesTheme
     ? {
         wrapper: 'border-[#99f6e4] bg-[#f0fdfa]/85',
+        divider: 'border-[#99f6e4]/70',
         pillActive: 'border-[#0d9488] bg-[#0d9488] text-white shadow-xs',
         pillIdle: 'border-[#99f6e4] bg-white hover:bg-[#f0fdfa] text-[#115e59]',
         pillCountIdle: 'text-[#0d9488]',
@@ -1142,6 +1143,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       }
     : {
         wrapper: 'border-[#ddd6fe] bg-[#faf5ff]/85',
+        divider: 'border-[#ddd6fe]/70',
         pillActive: 'border-[#6d28d9] bg-[#6d28d9] text-white shadow-xs',
         pillIdle: 'border-[#ddd6fe] bg-white hover:bg-[#f5f3ff] text-[#4c1d95]',
         pillCountIdle: 'text-[#7c3aed]',
@@ -1381,8 +1383,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         <div
           className={`rounded-2xl border px-2.5 py-2 flex flex-col gap-2 ${groupBarTheme.wrapper}`}
         >
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+            <div className="w-full lg:w-auto lg:flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 py-0.5">
               {activeGroupedList.map((grp, idx) => {
                 const active = activeGroupedSelectedId === grp.groupId;
                 return (
@@ -1417,7 +1419,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
             </div>
 
             {isAdmin && !isRenamingProcedureTab && (
-              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+              <div
+                className={`flex items-center gap-1.5 shrink-0 flex-wrap pt-2 border-t lg:pt-0 lg:border-t-0 ${groupBarTheme.divider}`}
+              >
                 <button
                   type="button"
                   disabled={isCreatingProcedureGroup}
