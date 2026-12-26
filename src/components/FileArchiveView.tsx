@@ -247,12 +247,12 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
     return previewItem.tablePreview || [];
   }, [previewItem]);
 
-  const canModifyFile = (item: ArchiveFileItem) =>
-    canManageAll ||
-    item.uploadedByCode.toUpperCase() === currentUser.code.toUpperCase();
+  const isAdmin = canManageAll;
+  const canModifyFile = () => isAdmin;
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
     const cleaned = newFolderName.trim();
     if (!cleaned) {
       onNotify('error', 'Vui lòng nhập tên mục nhỏ.');
@@ -280,7 +280,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
 
   const handleRenameFolder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!renameFolderTarget) return;
+    if (!isAdmin || !renameFolderTarget) return;
     const cleaned = renameFolderDraft.trim();
     if (!cleaned) {
       onNotify('error', 'Tên mục nhỏ không được để trống.');
@@ -307,7 +307,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   };
 
   const handleConfirmDeleteFolder = async () => {
-    if (!deleteFolderTarget) return;
+    if (!isAdmin || !deleteFolderTarget) return;
     setIsDeleting(true);
     try {
       const itemsInFolder = items.filter((i) => i.folderId === deleteFolderTarget.folderId);
@@ -329,6 +329,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   };
 
   const handleUploadFiles = async (fileList: FileList | File[]) => {
+    if (!isAdmin) return;
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
@@ -435,6 +436,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   };
 
   const handleOpenEditFile = (item: ArchiveFileItem) => {
+    if (!isAdmin) return;
     setEditFileTarget(item);
     setEditTitleDraft(item.title);
     setEditFolderDraft(item.folderId);
@@ -443,7 +445,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
 
   const handleSaveFileMeta = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editFileTarget) return;
+    if (!isAdmin || !editFileTarget) return;
     const cleanTitle = editTitleDraft.trim();
     if (!cleanTitle) {
       onNotify('error', 'Tiêu đề file không được để trống.');
@@ -482,7 +484,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   };
 
   const handleConfirmDeleteFile = async () => {
-    if (!deleteFileTarget) return;
+    if (!isAdmin || !deleteFileTarget) return;
     setIsDeleting(true);
     try {
       await deleteArchiveFile(deleteFileTarget, {
@@ -505,69 +507,89 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   return (
     <div
       className="w-full flex flex-col gap-3"
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragging(true);
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setIsDragging(false);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setIsDragging(false);
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          void handleUploadFiles(e.dataTransfer.files);
-        }
-      }}
+      onDragOver={
+        isAdmin
+          ? (e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }
+          : undefined
+      }
+      onDragLeave={
+        isAdmin
+          ? (e) => {
+              if (e.currentTarget === e.target) setIsDragging(false);
+            }
+          : undefined
+      }
+      onDrop={
+        isAdmin
+          ? (e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                void handleUploadFiles(e.dataTransfer.files);
+              }
+            }
+          : undefined
+      }
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={ARCHIVE_FILE_ACCEPT}
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            void handleUploadFiles(e.target.files);
-          }
-        }}
-      />
+      {isAdmin && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ARCHIVE_FILE_ACCEPT}
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              void handleUploadFiles(e.target.files);
+            }
+          }}
+        />
+      )}
 
       {/* Top Action & Search Toolbar */}
       <section
         className={`rounded-2xl border bg-white p-2.5 sm:p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors ${
-          isDragging ? 'border-[#2563eb] ring-2 ring-[#2563eb]/20 bg-[#eff6ff]/40' : 'border-[#e2e8f0]'
+          isAdmin && isDragging
+            ? 'border-[#2563eb] ring-2 ring-[#2563eb]/20 bg-[#eff6ff]/40'
+            : 'border-[#e2e8f0]'
         }`}
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              disabled={isUploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="h-9.5 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-[13px] font-bold shadow-[0_2px_8px_rgba(37,99,235,0.22)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {isUploading ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              ) : (
-                <Upload className="w-4 h-4 shrink-0" />
-              )}
-              <span>
-                Tải file lên{activeFolder ? ` · ${activeFolder.name}` : ''}
-              </span>
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-9.5 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-[13px] font-bold shadow-[0_2px_8px_rgba(37,99,235,0.22)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isUploading ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Upload className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    Tải file lên{activeFolder ? ` · ${activeFolder.name}` : ''}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setNewFolderName('');
-                setCreateFolderOpen(true);
-              }}
-              className="h-9.5 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#0f172a] text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <FolderPlus className="w-4 h-4 text-[#2563eb] shrink-0" />
-              <span>Tạo mục nhỏ</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewFolderName('');
+                    setCreateFolderOpen(true);
+                  }}
+                  className="h-9.5 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#0f172a] text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <FolderPlus className="w-4 h-4 text-[#2563eb] shrink-0" />
+                  <span>Tạo mục nhỏ</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -629,12 +651,14 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
           </div>
         </div>
 
-        <p className="mt-2 text-[11.5px] text-[#64748b]">
-          Hỗ trợ tệp <strong>Excel</strong> (.xlsx, .xls, .csv), <strong>PDF</strong> (.pdf),{' '}
-          <strong>Word</strong> (.doc, .docx), <strong>PowerPoint</strong> (.ppt, .pptx) · Tối đa 3,6 MB/tệp · Kéo thả file trực tiếp vào đây để lưu.
-        </p>
+        {isAdmin && (
+          <p className="mt-2 text-[11.5px] text-[#64748b]">
+            Hỗ trợ tệp <strong>Excel</strong> (.xlsx, .xls, .csv), <strong>PDF</strong> (.pdf),{' '}
+            <strong>Word</strong> (.doc, .docx), <strong>PowerPoint</strong> (.ppt, .pptx) · Tối đa 3,6 MB/tệp · Kéo thả file trực tiếp vào đây để lưu.
+          </p>
+        )}
 
-        {isUploading && (
+        {isAdmin && isUploading && (
           <div className="mt-2 flex items-center gap-2 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-3 py-2 text-[12.5px] font-semibold text-[#1d4ed8]">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" />
             <span>{uploadingLabel}</span>
@@ -650,17 +674,19 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
             <span className="text-[12px] font-extrabold text-[#334155]">
               Mục lưu trữ ({folders.length})
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                setNewFolderName('');
-                setCreateFolderOpen(true);
-              }}
-              className="text-[11.5px] font-bold text-[#2563eb] hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              <span>Thêm</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewFolderName('');
+                  setCreateFolderOpen(true);
+                }}
+                className="text-[11.5px] font-bold text-[#2563eb] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Thêm</span>
+              </button>
+            )}
           </div>
 
           <div className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible no-scrollbar">
@@ -718,20 +744,20 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                     </span>
                   </button>
 
-                  <div className="hidden lg:flex items-center gap-0.5 pr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenameFolderTarget(folder);
-                        setRenameFolderDraft(folder.name);
-                      }}
-                      title="Đổi tên mục nhỏ"
-                      aria-label={`Đổi tên ${folder.name}`}
-                      className="w-6.5 h-6.5 rounded-lg hover:bg-white text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    {canManageAll && (
+                  {isAdmin && (
+                    <div className="hidden lg:flex items-center gap-0.5 pr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenameFolderTarget(folder);
+                          setRenameFolderDraft(folder.name);
+                        }}
+                        title="Đổi tên mục nhỏ"
+                        aria-label={`Đổi tên ${folder.name}`}
+                        className="w-6.5 h-6.5 rounded-lg hover:bg-white text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => setDeleteFolderTarget(folder)}
@@ -741,8 +767,8 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -750,7 +776,13 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
 
           {folders.length === 0 && !isLoading && (
             <p className="mt-2 px-1.5 text-[11.5px] text-[#64748b] leading-relaxed">
-              Chưa có mục nhỏ nào. Nhấn <strong>Tạo mục nhỏ</strong> để phân loại nhóm file (VD: Biểu mẫu, Báo cáo, Đào tạo...).
+              {isAdmin ? (
+                <>
+                  Chưa có mục nhỏ nào. Nhấn <strong>Tạo mục nhỏ</strong> để phân loại nhóm file (VD: Biểu mẫu, Báo cáo, Đào tạo...).
+                </>
+              ) : (
+                'Chưa có mục lưu trữ nào.'
+              )}
             </p>
           )}
         </aside>
@@ -769,7 +801,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
               </span>
             </div>
 
-            {activeFolder && (
+            {isAdmin && activeFolder && (
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -782,16 +814,14 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Đổi tên mục</span>
                 </button>
-                {canManageAll && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteFolderTarget(activeFolder)}
-                    className="h-8 px-2.5 rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12px] font-semibold text-[#be123c] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Xóa mục</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setDeleteFolderTarget(activeFolder)}
+                  className="h-8 px-2.5 rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12px] font-semibold text-[#be123c] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa mục</span>
+                </button>
               </div>
             )}
           </div>
@@ -808,7 +838,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
           ) : visibleFiles.length === 0 ? (
             <div className="px-4 py-12 text-center flex flex-col items-center gap-2.5">
               <div className="w-12 h-12 rounded-2xl bg-[#eff6ff] text-[#2563eb] inline-flex items-center justify-center">
-                <Upload className="w-6 h-6" />
+                {isAdmin ? <Upload className="w-6 h-6" /> : <FolderOpen className="w-6 h-6" />}
               </div>
               <div className="space-y-1 max-w-sm">
                 <p className="text-[14px] font-bold text-[#0f172a]">
@@ -817,18 +847,22 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                     : 'Kho lưu trữ chưa có file nào'}
                 </p>
                 <p className="text-[12.5px] text-[#64748b] leading-relaxed">
-                  Tải lên file Excel, PDF, Word hoặc PowerPoint để lưu trữ gọn gàng và truy cập nhanh trên mọi thiết bị.
+                  {isAdmin
+                    ? 'Tải lên file Excel, PDF, Word hoặc PowerPoint để lưu trữ gọn gàng và truy cập nhanh trên mọi thiết bị.'
+                    : 'Hiện chưa có tài liệu nào được đăng tải trong mục này.'}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={isUploading}
-                onClick={() => fileInputRef.current?.click()}
-                className="mt-1 h-9 px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Upload className="w-4 h-4" />
-                <span>Chọn file tải lên</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-1 h-9 px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Chọn file tải lên</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-[#eef2f7]">
@@ -836,7 +870,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
                 const meta = CATEGORY_META[item.fileCategory];
                 const Icon = meta.icon;
                 const folderName = folderMap.get(item.folderId)?.name || 'Chưa phân mục';
-                const editable = canModifyFile(item);
+                const editable = canModifyFile();
 
                 return (
                   <div

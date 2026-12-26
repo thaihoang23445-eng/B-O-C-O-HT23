@@ -4464,7 +4464,7 @@ export default function App() {
           {activeModule === 'file_archive' && (
             <FileArchiveView
               currentUser={currentUser}
-              canManageAll={permissions.canManageContacts}
+              canManageAll={permissions.isAdmin}
               onNotify={showToast}
             />
           )}
