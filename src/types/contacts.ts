@@ -10,7 +10,9 @@ export interface ShippingContactItem {
   highlight: ShippingHighlight;
 }
 
-export type DepartmentContactGroup = 'department' | 'utility' | 'document';
+export type DepartmentCategory = 'hr' | 'merchandise' | 'accounting' | 'it';
+export type LegacyDepartmentContactGroup = 'department' | 'utility' | 'document';
+export type DepartmentContactGroup = DepartmentCategory | LegacyDepartmentContactGroup;
 
 export interface DepartmentContactItem {
   id: string;

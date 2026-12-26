@@ -270,115 +270,142 @@ export const DEFAULT_SHIPPING_CONTACTS: ShippingContactItem[] = [
 ];
 
 export const DEFAULT_DEPARTMENT_CONTACTS: DepartmentContactItem[] = [
-  // Các bộ phận công ty
-  {
-    id: 'dept_bi',
-    group: 'department',
-    department: 'BI',
-    contactName: 'FB ANH NGUYỄN - MÀU XANH',
-    contactInfo: 'SỬA PM, TẠO MÃ NV',
-  },
-  {
-    id: 'dept_kt_ct',
-    group: 'department',
-    department: 'KẾ TOÁN - CHỨNG TỪ',
-    contactName: 'FB- MINH CHI',
-    contactInfo: '0818290081',
-  },
-  {
-    id: 'dept_kt_thue',
-    group: 'department',
-    department: 'KẾ TOÁN THUẾ',
-    contactName: 'ZALO BẰNG TRANG',
-    contactInfo: '',
-  },
+  // Nhân sự
   {
     id: 'dept_ns_hoang',
-    group: 'department',
+    group: 'hr',
     department: 'NHÂN SỰ',
     contactName: 'THÔNG TIN NHẬN HỒ SƠ: Người nhận: Mr. Hoàng - 0867 111 709',
     contactInfo: '0867 111 709',
   },
   {
     id: 'dept_ns_huyen',
-    group: 'department',
+    group: 'hr',
     department: 'NHÂN SỰ',
     contactName: 'HUYỀN',
     contactInfo: '0964305509',
   },
   {
     id: 'dept_ns_ngoc_anh',
-    group: 'department',
+    group: 'hr',
     department: 'NHÂN SỰ',
     contactName: 'NGỌC ANH',
     contactInfo: '0903434132',
   },
+  // Hàng hóa
   {
     id: 'dept_xuong_thu',
-    group: 'department',
+    group: 'merchandise',
     department: 'XƯỞNG',
     contactName: 'NGUYỄN HÀ THU',
     contactInfo: '',
   },
   {
     id: 'dept_xuong_dat',
-    group: 'department',
+    group: 'merchandise',
     department: 'XƯỞNG',
     contactName: 'HOÀNG TUẤN ĐẠT',
     contactInfo: '',
   },
-  // Tiện ích cửa hàng
   {
     id: 'util_nuoc_uong',
-    group: 'utility',
+    group: 'merchandise',
     department: 'NƯỚC UỐNG',
     contactName: '',
     contactInfo: '0915801585',
   },
   {
     id: 'util_co_cf',
-    group: 'utility',
+    group: 'merchandise',
     department: 'CÔ CF',
     contactName: '',
     contactInfo: '0355 163 785',
   },
-  // Chứng từ & Bảng kê
+  // Kế toán
+  {
+    id: 'dept_kt_ct',
+    group: 'accounting',
+    department: 'KẾ TOÁN - CHỨNG TỪ',
+    contactName: 'FB- MINH CHI',
+    contactInfo: '0818290081',
+  },
+  {
+    id: 'dept_kt_thue',
+    group: 'accounting',
+    department: 'KẾ TOÁN THUẾ',
+    contactName: 'ZALO BẰNG TRANG',
+    contactInfo: '',
+  },
   {
     id: 'doc_ct_phieu_chi_1',
-    group: 'document',
+    group: 'accounting',
     department: 'CT PHIẾU CHI',
     contactName: 'C. MINH CHI- Kế Toán',
     contactInfo: '0818290081',
   },
   {
     id: 'doc_ct_phieu_chi_2',
-    group: 'document',
+    group: 'accounting',
     department: 'CT PHIẾU CHI',
     contactName: 'EMAIL: chile@htj.vn',
     contactInfo: '',
   },
   {
     id: 'doc_ct_mua_lai',
-    group: 'document',
+    group: 'accounting',
     department: 'CT MUA LẠI + hàng mua lại',
     contactName: 'C. Hương Lan - ML',
     contactInfo: '',
   },
   {
     id: 'doc_ct_bao_ve',
-    group: 'document',
+    group: 'accounting',
     department: 'CT BẢO VỆ',
     contactName: 'C. Hằng - Kế Toán',
     contactInfo: '0969997859',
   },
   {
     id: 'doc_bang_ke',
-    group: 'document',
+    group: 'accounting',
     department: 'BẢNG KÊ, CÀ THẺ',
     contactName: 'CHỊ LINH TRANG',
     contactInfo: '0918303951',
   },
+  // IT
+  {
+    id: 'dept_bi',
+    group: 'it',
+    department: 'BI',
+    contactName: 'FB ANH NGUYỄN - MÀU XANH',
+    contactInfo: 'SỬA PM, TẠO MÃ NV',
+  },
 ];
+
+export function resolveDepartmentCategory(item: Pick<DepartmentContactItem, 'group' | 'department'>): 'hr' | 'merchandise' | 'accounting' | 'it' {
+  if (
+    item.group === 'hr' ||
+    item.group === 'merchandise' ||
+    item.group === 'accounting' ||
+    item.group === 'it'
+  ) {
+    return item.group;
+  }
+  const dept = item.department.trim().toUpperCase();
+  if (dept.includes('NHÂN SỰ') || dept === 'NS') return 'hr';
+  if (dept === 'BI' || dept === 'IT' || dept.includes('PHẦN MỀM') || dept.includes('MÁY TÍNH')) return 'it';
+  if (
+    dept.includes('KẾ TOÁN') ||
+    dept.includes('PHIẾU CHI') ||
+    dept.includes('BẢO VỆ') ||
+    dept.includes('BẢNG KÊ') ||
+    dept.includes('CÀ THẺ') ||
+    dept.includes('CHỨNG TỪ') ||
+    dept.includes('MUA LẠI')
+  ) {
+    return 'accounting';
+  }
+  return 'merchandise';
+}
 
 export function extractFirstPhoneNumber(text?: string | null): string {
   const raw = String(text || '');

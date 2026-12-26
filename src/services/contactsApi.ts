@@ -91,8 +91,17 @@ export function normalizeDepartmentContact(raw: unknown): DepartmentContactItem 
   const obj = raw as Partial<DepartmentContactItem>;
   const department = typeof obj.department === 'string' ? obj.department.trim().slice(0, 120) : '';
   if (!department) return null;
-  const group: DepartmentContactGroup =
-    obj.group === 'utility' || obj.group === 'document' ? obj.group : 'department';
+  const validGroups = new Set<DepartmentContactGroup>([
+    'hr',
+    'merchandise',
+    'accounting',
+    'it',
+    'department',
+    'utility',
+    'document',
+  ]);
+  const rawGroup = typeof obj.group === 'string' ? (obj.group as DepartmentContactGroup) : 'hr';
+  const group: DepartmentContactGroup = validGroups.has(rawGroup) ? rawGroup : 'hr';
   const contactName =
     typeof obj.contactName === 'string' ? obj.contactName.trim().slice(0, 240) : '';
   const contactInfo =

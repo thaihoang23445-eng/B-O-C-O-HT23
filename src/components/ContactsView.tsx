@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type {
+  DepartmentCategory,
   DepartmentContactGroup,
   DepartmentContactItem,
   ShippingContactItem,
@@ -24,6 +25,7 @@ import type {
 import {
   extractFirstEmail,
   extractFirstPhoneNumber,
+  resolveDepartmentCategory,
 } from '../data/contactsData';
 import {
   readCachedStoreContacts,
@@ -66,6 +68,69 @@ const REGION_ORDER: Record<string, number> = {
   'MIỀN TRUNG': 1,
   'MIỀN BẮC': 2,
 };
+
+const DEPARTMENT_CATEGORIES: Array<{
+  id: DepartmentCategory;
+  label: string;
+  headerClass: string;
+  deptCellClass: string;
+}> = [
+  {
+    id: 'hr',
+    label: 'Nhân sự',
+    headerClass: 'bg-[#dbeafe] text-[#1e3a8a]',
+    deptCellClass: 'bg-[#eff6ff] text-[#0f172a]',
+  },
+  {
+    id: 'merchandise',
+    label: 'Hàng hóa',
+    headerClass: 'bg-[#fef3c7] text-[#92400e]',
+    deptCellClass: 'bg-[#fffbeb] text-[#0f172a]',
+  },
+  {
+    id: 'accounting',
+    label: 'Kế toán',
+    headerClass: 'bg-[#dcfce7] text-[#166534]',
+    deptCellClass: 'bg-[#f0fdf4] text-[#0f172a]',
+  },
+  {
+    id: 'it',
+    label: 'IT',
+    headerClass: 'bg-[#ede9fe] text-[#5b21b6]',
+    deptCellClass: 'bg-[#f5f3ff] text-[#0f172a]',
+  },
+];
+
+function resolveInternalShippingCategory(item: ShippingContactItem): DepartmentCategory {
+  const haystack = `${item.code} ${item.city} ${item.detail}`.toUpperCase();
+  if (haystack.includes('NHÂN SỰ')) return 'hr';
+  if (
+    haystack.includes('CHỨNG TỪ') ||
+    haystack.includes('KẾ TOÁN') ||
+    haystack.includes('PHIẾU CHI') ||
+    haystack.includes('BẢO VỆ') ||
+    haystack.includes('BẢNG KÊ') ||
+    haystack.includes('CÀ THẺ')
+  ) {
+    return 'accounting';
+  }
+  if (haystack.includes('PHẦN MỀM') || /\b(IT|BI)\b/.test(haystack)) return 'it';
+  return 'merchandise';
+}
+
+type UnifiedContactEntry =
+  | {
+      kind: 'department';
+      id: string;
+      departmentLabel: string;
+      item: DepartmentContactItem;
+    }
+  | {
+      kind: 'shipping';
+      id: string;
+      departmentLabel: string;
+      item: ShippingContactItem;
+    };
 
 function normalizeGroupKey(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toUpperCase();
@@ -210,13 +275,44 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   }, [contactsData.departmentContacts, normalizedQuery]);
 
   const unifiedDepartmentRows = useMemo(() => {
-    const deptRows = filteredDepartments.filter((it) => it.group === 'department');
-    const docRows = filteredDepartments.filter((it) => it.group === 'document');
-    const utilRows = filteredDepartments.filter((it) => it.group === 'utility');
+    const buckets: Record<DepartmentCategory, UnifiedContactEntry[]> = {
+      hr: [],
+      merchandise: [],
+      accounting: [],
+      it: [],
+    };
+    for (const item of filteredDepartments) {
+      buckets[resolveDepartmentCategory(item)].push({
+        kind: 'department',
+        id: item.id,
+        departmentLabel: item.department,
+        item,
+      });
+    }
+    for (const item of filteredInternalShipping) {
+      buckets[resolveInternalShippingCategory(item)].push({
+        kind: 'shipping',
+        id: item.id,
+        departmentLabel: item.city ? `${item.code} (${item.city})` : item.code,
+        item,
+      });
+    }
+    const sections = DEPARTMENT_CATEGORIES.map((cat) => {
+      // Group matching department names contiguously inside each category
+      const byDept = new Map<string, UnifiedContactEntry[]>();
+      for (const entry of buckets[cat.id]) {
+        const key = normalizeGroupKey(entry.departmentLabel);
+        const list = byDept.get(key);
+        if (list) list.push(entry);
+        else byDept.set(key, [entry]);
+      }
+      const items: UnifiedContactEntry[] = [];
+      for (const list of byDept.values()) items.push(...list);
+      return { ...cat, items };
+    });
     return {
-      mainAndDocs: [...deptRows, ...docRows],
-      utilities: utilRows,
-      totalCount: deptRows.length + docRows.length + utilRows.length + filteredInternalShipping.length,
+      sections,
+      totalCount: filteredDepartments.length + filteredInternalShipping.length,
     };
   }, [filteredDepartments, filteredInternalShipping]);
 
@@ -335,7 +431,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const openAddDepartment = () => {
     setDepartmentModal({
       id: null,
-      group: 'department',
+      group: 'hr',
       department: '',
       contactName: '',
       contactInfo: '',
@@ -345,7 +441,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const openEditDepartment = (item: DepartmentContactItem) => {
     setDepartmentModal({
       id: item.id,
-      group: item.group,
+      group: resolveDepartmentCategory(item),
       department: item.department,
       contactName: item.contactName,
       contactInfo: item.contactInfo,
@@ -438,15 +534,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     }
   };
 
-  const renderMobileGroupedDeptRows = (rows: DepartmentContactItem[], isMainGroup: boolean) => {
-    const groups: Array<{ department: string; items: DepartmentContactItem[] }> = [];
-    for (const row of rows) {
-      const deptKey = row.department.trim();
+  const renderMobileGroupedDeptRows = (
+    entries: UnifiedContactEntry[],
+    deptCellClass: string
+  ) => {
+    const groups: Array<{ department: string; items: UnifiedContactEntry[] }> = [];
+    for (const entry of entries) {
+      const deptKey = normalizeGroupKey(entry.departmentLabel);
       const last = groups[groups.length - 1];
-      if (last && last.department.trim() === deptKey && deptKey !== '') {
-        last.items.push(row);
+      if (last && normalizeGroupKey(last.department) === deptKey && deptKey !== '') {
+        last.items.push(entry);
       } else {
-        groups.push({ department: row.department, items: [row] });
+        groups.push({ department: entry.departmentLabel, items: [entry] });
       }
     }
 
@@ -456,24 +555,118 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         className="border-b border-[#cbd5e1]/80 last:border-b-0"
       >
         <div
-          className={`px-2.5 py-1 text-[11px] font-extrabold tracking-[0.01em] border-b border-[#cbd5e1]/60 ${
-            isMainGroup
-              ? 'bg-[#e6f0fb] text-[#0f172a]'
-              : 'bg-[#f1f5f9] text-[#334155]'
-          }`}
+          className={`px-2.5 py-1 text-[11px] font-extrabold tracking-[0.01em] border-b border-[#cbd5e1]/60 ${deptCellClass}`}
         >
           {group.department}
         </div>
         <div className="divide-y divide-[#e2e8f0]/80">
-          {group.items.map((row) => {
+          {group.items.map((entry) => {
+            if (entry.kind === 'shipping') {
+              const row = entry.item;
+              const isYellow = row.highlight === 'yellow';
+              const isRed = row.highlight === 'red';
+              const phoneDigits =
+                extractFirstPhoneNumber(row.phone) || extractFirstPhoneNumber(row.detail);
+              const label = entry.departmentLabel;
+
+              return (
+                <div
+                  key={row.id}
+                  className={`px-2.5 py-1.5 flex items-start justify-between gap-2 ${
+                    isYellow ? 'bg-[#fef08a]' : 'bg-white'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 leading-[1.35]">
+                    <p
+                      className={`text-[11.5px] break-words ${
+                        isYellow || isRed
+                          ? 'font-extrabold text-[#dc2626]'
+                          : 'font-medium text-[#0f172a]'
+                      }`}
+                    >
+                      {row.detail}
+                    </p>
+                    {phoneDigits && (
+                      <a
+                        href={`tel:${phoneDigits}`}
+                        className="inline-flex items-center gap-1 mt-0.5 text-[11px] font-bold text-[#2563eb] tabular-nums"
+                      >
+                        <Phone className="w-3 h-3 shrink-0" />
+                        <span>{phoneDigits}</span>
+                      </a>
+                    )}
+                  </div>
+                  <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1">
+                    {phoneDigits && (
+                      <a
+                        href={`tel:${phoneDigits}`}
+                        title={`Gọi ${phoneDigits}`}
+                        aria-label={`Gọi ${label}`}
+                        className="w-6.5 h-6.5 rounded-md bg-[#eff6ff] active:bg-[#dbeafe] text-[#2563eb] inline-flex items-center justify-center"
+                      >
+                        <Phone className="w-3 h-3" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!phoneDigits}
+                      onClick={() =>
+                        phoneDigits &&
+                        void handleCopyText(row.id, phoneDigits, `SĐT ${label}: ${phoneDigits}`)
+                      }
+                      title={phoneDigits ? `Sao chép SĐT ${phoneDigits}` : 'Chưa có SĐT'}
+                      aria-label={phoneDigits ? `Sao chép SĐT ${label}` : `${label} chưa có SĐT`}
+                      className={`w-6.5 h-6.5 rounded-md inline-flex items-center justify-center ${
+                        phoneDigits
+                          ? 'active:bg-[#eff6ff] text-[#64748b] cursor-pointer'
+                          : 'text-[#cbd5e1] cursor-not-allowed'
+                      }`}
+                    >
+                      {copiedId === row.id ? (
+                        <Check className="w-3 h-3 text-[#16a34a]" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                    </button>
+                    {canManageContacts && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditShipping(row)}
+                          title="Sửa dòng này"
+                          aria-label={`Sửa ${label}`}
+                          className="w-6.5 h-6.5 rounded-md active:bg-[#eff6ff] text-[#64748b] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteConfirm({
+                              kind: 'shipping',
+                              id: row.id,
+                              label: row.code,
+                            })
+                          }
+                          title="Xóa dòng này"
+                          aria-label={`Xóa ${label}`}
+                          className="w-6.5 h-6.5 rounded-md active:bg-[#fff1f2] text-[#94a3b8] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            const row = entry.item;
             const phoneDigits =
               extractFirstPhoneNumber(row.contactInfo) ||
               extractFirstPhoneNumber(row.contactName);
             const emailAddr =
               extractFirstEmail(row.contactName) || extractFirstEmail(row.contactInfo);
-            const copyPayload = [row.department, row.contactName, row.contactInfo]
-              .filter(Boolean)
-              .join(' - ');
 
             return (
               <div
@@ -493,15 +686,26 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </span>
                     )}
                   </div>
-                  {emailAddr && (
-                    <a
-                      href={`mailto:${emailAddr}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline mt-0.5 break-all"
-                    >
-                      <Mail className="w-3 h-3 shrink-0" />
-                      <span>{emailAddr}</span>
-                    </a>
-                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
+                    {phoneDigits && (
+                      <a
+                        href={`tel:${phoneDigits}`}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563eb] tabular-nums"
+                      >
+                        <Phone className="w-3 h-3 shrink-0" />
+                        <span>{phoneDigits}</span>
+                      </a>
+                    )}
+                    {emailAddr && (
+                      <a
+                        href={`mailto:${emailAddr}`}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline break-all"
+                      >
+                        <Mail className="w-3 h-3 shrink-0" />
+                        <span>{emailAddr}</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
                 <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1">
                   {phoneDigits && (
@@ -516,10 +720,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => void handleCopyText(row.id, copyPayload, row.department)}
-                    title="Sao chép thông tin"
-                    aria-label={`Sao chép ${row.department}`}
-                    className="w-6.5 h-6.5 rounded-md active:bg-[#eff6ff] text-[#64748b] inline-flex items-center justify-center cursor-pointer"
+                    disabled={!phoneDigits}
+                    onClick={() =>
+                      phoneDigits &&
+                      void handleCopyText(
+                        row.id,
+                        phoneDigits,
+                        `SĐT ${row.department}: ${phoneDigits}`
+                      )
+                    }
+                    title={phoneDigits ? `Sao chép SĐT ${phoneDigits}` : 'Chưa có SĐT'}
+                    aria-label={
+                      phoneDigits ? `Sao chép SĐT ${row.department}` : `${row.department} chưa có SĐT`
+                    }
+                    className={`w-6.5 h-6.5 rounded-md inline-flex items-center justify-center ${
+                      phoneDigits
+                        ? 'active:bg-[#eff6ff] text-[#64748b] cursor-pointer'
+                        : 'text-[#cbd5e1] cursor-not-allowed'
+                    }`}
                   >
                     {copiedId === row.id ? (
                       <Check className="w-3 h-3 text-[#16a34a]" />
@@ -565,415 +783,346 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   };
 
   const renderUnifiedDepartmentTable = () => {
-    const { mainAndDocs, utilities } = unifiedDepartmentRows;
-    const deptSpans = computeRowSpans(mainAndDocs, (it) => it.department);
-    const utilitySpans = computeRowSpans(utilities, (it) => it.department);
-    const deptItems = mainAndDocs.filter((it) => it.group === 'department');
-    const docItems = mainAndDocs.filter((it) => it.group !== 'department');
+    const { sections } = unifiedDepartmentRows;
+    const visibleSections = normalizedQuery
+      ? sections.filter((sec) => sec.items.length > 0)
+      : sections;
 
     return (
       <>
         {/* MOBILE COMPACT LIST (no horizontal scroll) */}
         <div className="md:hidden">
-          {filteredInternalShipping.length > 0 && (
-            <div className="divide-y divide-[#cbd5e1]/80 border-b border-[#cbd5e1]/80">
-              {filteredInternalShipping.map((row) => {
-                const isYellow = row.highlight === 'yellow';
-                const isRed = row.highlight === 'red';
-                const dialablePhone =
-                  extractFirstPhoneNumber(row.phone) || extractFirstPhoneNumber(row.detail);
-                const label = row.city ? `${row.code} (${row.city})` : row.code;
-
-                return (
-                  <div
-                    key={row.id}
-                    className={`px-2.5 py-1.5 ${isYellow ? 'bg-[#fef08a]' : 'bg-white'}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap leading-tight">
-                        <span className="text-[12px] font-extrabold text-[#dc2626]">
-                          {row.code}
-                        </span>
-                        {row.city && (
-                          <span className="text-[10.5px] font-bold text-[#dc2626]/85">
-                            · {row.city}
-                          </span>
-                        )}
-                      </div>
-                      <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1">
-                        {dialablePhone && (
-                          <a
-                            href={`tel:${dialablePhone}`}
-                            title={`Gọi ${dialablePhone}`}
-                            aria-label={`Gọi ${label}`}
-                            className="w-6.5 h-6.5 rounded-md bg-[#eff6ff] active:bg-[#dbeafe] text-[#2563eb] inline-flex items-center justify-center"
-                          >
-                            <Phone className="w-3 h-3" />
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyText(row.id, row.detail, label)}
-                          title="Sao chép thông tin"
-                          aria-label={`Sao chép ${label}`}
-                          className="w-6.5 h-6.5 rounded-md active:bg-[#eff6ff] text-[#64748b] inline-flex items-center justify-center cursor-pointer"
-                        >
-                          {copiedId === row.id ? (
-                            <Check className="w-3 h-3 text-[#16a34a]" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )}
-                        </button>
-                        {canManageContacts && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditShipping(row)}
-                              title="Sửa dòng này"
-                              aria-label={`Sửa ${label}`}
-                              className="w-6.5 h-6.5 rounded-md active:bg-[#eff6ff] text-[#64748b] inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  kind: 'shipping',
-                                  id: row.id,
-                                  label: row.code,
-                                })
-                              }
-                              title="Xóa dòng này"
-                              aria-label={`Xóa ${label}`}
-                              className="w-6.5 h-6.5 rounded-md active:bg-[#fff1f2] text-[#94a3b8] inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <p
-                      className={`mt-0.5 text-[11.5px] leading-[1.35] break-words ${
-                        isYellow || isRed
-                          ? 'font-extrabold text-[#dc2626]'
-                          : 'font-medium text-[#0f172a]'
-                      }`}
-                    >
-                      {row.detail}
-                    </p>
-                  </div>
-                );
-              })}
+          {visibleSections.map((sec) => (
+            <div key={sec.id} className="border-b border-[#cbd5e1]/80 last:border-b-0">
+              <div
+                className={`px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.03em] border-b border-[#cbd5e1]/70 flex items-center justify-between ${sec.headerClass}`}
+              >
+                <span>{sec.label}</span>
+                <span className="tabular-nums opacity-80 font-bold">{sec.items.length}</span>
+              </div>
+              {sec.items.length === 0 ? (
+                <div className="px-2.5 py-2 text-[11.5px] text-[#94a3b8] italic bg-white">
+                  Chưa có liên hệ trong mục {sec.label}.
+                </div>
+              ) : (
+                renderMobileGroupedDeptRows(sec.items, sec.deptCellClass)
+              )}
             </div>
-          )}
-
-          {deptItems.length > 0 && renderMobileGroupedDeptRows(deptItems, true)}
-          {docItems.length > 0 && renderMobileGroupedDeptRows(docItems, false)}
-          {utilities.length > 0 && renderMobileGroupedDeptRows(utilities, false)}
+          ))}
         </div>
 
         {/* DESKTOP / TABLET TABLE */}
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full border-collapse text-[12px] sm:text-[12.5px]">
+            <thead>
+              <tr className="bg-[#f8fafc] border-b border-[#cbd5e1] text-[11px] font-bold text-[#475569]">
+                <th className="px-2.5 py-2 text-center border-r border-[#cbd5e1]/80 w-[26%]">
+                  Bộ phận
+                </th>
+                <th className="px-2.5 py-2 text-left border-r border-[#cbd5e1]/80">
+                  Người liên hệ
+                </th>
+                <th className="px-2.5 py-2 text-center border-r border-[#cbd5e1]/80 w-[28%] whitespace-nowrap">
+                  SĐT / Ghi chú
+                </th>
+                <th className="px-2 py-2 text-center whitespace-nowrap w-[1%]">
+                  Thao tác
+                </th>
+              </tr>
+            </thead>
             <tbody>
-              {/* 1. Các mục gửi hàng nội bộ / Xưởng (GỬI TÀU, CHỨNG TỪ MUA LẠI, RÁC THỢ, TMĐT, CUNG ỨNG) */}
-              {filteredInternalShipping.map((row) => {
-                const isYellow = row.highlight === 'yellow';
-                const isRed = row.highlight === 'red';
-                const dialablePhone =
-                  extractFirstPhoneNumber(row.phone) || extractFirstPhoneNumber(row.detail);
-                const label = row.city ? `${row.code} (${row.city})` : row.code;
-
-                return (
-                  <tr
-                    key={row.id}
-                    className={`border-b border-[#cbd5e1]/80 transition-colors ${
-                      isYellow
-                        ? 'bg-[#fef08a] hover:bg-[#fde047]/80'
-                        : 'bg-white hover:bg-[#f8fafc]/80'
-                    }`}
-                  >
-                    <td
-                      className={`align-middle px-2.5 py-2 font-extrabold text-center border-r border-[#cbd5e1]/80 w-[28%] sm:w-[27%] leading-snug ${
-                        isYellow ? 'bg-[#fef08a] text-[#dc2626]' : 'bg-[#fef2f2]/80 text-[#dc2626]'
-                      }`}
-                    >
-                      <div>{row.code}</div>
-                      {row.city && (
-                        <div className="text-[11px] font-bold opacity-90 mt-0.5">{row.city}</div>
-                      )}
-                    </td>
-                    <td
-                      colSpan={2}
-                      className={`px-2.5 py-2 text-left leading-snug ${
-                        isYellow || isRed
-                          ? 'font-extrabold text-[#dc2626]'
-                          : 'font-medium text-[#0f172a]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="break-words">{row.detail}</span>
-                        {dialablePhone && (
-                          <a
-                            href={`tel:${dialablePhone}`}
-                            title={`Gọi ${dialablePhone}`}
-                            aria-label={`Gọi ${label}`}
-                            className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] transition-colors shrink-0 mt-0.5"
-                          >
-                            <Phone className="w-3 h-3" />
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-1.5 py-1.5 border-l border-[#cbd5e1]/60 w-[1%] whitespace-nowrap">
-                      <div className="inline-flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyText(row.id, row.detail, label)}
-                          title="Sao chép thông tin"
-                          aria-label={`Sao chép ${label}`}
-                          className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          {copiedId === row.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#16a34a]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        {canManageContacts && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditShipping(row)}
-                              title="Sửa dòng này"
-                              aria-label={`Sửa ${label}`}
-                              className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  kind: 'shipping',
-                                  id: row.id,
-                                  label: row.code,
-                                })
-                              }
-                              title="Xóa dòng này"
-                              aria-label={`Xóa ${label}`}
-                              className="w-7 h-7 rounded-lg hover:bg-[#fff1f2] text-[#94a3b8] hover:text-[#dc2626] inline-flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+              {visibleSections.map((sec) => {
+                const spans = computeRowSpans(sec.items, (it) =>
+                  normalizeGroupKey(it.departmentLabel)
                 );
-              })}
-
-              {/* 2 & 3. Gộp chung Các bộ phận công ty + Chứng từ & Bảng kê */}
-              {mainAndDocs.map((row, idx) => {
-                const span = deptSpans[idx];
-                const isMainDept = row.group === 'department';
-                const phoneDigits =
-                  extractFirstPhoneNumber(row.contactInfo) ||
-                  extractFirstPhoneNumber(row.contactName);
-                const emailAddr =
-                  extractFirstEmail(row.contactName) || extractFirstEmail(row.contactInfo);
-                const copyPayload = [row.department, row.contactName, row.contactInfo]
-                  .filter(Boolean)
-                  .join(' - ');
-
                 return (
-                  <tr
-                    key={row.id}
-                    className="border-b border-[#cbd5e1]/80 hover:bg-[#f8fafc]/80 transition-colors"
-                  >
-                    {span > 0 && (
+                  <React.Fragment key={sec.id}>
+                    <tr className={`border-b border-[#cbd5e1]/80 ${sec.headerClass}`}>
                       <td
-                        rowSpan={span}
-                        className={`align-middle px-2.5 py-2 font-bold text-center border-r border-[#cbd5e1]/80 w-[28%] sm:w-[27%] leading-snug ${
-                          isMainDept ? 'bg-[#e6f0fb] text-[#0f172a]' : 'bg-[#f8fafc] text-[#0f172a]'
-                        }`}
+                        colSpan={4}
+                        className="px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.03em]"
                       >
-                        {row.department}
+                        <div className="flex items-center justify-between">
+                          <span>{sec.label}</span>
+                          <span className="tabular-nums opacity-80 font-bold">
+                            {sec.items.length}
+                          </span>
+                        </div>
                       </td>
-                    )}
-                    <td className="px-2.5 py-2 text-center text-[#0f172a] border-r border-[#cbd5e1]/80 leading-snug">
-                      <div className="flex flex-col items-center justify-center gap-0.5">
-                        <span className="font-medium break-words">
-                          {row.contactName || '—'}
-                        </span>
-                        {emailAddr && (
-                          <a
-                            href={`mailto:${emailAddr}`}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline"
-                          >
-                            <Mail className="w-3 h-3 shrink-0" />
-                            <span>{emailAddr}</span>
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-2 text-center font-semibold text-[#0f172a] w-[30%] tabular-nums leading-snug">
-                      <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
-                        <span className="break-words">{row.contactInfo}</span>
-                        {phoneDigits && (
-                          <a
-                            href={`tel:${phoneDigits}`}
-                            title={`Gọi ${phoneDigits}`}
-                            className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] transition-colors shrink-0"
-                          >
-                            <Phone className="w-3 h-3" />
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-1.5 py-1.5 border-l border-[#cbd5e1]/60 w-[1%] whitespace-nowrap">
-                      <div className="inline-flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyText(row.id, copyPayload, row.department)}
-                          title="Sao chép thông tin"
-                          aria-label={`Sao chép ${row.department}`}
-                          className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
+                    </tr>
+                    {sec.items.length === 0 ? (
+                      <tr className="border-b border-[#cbd5e1]/80 bg-white">
+                        <td
+                          colSpan={4}
+                          className="px-3 py-2.5 text-center text-[12px] text-[#94a3b8] italic"
                         >
-                          {copiedId === row.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#16a34a]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        {canManageContacts && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditDepartment(row)}
-                              title="Sửa dòng này"
-                              aria-label={`Sửa ${row.department}`}
-                              className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  kind: 'department',
-                                  id: row.id,
-                                  label: `${row.department}${row.contactName ? ` - ${row.contactName}` : ''}`,
-                                })
-                              }
-                              title="Xóa dòng này"
-                              aria-label={`Xóa ${row.department}`}
-                              className="w-7 h-7 rounded-lg hover:bg-[#fff1f2] text-[#94a3b8] hover:text-[#dc2626] inline-flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                          Chưa có liên hệ trong mục {sec.label}.
+                        </td>
+                      </tr>
+                    ) : (
+                      sec.items.map((entry, idx) => {
+                        const span = spans[idx];
 
-              {/* Tiện ích cửa hàng */}
-              {utilities.map((row, idx) => {
-                const span = utilitySpans[idx];
-                const phoneDigits =
-                  extractFirstPhoneNumber(row.contactInfo) ||
-                  extractFirstPhoneNumber(row.contactName);
-                const copyPayload = [row.department, row.contactName, row.contactInfo]
-                  .filter(Boolean)
-                  .join(' - ');
+                        if (entry.kind === 'shipping') {
+                          const row = entry.item;
+                          const isYellow = row.highlight === 'yellow';
+                          const isRed = row.highlight === 'red';
+                          const phoneDigits =
+                            extractFirstPhoneNumber(row.phone) ||
+                            extractFirstPhoneNumber(row.detail);
+                          const label = entry.departmentLabel;
 
-                return (
-                  <tr
-                    key={row.id}
-                    className="border-b border-[#cbd5e1]/80 hover:bg-[#f8fafc]/80 transition-colors"
-                  >
-                    {span > 0 && (
-                      <td
-                        rowSpan={span}
-                        className="align-middle px-2.5 py-2 font-bold text-center border-r border-[#cbd5e1]/80 w-[28%] sm:w-[27%] leading-snug bg-[#f8fafc] text-[#0f172a]"
-                      >
-                        {row.department}
-                      </td>
-                    )}
-                    <td
-                      colSpan={2}
-                      className="px-2.5 py-2 text-center font-semibold text-[#0f172a] tabular-nums"
-                    >
-                      <div className="inline-flex items-center justify-center gap-2 flex-wrap">
-                        {row.contactName && (
-                          <span className="font-medium text-[#334155]">{row.contactName}</span>
-                        )}
-                        {row.contactInfo && (
-                          <span className="font-bold text-[#0f172a]">{row.contactInfo}</span>
-                        )}
-                        {phoneDigits && (
-                          <a
-                            href={`tel:${phoneDigits}`}
-                            title={`Gọi ${phoneDigits}`}
-                            className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] transition-colors"
+                          return (
+                            <tr
+                              key={row.id}
+                              className={`border-b border-[#cbd5e1]/80 transition-colors ${
+                                isYellow
+                                  ? 'bg-[#fef08a] hover:bg-[#fde047]/80'
+                                  : 'bg-white hover:bg-[#f8fafc]/80'
+                              }`}
+                            >
+                              {span > 0 && (
+                                <td
+                                  rowSpan={span}
+                                  className={`align-middle px-2.5 py-2 font-extrabold text-center border-r border-[#cbd5e1]/80 w-[26%] leading-snug ${
+                                    isYellow
+                                      ? 'bg-[#fef08a] text-[#dc2626]'
+                                      : 'bg-[#fef2f2]/80 text-[#dc2626]'
+                                  }`}
+                                >
+                                  <div>{row.code}</div>
+                                  {row.city && (
+                                    <div className="text-[11px] font-bold opacity-90 mt-0.5">
+                                      {row.city}
+                                    </div>
+                                  )}
+                                </td>
+                              )}
+                              <td
+                                className={`px-2.5 py-2 text-left border-r border-[#cbd5e1]/80 leading-snug ${
+                                  isYellow || isRed
+                                    ? 'font-extrabold text-[#dc2626]'
+                                    : 'font-medium text-[#0f172a]'
+                                }`}
+                              >
+                                <span className="break-words">{row.detail}</span>
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-bold text-[#0f172a] border-r border-[#cbd5e1]/80 w-[28%] tabular-nums leading-snug">
+                                {phoneDigits ? (
+                                  <a
+                                    href={`tel:${phoneDigits}`}
+                                    title={`Gọi ${phoneDigits}`}
+                                    className="inline-flex items-center justify-center gap-1.5 text-[#2563eb] hover:underline"
+                                  >
+                                    <span className="font-bold">{phoneDigits}</span>
+                                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] transition-colors shrink-0">
+                                      <Phone className="w-3 h-3" />
+                                    </span>
+                                  </a>
+                                ) : (
+                                  <span className="text-[#94a3b8] font-normal">—</span>
+                                )}
+                              </td>
+                              <td className="px-1.5 py-1.5 w-[1%] whitespace-nowrap">
+                                <div className="inline-flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={!phoneDigits}
+                                    onClick={() =>
+                                      phoneDigits &&
+                                      void handleCopyText(
+                                        row.id,
+                                        phoneDigits,
+                                        `SĐT ${label}: ${phoneDigits}`
+                                      )
+                                    }
+                                    title={phoneDigits ? `Sao chép SĐT ${phoneDigits}` : 'Chưa có SĐT'}
+                                    aria-label={
+                                      phoneDigits ? `Sao chép SĐT ${label}` : `${label} chưa có SĐT`
+                                    }
+                                    className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                                      phoneDigits
+                                        ? 'hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] cursor-pointer'
+                                        : 'text-[#cbd5e1] cursor-not-allowed'
+                                    }`}
+                                  >
+                                    {copiedId === row.id ? (
+                                      <Check className="w-3.5 h-3.5 text-[#16a34a]" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  {canManageContacts && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditShipping(row)}
+                                        title="Sửa dòng này"
+                                        aria-label={`Sửa ${label}`}
+                                        className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDeleteConfirm({
+                                            kind: 'shipping',
+                                            id: row.id,
+                                            label: row.code,
+                                          })
+                                        }
+                                        title="Xóa dòng này"
+                                        aria-label={`Xóa ${label}`}
+                                        className="w-7 h-7 rounded-lg hover:bg-[#fff1f2] text-[#94a3b8] hover:text-[#dc2626] inline-flex items-center justify-center cursor-pointer transition-colors"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        const row = entry.item;
+                        const phoneDigits =
+                          extractFirstPhoneNumber(row.contactInfo) ||
+                          extractFirstPhoneNumber(row.contactName);
+                        const emailAddr =
+                          extractFirstEmail(row.contactName) ||
+                          extractFirstEmail(row.contactInfo);
+                        const infoHasPhone = Boolean(extractFirstPhoneNumber(row.contactInfo));
+
+                        return (
+                          <tr
+                            key={row.id}
+                            className="border-b border-[#cbd5e1]/80 hover:bg-[#f8fafc]/80 transition-colors"
                           >
-                            <Phone className="w-3 h-3" />
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-1.5 py-1.5 border-l border-[#cbd5e1]/60 w-[1%] whitespace-nowrap">
-                      <div className="inline-flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyText(row.id, copyPayload, row.department)}
-                          title="Sao chép thông tin"
-                          aria-label={`Sao chép ${row.department}`}
-                          className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          {copiedId === row.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#16a34a]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        {canManageContacts && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditDepartment(row)}
-                              title="Sửa dòng này"
-                              aria-label={`Sửa ${row.department}`}
-                              className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  kind: 'department',
-                                  id: row.id,
-                                  label: `${row.department}${row.contactName ? ` - ${row.contactName}` : ''}`,
-                                })
-                              }
-                              title="Xóa dòng này"
-                              aria-label={`Xóa ${row.department}`}
-                              className="w-7 h-7 rounded-lg hover:bg-[#fff1f2] text-[#94a3b8] hover:text-[#dc2626] inline-flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                            {span > 0 && (
+                              <td
+                                rowSpan={span}
+                                className={`align-middle px-2.5 py-2 font-bold text-center border-r border-[#cbd5e1]/80 w-[26%] leading-snug ${sec.deptCellClass}`}
+                              >
+                                {row.department}
+                              </td>
+                            )}
+                            <td className="px-2.5 py-2 text-left text-[#0f172a] border-r border-[#cbd5e1]/80 leading-snug">
+                              <div className="flex flex-col items-start justify-center gap-0.5">
+                                <span className="font-medium break-words">
+                                  {row.contactName || '—'}
+                                </span>
+                                {emailAddr && (
+                                  <a
+                                    href={`mailto:${emailAddr}`}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline"
+                                  >
+                                    <Mail className="w-3 h-3 shrink-0" />
+                                    <span>{emailAddr}</span>
+                                  </a>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-semibold text-[#0f172a] border-r border-[#cbd5e1]/80 w-[28%] tabular-nums leading-snug">
+                              <div className="flex flex-col items-center justify-center gap-1">
+                                {row.contactInfo && (
+                                  <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                    <span className="break-words">{row.contactInfo}</span>
+                                    {infoHasPhone && phoneDigits && (
+                                      <a
+                                        href={`tel:${phoneDigits}`}
+                                        title={`Gọi ${phoneDigits}`}
+                                        className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] transition-colors shrink-0"
+                                      >
+                                        <Phone className="w-3 h-3" />
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+                                {!infoHasPhone && phoneDigits && (
+                                  <a
+                                    href={`tel:${phoneDigits}`}
+                                    title={`Gọi ${phoneDigits}`}
+                                    className="inline-flex items-center justify-center gap-1.5 text-[#2563eb] hover:underline font-bold"
+                                  >
+                                    <span>{phoneDigits}</span>
+                                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] transition-colors shrink-0">
+                                      <Phone className="w-3 h-3" />
+                                    </span>
+                                  </a>
+                                )}
+                                {!row.contactInfo && !phoneDigits && (
+                                  <span className="text-[#94a3b8] font-normal">—</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-1.5 py-1.5 w-[1%] whitespace-nowrap">
+                              <div className="inline-flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={!phoneDigits}
+                                  onClick={() =>
+                                    phoneDigits &&
+                                    void handleCopyText(
+                                      row.id,
+                                      phoneDigits,
+                                      `SĐT ${row.department}: ${phoneDigits}`
+                                    )
+                                  }
+                                  title={phoneDigits ? `Sao chép SĐT ${phoneDigits}` : 'Chưa có SĐT'}
+                                  aria-label={
+                                    phoneDigits
+                                      ? `Sao chép SĐT ${row.department}`
+                                      : `${row.department} chưa có SĐT`
+                                  }
+                                  className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                                    phoneDigits
+                                      ? 'hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] cursor-pointer'
+                                      : 'text-[#cbd5e1] cursor-not-allowed'
+                                  }`}
+                                >
+                                  {copiedId === row.id ? (
+                                    <Check className="w-3.5 h-3.5 text-[#16a34a]" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                                {canManageContacts && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditDepartment(row)}
+                                      title="Sửa dòng này"
+                                      aria-label={`Sửa ${row.department}`}
+                                      className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteConfirm({
+                                          kind: 'department',
+                                          id: row.id,
+                                          label: `${row.department}${row.contactName ? ` - ${row.contactName}` : ''}`,
+                                        })
+                                      }
+                                      title="Xóa dòng này"
+                                      aria-label={`Xóa ${row.department}`}
+                                      className="w-7 h-7 rounded-lg hover:bg-[#fff1f2] text-[#94a3b8] hover:text-[#dc2626] inline-flex items-center justify-center cursor-pointer transition-colors"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </React.Fragment>
                 );
               })}
             </tbody>
@@ -1178,10 +1327,28 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   )}
                                   <button
                                     type="button"
-                                    onClick={() => void handleCopyText(row.id, row.detail, row.code)}
-                                    title="Sao chép địa chỉ"
-                                    aria-label={`Sao chép ${row.code}`}
-                                    className="w-6.5 h-6.5 rounded-md active:bg-[#eff6ff] text-[#64748b] inline-flex items-center justify-center cursor-pointer"
+                                    disabled={!dialablePhone}
+                                    onClick={() =>
+                                      dialablePhone &&
+                                      void handleCopyText(
+                                        row.id,
+                                        dialablePhone,
+                                        `SĐT ${row.code}: ${dialablePhone}`
+                                      )
+                                    }
+                                    title={
+                                      dialablePhone ? `Sao chép SĐT ${dialablePhone}` : 'Chưa có SĐT'
+                                    }
+                                    aria-label={
+                                      dialablePhone
+                                        ? `Sao chép SĐT ${row.code}`
+                                        : `${row.code} chưa có SĐT`
+                                    }
+                                    className={`w-6.5 h-6.5 rounded-md inline-flex items-center justify-center ${
+                                      dialablePhone
+                                        ? 'active:bg-[#eff6ff] text-[#64748b] cursor-pointer'
+                                        : 'text-[#cbd5e1] cursor-not-allowed'
+                                    }`}
                                   >
                                     {copiedId === row.id ? (
                                       <Check className="w-3 h-3 text-[#16a34a]" />
@@ -1330,10 +1497,28 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               )}
                               <button
                                 type="button"
-                                onClick={() => void handleCopyText(row.id, row.detail, row.code)}
-                                title="Sao chép địa chỉ"
-                                aria-label={`Sao chép ${row.code}`}
-                                className="w-7 h-7 rounded-lg hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] inline-flex items-center justify-center cursor-pointer transition-colors"
+                                disabled={!dialablePhone}
+                                onClick={() =>
+                                  dialablePhone &&
+                                  void handleCopyText(
+                                    row.id,
+                                    dialablePhone,
+                                    `SĐT ${row.code}: ${dialablePhone}`
+                                  )
+                                }
+                                title={
+                                  dialablePhone ? `Sao chép SĐT ${dialablePhone}` : 'Chưa có SĐT'
+                                }
+                                aria-label={
+                                  dialablePhone
+                                    ? `Sao chép SĐT ${row.code}`
+                                    : `${row.code} chưa có SĐT`
+                                }
+                                className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                                  dialablePhone
+                                    ? 'hover:bg-[#eff6ff] text-[#64748b] hover:text-[#2563eb] cursor-pointer'
+                                    : 'text-[#cbd5e1] cursor-not-allowed'
+                                }`}
                               >
                                 {copiedId === row.id ? (
                                   <Check className="w-3.5 h-3.5 text-[#16a34a]" />
@@ -1391,7 +1576,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <Building2 className="w-4 h-4 text-[#0f172a] shrink-0" />
               <h2 className="text-[12.5px] sm:text-[14.5px] font-extrabold tracking-[0.02em] text-[#0f172a] truncate">
-                DANH SÁCH CÁC BỘ PHẬN &amp; GỬI HÀNG
+                DANH SÁCH CÁC BỘ PHẬN
               </h2>
             </div>
             <span className="text-[11px] sm:text-[11.5px] font-semibold text-[#475569] tabular-nums shrink-0">
@@ -1622,9 +1807,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   }
                   className="w-full h-9.5 px-3 rounded-xl border border-[#cbd5e1] bg-white text-[13px] text-[#0f172a] focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
                 >
-                  <option value="department">Các bộ phận công ty (BI, Kế toán, Nhân sự, Xưởng...)</option>
-                  <option value="utility">Tiện ích cửa hàng (Nước uống, Cô CF...)</option>
-                  <option value="document">Chứng từ &amp; Bảng kê (CT Phiếu chi, Mua lại, Bảo vệ...)</option>
+                  {DEPARTMENT_CATEGORIES.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 
