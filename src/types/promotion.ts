@@ -1,5 +1,12 @@
 export type PromotionItemKind = 'image' | 'file';
-export type PromotionSection = 'promo' | 'after_sales' | 'regulations' | 'procedures';
+export type PromotionSection =
+  | 'promo'
+  | 'after_sales'
+  | 'regulations'
+  | 'procedures'
+  | 'store_rules';
+
+export type GroupedPromotionSection = 'procedures' | 'store_rules';
 
 export interface PromotionSheetPreview {
   sheetName: string;
@@ -35,5 +42,6 @@ export interface ProcedureGroupMeta {
 export interface PromotionsMeta {
   itemIds: string[];
   procedureGroups: ProcedureGroupMeta[];
+  storeRuleGroups: ProcedureGroupMeta[];
   revision: number;
 }

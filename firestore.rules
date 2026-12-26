@@ -1136,6 +1136,7 @@ service cloud.firestore {
           'storeId',
           'itemIds',
           'procedureGroups',
+          'storeRuleGroups',
           'revision',
           'updatedByCode',
           'updatedByUid',
@@ -1151,6 +1152,11 @@ service cloud.firestore {
           data.procedureGroups is list &&
           data.procedureGroups.size() <= 40 &&
           (data.procedureGroups.size() == 0 || isValidProcedureGroupMeta(data.procedureGroups[0]))
+        )) &&
+        (!('storeRuleGroups' in data) || (
+          data.storeRuleGroups is list &&
+          data.storeRuleGroups.size() <= 40 &&
+          (data.storeRuleGroups.size() == 0 || isValidProcedureGroupMeta(data.storeRuleGroups[0]))
         )) &&
         data.revision is int &&
         data.revision >= 1 &&
@@ -1210,7 +1216,7 @@ service cloud.firestore {
         isValidStoreId(data.storeId) &&
         data.storeId == 'ht23' &&
         data.kind in ['image', 'file'] &&
-        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations', 'procedures']) &&
+        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations', 'procedures', 'store_rules']) &&
         (!('groupId' in data) || (data.groupId is string && data.groupId.size() >= 1 && data.groupId.size() <= 64 && data.groupId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
         (!('groupName' in data) || (data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 200)) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
@@ -1632,7 +1638,7 @@ service cloud.firestore {
         isValidStorePromotionsMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'procedureGroups', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'procedureGroups', 'storeRuleGroups', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 

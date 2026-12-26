@@ -12,6 +12,7 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { readPersistedUserSync } from './authApi';
 import { publishActivityNotification } from './activityNotificationApi';
 import type {
+  GroupedPromotionSection,
   ProcedureGroupMeta,
   PromotionItem,
   PromotionItemKind,
@@ -327,6 +328,14 @@ function parseProcedureGroups(raw: unknown): ProcedureGroupMeta[] {
   return groups;
 }
 
+function isGroupedSection(section: PromotionSection): section is GroupedPromotionSection {
+  return section === 'procedures' || section === 'store_rules';
+}
+
+function getGroupsFieldKey(section: GroupedPromotionSection): 'procedureGroups' | 'storeRuleGroups' {
+  return section === 'store_rules' ? 'storeRuleGroups' : 'procedureGroups';
+}
+
 export function subscribePromotionsMeta(
   onMeta: (meta: PromotionsMeta) => void,
   onError?: (error: FirestoreError) => void
@@ -336,7 +345,7 @@ export function subscribePromotionsMeta(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
-        onMeta({ itemIds: [], procedureGroups: [], revision: 0 });
+        onMeta({ itemIds: [], procedureGroups: [], storeRuleGroups: [], revision: 0 });
         return;
       }
       const data = snap.data();
@@ -346,6 +355,7 @@ export function subscribePromotionsMeta(
       onMeta({
         itemIds: rawIds,
         procedureGroups: parseProcedureGroups(data.procedureGroups),
+        storeRuleGroups: parseProcedureGroups(data.storeRuleGroups),
         revision: typeof data.revision === 'number' ? data.revision : 1,
       });
     },
@@ -382,7 +392,8 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
     const section: PromotionSection =
       rawSection === 'after_sales' ||
       rawSection === 'regulations' ||
-      rawSection === 'procedures'
+      rawSection === 'procedures' ||
+      rawSection === 'store_rules'
         ? rawSection
         : 'promo';
 
@@ -401,7 +412,7 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
       itemId: resolvedItemId,
       kind: d.kind === 'image' ? 'image' : 'file',
       section,
-      ...(section === 'procedures'
+      ...(isGroupedSection(section)
         ? {
             groupId: rawGroupId || resolvedItemId,
             groupName: rawGroupName || resolvedTitle,
@@ -564,9 +575,12 @@ export async function uploadPromotionItems(
       ? metaSnap.data().revision
       : 0;
 
-  const existingProcedureGroups = metaSnap.exists()
-    ? parseProcedureGroups(metaSnap.data().procedureGroups)
-    : [];
+  const groupedSection: GroupedPromotionSection | null = isGroupedSection(section) ? section : null;
+  const groupsFieldKey = groupedSection ? getGroupsFieldKey(groupedSection) : null;
+  const existingSectionGroups =
+    metaSnap.exists() && groupsFieldKey
+      ? parseProcedureGroups(metaSnap.data()[groupsFieldKey])
+      : [];
 
   if (existingIds.length + files.length > MAX_PROMOTION_ITEMS) {
     throw new Error(
@@ -580,26 +594,26 @@ export async function uploadPromotionItems(
     preparedItems.push(prepared);
   }
 
-  const resolvedGroupId =
-    section === 'procedures'
-      ? (groupOptions?.groupId || generateProcedureGroupId())
-          .trim()
-          .replace(/[^a-zA-Z0-9_-]/g, '')
-          .slice(0, 64) || generateProcedureGroupId()
-      : undefined;
-  const resolvedGroupName =
-    section === 'procedures'
-      ? (groupOptions?.groupName || preparedItems[0]?.title || 'Quy trình mới')
-          .trim()
-          .slice(0, 200)
-      : undefined;
+  const resolvedGroupId = groupedSection
+    ? (groupOptions?.groupId || generateProcedureGroupId())
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 64) || generateProcedureGroupId()
+    : undefined;
+  const defaultNewGroupLabel =
+    groupedSection === 'store_rules' ? 'Quy định cửa hàng mới' : 'Quy trình mới';
+  const resolvedGroupName = groupedSection
+    ? (groupOptions?.groupName || preparedItems[0]?.title || defaultNewGroupLabel)
+        .trim()
+        .slice(0, 200)
+    : undefined;
 
-  let nextProcedureGroups: ProcedureGroupMeta[] | null = null;
-  if (section === 'procedures' && resolvedGroupId && resolvedGroupName) {
-    const alreadyExists = existingProcedureGroups.some((g) => g.groupId === resolvedGroupId);
-    if (!alreadyExists && existingProcedureGroups.length < MAX_PROCEDURE_GROUPS) {
-      nextProcedureGroups = [
-        ...existingProcedureGroups,
+  let nextSectionGroups: ProcedureGroupMeta[] | null = null;
+  if (groupedSection && resolvedGroupId && resolvedGroupName) {
+    const alreadyExists = existingSectionGroups.some((g) => g.groupId === resolvedGroupId);
+    if (!alreadyExists && existingSectionGroups.length < MAX_PROCEDURE_GROUPS) {
+      nextSectionGroups = [
+        ...existingSectionGroups,
         { groupId: resolvedGroupId, name: resolvedGroupName },
       ];
     }
@@ -617,8 +631,8 @@ export async function uploadPromotionItems(
       updatedByUid,
       updatedAt: serverTimestamp(),
     };
-    if (nextProcedureGroups) {
-      metaUpdate.procedureGroups = nextProcedureGroups;
+    if (nextSectionGroups && groupsFieldKey) {
+      metaUpdate[groupsFieldKey] = nextSectionGroups;
     }
     batch.update(metaRef, metaUpdate);
   } else {
@@ -631,8 +645,8 @@ export async function uploadPromotionItems(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (nextProcedureGroups) {
-      metaCreate.procedureGroups = nextProcedureGroups;
+    if (nextSectionGroups && groupsFieldKey) {
+      metaCreate[groupsFieldKey] = nextSectionGroups;
     }
     batch.set(metaRef, metaCreate);
   }
@@ -720,6 +734,8 @@ export async function uploadPromotionItems(
       ? 'quy định'
       : section === 'procedures'
       ? 'quy trình'
+      : section === 'store_rules'
+      ? 'quy định cửa hàng'
       : 'khuyến mãi';
   const label = `${requestedKind === 'image' ? 'hình ảnh' : 'tài liệu'} ${sectionLabel}`;
   void publishActivityNotification({
@@ -778,21 +794,24 @@ export async function renamePromotionItem(
 
 export async function createProcedureGroup(
   name: string,
-  actor?: { code?: string; name?: string } | null
+  actor?: { code?: string; name?: string } | null,
+  section: GroupedPromotionSection = 'procedures'
 ): Promise<ProcedureGroupMeta> {
   const cleanedName = name.trim().slice(0, 200);
   if (!cleanedName) {
     throw new Error('Tên mục không được để trống.');
   }
   const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const groupsFieldKey = getGroupsFieldKey(section);
+  const sectionLabel = section === 'store_rules' ? 'Quy định cửa hàng' : 'Quy trình';
   const metaRef = doc(db, META_COLLECTION, STORE_ID);
   const metaSnap = await getDoc(metaRef);
   const existingGroups = metaSnap.exists()
-    ? parseProcedureGroups(metaSnap.data().procedureGroups)
+    ? parseProcedureGroups(metaSnap.data()[groupsFieldKey])
     : [];
 
   if (existingGroups.length >= MAX_PROCEDURE_GROUPS) {
-    throw new Error(`Tối đa ${MAX_PROCEDURE_GROUPS} mục Quy trình. Vui lòng xóa bớt mục cũ.`);
+    throw new Error(`Tối đa ${MAX_PROCEDURE_GROUPS} mục ${sectionLabel}. Vui lòng xóa bớt mục cũ.`);
   }
 
   const newGroup: ProcedureGroupMeta = {
@@ -806,7 +825,7 @@ export async function createProcedureGroup(
       const currentRevision =
         typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
       await updateDoc(metaRef, {
-        procedureGroups: nextGroups,
+        [groupsFieldKey]: nextGroups,
         revision: currentRevision + 1,
         updatedByCode: actorCode,
         updatedByUid,
@@ -817,7 +836,7 @@ export async function createProcedureGroup(
       batch.set(metaRef, {
         storeId: STORE_ID,
         itemIds: [],
-        procedureGroups: nextGroups,
+        [groupsFieldKey]: nextGroups,
         revision: 1,
         updatedByCode: actorCode,
         updatedByUid,
@@ -836,7 +855,8 @@ export async function renameProcedureGroup(
   groupId: string,
   itemIds: string[],
   newGroupName: string,
-  actor?: { code?: string; name?: string } | null
+  actor?: { code?: string; name?: string } | null,
+  section: GroupedPromotionSection = 'procedures'
 ): Promise<string> {
   const cleanedName = newGroupName.trim().slice(0, 200);
   if (!cleanedName) {
@@ -847,6 +867,7 @@ export async function renameProcedureGroup(
     throw new Error('Mã mục không hợp lệ.');
   }
   const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const groupsFieldKey = getGroupsFieldKey(section);
 
   const batch = writeBatch(db);
   for (const id of itemIds) {
@@ -864,7 +885,7 @@ export async function renameProcedureGroup(
     if (metaSnap.exists()) {
       const currentRevision =
         typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
-      const existingGroups = parseProcedureGroups(metaSnap.data().procedureGroups);
+      const existingGroups = parseProcedureGroups(metaSnap.data()[groupsFieldKey]);
       const found = existingGroups.some((g) => g.groupId === cleanedGroupId);
       const nextGroups = found
         ? existingGroups.map((g) =>
@@ -875,7 +896,7 @@ export async function renameProcedureGroup(
         : existingGroups;
 
       batch.update(metaRef, {
-        procedureGroups: nextGroups,
+        [groupsFieldKey]: nextGroups,
         revision: currentRevision + 1,
         updatedByCode: actorCode,
         updatedByUid,
@@ -898,9 +919,11 @@ export async function renameProcedureGroup(
 export async function deleteProcedureGroup(
   groupId: string,
   itemsInGroup: Array<Pick<PromotionItem, 'itemId' | 'chunkCount'>>,
-  actor?: { code?: string; name?: string } | null
+  actor?: { code?: string; name?: string } | null,
+  section: GroupedPromotionSection = 'procedures'
 ): Promise<void> {
   const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const groupsFieldKey = getGroupsFieldKey(section);
   const metaRef = doc(db, META_COLLECTION, STORE_ID);
   const metaSnap = await getDoc(metaRef);
   if (!metaSnap.exists()) return;
@@ -910,7 +933,7 @@ export async function deleteProcedureGroup(
         (id: unknown): id is string => typeof id === 'string'
       )
     : [];
-  const existingGroups = parseProcedureGroups(metaSnap.data().procedureGroups);
+  const existingGroups = parseProcedureGroups(metaSnap.data()[groupsFieldKey]);
   const currentRevision =
     typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
 
@@ -921,7 +944,7 @@ export async function deleteProcedureGroup(
   const batch = writeBatch(db);
   batch.update(metaRef, {
     itemIds: nextIds,
-    procedureGroups: nextGroups,
+    [groupsFieldKey]: nextGroups,
     revision: currentRevision + 1,
     updatedByCode: actorCode,
     updatedByUid,
