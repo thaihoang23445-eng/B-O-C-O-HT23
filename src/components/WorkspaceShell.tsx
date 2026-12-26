@@ -5,6 +5,8 @@ import {
   CalendarDays,
   ChevronDown,
   ClipboardList,
+  Contact,
+  FolderArchive,
   Gift,
   KeyRound,
   LayoutGrid,
@@ -49,6 +51,8 @@ export const SIDEBAR_MODULES: Array<{
   { id: 'inventory', label: 'Kiểm kê hàng', icon: QrCode },
   { id: 'promotions', label: 'CTKM, Hậu mãi, Quy định', icon: Tag },
   { id: 'gold_calc', label: 'Tính trọng lượng & hao vàng', icon: Scale },
+  { id: 'contacts', label: 'Thông tin liên hệ', icon: Contact },
+  { id: 'file_archive', label: 'Lưu trữ file', icon: FolderArchive },
 ];
 
 function getInitials(name: string): string {

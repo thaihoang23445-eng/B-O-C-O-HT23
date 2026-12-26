@@ -163,6 +163,8 @@ import { CustomerCareView } from './components/CustomerCareView';
 import { InventoryCheckView } from './components/InventoryCheckView';
 import { PromotionsView } from './components/PromotionsView';
 import { GoldCalculatorView } from './components/GoldCalculatorView';
+import { ContactsView } from './components/ContactsView';
+import { FileArchiveView } from './components/FileArchiveView';
 import { LoginView } from './components/LoginView';
 import {
   AccountManagementModal,
@@ -268,8 +270,13 @@ export default function App() {
   const cloudReconnectEpoch = useCloudReconnectEpoch();
 
   const permissions = useMemo(
-    () => getPermissionsForRole(currentUser?.role || 'staff', currentUser?.code),
-    [currentUser?.role, currentUser?.code]
+    () =>
+      getPermissionsForRole(
+        currentUser?.role || 'staff',
+        currentUser?.code,
+        currentUser?.name
+      ),
+    [currentUser?.role, currentUser?.code, currentUser?.name]
   );
 
   useEffect(() => {
@@ -307,6 +314,8 @@ export default function App() {
         'inventory',
         'promotions',
         'gold_calc',
+        'contacts',
+        'file_archive',
       ];
       if (mod && allowed.includes(mod as AppModule)) {
         return mod as AppModule;
@@ -715,6 +724,8 @@ export default function App() {
         'inventory',
         'promotions',
         'gold_calc',
+        'contacts',
+        'file_archive',
       ];
       if (allowed.includes(data.module as AppModule)) {
         setActiveModule(data.module as AppModule);
@@ -3639,6 +3650,14 @@ export default function App() {
       eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'Tính trọng lượng & hao vàng',
     },
+    contacts: {
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
+      title: 'Thông tin liên hệ',
+    },
+    file_archive: {
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
+      title: 'Lưu trữ file',
+    },
   };
 
   const activeHeaderMeta =
@@ -3733,7 +3752,9 @@ export default function App() {
               activeModule !== 'schedule' &&
               activeModule !== 'inventory' &&
               activeModule !== 'promotions' &&
-              activeModule !== 'gold_calc' && (
+              activeModule !== 'gold_calc' &&
+              activeModule !== 'contacts' &&
+              activeModule !== 'file_archive' && (
               <button
                 type="button"
                 onClick={() => {
@@ -4406,6 +4427,22 @@ export default function App() {
 
           {activeModule === 'gold_calc' && (
             <GoldCalculatorView onNotify={showToast} />
+          )}
+
+          {activeModule === 'contacts' && (
+            <ContactsView
+              currentUser={currentUser}
+              canManageContacts={permissions.canManageContacts}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeModule === 'file_archive' && (
+            <FileArchiveView
+              currentUser={currentUser}
+              canManageAll={permissions.canManageContacts}
+              onNotify={showToast}
+            />
           )}
         </main>
           </div>

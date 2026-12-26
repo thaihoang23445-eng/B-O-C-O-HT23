@@ -31,6 +31,8 @@ export type ActivityModuleKey =
   | 'customer_care'
   | 'inventory'
   | 'promotions'
+  | 'contacts'
+  | 'file_archive'
   | 'accounts'
   | 'home';
 
@@ -62,6 +64,8 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
   customer_care: 'CSKH Sinh nhật',
   inventory: 'Kiểm kê hàng',
   promotions: 'KM, Quy định & Hậu mãi',
+  contacts: 'Thông tin liên hệ',
+  file_archive: 'Lưu trữ file',
   accounts: 'Tài khoản',
   home: 'Hệ thống HT23',
 };
@@ -74,6 +78,8 @@ const VALID_MODULES = new Set<ActivityModuleKey>([
   'customer_care',
   'inventory',
   'promotions',
+  'contacts',
+  'file_archive',
   'accounts',
   'home',
 ]);

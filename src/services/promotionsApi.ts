@@ -329,11 +329,21 @@ function parseProcedureGroups(raw: unknown): ProcedureGroupMeta[] {
 }
 
 function isGroupedSection(section: PromotionSection): section is GroupedPromotionSection {
-  return section === 'procedures' || section === 'store_rules';
+  return section === 'procedures' || section === 'store_rules' || section === 'price_lists';
 }
 
-function getGroupsFieldKey(section: GroupedPromotionSection): 'procedureGroups' | 'storeRuleGroups' {
-  return section === 'store_rules' ? 'storeRuleGroups' : 'procedureGroups';
+function getGroupsFieldKey(
+  section: GroupedPromotionSection
+): 'procedureGroups' | 'storeRuleGroups' | 'priceListGroups' {
+  if (section === 'store_rules') return 'storeRuleGroups';
+  if (section === 'price_lists') return 'priceListGroups';
+  return 'procedureGroups';
+}
+
+function getGroupedSectionLabel(section: GroupedPromotionSection): string {
+  if (section === 'store_rules') return 'Quy định cửa hàng';
+  if (section === 'price_lists') return 'Các bảng giá';
+  return 'Quy trình';
 }
 
 export function subscribePromotionsMeta(
@@ -345,7 +355,13 @@ export function subscribePromotionsMeta(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
-        onMeta({ itemIds: [], procedureGroups: [], storeRuleGroups: [], revision: 0 });
+        onMeta({
+          itemIds: [],
+          procedureGroups: [],
+          storeRuleGroups: [],
+          priceListGroups: [],
+          revision: 0,
+        });
         return;
       }
       const data = snap.data();
@@ -356,6 +372,7 @@ export function subscribePromotionsMeta(
         itemIds: rawIds,
         procedureGroups: parseProcedureGroups(data.procedureGroups),
         storeRuleGroups: parseProcedureGroups(data.storeRuleGroups),
+        priceListGroups: parseProcedureGroups(data.priceListGroups),
         revision: typeof data.revision === 'number' ? data.revision : 1,
       });
     },
@@ -393,7 +410,8 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
       rawSection === 'after_sales' ||
       rawSection === 'regulations' ||
       rawSection === 'procedures' ||
-      rawSection === 'store_rules'
+      rawSection === 'store_rules' ||
+      rawSection === 'price_lists'
         ? rawSection
         : 'promo';
 
@@ -601,7 +619,11 @@ export async function uploadPromotionItems(
         .slice(0, 64) || generateProcedureGroupId()
     : undefined;
   const defaultNewGroupLabel =
-    groupedSection === 'store_rules' ? 'Quy định cửa hàng mới' : 'Quy trình mới';
+    groupedSection === 'store_rules'
+      ? 'Quy định cửa hàng mới'
+      : groupedSection === 'price_lists'
+      ? 'Bảng giá mới'
+      : 'Quy trình mới';
   const resolvedGroupName = groupedSection
     ? (groupOptions?.groupName || preparedItems[0]?.title || defaultNewGroupLabel)
         .trim()
@@ -736,6 +758,8 @@ export async function uploadPromotionItems(
       ? 'quy trình'
       : section === 'store_rules'
       ? 'quy định cửa hàng'
+      : section === 'price_lists'
+      ? 'bảng giá'
       : 'khuyến mãi';
   const label = `${requestedKind === 'image' ? 'hình ảnh' : 'tài liệu'} ${sectionLabel}`;
   void publishActivityNotification({
@@ -803,7 +827,7 @@ export async function createProcedureGroup(
   }
   const { actorCode, updatedByUid } = getActorIdentity(actor);
   const groupsFieldKey = getGroupsFieldKey(section);
-  const sectionLabel = section === 'store_rules' ? 'Quy định cửa hàng' : 'Quy trình';
+  const sectionLabel = getGroupedSectionLabel(section);
   const metaRef = doc(db, META_COLLECTION, STORE_ID);
   const metaSnap = await getDoc(metaRef);
   const existingGroups = metaSnap.exists()

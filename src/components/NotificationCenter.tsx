@@ -9,6 +9,8 @@ import {
   CalendarDays,
   CheckCheck,
   ClipboardList,
+  Contact,
+  FolderArchive,
   Gift,
   Info,
   Loader2,
@@ -89,6 +91,18 @@ function getModuleVisual(module: ActivityModuleKey): {
         icon: Tag,
         badgeClass: 'bg-[#fff1f2] text-[#be123c] border-[#fecdd3]',
         iconBgClass: 'bg-[#e11d48] text-white',
+      };
+    case 'contacts':
+      return {
+        icon: Contact,
+        badgeClass: 'bg-[#eef2ff] text-[#3730a3] border-[#c7d2fe]',
+        iconBgClass: 'bg-[#4f46e5] text-white',
+      };
+    case 'file_archive':
+      return {
+        icon: FolderArchive,
+        badgeClass: 'bg-[#f0fdf4] text-[#166534] border-[#bbf7d0]',
+        iconBgClass: 'bg-[#16a34a] text-white',
       };
     case 'accounts':
       return {

@@ -45,6 +45,8 @@ export interface RolePermissions {
   canImportInventoryExcel: boolean;
   // Quyền chọn tất cả nhân viên khi nhập liệu (Admin + tài khoản HTJ1231, HTJ213)
   canSelectAllStaff: boolean;
+  // Thông tin liên hệ (Admin + Lâm Đạo Thắng + Võ Hồng Thu được thêm/sửa/xóa)
+  canManageContacts: boolean;
   // Quản trị tài khoản
   canManageAccounts: boolean;
 }
@@ -139,10 +141,16 @@ export function matchesStaffDisplayName(
 
 export function getPermissionsForRole(
   role: UserRole,
-  userCode?: string | null
+  userCode?: string | null,
+  userName?: string | null
 ): RolePermissions {
   const isAdmin = role === 'admin';
   const canSelectAllStaff = isAdmin || isSpecialAllStaffAccount(userCode);
+  const normalizedNameAscii = stripVietnameseAccents(userName);
+  const canManageContacts =
+    canSelectAllStaff ||
+    normalizedNameAscii === 'lam dao thang' ||
+    normalizedNameAscii === 'vo hong thu';
   const staffAllowedBonusTabs = new Set<BonusSubTab>(['voucher_sn', 'thu_cu_moi']);
 
   return {
@@ -176,6 +184,8 @@ export function getPermissionsForRole(
     canImportInventoryExcel: canSelectAllStaff,
     // Nhập liệu: Nhân viên chỉ được chọn tên mình; riêng HTJ1231, HTJ213 và Admin được chọn tất cả nhân viên
     canSelectAllStaff,
+    // Thông tin liên hệ: Admin, Lâm Đạo Thắng, Võ Hồng Thu được thêm/sửa/xóa
+    canManageContacts,
     // Quản lý tài khoản: chỉ Admin
     canManageAccounts: isAdmin,
   };

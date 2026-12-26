@@ -1002,7 +1002,7 @@ service cloud.firestore {
         item.id is string && item.id.size() >= 4 && item.id.size() <= 80 &&
         item.actorCode is string && item.actorCode.size() >= 1 && item.actorCode.size() <= 32 && item.actorCode.matches('^[A-Z0-9_\\-]+$') &&
         item.actorName is string && item.actorName.size() >= 1 && item.actorName.size() <= 100 &&
-        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'accounts', 'home'] &&
+        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'contacts', 'file_archive', 'accounts', 'home'] &&
         item.moduleLabel is string && item.moduleLabel.size() >= 1 && item.moduleLabel.size() <= 60 &&
         item.actionText is string && item.actionText.size() >= 1 && item.actionText.size() <= 220 &&
         item.detail is string && item.detail.size() <= 260 &&
@@ -1137,6 +1137,7 @@ service cloud.firestore {
           'itemIds',
           'procedureGroups',
           'storeRuleGroups',
+          'priceListGroups',
           'revision',
           'updatedByCode',
           'updatedByUid',
@@ -1157,6 +1158,11 @@ service cloud.firestore {
           data.storeRuleGroups is list &&
           data.storeRuleGroups.size() <= 40 &&
           (data.storeRuleGroups.size() == 0 || isValidProcedureGroupMeta(data.storeRuleGroups[0]))
+        )) &&
+        (!('priceListGroups' in data) || (
+          data.priceListGroups is list &&
+          data.priceListGroups.size() <= 40 &&
+          (data.priceListGroups.size() == 0 || isValidProcedureGroupMeta(data.priceListGroups[0]))
         )) &&
         data.revision is int &&
         data.revision >= 1 &&
@@ -1216,7 +1222,7 @@ service cloud.firestore {
         isValidStoreId(data.storeId) &&
         data.storeId == 'ht23' &&
         data.kind in ['image', 'file'] &&
-        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations', 'procedures', 'store_rules']) &&
+        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations', 'procedures', 'store_rules', 'price_lists']) &&
         (!('groupId' in data) || (data.groupId is string && data.groupId.size() >= 1 && data.groupId.size() <= 64 && data.groupId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
         (!('groupName' in data) || (data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 200)) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
@@ -1333,6 +1339,233 @@ service cloud.firestore {
         (data.items.size() == 0 || isValidReminderItem(data.items[0])) &&
         isValidStaffCode(data.updatedByCode) &&
         isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidShippingContactItem(item) {
+      return item is map &&
+        item.keys().hasAll(['id', 'phone', 'code', 'city', 'region', 'detail', 'highlight']) &&
+        item.keys().hasOnly(['id', 'phone', 'code', 'city', 'region', 'detail', 'highlight']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        item.phone is string && item.phone.size() <= 40 &&
+        item.code is string && item.code.size() >= 1 && item.code.size() <= 60 &&
+        item.city is string && item.city.size() <= 60 &&
+        item.region is string && item.region.size() <= 60 &&
+        item.detail is string && item.detail.size() >= 1 && item.detail.size() <= 500 &&
+        item.highlight in ['none', 'yellow', 'red'];
+    }
+
+    function isValidDepartmentContactItem(item) {
+      return item is map &&
+        item.keys().hasAll(['id', 'group', 'department', 'contactName', 'contactInfo']) &&
+        item.keys().hasOnly(['id', 'group', 'department', 'contactName', 'contactInfo']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        item.group in ['department', 'utility', 'document'] &&
+        item.department is string && item.department.size() >= 1 && item.department.size() <= 120 &&
+        item.contactName is string && item.contactName.size() <= 240 &&
+        item.contactInfo is string && item.contactInfo.size() <= 160;
+    }
+
+    function isValidStoreContacts(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'revision',
+          'shippingContacts',
+          'departmentContacts',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'revision',
+          'shippingContacts',
+          'departmentContacts',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.shippingContacts is list &&
+        data.shippingContacts.size() <= 150 &&
+        (data.shippingContacts.size() == 0 || isValidShippingContactItem(data.shippingContacts[0])) &&
+        data.departmentContacts is list &&
+        data.departmentContacts.size() <= 100 &&
+        (data.departmentContacts.size() == 0 || isValidDepartmentContactItem(data.departmentContacts[0])) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidArchiveFolderId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidArchiveItemId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 64 && id.matches('^ht23_fa_[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidArchiveChunkId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 72 && id.matches('^ht23_fa_[a-zA-Z0-9_\\-]+_[0-7]$');
+    }
+
+    function isValidArchiveFolderMeta(item) {
+      return item is map &&
+        item.keys().hasAll(['folderId', 'name', 'createdAtIso']) &&
+        item.keys().hasOnly(['folderId', 'name', 'createdAtIso']) &&
+        isValidArchiveFolderId(item.folderId) &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 120 &&
+        item.createdAtIso is string && item.createdAtIso.size() >= 10 && item.createdAtIso.size() <= 64;
+    }
+
+    function isValidStoreFileArchiveMeta(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'folders',
+          'itemIds',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'folders',
+          'itemIds',
+          'revision',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.folders is list &&
+        data.folders.size() <= 50 &&
+        (data.folders.size() == 0 || isValidArchiveFolderMeta(data.folders[0])) &&
+        data.itemIds is list &&
+        data.itemIds.size() <= 160 &&
+        (data.itemIds.size() == 0 || isValidArchiveItemId(data.itemIds[0])) &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStoreFileArchiveItem(data, itemId) {
+      return data.keys().hasAll([
+          'itemId',
+          'storeId',
+          'folderId',
+          'fileCategory',
+          'title',
+          'fileName',
+          'mimeType',
+          'fileSize',
+          'chunkCount',
+          'inlineData',
+          'tablePreviewJson',
+          'note',
+          'uploadedByName',
+          'uploadedByCode',
+          'createdAtIso',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId',
+          'storeId',
+          'folderId',
+          'fileCategory',
+          'title',
+          'fileName',
+          'mimeType',
+          'fileSize',
+          'chunkCount',
+          'inlineData',
+          'tablePreviewJson',
+          'note',
+          'uploadedByName',
+          'uploadedByCode',
+          'createdAtIso',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidArchiveItemId(data.itemId) &&
+        data.itemId == itemId &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == 'ht23' &&
+        isValidArchiveFolderId(data.folderId) &&
+        data.fileCategory in ['excel', 'pdf', 'word', 'powerpoint'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+        data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 50000000 &&
+        data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 8 &&
+        data.inlineData is string && data.inlineData.size() <= 700000 &&
+        data.tablePreviewJson is string && data.tablePreviewJson.size() <= 160000 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 100 &&
+        isValidStaffCode(data.uploadedByCode) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStoreFileArchiveChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'chunkId',
+          'itemId',
+          'storeId',
+          'chunkIndex',
+          'data',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId',
+          'itemId',
+          'storeId',
+          'chunkIndex',
+          'data',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidArchiveChunkId(data.chunkId) &&
+        data.chunkId == chunkId &&
+        isValidArchiveItemId(data.itemId) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == 'ht23' &&
+        data.chunkIndex is int &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 7 &&
+        data.chunkId == data.itemId + '_' + string(data.chunkIndex) &&
+        data.data is string &&
+        data.data.size() >= 1 &&
+        data.data.size() <= 700000 &&
+        isValidChunkActorUid(data.updatedByUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -1638,7 +1871,7 @@ service cloud.firestore {
         isValidStorePromotionsMeta(incoming(), storeId) &&
         incoming().storeId == existing().storeId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'procedureGroups', 'storeRuleGroups', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['itemIds', 'procedureGroups', 'storeRuleGroups', 'priceListGroups', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
 
@@ -1703,6 +1936,80 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'items', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_contacts/{storeId} {
+      // HT23 Contacts directory (Danh sách gửi hàng & Danh sách các bộ phận)
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreContacts(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreContacts(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'shippingContacts', 'departmentContacts', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_file_archive_meta/{storeId} {
+      // HT23 File Archive manifest: sub-folders and ordered archived file IDs
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreFileArchiveMeta(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreFileArchiveMeta(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['folders', 'itemIds', 'revision', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /store_file_archive_items/{itemId} {
+      // HT23 archived Excel, PDF, Word, and PowerPoint files
+      allow get: if isValidArchiveItemId(itemId);
+      allow create: if isValidArchiveItemId(itemId) &&
+        isValidStoreFileArchiveItem(incoming(), itemId) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_file_archive_meta/$(incoming().storeId));
+      allow update: if isValidArchiveItemId(itemId) &&
+        isValidStoreFileArchiveItem(incoming(), itemId) &&
+        incoming().itemId == existing().itemId &&
+        incoming().storeId == existing().storeId &&
+        incoming().fileCategory == existing().fileCategory &&
+        incoming().fileName == existing().fileName &&
+        incoming().mimeType == existing().mimeType &&
+        incoming().fileSize == existing().fileSize &&
+        incoming().chunkCount == existing().chunkCount &&
+        incoming().inlineData == existing().inlineData &&
+        incoming().tablePreviewJson == existing().tablePreviewJson &&
+        incoming().uploadedByName == existing().uploadedByName &&
+        incoming().uploadedByCode == existing().uploadedByCode &&
+        incoming().createdAtIso == existing().createdAtIso &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'folderId', 'note', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidArchiveItemId(itemId) &&
+        (resource == null || (existing().storeId == 'ht23' && existing().itemId == itemId));
+    }
+
+    match /store_file_archive_chunks/{chunkId} {
+      // HT23 base64 payload chunks for larger archived office files
+      allow get: if isValidArchiveChunkId(chunkId);
+      allow create: if isValidArchiveChunkId(chunkId) &&
+        isValidStoreFileArchiveChunk(incoming(), chunkId) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/store_file_archive_items/$(incoming().itemId));
+      allow update: if isValidArchiveChunkId(chunkId) &&
+        isValidStoreFileArchiveChunk(incoming(), chunkId) &&
+        incoming().chunkId == existing().chunkId &&
+        incoming().itemId == existing().itemId &&
+        incoming().storeId == existing().storeId &&
+        incoming().chunkIndex == existing().chunkIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['data', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidArchiveChunkId(chunkId) &&
+        (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
     }
   }
 }

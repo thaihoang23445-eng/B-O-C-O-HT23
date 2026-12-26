@@ -15,6 +15,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  ReceiptText,
   RefreshCw,
   ShieldCheck,
   Store,
@@ -59,7 +60,8 @@ type PromoTab =
   | 'after_sales'
   | 'regulations'
   | 'procedures'
-  | 'store_rules';
+  | 'store_rules'
+  | 'price_lists';
 
 function buildGroupedSubSections(
   sectionItems: PromotionItem[],
@@ -498,6 +500,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [itemIds, setItemIds] = useState<string[]>([]);
   const [metaProcedureGroups, setMetaProcedureGroups] = useState<ProcedureGroupMeta[]>([]);
   const [metaStoreRuleGroups, setMetaStoreRuleGroups] = useState<ProcedureGroupMeta[]>([]);
+  const [metaPriceListGroups, setMetaPriceListGroups] = useState<ProcedureGroupMeta[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -507,6 +510,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [selectedFileId, setSelectedFileId] = useState<string>('');
   const [selectedProcedureGroupId, setSelectedProcedureGroupId] = useState<string>('');
   const [selectedStoreRuleGroupId, setSelectedStoreRuleGroupId] = useState<string>('');
+  const [selectedPriceListGroupId, setSelectedPriceListGroupId] = useState<string>('');
   const [isRenamingProcedureTab, setIsRenamingProcedureTab] = useState(false);
   const [procedureTitleDraft, setProcedureTitleDraft] = useState('');
   const [isSavingProcedureGroupName, setIsSavingProcedureGroupName] = useState(false);
@@ -559,6 +563,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         setItemIds(meta.itemIds);
         setMetaProcedureGroups(meta.procedureGroups);
         setMetaStoreRuleGroups(meta.storeRuleGroups);
+        setMetaPriceListGroups(meta.priceListGroups);
         void loadItemsForIds(meta.itemIds, shouldForceRefresh);
       },
       (err) => {
@@ -597,6 +602,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       ? 'procedures'
       : activeTab === 'store_rules'
       ? 'store_rules'
+      : activeTab === 'price_lists'
+      ? 'price_lists'
       : 'promo';
 
   const handleUploadFiles = async (
@@ -609,7 +616,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
 
     const targetSection = activeUploadSection;
     const isTargetGrouped =
-      targetSection === 'procedures' || targetSection === 'store_rules';
+      targetSection === 'procedures' ||
+      targetSection === 'store_rules' ||
+      targetSection === 'price_lists';
     const sectionName =
       targetSection === 'after_sales'
         ? 'Hậu mãi'
@@ -619,6 +628,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         ? 'Quy trình'
         : targetSection === 'store_rules'
         ? 'Quy định cửa hàng'
+        : targetSection === 'price_lists'
+        ? 'Các bảng giá'
         : 'Khuyến mãi';
 
     setIsUploading(true);
@@ -660,6 +671,11 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           const batchGroupId = created[0].groupId || created[0].itemId;
           setActiveTab('store_rules');
           setSelectedStoreRuleGroupId(batchGroupId);
+          setIsRenamingProcedureTab(false);
+        } else if (targetSection === 'price_lists') {
+          const batchGroupId = created[0].groupId || created[0].itemId;
+          setActiveTab('price_lists');
+          setSelectedPriceListGroupId(batchGroupId);
           setIsRenamingProcedureTab(false);
         }
         onNotify(
@@ -773,6 +789,10 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     () => items.filter((it) => it.section === 'store_rules'),
     [items]
   );
+  const priceListItems = useMemo(
+    () => items.filter((it) => it.section === 'price_lists'),
+    [items]
+  );
 
   // Merge legacy item-derived groups and persistent registered groups (including empty newly-created tabs) in stable order
   const procedureGroups = useMemo(
@@ -785,12 +805,18 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     [storeRuleItems, metaStoreRuleGroups]
   );
 
+  const priceListGroups = useMemo(
+    () => buildGroupedSubSections(priceListItems, metaPriceListGroups),
+    [priceListItems, metaPriceListGroups]
+  );
+
   const imageCount = imageItems.length;
   const fileCount = fileItems.length;
   const afterSalesCount = afterSalesItems.length;
   const regulationCount = regulationItems.length;
   const procedureCount = procedureGroups.length;
   const storeRuleCount = storeRuleGroups.length;
+  const priceListCount = priceListGroups.length;
 
   // On first load, if there are no promo images yet, open the first non-empty tab
   useEffect(() => {
@@ -801,6 +827,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       else if (regulationCount > 0) setActiveTab('regulations');
       else if (procedureCount > 0) setActiveTab('procedures');
       else if (storeRuleCount > 0) setActiveTab('store_rules');
+      else if (priceListCount > 0) setActiveTab('price_lists');
     }
     setHasAutoPickedTab(true);
   }, [
@@ -812,6 +839,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     regulationCount,
     procedureCount,
     storeRuleCount,
+    priceListCount,
   ]);
 
   const effectiveSelectedFileId = useMemo(() => {
@@ -844,6 +872,17 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     return storeRuleGroups[0].groupId;
   }, [storeRuleGroups, selectedStoreRuleGroupId]);
 
+  const effectiveSelectedPriceListGroupId = useMemo(() => {
+    if (priceListGroups.length === 0) return '';
+    if (
+      selectedPriceListGroupId &&
+      priceListGroups.some((g) => g.groupId === selectedPriceListGroupId)
+    ) {
+      return selectedPriceListGroupId;
+    }
+    return priceListGroups[0].groupId;
+  }, [priceListGroups, selectedPriceListGroupId]);
+
   const activeProcedureGroup = useMemo(
     () =>
       procedureGroups.find((g) => g.groupId === effectiveSelectedProcedureGroupId) ?? null,
@@ -856,30 +895,58 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     [storeRuleGroups, effectiveSelectedStoreRuleGroupId]
   );
 
+  const activePriceListGroup = useMemo(
+    () =>
+      priceListGroups.find((g) => g.groupId === effectiveSelectedPriceListGroupId) ?? null,
+    [priceListGroups, effectiveSelectedPriceListGroupId]
+  );
+
   const activeGroupedSection: GroupedPromotionSection | null =
     activeTab === 'procedures'
       ? 'procedures'
       : activeTab === 'store_rules'
       ? 'store_rules'
+      : activeTab === 'price_lists'
+      ? 'price_lists'
       : null;
 
-  const activeGroupedLabel =
-    activeGroupedSection === 'store_rules' ? 'Quy định cửa hàng' : 'Quy trình';
+  const getSectionLabel = (section: GroupedPromotionSection): string =>
+    section === 'store_rules'
+      ? 'Quy định cửa hàng'
+      : section === 'price_lists'
+      ? 'Các bảng giá'
+      : 'Quy trình';
+
+  const activeGroupedLabel = activeGroupedSection
+    ? getSectionLabel(activeGroupedSection)
+    : 'Quy trình';
 
   const activeGroupedList =
-    activeGroupedSection === 'store_rules' ? storeRuleGroups : procedureGroups;
+    activeGroupedSection === 'store_rules'
+      ? storeRuleGroups
+      : activeGroupedSection === 'price_lists'
+      ? priceListGroups
+      : procedureGroups;
 
   const activeGroupedSelectedId =
     activeGroupedSection === 'store_rules'
       ? effectiveSelectedStoreRuleGroupId
+      : activeGroupedSection === 'price_lists'
+      ? effectiveSelectedPriceListGroupId
       : effectiveSelectedProcedureGroupId;
 
   const activeGroup =
-    activeGroupedSection === 'store_rules' ? activeStoreRuleGroup : activeProcedureGroup;
+    activeGroupedSection === 'store_rules'
+      ? activeStoreRuleGroup
+      : activeGroupedSection === 'price_lists'
+      ? activePriceListGroup
+      : activeProcedureGroup;
 
   const selectGroupForActiveSection = (groupId: string) => {
     if (activeGroupedSection === 'store_rules') {
       setSelectedStoreRuleGroupId(groupId);
+    } else if (activeGroupedSection === 'price_lists') {
+      setSelectedPriceListGroupId(groupId);
     } else {
       setSelectedProcedureGroupId(groupId);
     }
@@ -893,8 +960,13 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const handleCreateGroupedSubSection = async () => {
     if (!activeGroupedSection || isCreatingProcedureGroup) return;
     const section = activeGroupedSection;
-    const sectionLabel = section === 'store_rules' ? 'Quy định cửa hàng' : 'Quy trình';
-    const currentGroups = section === 'store_rules' ? storeRuleGroups : procedureGroups;
+    const sectionLabel = getSectionLabel(section);
+    const currentGroups =
+      section === 'store_rules'
+        ? storeRuleGroups
+        : section === 'price_lists'
+        ? priceListGroups
+        : procedureGroups;
     setIsCreatingProcedureGroup(true);
     try {
       const nextNum = currentGroups.length + 1;
@@ -913,6 +985,12 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         );
         setActiveTab('store_rules');
         setSelectedStoreRuleGroupId(created.groupId);
+      } else if (section === 'price_lists') {
+        setMetaPriceListGroups((prev) =>
+          prev.some((g) => g.groupId === created.groupId) ? prev : [...prev, created]
+        );
+        setActiveTab('price_lists');
+        setSelectedPriceListGroupId(created.groupId);
       } else {
         setMetaProcedureGroups((prev) =>
           prev.some((g) => g.groupId === created.groupId) ? prev : [...prev, created]
@@ -936,7 +1014,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const handleSaveGroupedTabTitle = async () => {
     if (!activeGroupedSection || !activeGroup) return;
     const section = activeGroupedSection;
-    const sectionLabel = section === 'store_rules' ? 'Quy định cửa hàng' : 'Quy trình';
+    const sectionLabel = getSectionLabel(section);
     const trimmed = procedureTitleDraft.trim();
     if (!trimmed) return;
     if (trimmed === activeGroup.name) {
@@ -973,6 +1051,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       };
       if (section === 'store_rules') {
         setMetaStoreRuleGroups(updateGroupList);
+      } else if (section === 'price_lists') {
+        setMetaPriceListGroups(updateGroupList);
       } else {
         setMetaProcedureGroups(updateGroupList);
       }
@@ -995,7 +1075,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       return;
     }
     const section = activeGroupedSection;
-    const sectionLabel = section === 'store_rules' ? 'Quy định cửa hàng' : 'Quy trình';
+    const sectionLabel = getSectionLabel(section);
     setIsDeletingProcedureGroup(true);
     try {
       const removedName = activeGroup.name;
@@ -1010,6 +1090,10 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       );
       if (section === 'store_rules') {
         setMetaStoreRuleGroups((prev) =>
+          prev.filter((g) => g.groupId !== activeGroup.groupId)
+        );
+      } else if (section === 'price_lists') {
+        setMetaPriceListGroups((prev) =>
           prev.filter((g) => g.groupId !== activeGroup.groupId)
         );
       } else {
@@ -1036,7 +1120,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       ? regulationItems
       : activeTab === 'procedures'
       ? activeProcedureGroup?.items ?? []
-      : activeStoreRuleGroup?.items ?? [];
+      : activeTab === 'store_rules'
+      ? activeStoreRuleGroup?.items ?? []
+      : activePriceListGroup?.items ?? [];
 
   const visibleItems = useMemo(() => {
     if (activeTab === 'file') {
@@ -1049,6 +1135,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     if (activeTab === 'store_rules') {
       return activeStoreRuleGroup?.items ?? [];
     }
+    if (activeTab === 'price_lists') {
+      return activePriceListGroup?.items ?? [];
+    }
     return tabItems;
   }, [
     activeTab,
@@ -1056,6 +1145,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     effectiveSelectedFileId,
     activeProcedureGroup,
     activeStoreRuleGroup,
+    activePriceListGroup,
     tabItems,
   ]);
 
@@ -1115,6 +1205,13 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       activeClass: 'bg-white text-[#0d9488] shadow-xs',
       icon: <Store className="w-3.5 h-3.5 shrink-0" />,
     },
+    {
+      id: 'price_lists',
+      label: 'Các bảng giá',
+      count: priceListCount,
+      activeClass: 'bg-white text-[#be123c] shadow-xs',
+      icon: <ReceiptText className="w-3.5 h-3.5 shrink-0" />,
+    },
   ];
 
   const activeSectionTargetLabel =
@@ -1126,32 +1223,46 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       ? 'Quy trình'
       : activeTab === 'store_rules'
       ? 'Quy định cửa hàng'
+      : activeTab === 'price_lists'
+      ? 'Các bảng giá'
       : 'Khuyến mãi';
 
-  const isStoreRulesTheme = activeGroupedSection === 'store_rules';
-  const groupBarTheme = isStoreRulesTheme
-    ? {
-        wrapper: 'border-[#99f6e4] bg-[#f0fdfa]/85',
-        divider: 'border-[#99f6e4]/70',
-        pillActive: 'border-[#0d9488] bg-[#0d9488] text-white shadow-xs',
-        pillIdle: 'border-[#99f6e4] bg-white hover:bg-[#f0fdfa] text-[#115e59]',
-        pillCountIdle: 'text-[#0d9488]',
-        emptyHint: 'text-[#0f766e]/85',
-        addBtn: 'bg-[#0d9488] hover:bg-[#0f766e]',
-        secondaryBtn: 'border-[#5eead4] bg-white hover:bg-[#f0fdfa] text-[#0f766e]',
-        input: 'border-[#2dd4bf] focus:ring-[#0d9488]/25',
-      }
-    : {
-        wrapper: 'border-[#ddd6fe] bg-[#faf5ff]/85',
-        divider: 'border-[#ddd6fe]/70',
-        pillActive: 'border-[#6d28d9] bg-[#6d28d9] text-white shadow-xs',
-        pillIdle: 'border-[#ddd6fe] bg-white hover:bg-[#f5f3ff] text-[#4c1d95]',
-        pillCountIdle: 'text-[#7c3aed]',
-        emptyHint: 'text-[#6d28d9]/80',
-        addBtn: 'bg-[#6d28d9] hover:bg-[#5b21b6]',
-        secondaryBtn: 'border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[#6d28d9]',
-        input: 'border-[#a78bfa] focus:ring-[#6d28d9]/25',
-      };
+  const groupBarTheme =
+    activeGroupedSection === 'store_rules'
+      ? {
+          wrapper: 'border-[#99f6e4] bg-[#f0fdfa]/85',
+          divider: 'border-[#99f6e4]/70',
+          pillActive: 'border-[#0d9488] bg-[#0d9488] text-white shadow-xs',
+          pillIdle: 'border-[#99f6e4] bg-white hover:bg-[#f0fdfa] text-[#115e59]',
+          pillCountIdle: 'text-[#0d9488]',
+          emptyHint: 'text-[#0f766e]/85',
+          addBtn: 'bg-[#0d9488] hover:bg-[#0f766e]',
+          secondaryBtn: 'border-[#5eead4] bg-white hover:bg-[#f0fdfa] text-[#0f766e]',
+          input: 'border-[#2dd4bf] focus:ring-[#0d9488]/25',
+        }
+      : activeGroupedSection === 'price_lists'
+      ? {
+          wrapper: 'border-[#fecdd3] bg-[#fff1f2]/85',
+          divider: 'border-[#fecdd3]/70',
+          pillActive: 'border-[#be123c] bg-[#be123c] text-white shadow-xs',
+          pillIdle: 'border-[#fecdd3] bg-white hover:bg-[#fff1f2] text-[#9f1239]',
+          pillCountIdle: 'text-[#be123c]',
+          emptyHint: 'text-[#9f1239]/85',
+          addBtn: 'bg-[#be123c] hover:bg-[#9f1239]',
+          secondaryBtn: 'border-[#fda4af] bg-white hover:bg-[#fff1f2] text-[#be123c]',
+          input: 'border-[#fb7185] focus:ring-[#be123c]/25',
+        }
+      : {
+          wrapper: 'border-[#ddd6fe] bg-[#faf5ff]/85',
+          divider: 'border-[#ddd6fe]/70',
+          pillActive: 'border-[#6d28d9] bg-[#6d28d9] text-white shadow-xs',
+          pillIdle: 'border-[#ddd6fe] bg-white hover:bg-[#f5f3ff] text-[#4c1d95]',
+          pillCountIdle: 'text-[#7c3aed]',
+          emptyHint: 'text-[#6d28d9]/80',
+          addBtn: 'bg-[#6d28d9] hover:bg-[#5b21b6]',
+          secondaryBtn: 'border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[#6d28d9]',
+          input: 'border-[#a78bfa] focus:ring-[#6d28d9]/25',
+        };
 
   return (
     <div
@@ -1280,7 +1391,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
               {(activeTab === 'after_sales' ||
                 activeTab === 'regulations' ||
                 activeTab === 'procedures' ||
-                activeTab === 'store_rules') && (
+                activeTab === 'store_rules' ||
+                activeTab === 'price_lists') && (
                 <span className="hidden xl:inline-flex items-center rounded-lg bg-[#f1f5f9] border border-[#dce3ee] px-2 py-1 text-[11.5px] font-semibold text-[#475569] whitespace-nowrap">
                   Mục: <strong className="ml-1 text-[#0f172a]">{activeSectionTargetLabel}</strong>
                 </span>
@@ -1531,7 +1643,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         <div className="rounded-2xl border border-[#dce3ee] bg-white p-10 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
           <Loader2 className="w-7 h-7 animate-spin text-[#2563eb]" />
           <p className="text-[13px] font-semibold">
-            Đang tải Chương trình khuyến mãi, Hậu mãi, Quy định, Quy trình &amp; Quy định cửa hàng...
+            Đang tải Chương trình khuyến mãi, Hậu mãi, Quy định, Quy trình, Quy định cửa hàng &amp; Các bảng giá...
           </p>
         </div>
       ) : visibleItems.length === 0 ? (
@@ -1548,6 +1660,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 ? 'bg-[#fffbeb] text-[#b45309]'
                 : activeTab === 'procedures'
                 ? 'bg-[#f5f3ff] text-[#6d28d9]'
+                : activeTab === 'price_lists'
+                ? 'bg-[#fff1f2] text-[#be123c]'
                 : 'bg-[#f0fdfa] text-[#0d9488]'
             }`}
           >
@@ -1561,6 +1675,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
               <BookOpen className="w-6.5 h-6.5" />
             ) : activeTab === 'procedures' ? (
               <ListChecks className="w-6.5 h-6.5" />
+            ) : activeTab === 'price_lists' ? (
+              <ReceiptText className="w-6.5 h-6.5" />
             ) : (
               <Store className="w-6.5 h-6.5" />
             )}
@@ -1620,7 +1736,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 activeTab === 'after_sales' ||
                 activeTab === 'regulations' ||
                 activeTab === 'procedures' ||
-                activeTab === 'store_rules') && (
+                activeTab === 'store_rules' ||
+                activeTab === 'price_lists') && (
                 <button
                   type="button"
                   onClick={() =>
@@ -1642,7 +1759,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 activeTab === 'after_sales' ||
                 activeTab === 'regulations' ||
                 activeTab === 'procedures' ||
-                activeTab === 'store_rules') && (
+                activeTab === 'store_rules' ||
+                activeTab === 'price_lists') && (
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}

@@ -4,9 +4,10 @@ export type PromotionSection =
   | 'after_sales'
   | 'regulations'
   | 'procedures'
-  | 'store_rules';
+  | 'store_rules'
+  | 'price_lists';
 
-export type GroupedPromotionSection = 'procedures' | 'store_rules';
+export type GroupedPromotionSection = 'procedures' | 'store_rules' | 'price_lists';
 
 export interface PromotionSheetPreview {
   sheetName: string;
@@ -43,5 +44,6 @@ export interface PromotionsMeta {
   itemIds: string[];
   procedureGroups: ProcedureGroupMeta[];
   storeRuleGroups: ProcedureGroupMeta[];
+  priceListGroups: ProcedureGroupMeta[];
   revision: number;
 }
