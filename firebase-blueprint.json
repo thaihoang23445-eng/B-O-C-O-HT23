@@ -1318,8 +1318,21 @@
         },
         "section": {
           "type": "string",
-          "description": "Content section ('promo', 'after_sales', or 'regulations'). Defaults to 'promo' when omitted on legacy items.",
-          "enum": ["promo", "after_sales", "regulations"]
+          "description": "Content section ('promo', 'after_sales', 'regulations', or 'procedures'). Defaults to 'promo' when omitted on legacy items.",
+          "enum": ["promo", "after_sales", "regulations", "procedures"]
+        },
+        "groupId": {
+          "type": "string",
+          "description": "Optional sub-section batch identifier grouping multiple uploaded images/files into one procedure sub-section.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "description": "Optional editable display name for a grouped procedure sub-section.",
+          "minLength": 1,
+          "maxLength": 200
         },
         "title": {
           "type": "string",

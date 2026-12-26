@@ -1208,7 +1208,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             onClick={() => setActiveTab('scan')}
             className={`flex-1 sm:flex-initial min-w-0 min-h-[30px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-5 py-1 sm:py-1.5 text-[11.5px] sm:text-[14px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'scan'
-                ? 'bg-[#243b70] text-white shadow-xs'
+                ? 'bg-[#2563eb] text-white shadow-xs'
                 : 'text-[#334155] hover:text-[#0f172a]'
             }`}
           >
@@ -1247,7 +1247,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-4 h-4 shrink-0" />
               <span>Nhập file Excel</span>
@@ -1281,7 +1281,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       </div>
 
       {/* Scanner & Quick Barcode Input Card (Single row on mobile + compact file/actions strip) */}
-      <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-1.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-1.5 sm:space-y-2.5">
+      <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-1.5 sm:p-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-1.5 sm:space-y-2">
         <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
@@ -1289,7 +1289,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               unlockScanAudio();
               setScannerOpen(true);
             }}
-            className="h-[34px] sm:h-[46px] inline-flex items-center justify-center gap-1 sm:gap-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#243b70] hover:brightness-105 active:scale-[0.99] px-2.5 sm:px-5 text-[11.5px] sm:text-[14px] font-extrabold text-white shadow-[0_3px_10px_rgba(14,116,144,0.25)] transition-all cursor-pointer whitespace-nowrap shrink-0"
+            className="h-[34px] sm:h-[42px] inline-flex items-center justify-center gap-1 sm:gap-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-[#0e7490] via-[#0284c7] to-[#2563eb] hover:brightness-105 active:scale-[0.99] px-2.5 sm:px-4 text-[11.5px] sm:text-[14.5px] xl:text-[15.5px] font-extrabold text-white shadow-[0_3px_10px_rgba(14,116,144,0.25)] transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <QrCode className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             <span className="sm:hidden">Quét QR</span>
@@ -1312,7 +1312,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             </div>
             <button
               type="submit"
-              className="h-[34px] sm:h-[46px] px-2.5 sm:px-4 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[11.5px] sm:text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+              className="h-[34px] sm:h-[46px] px-2.5 sm:px-4 rounded-lg sm:rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-[11.5px] sm:text-[13px] font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
             >
               Scan
             </button>
@@ -1337,7 +1337,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-[24px] inline-flex items-center gap-1 rounded-md bg-[#243b70] px-2 text-[10.5px] font-bold text-white cursor-pointer whitespace-nowrap"
+                className="h-[24px] inline-flex items-center gap-1 rounded-md bg-[#2563eb] px-2 text-[10.5px] font-bold text-white cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3 h-3 shrink-0" />
                 <span>Nhập</span>
@@ -1375,24 +1375,24 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
       </section>
 
       {/* 4 Compact KPI Summary Strip: 4-col single row on mobile, 2/4-col cards on tablet/desktop */}
-      <section className="grid grid-cols-4 sm:grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-3">
+      <section className="grid grid-cols-4 sm:grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-2">
         <button
           type="button"
           onClick={() => {
             setActiveTab('scan');
             setScanFilter('all');
           }}
-          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#e2e8f0] hover:border-[#243b70] bg-white px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#e2e8f0] hover:border-[#2563eb] bg-white px-1.5 py-1.5 sm:px-3 sm:py-2 transition-all cursor-pointer min-w-0"
         >
-          <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#64748b] truncate">
+          <p className="text-[9.5px] sm:text-[11.5px] xl:text-[12px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#64748b] truncate">
             <span className="sm:hidden">Tổng</span>
             <span className="hidden sm:inline">Tổng file Excel</span>
           </p>
-          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+          <p className="mt-0.5 text-[15px] sm:text-[20px] lg:text-[22px] xl:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
             {stats.totalCount.toLocaleString('vi-VN')}
-            <span className="hidden sm:inline text-[12px] font-semibold text-[#64748b] ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] xl:text-[12.5px] font-semibold text-[#64748b] ml-1">mã</span>
           </p>
-          <p className="hidden sm:block mt-0.5 text-[11.5px] text-[#64748b] tabular-nums">
+          <p className="hidden sm:block mt-0.5 text-[11.5px] xl:text-[12px] text-[#64748b] tabular-nums">
             SL: <strong>{stats.totalExcelQty.toLocaleString('vi-VN')}</strong> · TLV:{' '}
             <strong>{stats.totalTlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong>
           </p>
@@ -1404,20 +1404,20 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             setActiveTab('reconcile');
             setReconcileFilter('matched');
           }}
-          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#e2e8f0] hover:border-[#059669] bg-white px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#e2e8f0] hover:border-[#059669] bg-white px-1.5 py-1.5 sm:px-3 sm:py-2 transition-all cursor-pointer min-w-0"
         >
           <div className="flex items-center justify-center sm:justify-between gap-1">
-            <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#047857] truncate">
+            <p className="text-[9.5px] sm:text-[11.5px] xl:text-[12px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#047857] truncate">
               <span className="sm:hidden">Khớp {stats.pct}%</span>
               <span className="hidden sm:inline">Đã scan khớp</span>
             </p>
-            <span className="hidden sm:inline text-[11px] font-extrabold text-[#059669] tabular-nums">
+            <span className="hidden sm:inline text-[11.5px] xl:text-[12.5px] font-extrabold text-[#059669] tabular-nums">
               {stats.pct}%
             </span>
           </div>
-          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#059669] tabular-nums leading-tight">
+          <p className="mt-0.5 text-[15px] sm:text-[20px] lg:text-[22px] xl:text-[24px] font-extrabold text-[#059669] tabular-nums leading-tight">
             {stats.matchedCount.toLocaleString('vi-VN')}
-            <span className="hidden sm:inline text-[12px] font-semibold text-[#047857]/75 ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] xl:text-[12.5px] font-semibold text-[#047857]/75 ml-1">mã</span>
           </p>
           <div className="mt-1 sm:mt-1.5 h-1 sm:h-1.5 w-full rounded-full bg-[#e2e8f0] overflow-hidden">
             <div
@@ -1433,17 +1433,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             setActiveTab('reconcile');
             setReconcileFilter('unscanned');
           }}
-          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#fde68a] hover:border-[#d97706] bg-[#fffbeb]/50 px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#fde68a] hover:border-[#d97706] bg-[#fffbeb]/50 px-1.5 py-1.5 sm:px-3 sm:py-2 transition-all cursor-pointer min-w-0"
         >
-          <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#b45309] truncate">
+          <p className="text-[9.5px] sm:text-[11.5px] xl:text-[12px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#b45309] truncate">
             <span className="sm:hidden">Chưa quét</span>
             <span className="hidden sm:inline">Hàng chưa scan</span>
           </p>
-          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#d97706] tabular-nums leading-tight">
+          <p className="mt-0.5 text-[15px] sm:text-[20px] lg:text-[22px] xl:text-[24px] font-extrabold text-[#d97706] tabular-nums leading-tight">
             {stats.unscannedCount.toLocaleString('vi-VN')}
-            <span className="hidden sm:inline text-[12px] font-semibold text-[#b45309]/75 ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] xl:text-[12.5px] font-semibold text-[#b45309]/75 ml-1">mã</span>
           </p>
-          <p className="hidden sm:block mt-0.5 text-[11.5px] text-[#92400e] tabular-nums">
+          <p className="hidden sm:block mt-0.5 text-[11.5px] xl:text-[12px] text-[#92400e] tabular-nums">
             TLV thiếu:{' '}
             <strong>{stats.unscannedTlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}</strong> chỉ
           </p>
@@ -1455,17 +1455,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             setActiveTab('reconcile');
             setReconcileFilter(stats.qtyDiffCount > 0 ? 'qty_diff' : 'extra');
           }}
-          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#fecdd3] hover:border-[#e11d48] bg-[#fff1f2]/50 px-1.5 py-1.5 sm:p-3.5 transition-all cursor-pointer min-w-0"
+          className="text-center sm:text-left rounded-lg sm:rounded-xl border border-[#fecdd3] hover:border-[#e11d48] bg-[#fff1f2]/50 px-1.5 py-1.5 sm:px-3 sm:py-2 transition-all cursor-pointer min-w-0"
         >
-          <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#be123c] truncate">
+          <p className="text-[9.5px] sm:text-[11.5px] xl:text-[12px] font-bold uppercase tracking-[0.02em] sm:tracking-[0.04em] text-[#be123c] truncate">
             <span className="sm:hidden">Lệch/Thừa</span>
             <span className="hidden sm:inline">Hàng lệch &amp; Thừa</span>
           </p>
-          <p className="mt-0.5 sm:mt-1 text-[15px] sm:text-[24px] font-extrabold text-[#be123c] tabular-nums leading-tight">
+          <p className="mt-0.5 text-[15px] sm:text-[20px] lg:text-[22px] xl:text-[24px] font-extrabold text-[#be123c] tabular-nums leading-tight">
             {stats.totalDiscrepancyCount.toLocaleString('vi-VN')}
-            <span className="hidden sm:inline text-[12px] font-semibold text-[#be123c]/75 ml-1">mã</span>
+            <span className="hidden sm:inline text-[12px] xl:text-[12.5px] font-semibold text-[#be123c]/75 ml-1">mã</span>
           </p>
-          <p className="hidden sm:block mt-0.5 text-[11.5px] text-[#9f1239] tabular-nums">
+          <p className="hidden sm:block mt-0.5 text-[11.5px] xl:text-[12px] text-[#9f1239] tabular-nums">
             Lệch SL: <strong>{stats.qtyDiffCount}</strong> · Ngoài file:{' '}
             <strong>{stats.extraCount}</strong>
           </p>
@@ -1538,7 +1538,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                 <span className="hidden sm:inline">Tổng hợp đối chiếu theo Loại hàng</span>
               </h2>
               {selectedLoai !== 'all' && (
-                <span className="sm:hidden inline-flex items-center rounded bg-[#243b70] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                <span className="sm:hidden inline-flex items-center rounded bg-[#2563eb] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
                   {selectedLoai}
                 </span>
               )}
@@ -1554,7 +1554,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                     e.stopPropagation();
                     setSelectedLoai('all');
                   }}
-                  className="text-[11px] sm:text-[12px] font-bold text-[#243b70] hover:underline cursor-pointer whitespace-nowrap"
+                  className="text-[11px] sm:text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer whitespace-nowrap"
                 >
                   Bỏ lọc
                 </button>
@@ -1608,7 +1608,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                         <span
                           className={`inline-block rounded px-1.5 sm:px-2 py-0.5 text-[10.5px] sm:text-[11px] font-bold ${
                             active
-                              ? 'bg-[#243b70] text-white'
+                              ? 'bg-[#2563eb] text-white'
                               : 'bg-[#eff6ff] text-[#1d4ed8]'
                           }`}
                         >
@@ -1715,7 +1715,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   onClick={() => setScanFilter(pill.id)}
                   className={`min-h-[26px] sm:min-h-[32px] rounded-md sm:rounded-lg px-2 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                     scanFilter === pill.id
-                      ? 'bg-[#243b70] text-white'
+                      ? 'bg-[#2563eb] text-white'
                       : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
@@ -1736,7 +1736,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm Barcode, Mã hàng, Tên hàng..."
-                className="w-full h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-[#f8fafc] focus:bg-white pl-8 sm:pl-9 pr-2.5 sm:pr-3 text-[12px] sm:text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:outline-none"
+                className="w-full h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-[#f8fafc] focus:bg-white pl-8 sm:pl-9 pr-2.5 sm:pr-3 text-[12px] sm:text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:outline-none"
               />
             </div>
 
@@ -1745,14 +1745,14 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               onClick={() => setShowMobileFilters((v) => !v)}
               className={`sm:hidden h-[32px] px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
                 showMobileFilters || activeAdvancedFilterCount > 0
-                  ? 'border-[#243b70] bg-[#eff6ff] text-[#243b70]'
+                  ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
                   : 'border-[#e2e8f0] bg-white text-[#475569]'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               <span>Lọc</span>
               {activeAdvancedFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full bg-[#243b70] text-white text-[9.5px] leading-none">
+                <span className="inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full bg-[#2563eb] text-white text-[9.5px] leading-none">
                   {activeAdvancedFilterCount}
                 </span>
               )}
@@ -1772,7 +1772,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               aria-label="Lọc theo loại"
               value={selectedLoai}
               onChange={(e) => setSelectedLoai(e.target.value)}
-              className="h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer min-w-0"
+              className="h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] focus:border-[#2563eb] focus:outline-none cursor-pointer min-w-0"
             >
               <option value="all">Tất cả Loại ({loaiOptions.length})</option>
               {loaiOptions.map((loai) => (
@@ -1786,7 +1786,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
               aria-label="Lọc theo nhóm giá"
               value={selectedNhomGia}
               onChange={(e) => setSelectedNhomGia(e.target.value)}
-              className="h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] focus:border-[#243b70] focus:outline-none cursor-pointer min-w-0"
+              className="h-[32px] sm:h-[38px] rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-semibold text-[#334155] focus:border-[#2563eb] focus:outline-none cursor-pointer min-w-0"
             >
               <option value="all">Tất cả Nhóm giá</option>
               {nhomGiaOptions.map((ng) => (
@@ -1805,7 +1805,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
         {/* Loading / Empty / Data */}
         {isLoading ? (
           <div className="py-12 sm:py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
-            <Loader2 className="w-7 h-7 animate-spin text-[#243b70]" />
+            <Loader2 className="w-7 h-7 animate-spin text-[#2563eb]" />
             <span className="text-[13px] sm:text-[13.5px] font-semibold">
               Đang nạp danh mục tồn kho...
             </span>
@@ -1826,19 +1826,19 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                    <th className="py-2.5 pl-4 pr-2 w-[64px]">Chọn</th>
-                    <th className="py-2.5 px-2">Barcode</th>
-                    <th className="py-2.5 px-2">Mã hàng / Tên hàng</th>
-                    <th className="py-2.5 px-2">Loại / Nhóm</th>
-                    <th className="py-2.5 px-2 text-center">SL Excel</th>
-                    <th className="py-2.5 px-2 text-center">SL Scan</th>
-                    <th className="py-2.5 px-2">Trạng thái / Lệch</th>
-                    <th className="py-2.5 px-2 text-right">TLV / Giá</th>
-                    <th className="py-2.5 pl-2 pr-4">Ghi chú</th>
+                  <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[11px] xl:text-[12px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-2 pl-3 pr-2 w-[60px]">Chọn</th>
+                    <th className="py-2 px-2">Barcode</th>
+                    <th className="py-2 px-2">Mã hàng / Tên hàng</th>
+                    <th className="py-2 px-2">Loại / Nhóm</th>
+                    <th className="py-2 px-2 text-center">SL Excel</th>
+                    <th className="py-2 px-2 text-center">SL Scan</th>
+                    <th className="py-2 px-2">Trạng thái / Lệch</th>
+                    <th className="py-2 px-2 text-right">TLV / Giá</th>
+                    <th className="py-2 pl-2 pr-3">Ghi chú</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f1f5f9] text-[13px]">
+                <tbody className="divide-y divide-[#f1f5f9] text-[12.5px] xl:text-[13.5px]">
                   {pagedItems.map((item) => {
                     const type = getDiscrepancyType(item);
                     const rowBg =
@@ -1922,7 +1922,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="min-w-[24px] text-center font-extrabold text-[#0f172a] tabular-nums text-[12.5px]">
+                            <span className="min-w-[24px] text-center font-extrabold text-[#0f172a] tabular-nums text-[12.5px] xl:text-[15px]">
                               {item.slKiem}
                             </span>
                             <button
@@ -1939,13 +1939,13 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                         <td className="py-2 px-2">{renderStatusBadge(item)}</td>
 
                         <td className="py-2 px-2 text-right tabular-nums whitespace-nowrap">
-                          <div className="text-[12.5px] font-bold text-[#0f172a]">
+                          <div className="text-[12.5px] xl:text-[15px] font-bold text-[#0f172a]">
                             {item.tlv > 0
                               ? `${item.tlv.toLocaleString('vi-VN', { maximumFractionDigits: 3 })} chỉ`
                               : '—'}
                           </div>
                           {item.giaBan > 0 && (
-                            <div className="text-[11px] text-[#64748b]">
+                            <div className="text-[11px] xl:text-[13px] text-[#64748b]">
                               {formatVND(item.giaBan)}
                             </div>
                           )}
@@ -2163,7 +2163,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   min={0}
                   value={editSlKiem}
                   onChange={(e) => setEditSlKiem(e.target.value)}
-                  className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[14px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[14px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 
@@ -2176,7 +2176,7 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
                   value={editNote}
                   onChange={(e) => setEditNote(e.target.value)}
                   placeholder="VD: Đủ hàng tại tủ A2, thiếu 1 chiếc đang gửi xưởng..."
-                  className="w-full rounded-xl border border-[#cbd5e1] p-3 text-[13px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full rounded-xl border border-[#cbd5e1] p-3 text-[13px] text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 

@@ -346,13 +346,34 @@ async function fetchSinglePromotionItem(itemId: string): Promise<PromotionItem |
 
     const rawSection = d.section;
     const section: PromotionSection =
-      rawSection === 'after_sales' || rawSection === 'regulations' ? rawSection : 'promo';
+      rawSection === 'after_sales' ||
+      rawSection === 'regulations' ||
+      rawSection === 'procedures'
+        ? rawSection
+        : 'promo';
+
+    const resolvedItemId = String(d.itemId || itemId);
+    const resolvedTitle = String(d.title || d.fileName || 'Tài liệu');
+    const rawGroupId =
+      typeof d.groupId === 'string' && d.groupId.trim().length > 0
+        ? d.groupId.trim()
+        : undefined;
+    const rawGroupName =
+      typeof d.groupName === 'string' && d.groupName.trim().length > 0
+        ? d.groupName.trim()
+        : undefined;
 
     const item: PromotionItem = {
-      itemId: String(d.itemId || itemId),
+      itemId: resolvedItemId,
       kind: d.kind === 'image' ? 'image' : 'file',
       section,
-      title: String(d.title || d.fileName || 'Tài liệu'),
+      ...(section === 'procedures'
+        ? {
+            groupId: rawGroupId || resolvedItemId,
+            groupName: rawGroupName || resolvedTitle,
+          }
+        : {}),
+      title: resolvedTitle,
       fileName: String(d.fileName || 'file'),
       mimeType: String(d.mimeType || 'application/octet-stream'),
       fileSize: typeof d.fileSize === 'number' ? d.fileSize : 0,
@@ -481,11 +502,17 @@ async function prepareUploadItem(
   };
 }
 
+function generateProcedureGroupId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `grp_${Date.now().toString(36)}_${rand}`;
+}
+
 export async function uploadPromotionItems(
   files: File[],
   requestedKind: PromotionItemKind,
   actor?: { code?: string; name?: string } | null,
-  section: PromotionSection = 'promo'
+  section: PromotionSection = 'promo',
+  groupOptions?: { groupId?: string; groupName?: string } | null
 ): Promise<PromotionItem[]> {
   if (files.length === 0) return [];
   const { actorCode, actorName, updatedByUid } = getActorIdentity(actor);
@@ -515,6 +542,17 @@ export async function uploadPromotionItems(
     preparedItems.push(prepared);
   }
 
+  const resolvedGroupId =
+    section === 'procedures'
+      ? (groupOptions?.groupId || generateProcedureGroupId()).trim().slice(0, 64)
+      : undefined;
+  const resolvedGroupName =
+    section === 'procedures'
+      ? (groupOptions?.groupName || preparedItems[0]?.title || 'Quy trình mới')
+          .trim()
+          .slice(0, 200)
+      : undefined;
+
   const createdAtIso = new Date().toISOString();
   const nextIds = [...existingIds, ...preparedItems.map((p) => p.itemId)];
 
@@ -542,7 +580,7 @@ export async function uploadPromotionItems(
   const createdItems: PromotionItem[] = [];
   for (const p of preparedItems) {
     const itemRef = doc(db, ITEMS_COLLECTION, p.itemId);
-    batch.set(itemRef, {
+    const itemPayload: Record<string, unknown> = {
       itemId: p.itemId,
       storeId: STORE_ID,
       kind: p.kind,
@@ -562,7 +600,12 @@ export async function uploadPromotionItems(
       updatedByUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (resolvedGroupId && resolvedGroupName) {
+      itemPayload.groupId = resolvedGroupId;
+      itemPayload.groupName = resolvedGroupName;
+    }
+    batch.set(itemRef, itemPayload);
 
     p.chunks.forEach((chunkData, chunkIndex) => {
       const chunkId = `${p.itemId}_${chunkIndex}`;
@@ -582,6 +625,9 @@ export async function uploadPromotionItems(
       itemId: p.itemId,
       kind: p.kind,
       section,
+      ...(resolvedGroupId && resolvedGroupName
+        ? { groupId: resolvedGroupId, groupName: resolvedGroupName }
+        : {}),
       title: p.title,
       fileName: p.fileName,
       mimeType: p.mimeType,
@@ -612,6 +658,8 @@ export async function uploadPromotionItems(
       ? 'hậu mãi'
       : section === 'regulations'
       ? 'quy định'
+      : section === 'procedures'
+      ? 'quy trình'
       : 'khuyến mãi';
   const label = `${requestedKind === 'image' ? 'hình ảnh' : 'tài liệu'} ${sectionLabel}`;
   void publishActivityNotification({
@@ -646,9 +694,73 @@ export async function renamePromotionItem(
     if (cached) {
       itemMemoryCache.set(itemId, { ...cached, title: cleanedTitle });
     }
+    try {
+      const metaRef = doc(db, META_COLLECTION, STORE_ID);
+      const metaSnap = await getDoc(metaRef);
+      if (metaSnap.exists()) {
+        const currentRevision =
+          typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
+        await updateDoc(metaRef, {
+          revision: currentRevision + 1,
+          updatedByCode: actorCode,
+          updatedByUid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // Non-fatal: item title is already persisted in Firestore
+    }
     return cleanedTitle;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `${ITEMS_COLLECTION}/${itemId}`);
+  }
+}
+
+export async function renameProcedureGroup(
+  itemIds: string[],
+  newGroupName: string,
+  actor?: { code?: string; name?: string } | null
+): Promise<string> {
+  const cleanedName = newGroupName.trim().slice(0, 200);
+  if (!cleanedName) {
+    throw new Error('Tên mục không được để trống.');
+  }
+  if (itemIds.length === 0) return cleanedName;
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+
+  const batch = writeBatch(db);
+  for (const id of itemIds) {
+    batch.update(doc(db, ITEMS_COLLECTION, id), {
+      groupName: cleanedName,
+      updatedByCode: actorCode,
+      updatedByUid,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    const metaRef = doc(db, META_COLLECTION, STORE_ID);
+    const metaSnap = await getDoc(metaRef);
+    if (metaSnap.exists()) {
+      const currentRevision =
+        typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
+      batch.update(metaRef, {
+        revision: currentRevision + 1,
+        updatedByCode: actorCode,
+        updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    for (const id of itemIds) {
+      const cached = itemMemoryCache.get(id);
+      if (cached) {
+        itemMemoryCache.set(id, { ...cached, groupName: cleanedName });
+      }
+    }
+    return cleanedName;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${ITEMS_COLLECTION}/${itemIds[0]}`);
   }
 }
 

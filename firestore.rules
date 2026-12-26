@@ -1168,6 +1168,8 @@ service cloud.firestore {
           'storeId',
           'kind',
           'section',
+          'groupId',
+          'groupName',
           'title',
           'fileName',
           'mimeType',
@@ -1189,7 +1191,9 @@ service cloud.firestore {
         isValidStoreId(data.storeId) &&
         data.storeId == 'ht23' &&
         data.kind in ['image', 'file'] &&
-        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations']) &&
+        (!('section' in data) || data.section in ['promo', 'after_sales', 'regulations', 'procedures']) &&
+        (!('groupId' in data) || (data.groupId is string && data.groupId.size() >= 1 && data.groupId.size() <= 64 && data.groupId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
+        (!('groupName' in data) || (data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 200)) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240 &&
         data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
@@ -1564,6 +1568,7 @@ service cloud.firestore {
         incoming().storeId == existing().storeId &&
         incoming().kind == existing().kind &&
         (!('section' in existing()) ? !('section' in incoming()) : ('section' in incoming() && incoming().section == existing().section)) &&
+        (!('groupId' in existing()) ? !('groupId' in incoming()) : ('groupId' in incoming() && incoming().groupId == existing().groupId)) &&
         incoming().fileName == existing().fileName &&
         incoming().mimeType == existing().mimeType &&
         incoming().fileSize == existing().fileSize &&
@@ -1575,7 +1580,7 @@ service cloud.firestore {
         incoming().uploadedByCode == existing().uploadedByCode &&
         incoming().createdAtIso == existing().createdAtIso &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'groupName', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isValidPromotionItemId(itemId) &&
         (resource == null || (existing().storeId == 'ht23' && existing().itemId == itemId));
     }

@@ -10,8 +10,10 @@ import {
   FileUp,
   Image as ImageIcon,
   ImagePlus,
+  ListChecks,
   Loader2,
   Pencil,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Tag,
@@ -30,6 +32,7 @@ import {
   deletePromotionItem,
   fetchPromotionItemsByIds,
   formatFileSizeVN,
+  renameProcedureGroup,
   renamePromotionItem,
   reorderPromotionItem,
   subscribePromotionsMeta,
@@ -44,7 +47,7 @@ interface PromotionsViewProps {
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
-type PromoTab = 'image' | 'file' | 'after_sales' | 'regulations';
+type PromoTab = 'image' | 'file' | 'after_sales' | 'regulations' | 'procedures';
 
 function formatShortDateVN(iso: string): string {
   const ts = Date.parse(iso);
@@ -446,12 +449,18 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PromoTab>('image');
   const [selectedFileId, setSelectedFileId] = useState<string>('');
+  const [selectedProcedureGroupId, setSelectedProcedureGroupId] = useState<string>('');
+  const [isRenamingProcedureTab, setIsRenamingProcedureTab] = useState(false);
+  const [procedureTitleDraft, setProcedureTitleDraft] = useState('');
+  const [isSavingProcedureGroupName, setIsSavingProcedureGroupName] = useState(false);
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const appendProcedureImageInputRef = useRef<HTMLInputElement | null>(null);
+  const lastMetaRef = useRef<{ idsKey: string; revision: number } | null>(null);
 
   const loadItemsForIds = useCallback(
     async (ids: string[], forceRefresh = false) => {
@@ -483,8 +492,13 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     const unsub = subscribePromotionsMeta(
       (meta) => {
         if (!active) return;
+        const idsKey = meta.itemIds.join(',');
+        const prev = lastMetaRef.current;
+        const shouldForceRefresh =
+          prev !== null && prev.idsKey === idsKey && prev.revision !== meta.revision;
+        lastMetaRef.current = { idsKey, revision: meta.revision };
         setItemIds(meta.itemIds);
-        void loadItemsForIds(meta.itemIds, false);
+        void loadItemsForIds(meta.itemIds, shouldForceRefresh);
       },
       (err) => {
         if (!active) return;
@@ -518,9 +532,15 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       ? 'after_sales'
       : activeTab === 'regulations'
       ? 'regulations'
+      : activeTab === 'procedures'
+      ? 'procedures'
       : 'promo';
 
-  const handleUploadFiles = async (fileList: FileList | File[], kind: PromotionItemKind) => {
+  const handleUploadFiles = async (
+    fileList: FileList | File[],
+    kind: PromotionItemKind,
+    procedureGroupOverride?: { groupId: string; groupName: string } | null
+  ) => {
     const selected = Array.from(fileList);
     if (selected.length === 0) return;
 
@@ -530,6 +550,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         ? 'Hậu mãi'
         : targetSection === 'regulations'
         ? 'Quy định'
+        : targetSection === 'procedures'
+        ? 'Quy trình'
         : 'Khuyến mãi';
 
     setIsUploading(true);
@@ -547,7 +569,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           code: currentUser.code,
           name: currentUser.name,
         },
-        targetSection
+        targetSection,
+        targetSection === 'procedures' ? procedureGroupOverride : null
       );
       if (created.length > 0) {
         if (targetSection === 'promo') {
@@ -561,10 +584,17 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           } else if (uploadedFile) {
             setSelectedFileId(uploadedFile.itemId);
           }
+        } else if (targetSection === 'procedures') {
+          const batchGroupId = created[0].groupId || created[0].itemId;
+          setActiveTab('procedures');
+          setSelectedProcedureGroupId(batchGroupId);
+          setIsRenamingProcedureTab(false);
         }
         onNotify(
           'success',
-          `Đã thêm ${created.length} ${kind === 'image' ? 'hình ảnh' : 'tài liệu'} vào mục ${sectionName}.`
+          targetSection === 'procedures' && procedureGroupOverride
+            ? `Đã thêm ${created.length} ${kind === 'image' ? 'hình ảnh' : 'tài liệu'} vào mục "${procedureGroupOverride.groupName}".`
+            : `Đã thêm ${created.length} ${kind === 'image' ? 'hình ảnh' : 'tài liệu'} vào mục ${sectionName}.`
         );
       }
     } catch (err) {
@@ -578,6 +608,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       setUploadingLabel('');
       if (imageInputRef.current) imageInputRef.current.value = '';
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (appendProcedureImageInputRef.current) appendProcedureImageInputRef.current.value = '';
     }
   };
 
@@ -658,11 +689,37 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     () => items.filter((it) => it.section === 'regulations'),
     [items]
   );
+  const procedureItems = useMemo(
+    () => items.filter((it) => it.section === 'procedures'),
+    [items]
+  );
+
+  // Group Quy trình items by upload batch (groupId) so each upload creates ONE sub-section containing all its images/files
+  const procedureGroups = useMemo(() => {
+    const groups: Array<{ groupId: string; name: string; items: PromotionItem[] }> = [];
+    const byId = new Map<string, { groupId: string; name: string; items: PromotionItem[] }>();
+    for (const it of procedureItems) {
+      const gId = it.groupId || it.itemId;
+      let existing = byId.get(gId);
+      if (!existing) {
+        existing = {
+          groupId: gId,
+          name: it.groupName || it.title,
+          items: [],
+        };
+        byId.set(gId, existing);
+        groups.push(existing);
+      }
+      existing.items.push(it);
+    }
+    return groups;
+  }, [procedureItems]);
 
   const imageCount = imageItems.length;
   const fileCount = fileItems.length;
   const afterSalesCount = afterSalesItems.length;
   const regulationCount = regulationItems.length;
+  const procedureCount = procedureGroups.length;
 
   // On first load, if there are no promo images yet, open the first non-empty tab
   useEffect(() => {
@@ -671,9 +728,18 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       if (fileCount > 0) setActiveTab('file');
       else if (afterSalesCount > 0) setActiveTab('after_sales');
       else if (regulationCount > 0) setActiveTab('regulations');
+      else if (procedureCount > 0) setActiveTab('procedures');
     }
     setHasAutoPickedTab(true);
-  }, [isLoading, hasAutoPickedTab, imageCount, fileCount, afterSalesCount, regulationCount]);
+  }, [
+    isLoading,
+    hasAutoPickedTab,
+    imageCount,
+    fileCount,
+    afterSalesCount,
+    regulationCount,
+    procedureCount,
+  ]);
 
   const effectiveSelectedFileId = useMemo(() => {
     if (fileItems.length === 0) return '';
@@ -683,6 +749,56 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     return fileItems[0].itemId;
   }, [fileItems, selectedFileId]);
 
+  const effectiveSelectedProcedureGroupId = useMemo(() => {
+    if (procedureGroups.length === 0) return '';
+    if (
+      selectedProcedureGroupId &&
+      procedureGroups.some((g) => g.groupId === selectedProcedureGroupId)
+    ) {
+      return selectedProcedureGroupId;
+    }
+    return procedureGroups[0].groupId;
+  }, [procedureGroups, selectedProcedureGroupId]);
+
+  const activeProcedureGroup = useMemo(
+    () =>
+      procedureGroups.find((g) => g.groupId === effectiveSelectedProcedureGroupId) ?? null,
+    [procedureGroups, effectiveSelectedProcedureGroupId]
+  );
+
+  useEffect(() => {
+    setIsRenamingProcedureTab(false);
+    setProcedureTitleDraft(activeProcedureGroup?.name ?? '');
+  }, [effectiveSelectedProcedureGroupId, activeProcedureGroup?.name]);
+
+  const handleSaveProcedureTabTitle = async () => {
+    if (!activeProcedureGroup) return;
+    const trimmed = procedureTitleDraft.trim();
+    if (!trimmed) return;
+    if (trimmed === activeProcedureGroup.name) {
+      setIsRenamingProcedureTab(false);
+      return;
+    }
+    setIsSavingProcedureGroupName(true);
+    try {
+      const targetIds = activeProcedureGroup.items.map((it) => it.itemId);
+      const saved = await renameProcedureGroup(targetIds, trimmed, {
+        code: currentUser.code,
+        name: currentUser.name,
+      });
+      const idSet = new Set(targetIds);
+      setItems((prev) =>
+        prev.map((it) => (idSet.has(it.itemId) ? { ...it, groupName: saved } : it))
+      );
+      onNotify('success', 'Đã đổi tên mục Quy trình.');
+      setIsRenamingProcedureTab(false);
+    } catch (err) {
+      onNotify('error', formatCloudSyncError(err, 'Không thể đổi tên mục Quy trình.'));
+    } finally {
+      setIsSavingProcedureGroupName(false);
+    }
+  };
+
   const tabItems =
     activeTab === 'image'
       ? imageItems
@@ -690,15 +806,26 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       ? fileItems
       : activeTab === 'after_sales'
       ? afterSalesItems
-      : regulationItems;
+      : activeTab === 'regulations'
+      ? regulationItems
+      : activeProcedureGroup?.items ?? [];
 
   const visibleItems = useMemo(() => {
     if (activeTab === 'file') {
       if (!effectiveSelectedFileId) return [];
       return fileItems.filter((it) => it.itemId === effectiveSelectedFileId);
     }
+    if (activeTab === 'procedures') {
+      return activeProcedureGroup?.items ?? [];
+    }
     return tabItems;
-  }, [activeTab, fileItems, effectiveSelectedFileId, tabItems]);
+  }, [
+    activeTab,
+    fileItems,
+    effectiveSelectedFileId,
+    activeProcedureGroup,
+    tabItems,
+  ]);
 
   const hasWideFileContent = useMemo(
     () =>
@@ -718,29 +845,36 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       id: 'image',
       label: 'CTKM',
       count: imageCount,
-      activeClass: 'bg-white text-[#be123c] shadow-xs',
+      activeClass: 'bg-white text-[#2563eb] shadow-xs',
       icon: <ImageIcon className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'file',
       label: 'Danh sách & File',
       count: fileCount,
-      activeClass: 'bg-white text-[#243b70] shadow-xs',
+      activeClass: 'bg-white text-[#1d4ed8] shadow-xs',
       icon: <FileText className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'after_sales',
       label: 'Hậu mãi',
       count: afterSalesCount,
-      activeClass: 'bg-white text-[#047857] shadow-xs',
+      activeClass: 'bg-white text-[#0ea75b] shadow-xs',
       icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'regulations',
       label: 'Quy định',
       count: regulationCount,
-      activeClass: 'bg-white text-[#b45309] shadow-xs',
+      activeClass: 'bg-white text-[#f58a07] shadow-xs',
       icon: <BookOpen className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'procedures',
+      label: 'Quy trình',
+      count: procedureCount,
+      activeClass: 'bg-white text-[#7b5cf8] shadow-xs',
+      icon: <ListChecks className="w-3.5 h-3.5 shrink-0" />,
     },
   ];
 
@@ -749,13 +883,13 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       ? 'Hậu mãi'
       : activeTab === 'regulations'
       ? 'Quy định'
+      : activeTab === 'procedures'
+      ? 'Quy trình'
       : 'Khuyến mãi';
 
   return (
     <div
-      className={`w-full mx-auto flex flex-col gap-2.5 sm:gap-3.5 ${
-        hasWideFileContent ? 'max-w-full' : 'max-w-6xl'
-      }`}
+      className="w-full flex flex-col gap-2 sm:gap-2.5"
       onDragOver={
         isAdmin
           ? (e) => {
@@ -802,55 +936,76 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
               }
             }}
           />
+          <input
+            ref={appendProcedureImageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (
+                e.target.files &&
+                e.target.files.length > 0 &&
+                activeProcedureGroup
+              ) {
+                void handleUploadFiles(e.target.files, 'image', {
+                  groupId: activeProcedureGroup.groupId,
+                  groupName: activeProcedureGroup.name,
+                });
+              }
+            }}
+          />
         </>
       )}
 
-      {/* Top Upload Toolbar (Admin) or Compact 4-Section Tab Bar (Non-Admin) */}
+      {/* Top Upload Toolbar (Admin) or Compact 5-Section Tab Bar (Non-Admin) */}
       {isAdmin ? (
         <section
-          className={`rounded-2xl border bg-white p-2.5 sm:p-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-colors ${
-            isDragging ? 'border-[#e11d48] ring-2 ring-[#e11d48]/20 bg-[#fff1f2]/30' : 'border-[#dce3ee]'
+          className={`rounded-2xl border bg-white p-2 sm:p-2.5 shadow-[0_1px_4px_rgba(15,23,42,0.04)] transition-colors ${
+            isDragging ? 'border-[#2563eb] ring-2 ring-[#2563eb]/20 bg-[#eff6ff]/40' : 'border-[#e5ebf3]'
           }`}
         >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
             {/* Two Primary Buttons: Nhập hình & Nhập file (uploads directly into current section) */}
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 disabled={isUploading}
                 onClick={() => imageInputRef.current?.click()}
-                className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#e11d48] hover:bg-[#be123c] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 py-2 text-[13px] sm:text-[14px] font-extrabold text-white shadow-[0_4px_12px_rgba(225,29,72,0.24)] transition-all cursor-pointer whitespace-nowrap"
+                className="min-h-[34px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98] disabled:opacity-60 px-2.5 sm:px-3 py-1.5 text-[12px] sm:text-[13px] font-bold text-white shadow-[0_3px_10px_rgba(37,99,235,0.22)] transition-all cursor-pointer whitespace-nowrap"
               >
                 {isUploading ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <ImagePlus className="w-4 h-4 shrink-0" />
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>Nhập hình</span>
+                <span>{activeTab === 'procedures' ? 'Tạo mục hình mới' : 'Nhập hình'}</span>
               </button>
 
               <button
                 type="button"
                 disabled={isUploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 py-2 text-[13px] sm:text-[14px] font-extrabold text-white shadow-[0_4px_12px_rgba(36,59,112,0.22)] transition-all cursor-pointer whitespace-nowrap"
+                className="min-h-[34px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98] disabled:opacity-60 px-2.5 sm:px-3 py-1.5 text-[12px] sm:text-[13px] font-bold text-white shadow-[0_3px_10px_rgba(37,99,235,0.2)] transition-all cursor-pointer whitespace-nowrap"
               >
                 {isUploading ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <FileUp className="w-4 h-4 shrink-0" />
+                  <FileUp className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>Nhập file</span>
               </button>
 
-              {(activeTab === 'after_sales' || activeTab === 'regulations') && (
-                <span className="hidden xl:inline-flex items-center rounded-lg bg-[#f1f5f9] border border-[#dce3ee] px-2.5 py-1 text-[11.5px] font-bold text-[#475569] whitespace-nowrap">
+              {(activeTab === 'after_sales' ||
+                activeTab === 'regulations' ||
+                activeTab === 'procedures') && (
+                <span className="hidden xl:inline-flex items-center rounded-lg bg-[#f1f5f9] border border-[#dce3ee] px-2 py-1 text-[11.5px] font-semibold text-[#475569] whitespace-nowrap">
                   Mục: <strong className="ml-1 text-[#0f172a]">{activeSectionTargetLabel}</strong>
                 </span>
               )}
             </div>
 
-            {/* 4 Section Tabs (Hình ảnh | Danh sách & File | Hậu mãi | Quy định) + Refresh */}
+            {/* 5 Section Tabs (CTKM | Danh sách & File | Hậu mãi | Quy định | Quy trình) + Refresh */}
             <div className="flex items-center justify-between lg:justify-end gap-1.5 min-w-0">
               <div className="flex-1 lg:flex-initial overflow-x-auto no-scrollbar">
                 <div className="inline-flex items-center gap-1 rounded-xl bg-[#f1f5f9] p-1 border border-[#e2e8f0] min-w-max">
@@ -859,7 +1014,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setActiveTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-[13px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] sm:text-[12.5px] xl:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         activeTab === tab.id
                           ? tab.activeClass
                           : 'text-[#64748b] hover:text-[#0f172a]'
@@ -880,16 +1035,16 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 onClick={() => void loadItemsForIds(itemIds, true)}
                 title="Tải lại danh sách"
                 aria-label="Tải lại danh sách"
-                className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] cursor-pointer shrink-0"
+                className="h-8.5 w-8.5 inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] cursor-pointer shrink-0"
               >
-                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               </button>
             </div>
           </div>
 
           {isUploading && (
-            <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-3 py-2 text-[12.5px] font-semibold text-[#1d4ed8]">
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <div className="mt-2 flex items-center gap-2 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-3 py-1.5 text-[12px] font-semibold text-[#1d4ed8]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               <span>{uploadingLabel}</span>
             </div>
           )}
@@ -902,7 +1057,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-[12px] sm:text-[13.5px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11.5px] sm:text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === tab.id
                     ? tab.activeClass
                     : 'text-[#64748b] hover:text-[#0f172a]'
@@ -928,9 +1083,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                 key={fi.itemId}
                 type="button"
                 onClick={() => setSelectedFileId(fi.itemId)}
-                className={`px-3 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[240px] truncate ${
+                className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[240px] truncate ${
                   active
-                    ? 'border-[#243b70] bg-[#243b70] text-white shadow-2xs'
+                    ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-2xs'
                     : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
                 }`}
               >
@@ -941,48 +1096,161 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         </div>
       )}
 
+      {/* Sub-Section Picker Bar for Quy trình: each upload batch creates ONE grouped sub-section containing all its images */}
+      {activeTab === 'procedures' && procedureGroups.length > 0 && (
+        <div className="rounded-2xl border border-[#e9d5ff] bg-[#faf5ff]/80 px-2.5 py-2 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+              {procedureGroups.map((grp, idx) => {
+                const active = effectiveSelectedProcedureGroupId === grp.groupId;
+                return (
+                  <button
+                    key={grp.groupId}
+                    type="button"
+                    onClick={() => setSelectedProcedureGroupId(grp.groupId)}
+                    title={grp.name}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors max-w-[260px] truncate shrink-0 inline-flex items-center gap-1.5 ${
+                      active
+                        ? 'border-[#6d28d9] bg-[#6d28d9] text-white shadow-xs'
+                        : 'border-[#ddd6fe] bg-white hover:bg-[#f5f3ff] text-[#4c1d95]'
+                    }`}
+                  >
+                    <span className="truncate">
+                      {idx + 1}. {grp.name}
+                    </span>
+                    {grp.items.length > 1 && (
+                      <span
+                        className={`text-[10.5px] font-bold tabular-nums shrink-0 ${
+                          active ? 'text-white/85' : 'text-[#7c3aed]'
+                        }`}
+                      >
+                        ({grp.items.length})
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isAdmin && activeProcedureGroup && !isRenamingProcedureTab && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => appendProcedureImageInputRef.current?.click()}
+                  title="Thêm hình ảnh vào mục quy trình đang chọn"
+                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[11.5px] sm:text-[12.5px] font-bold text-[#6d28d9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Thêm ảnh</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingProcedureGroupName}
+                  onClick={() => {
+                    setProcedureTitleDraft(activeProcedureGroup.name);
+                    setIsRenamingProcedureTab(true);
+                  }}
+                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#c4b5fd] bg-white hover:bg-[#f5f3ff] text-[11.5px] sm:text-[12.5px] font-bold text-[#6d28d9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sửa tên mục</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {isAdmin && activeProcedureGroup && isRenamingProcedureTab && (
+            <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+              <input
+                type="text"
+                value={procedureTitleDraft}
+                onChange={(e) => setProcedureTitleDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void handleSaveProcedureTabTitle();
+                  } else if (e.key === 'Escape') {
+                    setProcedureTitleDraft(activeProcedureGroup.name);
+                    setIsRenamingProcedureTab(false);
+                  }
+                }}
+                placeholder="Nhập tên mục quy trình..."
+                maxLength={200}
+                autoFocus
+                className="flex-1 min-w-[180px] h-8.5 rounded-xl border border-[#a78bfa] bg-white px-3 text-[12.5px] sm:text-[13.5px] font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#6d28d9]/25"
+              />
+              <button
+                type="button"
+                disabled={isSavingProcedureGroupName}
+                onClick={() => void handleSaveProcedureTabTitle()}
+                className="h-8.5 px-3 inline-flex items-center justify-center gap-1 rounded-xl bg-[#6d28d9] hover:bg-[#5b21b6] text-white text-[12px] font-bold cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>Lưu tên</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProcedureTitleDraft(activeProcedureGroup.name);
+                  setIsRenamingProcedureTab(false);
+                }}
+                className="h-8.5 px-2.5 inline-flex items-center justify-center rounded-xl border border-[#dce3ee] bg-white hover:bg-[#f1f5f9] text-[#475569] text-[12px] font-bold cursor-pointer shrink-0"
+              >
+                Hủy
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Vertical Top-to-Bottom Display Stream for Active Section */}
       {isLoading ? (
         <div className="rounded-2xl border border-[#dce3ee] bg-white p-10 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
-          <Loader2 className="w-7 h-7 animate-spin text-[#243b70]" />
-          <p className="text-[13.5px] font-semibold">
-            Đang tải Chương trình khuyến mãi, Quy định &amp; Hậu mãi...
+          <Loader2 className="w-7 h-7 animate-spin text-[#2563eb]" />
+          <p className="text-[13px] font-semibold">
+            Đang tải Chương trình khuyến mãi, Hậu mãi, Quy định &amp; Quy trình...
           </p>
         </div>
       ) : visibleItems.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white px-5 py-10 sm:py-14 text-center flex flex-col items-center justify-center gap-3">
           <div
-            className={`w-14 h-14 rounded-2xl flex items-center justify-center ${
+            className={`w-13 h-13 rounded-2xl flex items-center justify-center ${
               activeTab === 'image'
                 ? 'bg-[#fff1f2] text-[#e11d48]'
                 : activeTab === 'file'
-                ? 'bg-[#eef2fb] text-[#243b70]'
+                ? 'bg-[#eef2fb] text-[#2563eb]'
                 : activeTab === 'after_sales'
                 ? 'bg-[#ecfdf5] text-[#047857]'
-                : 'bg-[#fffbeb] text-[#b45309]'
+                : activeTab === 'regulations'
+                ? 'bg-[#fffbeb] text-[#b45309]'
+                : 'bg-[#f5f3ff] text-[#6d28d9]'
             }`}
           >
             {activeTab === 'image' ? (
-              <Tag className="w-7 h-7" />
+              <Tag className="w-6.5 h-6.5" />
             ) : activeTab === 'file' ? (
-              <FileText className="w-7 h-7" />
+              <FileText className="w-6.5 h-6.5" />
             ) : activeTab === 'after_sales' ? (
-              <ShieldCheck className="w-7 h-7" />
+              <ShieldCheck className="w-6.5 h-6.5" />
+            ) : activeTab === 'regulations' ? (
+              <BookOpen className="w-6.5 h-6.5" />
             ) : (
-              <BookOpen className="w-7 h-7" />
+              <ListChecks className="w-6.5 h-6.5" />
             )}
           </div>
           <div>
-            <h2 className="text-[16px] sm:text-[18px] font-extrabold text-[#0f172a]">
+            <h2 className="text-[15px] sm:text-[16.5px] font-extrabold text-[#0f172a]">
               {activeTab === 'image'
                 ? 'Chưa có hình ảnh khuyến mãi nào'
                 : activeTab === 'file'
                 ? 'Chưa có danh sách Excel hoặc tệp tin nào'
                 : activeTab === 'after_sales'
                 ? 'Chưa có hình ảnh hoặc tài liệu Hậu mãi nào'
-                : 'Chưa có hình ảnh hoặc tài liệu Quy định nào'}
+                : activeTab === 'regulations'
+                ? 'Chưa có hình ảnh hoặc tài liệu Quy định nào'
+                : 'Chưa có mục Quy trình nào'}
             </h2>
-            <p className="mt-1 text-[12.5px] sm:text-[13.5px] text-[#64748b] max-w-md mx-auto">
+            <p className="mt-1 text-[12px] sm:text-[13px] text-[#64748b] max-w-md mx-auto">
               {isAdmin
                 ? activeTab === 'image'
                   ? 'Nhấn "Nhập hình" để tải poster hoặc ảnh ưu đãi — hiển thị dọc từ trên xuống dưới.'
@@ -990,25 +1258,30 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
                   ? 'Nhấn "Nhập file" để tải lên file Excel, PDF, Word — file Excel sẽ tự động trích xuất thành danh sách có bộ lọc.'
                   : activeTab === 'after_sales'
                   ? 'Nhấn "Nhập hình" hoặc "Nhập file" để tải ảnh, PDF, Excel chính sách Hậu mãi & bảo hành.'
-                  : 'Nhấn "Nhập hình" hoặc "Nhập file" để tải ảnh, PDF, Excel tài liệu Quy định cửa hàng.'
+                  : activeTab === 'regulations'
+                  ? 'Nhấn "Nhập hình" hoặc "Nhập file" để tải ảnh, PDF, Excel tài liệu Quy định cửa hàng.'
+                  : 'Nhấn "Tạo mục hình mới" hoặc "Nhập file" — tất cả hình ảnh chọn trong cùng một lần tải lên sẽ nằm chung trong 1 mục riêng và có thể sửa tên mục.'
                 : activeTab === 'image'
                 ? 'Quản lý cửa hàng chưa đăng hình ảnh khuyến mãi nào.'
                 : activeTab === 'file'
                 ? 'Quản lý cửa hàng chưa đăng danh sách hoặc tệp tin khuyến mãi nào.'
                 : activeTab === 'after_sales'
                 ? 'Quản lý cửa hàng chưa đăng tài liệu Hậu mãi nào.'
-                : 'Quản lý cửa hàng chưa đăng tài liệu Quy định nào.'}
+                : activeTab === 'regulations'
+                ? 'Quản lý cửa hàng chưa đăng tài liệu Quy định nào.'
+                : 'Quản lý cửa hàng chưa đăng tài liệu Quy trình nào.'}
             </p>
           </div>
           {isAdmin && (
             <div className="mt-1 flex items-center gap-2 flex-wrap justify-center">
               {(activeTab === 'image' ||
                 activeTab === 'after_sales' ||
-                activeTab === 'regulations') && (
+                activeTab === 'regulations' ||
+                activeTab === 'procedures') && (
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#fff1f2] hover:bg-[#ffe4e6] border border-[#fecdd3] px-3.5 py-2 text-[13px] font-bold text-[#be123c] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#fff1f2] hover:bg-[#ffe4e6] border border-[#fecdd3] px-3 py-1.5 text-[12.5px] font-bold text-[#be123c] cursor-pointer"
                 >
                   <ImageIcon className="w-4 h-4" />
                   <span>Chọn hình ảnh</span>
@@ -1016,11 +1289,12 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
               )}
               {(activeTab === 'file' ||
                 activeTab === 'after_sales' ||
-                activeTab === 'regulations') && (
+                activeTab === 'regulations' ||
+                activeTab === 'procedures') && (
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef2fb] hover:bg-[#e0e8f8] border border-[#cbd7f0] px-3.5 py-2 text-[13px] font-bold text-[#243b70] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef2fb] hover:bg-[#e0e8f8] border border-[#cbd7f0] px-3 py-1.5 text-[12.5px] font-bold text-[#2563eb] cursor-pointer"
                 >
                   <FileText className="w-4 h-4" />
                   <span>Chọn file / Excel</span>
@@ -1030,7 +1304,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="flex flex-col gap-3.5 sm:gap-5">
+        <div className="flex flex-col gap-2.5 sm:gap-3">
           {visibleItems.map((item) => {
             const tabIdx = tabItems.findIndex((x) => x.itemId === item.itemId);
             const safeIdx = tabIdx >= 0 ? tabIdx : 0;

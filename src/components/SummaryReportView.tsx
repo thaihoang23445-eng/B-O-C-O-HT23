@@ -861,7 +861,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   };
 
   return (
-    <div className="space-y-2.5 sm:space-y-4">
+    <div className="space-y-2 sm:space-y-3">
       {/* Compact Month Switcher & AI Analysis Bar */}
       <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2 py-1.5 sm:px-4 sm:py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col gap-1.5 sm:gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex items-center justify-between gap-1 sm:gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
@@ -879,7 +879,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             </button>
 
             <div className="relative inline-flex items-center rounded-lg border border-[#cbd5e1] bg-white h-7.5 sm:h-8 min-w-0 flex-1 sm:flex-initial">
-              <Calendar className="hidden sm:block w-3.5 h-3.5 text-[#243b70] shrink-0 ml-2.5 pointer-events-none" />
+              <Calendar className="hidden sm:block w-3.5 h-3.5 text-[#2563eb] shrink-0 ml-2.5 pointer-events-none" />
               <select
                 aria-label="Chọn tháng báo cáo"
                 value={activeMonthId}
@@ -926,7 +926,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             <button
               type="button"
               onClick={() => void handleOpenAiAnalysis(false)}
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] text-white px-2 sm:px-3.5 h-7.5 sm:h-8 text-[11px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white px-2 sm:px-3.5 h-7.5 sm:h-8 text-[11px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="AI tự động phân tích toàn bộ báo cáo tổng hợp và tạo bản đánh giá trình bày với sếp"
             >
               {isAnalyzingAi ? (
@@ -982,7 +982,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     onClick={() => setMobileOverviewPanel(item.id)}
                     className={`flex-1 min-w-fit h-8 rounded-lg px-1.5 text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#243b70] text-white shadow-xs'
+                        ? 'bg-[#2563eb] text-white shadow-xs'
                         : 'text-[#475569] active:bg-[#f1f5f9]'
                     }`}
                   >
@@ -995,11 +995,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* Section 1: TIẾN ĐỘ TARGET CỬA HÀNG */}
           <section
-            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-6 ${
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5 ${
               mobileOverviewPanel === 'target' ? 'block' : 'hidden md:block'
             }`}
           >
-            <div className="grid grid-cols-1 xl:grid-cols-[1.05fr_1.45fr] gap-3 sm:gap-5 items-center">
+            <div className="grid grid-cols-1 xl:grid-cols-[1.05fr_1.45fr] gap-2.5 sm:gap-3.5 items-center">
               {/* Left Progress Block */}
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -1019,24 +1019,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </div>
 
                 <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-1.5 sm:gap-2">
-                  <span className="text-[20px] sm:text-[24px] md:text-[42px] xl:text-[48px] 2xl:text-[56px] font-extrabold tracking-[-0.03em] text-[#243b70] tabular-nums leading-none">
+                  <span className="text-[19px] sm:text-[22px] md:text-[28px] xl:text-[32px] 2xl:text-[36px] font-extrabold tracking-[-0.03em] text-[#2563eb] tabular-nums leading-none">
                     {formatVND(storeActual)}
                   </span>
-                  <span className="text-[12px] sm:text-[13.5px] md:text-[16.5px] xl:text-[20px] 2xl:text-[23px] font-semibold text-[#64748b] tabular-nums">
+                  <span className="text-[11.5px] sm:text-[13px] md:text-[14.5px] xl:text-[16px] font-semibold text-[#64748b] tabular-nums">
                     / {formatVND(effectiveMonthTarget)}
                   </span>
                 </div>
 
                 {/* Progress Track */}
-                <div className="mt-2.5 sm:mt-3.5 h-2 sm:h-2.5 w-full rounded-full bg-[#edf1f7] overflow-hidden">
+                <div className="mt-2 sm:mt-3 h-2 w-full rounded-full bg-[#edf1f7] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[#243b70] transition-all duration-300"
+                    className="h-full rounded-full bg-[#2563eb] transition-all duration-300"
                     style={{ width: `${Math.min(100, storeCompletionPct)}%` }}
                   />
                 </div>
 
-                <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-[12px] md:text-[14px]">
-                  <span className="font-semibold text-[#243b70] tabular-nums">
+                <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-[12px] md:text-[13px]">
+                  <span className="font-semibold text-[#2563eb] tabular-nums">
                     Hoàn thành: {formatPctVN(storeCompletionPct)}
                   </span>
                   <span className="text-[#64748b] tabular-nums">
@@ -1060,46 +1060,46 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </div>
 
               {/* Right 3 Metric Sub-Cards (3-col compact row on mobile) */}
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
-                <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-4 sm:py-3.5">
-                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] font-medium text-[#64748b] leading-tight">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-3 sm:py-2.5">
+                  <p className="text-[10px] sm:text-[11.5px] md:text-[12.5px] font-medium text-[#64748b] leading-tight">
                     <span className="sm:hidden">Dự kiến tháng</span>
                     <span className="hidden sm:inline">Dự kiến đạt cuối tháng</span>
                   </p>
                   <p
-                    className={`mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold tabular-nums leading-tight ${
+                    className={`mt-1 text-[15px] sm:text-[19px] md:text-[23px] xl:text-[26px] font-extrabold tabular-nums leading-tight ${
                       projectedMonthPct >= 100 ? 'text-[#15803d]' : 'text-[#0f172a]'
                     }`}
                   >
                     {formatPctVN(projectedMonthPct)}
                   </p>
-                  <p className="mt-0.5 sm:mt-1 text-[10.5px] sm:text-[12px] md:text-[14px] xl:text-[16.5px] 2xl:text-[18.5px] font-bold text-[#243b70] tabular-nums truncate">
+                  <p className="mt-0.5 text-[10.5px] sm:text-[12px] md:text-[13px] font-bold text-[#2563eb] tabular-nums truncate">
                     {formatShortVND(projectedMonthEnd)}
                   </p>
                 </div>
 
-                <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-4 sm:py-3.5">
-                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] font-medium text-[#64748b] leading-tight">
+                <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-3 sm:py-2.5">
+                  <p className="text-[10px] sm:text-[11.5px] md:text-[12.5px] font-medium text-[#64748b] leading-tight">
                     <span className="sm:hidden">Cả hàng đặt</span>
                     <span className="hidden sm:inline">Dự kiến (nếu trả hết hàng đặt)</span>
                   </p>
-                  <p className="mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#15803d] tabular-nums leading-tight">
+                  <p className="mt-1 text-[15px] sm:text-[19px] md:text-[23px] xl:text-[26px] font-extrabold text-[#15803d] tabular-nums leading-tight">
                     {formatPctVN(projectedWithOrdersPct)}
                   </p>
-                  <p className="mt-0.5 sm:mt-1 text-[10.5px] sm:text-[12px] md:text-[14px] xl:text-[16.5px] 2xl:text-[18.5px] font-bold text-[#15803d] tabular-nums truncate">
+                  <p className="mt-0.5 text-[10.5px] sm:text-[12px] md:text-[13px] font-bold text-[#15803d] tabular-nums truncate">
                     {formatShortVND(projectedWithOrders)}
                   </p>
                 </div>
 
-                <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-4 sm:py-3.5">
-                  <p className="text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] font-medium text-[#64748b] leading-tight">
+                <div className="rounded-lg sm:rounded-xl bg-[#f4f7fc] border border-[#e6edf7] px-2 py-2 sm:px-3 sm:py-2.5">
+                  <p className="text-[10px] sm:text-[11.5px] md:text-[12.5px] font-medium text-[#64748b] leading-tight">
                     <span className="sm:hidden">Target hôm nay</span>
                     <span className="hidden sm:inline">Target hôm nay (Cửa hàng)</span>
                   </p>
-                  <p className="mt-1 sm:mt-1.5 text-[15px] sm:text-[21px] md:text-[30px] xl:text-[36px] 2xl:text-[42px] font-extrabold text-[#9333ea] tabular-nums leading-tight truncate">
+                  <p className="mt-1 text-[15px] sm:text-[19px] md:text-[23px] xl:text-[26px] font-extrabold text-[#9333ea] tabular-nums leading-tight truncate">
                     {formatShortVND(reportData.storeTodayTarget)}
                   </p>
-                  <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11.5px] md:text-[13.5px] xl:text-[15px] text-[#64748b] truncate">
+                  <p className="mt-0.5 text-[10px] sm:text-[11.5px] md:text-[12.5px] text-[#64748b] truncate">
                     {staffCount} NV
                     <span className="hidden sm:inline"> · Nhấp tên để lọc</span>
                   </p>
@@ -1110,27 +1110,27 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* Section 2: Target hôm nay của từng nhân viên (compact table on mobile, 5-col cards on desktop) */}
           <section
-            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-5 ${
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5 ${
               mobileOverviewPanel === 'target' ? 'block' : 'hidden md:block'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:mb-2.5">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[13px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
+                <h2 className="text-[13px] sm:text-[14.5px] md:text-[16px] font-bold text-[#0f172a] truncate">
                   Target tháng và ngày theo nhân viên
                 </h2>
                 {selectedStaff && (
                   <button
                     type="button"
                     onClick={() => setSelectedStaff(null)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[10.5px] sm:text-[11px] md:text-[13px] font-semibold text-[#243b70] hover:bg-[#dbeafe] cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[10.5px] sm:text-[11.5px] font-semibold text-[#2563eb] hover:bg-[#dbeafe] cursor-pointer shrink-0"
                   >
                     <span>{selectedStaff}</span>
                     <X className="w-3 h-3" />
                   </button>
                 )}
               </div>
-              <span className="inline-flex items-center rounded-full bg-[#eff6ff] px-2 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#243b70] shrink-0">
+              <span className="inline-flex items-center rounded-full bg-[#eff6ff] px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[11.5px] md:text-[12px] font-bold uppercase tracking-[0.04em] text-[#2563eb] shrink-0">
                 {reportData.todayTargetLabel}
               </span>
             </div>
@@ -1180,7 +1180,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           </div>
                         </td>
                         <td className="py-2 px-1.5 text-right whitespace-nowrap">
-                          <div className="font-extrabold text-[#243b70] leading-tight">
+                          <div className="font-extrabold text-[#2563eb] leading-tight">
                             {formatShortVND(staff.monthActual)}
                           </div>
                           <div className="text-[10px] font-bold text-[#9333ea] leading-tight">
@@ -1193,7 +1193,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               todayPct >= 100
                                 ? 'text-[#15803d]'
                                 : staff.todayActual > 0
-                                ? 'text-[#243b70]'
+                                ? 'text-[#2563eb]'
                                 : 'text-[#64748b]'
                             }`}
                           >
@@ -1210,7 +1210,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </table>
             </div>
 
-            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5">
               {reportData.staff.map((staff) => {
                 const targetForStaff = staff.monthTarget || staffMonthlyTarget;
                 const monthPct =
@@ -1228,39 +1228,39 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     key={staff.name}
                     type="button"
                     onClick={() => toggleStaffFilter(staff.name)}
-                    className={`text-left rounded-xl border p-2.5 sm:p-4 transition-all cursor-pointer ${
+                    className={`text-left rounded-xl border p-2.5 sm:p-3 transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-[#eff6ff]/70 border-[#243b70] ring-1 ring-[#243b70]/20'
+                        ? 'bg-[#eff6ff]/70 border-[#2563eb] ring-1 ring-[#2563eb]/20'
                         : 'bg-[#fcfdff] border-[#e8eef6] hover:border-[#cbd5e1] hover:bg-white'
                     }`}
                   >
-                    <p className="hidden sm:block text-[11px] md:text-[13px] font-medium text-[#64748b]">Thực đạt & % tháng</p>
-                    <div className="sm:mt-1 flex items-center gap-1.5">
+                    <p className="hidden sm:block text-[11px] md:text-[11.5px] font-medium text-[#64748b]">Thực đạt & % tháng</p>
+                    <div className="sm:mt-0.5 flex items-center gap-1.5">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: staff.dotColor }}
                       />
-                      <span className="text-[11.5px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
+                      <span className="text-[12px] sm:text-[13px] md:text-[13.5px] font-bold text-[#0f172a] truncate">
                         {staff.name}
                       </span>
                     </div>
 
-                    <div className="mt-1 sm:mt-2.5 flex sm:block items-baseline justify-between gap-1">
-                      <div className="text-[14.5px] sm:text-[19px] md:text-[25px] font-extrabold text-[#243b70] tabular-nums leading-tight">
+                    <div className="mt-1 sm:mt-1.5 flex sm:block items-baseline justify-between gap-1">
+                      <div className="text-[15px] sm:text-[18px] md:text-[20px] xl:text-[22px] font-extrabold text-[#2563eb] tabular-nums leading-tight">
                         {formatShortVND(staff.monthActual)}
                       </div>
-                      <div className="text-[11.5px] sm:text-[14px] md:text-[16.5px] font-bold text-[#9333ea] tabular-nums">
+                      <div className="text-[12px] sm:text-[13.5px] md:text-[14.5px] font-bold text-[#9333ea] tabular-nums">
                         {formatPctVN(monthPct)}
                       </div>
                     </div>
 
-                    <div className="mt-1.5 sm:mt-3 pt-1.5 sm:pt-2.5 border-t border-[#eef2f6] space-y-0.5 sm:space-y-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px]">
+                    <div className="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-[#eef2f6] space-y-0.5 text-[11px] sm:text-[12px] md:text-[12.5px]">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[#64748b]">
                           <span className="sm:hidden">T.Tháng:</span>
                           <span className="hidden sm:inline">Target tháng:</span>
                         </span>
-                        <span className="font-bold text-[#243b70] tabular-nums">
+                        <span className="font-bold text-[#2563eb] tabular-nums">
                           {formatShortVND(targetForStaff)}
                         </span>
                       </div>
@@ -1283,7 +1283,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             todayPct >= 100
                               ? 'font-bold text-[#15803d]'
                               : staff.todayActual > 0
-                              ? 'font-semibold text-[#243b70]'
+                              ? 'font-semibold text-[#2563eb]'
                               : 'font-medium text-[#64748b]'
                           }`}
                         >
@@ -1299,7 +1299,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* Section 3: Ranking Left + Daily Chart & Table Right */}
           <section
-            className={`grid-cols-1 xl:grid-cols-[465px_minmax(0,1fr)] gap-2.5 sm:gap-4 items-start ${
+            className={`grid-cols-1 xl:grid-cols-[465px_minmax(0,1fr)] gap-2 sm:gap-3 items-start ${
               mobileOverviewPanel === 'ranking' || mobileOverviewPanel === 'daily'
                 ? 'grid'
                 : 'hidden md:grid'
@@ -1307,7 +1307,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
           >
             {/* Left: Bảng xếp hạng Doanh số Cá nhân */}
             <div
-              className={`min-w-0 bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+              className={`min-w-0 bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5 ${
                 mobileOverviewPanel === 'ranking' ? 'block' : 'hidden md:block'
               }`}
             >
@@ -1339,7 +1339,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       onClick={() => setRankingPeriod(opt.id)}
                       className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold transition-colors cursor-pointer ${
                         rankingPeriod === opt.id
-                          ? 'bg-[#243b70] text-white shadow-xs'
+                          ? 'bg-[#2563eb] text-white shadow-xs'
                           : 'text-[#64748b] hover:text-[#0f172a]'
                       }`}
                     >
@@ -1367,7 +1367,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         onClick={() => setSelectedRankWeekIdx(idx)}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[10.5px] sm:text-[11.5px] md:text-[12.5px] font-bold transition-colors cursor-pointer tabular-nums ${
                           isActive
-                            ? 'bg-[#243b70] text-white shadow-xs'
+                            ? 'bg-[#2563eb] text-white shadow-xs'
                             : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
                         }`}
                       >
@@ -1402,7 +1402,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       aria-label="Chọn ngày xem bảng xếp hạng"
                       value={activeRankDayIdx}
                       onChange={(e) => setSelectedRankDayIdx(Number(e.target.value))}
-                      className="flex-1 h-7 sm:h-8 rounded-lg border border-[#e2e8f0] bg-white px-2 text-[11.5px] sm:text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none cursor-pointer"
+                      className="flex-1 h-7 sm:h-8 rounded-lg border border-[#e2e8f0] bg-white px-2 text-[11.5px] sm:text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#2563eb] focus:outline-none cursor-pointer"
                     >
                       {reportData.dailySales.map((d, idx) => {
                         const isTodayOpt = d.isoDate === reportData.todayIso;
@@ -1430,7 +1430,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedRankDayIdx(defaultRankDayIdx)}
-                        className="h-7 sm:h-8 px-2 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] text-[10.5px] sm:text-[11.5px] font-bold text-[#243b70] whitespace-nowrap cursor-pointer"
+                        className="h-7 sm:h-8 px-2 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] text-[10.5px] sm:text-[11.5px] font-bold text-[#2563eb] whitespace-nowrap cursor-pointer"
                       >
                         Hôm nay
                       </button>
@@ -1465,9 +1465,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             onClick={() => setSelectedRankDayIdx(slot.dailyIdx)}
                             className={`rounded-lg py-1 px-0.5 text-center transition-colors cursor-pointer tabular-nums border ${
                               isActive
-                                ? 'bg-[#243b70] border-[#243b70] text-white'
+                                ? 'bg-[#2563eb] border-[#2563eb] text-white'
                                 : isTodaySlot
-                                ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#243b70]'
+                                ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#2563eb]'
                                 : 'bg-[#f8fafc] border-[#edf1f7] text-[#475569] hover:bg-[#edf1f7]'
                             }`}
                           >
@@ -1495,7 +1495,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       onClick={() => toggleStaffFilter(staff.name)}
                       className={`w-full text-left rounded-xl border p-2.5 sm:p-3.5 transition-all cursor-pointer ${
                         isSelected
-                          ? 'bg-[#eff6ff]/70 border-[#243b70]'
+                          ? 'bg-[#eff6ff]/70 border-[#2563eb]'
                           : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
                       }`}
                     >
@@ -1504,7 +1504,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           <span
                             className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-full inline-flex items-center justify-center text-[10.5px] sm:text-[11px] md:text-[13px] font-bold shrink-0 ${
                               idx === 0
-                                ? 'bg-[#243b70] text-white'
+                                ? 'bg-[#2563eb] text-white'
                                 : 'bg-[#edf1f7] text-[#475569]'
                             }`}
                           >
@@ -1520,7 +1520,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         </div>
 
                         <div className="text-right shrink-0 tabular-nums">
-                          <span className="text-[13px] sm:text-[14px] md:text-[16.5px] font-extrabold text-[#243b70]">
+                          <span className="text-[13px] sm:text-[14px] md:text-[16.5px] font-extrabold text-[#2563eb]">
                             {staff.displayVal > 0 ? formatShortVND(staff.displayVal) : '0'}
                           </span>
                           <span className="text-[10.5px] sm:text-[11.5px] md:text-[13.5px] text-[#94a3b8]">
@@ -1584,8 +1584,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   onClick={() => setShowFullMonth((p) => !p)}
                   className={`rounded-lg border px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     showFullMonth
-                      ? 'border-[#243b70] bg-[#243b70] text-white hover:bg-[#1c2f5c]'
-                      : 'border-[#bfdbfe] bg-white text-[#243b70] hover:bg-[#eff6ff]'
+                      ? 'border-[#2563eb] bg-[#2563eb] text-white hover:bg-[#1d4ed8]'
+                      : 'border-[#bfdbfe] bg-white text-[#2563eb] hover:bg-[#eff6ff]'
                   }`}
                 >
                   {showFullMonth
@@ -1597,12 +1597,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               {/* Mobile Per-Staff Chart Filter — lets user inspect daily chart for any staff directly */}
               <div className="md:hidden mb-2.5 flex items-center gap-1.5">
                 <div className="relative flex-1 min-w-0">
-                  <Users className="w-3.5 h-3.5 text-[#243b70] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Users className="w-3.5 h-3.5 text-[#2563eb] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <select
                     aria-label="Xem biểu đồ theo từng nhân viên"
                     value={selectedStaff ?? ''}
                     onChange={(e) => setSelectedStaff(e.target.value || null)}
-                    className="appearance-none w-full h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] pl-8 pr-7 text-[11.5px] font-bold text-[#0f172a] focus:border-[#243b70] focus:bg-white focus:outline-none cursor-pointer"
+                    className="appearance-none w-full h-8 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] pl-8 pr-7 text-[11.5px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:bg-white focus:outline-none cursor-pointer"
                   >
                     <option value="">Toàn cửa hàng (Tất cả nhân viên)</option>
                     {rankedStaff.map((st) => (
@@ -1617,7 +1617,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedStaff(null)}
-                    className="h-8 px-2.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] active:bg-[#dbeafe] text-[11px] font-bold text-[#243b70] whitespace-nowrap shrink-0 cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] active:bg-[#dbeafe] text-[11px] font-bold text-[#2563eb] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Toàn CH
                   </button>
@@ -1647,7 +1647,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3.5 gap-y-0.5">
                       <span className="text-[#475569]">
                         DS:{' '}
-                        <strong className="font-extrabold text-[#243b70]">
+                        <strong className="font-extrabold text-[#2563eb]">
                           {inspectedChartDay.sales > 0 ? formatShortVND(inspectedChartDay.sales) : '0'}
                         </strong>
                       </span>
@@ -1777,7 +1777,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               <>
                                 {!showFullMonth && (
                                   <span
-                                    className="absolute left-1/2 -translate-x-1/2 z-10 text-[8.5px] sm:text-[10.5px] md:text-[12px] font-bold text-[#243b70] tabular-nums whitespace-nowrap pointer-events-none leading-none"
+                                    className="absolute left-1/2 -translate-x-1/2 z-10 text-[8.5px] sm:text-[10.5px] md:text-[12px] font-bold text-[#2563eb] tabular-nums whitespace-nowrap pointer-events-none leading-none"
                                     style={{ bottom: `calc(${barHeightPct}% + 4px)` }}
                                   >
                                     {formatShortVND(row.sales).replace('tr', '')}
@@ -1795,8 +1795,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                     isInspected
                                       ? 'bg-[#2563eb] ring-1 ring-[#1d4ed8]/40'
                                       : isToday
-                                      ? 'bg-[#3b5bdb] group-hover:bg-[#243b70]'
-                                      : 'bg-[#243b70] group-hover:bg-[#1c2f5c]'
+                                      ? 'bg-[#3b5bdb] group-hover:bg-[#2563eb]'
+                                      : 'bg-[#2563eb] group-hover:bg-[#1d4ed8]'
                                   }`}
                                   style={{ height: `${barHeightPct}%` }}
                                   title={`${row.label}: ${formatVND(row.sales)}`}
@@ -1808,7 +1808,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               <span
                                 className={`absolute left-1/2 -translate-x-1/2 -bottom-5 sm:-bottom-6 tabular-nums whitespace-nowrap leading-none ${
                                   isInspected || isToday
-                                    ? 'font-extrabold text-[#243b70]'
+                                    ? 'font-extrabold text-[#2563eb]'
                                     : 'font-medium text-[#64748b]'
                                 } text-[9px] sm:text-[9.5px] md:text-[10px] ${
                                   showMobileMonthTick ? 'inline' : 'hidden md:inline'
@@ -1820,7 +1820,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               <span
                                 className={`absolute left-1/2 -translate-x-1/2 -bottom-5 sm:-bottom-6 text-[9.5px] sm:text-[11px] md:text-[12.5px] tabular-nums whitespace-nowrap ${
                                   isToday
-                                    ? 'font-bold text-[#243b70]'
+                                    ? 'font-bold text-[#2563eb]'
                                     : 'font-medium text-[#64748b]'
                                 }`}
                               >
@@ -1839,7 +1839,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] text-[#64748b]">
                     <div className="flex items-center gap-3">
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-2.5 h-2.5 rounded-[2px] bg-[#243b70]" />
+                        <span className="w-2.5 h-2.5 rounded-[2px] bg-[#2563eb]" />
                         Doanh số
                       </span>
                       <span className="inline-flex items-center gap-1">
@@ -1858,7 +1858,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <span className="text-[10.5px] sm:text-[11px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
                     Chi tiết ngày ({chartDailyRows.length}n)
                   </span>
-                  <span className="text-[11.5px] sm:text-[12.5px] md:text-[14.5px] font-extrabold text-[#243b70] tabular-nums">
+                  <span className="text-[11.5px] sm:text-[12.5px] md:text-[14.5px] font-extrabold text-[#2563eb] tabular-nums">
                     Tổng: {formatVND(chartTotalSales)}
                   </span>
                 </div>
@@ -1892,12 +1892,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             <td className="py-1.5 sm:py-2.5 pr-1.5 sm:pr-3 font-semibold text-[#334155] tabular-nums whitespace-nowrap">
                               {row.label}
                               {isToday && (
-                                <span className="ml-1 text-[9.5px] sm:text-[10.5px] md:text-[12px] font-bold uppercase text-[#243b70]">
+                                <span className="ml-1 text-[9.5px] sm:text-[10.5px] md:text-[12px] font-bold uppercase text-[#2563eb]">
                                   (Nay)
                                 </span>
                               )}
                             </td>
-                            <td className="py-1.5 sm:py-2.5 px-1.5 sm:px-3 text-right font-bold text-[#243b70] tabular-nums whitespace-nowrap">
+                            <td className="py-1.5 sm:py-2.5 px-1.5 sm:px-3 text-right font-bold text-[#2563eb] tabular-nums whitespace-nowrap">
                               <span className="sm:hidden">{row.sales > 0 ? formatShortVND(row.sales) : '—'}</span>
                               <span className="hidden sm:inline">{row.sales > 0 ? formatVND(row.sales) : '—'}</span>
                             </td>
@@ -1910,7 +1910,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 pct !== null && pct >= 100
                                   ? 'text-[#15803d]'
                                   : pct !== null && pct > 0
-                                  ? 'text-[#243b70]'
+                                  ? 'text-[#2563eb]'
                                   : 'text-[#0f172a]'
                               }`}
                             >
@@ -1940,7 +1940,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setTargetConfigOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#eff6ff] hover:border-[#bfdbfe] px-2.5 py-1 text-[11px] sm:text-[12px] font-bold text-[#243b70] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#eff6ff] hover:border-[#bfdbfe] px-2.5 py-1 text-[11px] sm:text-[12px] font-bold text-[#2563eb] transition-colors cursor-pointer"
                 >
                   <Pencil className="w-3 h-3 shrink-0" />
                   <span>Sửa Target &amp; Ngày tuần</span>
@@ -1948,26 +1948,26 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
               {weeklyCards.map((wk) => {
                 const pct = wk.target > 0 ? (wk.actual / wk.target) * 100 : 0;
                 const isExceeded = wk.missing < 0;
                 return (
                   <div
                     key={`${wk.id}-${wk.label}`}
-                    className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] p-2.5 sm:p-4"
+                    className="rounded-xl bg-[#f4f7fc] border border-[#e6edf7] p-2.5 sm:p-3 lg:p-3.5"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <div className="min-w-0">
-                        <span className="text-[10.5px] sm:text-[11.5px] md:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#0f172a]">
+                        <span className="text-[10.5px] sm:text-[12px] md:text-[14px] xl:text-[16px] font-extrabold uppercase tracking-[0.04em] text-[#0f172a]">
                           {wk.label}
                         </span>
-                        <span className="ml-1.5 text-[9.5px] sm:text-[10.5px] font-semibold text-[#64748b] tabular-nums">
+                        <span className="ml-1.5 text-[9.5px] sm:text-[11px] xl:text-[13px] font-semibold text-[#64748b] tabular-nums">
                           ({wk.rangeLabel})
                         </span>
                       </div>
                       <span
-                        className={`inline-flex items-center rounded-full px-1.5 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] md:text-[13px] font-bold tabular-nums shrink-0 ${
+                        className={`inline-flex items-center rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11.5px] md:text-[12px] font-bold tabular-nums shrink-0 ${
                           pct >= 100
                             ? 'bg-[#dcfce7] text-[#15803d]'
                             : pct > 0
@@ -1979,21 +1979,21 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="mt-1 sm:mt-2 text-[15px] sm:text-[20px] md:text-[26px] font-extrabold text-[#243b70] tabular-nums leading-tight">
+                    <div className="mt-1 sm:mt-1.5 text-[16px] sm:text-[19px] md:text-[22px] xl:text-[24px] font-extrabold text-[#2563eb] tabular-nums leading-tight">
                       {wk.actual > 0 ? formatShortVND(wk.actual) : '0'}
                     </div>
-                    <div className="mt-0.5 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] text-[#64748b] tabular-nums">
+                    <div className="mt-0.5 text-[10.5px] sm:text-[12px] md:text-[12.5px] text-[#64748b] tabular-nums">
                       Target: {formatShortVND(wk.target)}
                     </div>
 
-                    <div className="mt-2 sm:mt-3 h-1.5 w-full rounded-full bg-[#dce4f0] overflow-hidden">
+                    <div className="mt-1.5 sm:mt-2 h-1.5 w-full rounded-full bg-[#dce4f0] overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-[#243b70]"
+                        className="h-full rounded-full bg-[#2563eb]"
                         style={{ width: `${Math.min(100, pct)}%` }}
                       />
                     </div>
 
-                    <div className="mt-2 sm:mt-3 pt-1.5 sm:pt-2.5 border-t border-[#e2e8f0] space-y-0.5 sm:space-y-1 text-[10.5px] sm:text-[11.5px] md:text-[13.5px] tabular-nums">
+                    <div className="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-[#e2e8f0] space-y-0.5 text-[10.5px] sm:text-[12px] md:text-[12.5px] tabular-nums">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[#64748b]">Dự kiến:</span>
                         <span className="font-bold text-[#0f172a]">
@@ -2023,24 +2023,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
           {/* Section 5: Tổng giá trị hàng đặt (compact table on mobile under Đặt hàng, 5-col cards on desktop) */}
           <section
-            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 sm:p-5 ${
+            className={`bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5 ${
               mobileOverviewPanel === 'orders' ? 'block' : 'hidden md:block'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
+            <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
               <div className="min-w-0">
-                <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a] leading-tight">
+                <h2 className="text-[13.5px] sm:text-[14.5px] md:text-[16px] font-bold text-[#0f172a] leading-tight">
                   Tổng giá trị hàng đặt
                   <span className="hidden sm:inline"> (Tất cả đơn chưa trả)</span>
                 </h2>
-                <p className="hidden sm:block text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
+                <p className="hidden sm:block text-[11.5px] md:text-[12.5px] text-[#64748b] mt-0.5">
                   Liên kết trực tiếp từ mục Theo dõi đặt hàng (tự cập nhật khi đơn thay đổi)
                 </p>
               </div>
 
-              <div className="rounded-lg sm:rounded-xl bg-[#f1f5fb] border border-[#dce5f4] px-2.5 py-1.5 sm:px-4 sm:py-2 text-right shrink-0">
-                <p className="text-[10px] sm:text-[11px] md:text-[12.5px] font-semibold text-[#64748b]">Tổng cửa hàng</p>
-                <p className="text-[14px] sm:text-[18.5px] md:text-[24px] font-extrabold text-[#243b70] tabular-nums leading-tight">
+              <div className="rounded-lg sm:rounded-xl bg-[#f1f5fb] border border-[#dce5f4] px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-right shrink-0">
+                <p className="text-[10px] sm:text-[11px] md:text-[12px] font-semibold text-[#64748b]">Tổng cửa hàng</p>
+                <p className="text-[14px] sm:text-[17px] md:text-[20px] xl:text-[22px] font-extrabold text-[#2563eb] tabular-nums leading-tight">
                   {formatVND(pendingOrdersSummary.totalPending)}
                 </p>
               </div>
@@ -2068,7 +2068,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           <span className="font-bold text-[#0f172a] truncate">{item.name}</span>
                         </div>
                       </td>
-                      <td className="py-1.5 px-1.5 text-right font-extrabold text-[#243b70] whitespace-nowrap">
+                      <td className="py-1.5 px-1.5 text-right font-extrabold text-[#2563eb] whitespace-nowrap">
                         {formatVND(item.value)}
                       </td>
                       <td className="py-1.5 pl-1.5 pr-2.5 text-right font-bold text-[#475569] whitespace-nowrap">
@@ -2080,25 +2080,25 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </table>
             </div>
 
-            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5">
               {pendingOrdersSummary.byStaff.map((item) => (
                 <div
                   key={item.name}
-                  className="rounded-xl border border-[#e8eef6] bg-[#fcfdff] px-2.5 py-2 sm:px-4 sm:py-3.5"
+                  className="rounded-xl border border-[#e8eef6] bg-[#fcfdff] px-3 py-2.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: item.dotColor }}
                     />
-                    <span className="text-[11.5px] sm:text-[12.5px] md:text-[14.5px] font-bold text-[#0f172a] truncate">
+                    <span className="text-[12px] sm:text-[13px] md:text-[13.5px] font-bold text-[#0f172a] truncate">
                       {item.name}
                     </span>
                   </div>
-                  <div className="mt-1 sm:mt-2 text-[13.5px] sm:text-[17px] md:text-[21px] font-extrabold text-[#243b70] tabular-nums">
+                  <div className="mt-1 sm:mt-1.5 text-[14.5px] sm:text-[16.5px] md:text-[18px] xl:text-[19.5px] font-extrabold text-[#2563eb] tabular-nums">
                     {formatVND(item.value)}
                   </div>
-                  <div className="mt-1 sm:mt-2 pt-1 sm:pt-2 border-t border-[#f1f5f9] flex items-center justify-between text-[10.5px] sm:text-[11.5px] md:text-[13.5px]">
+                  <div className="mt-1 sm:mt-1.5 pt-1 sm:pt-1.5 border-t border-[#f1f5f9] flex items-center justify-between text-[11px] sm:text-[12px] md:text-[12.5px]">
                     <span className="text-[#64748b]">Tỷ trọng</span>
                     <span className="font-bold text-[#0f172a] tabular-nums">
                       {formatPctVN(item.pct)}
@@ -2114,12 +2114,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               mobileOverviewPanel === 'metrics_sales' ? 'block' : 'hidden md:block'
             }`}
           >
-            <div className="px-3 sm:px-4 md:px-5 py-2.5 sm:py-3.5 md:py-4 border-b border-[#eef2f6] flex items-center justify-between gap-2">
-              <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
+            <div className="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-[#eef2f6] flex items-center justify-between gap-2">
+              <h2 className="text-[13.5px] sm:text-[14.5px] md:text-[16px] font-bold text-[#0f172a]">
                 Tổng hợp Doanh số, AOV &amp; IPT Cá nhân
               </h2>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] md:text-[13px] font-semibold text-[#64748b]">
-                <Cloud className="w-3.5 h-3.5 text-[#243b70]" />
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] md:text-[12px] font-semibold text-[#64748b]">
+                <Cloud className="w-3.5 h-3.5 text-[#2563eb]" />
                 <span>Tự tính từ Dữ liệu tổng &amp; lưu đám mây</span>
               </span>
             </div>
@@ -2160,7 +2160,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10.5px]">
                       <div className="truncate">
                         <span className="text-[#64748b]">Đạt: </span>
-                        <strong className="font-bold text-[#243b70]">
+                        <strong className="font-bold text-[#2563eb]">
                           {formatShortVND(staff.monthActual)}
                         </strong>
                       </div>
@@ -2182,7 +2182,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       </div>
                       <div className="truncate">
                         <span className="text-[#64748b]">AOV: </span>
-                        <strong className="font-semibold text-[#243b70]">
+                        <strong className="font-semibold text-[#2563eb]">
                           {formatShortVND(staff.aovCurrent)}
                         </strong>
                       </div>
@@ -2202,18 +2202,18 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[960px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
-                    <th className="py-3 pl-5 pr-3">Nhân viên</th>
-                    <th className="py-3 px-3 text-right">Target tháng</th>
-                    <th className="py-3 px-3 text-right">Thực đạt</th>
-                    <th className="py-3 px-3 text-right">Target ngày</th>
-                    <th className="py-3 px-3 text-right">AOV</th>
-                    <th className="py-3 px-3 text-right">IPT</th>
-                    <th className="py-3 px-3 text-right">Đạt (%)</th>
-                    <th className="py-3 pl-3 pr-5 text-right">Dự kiến cuối tháng</th>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11.5px] xl:text-[12.5px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    <th className="py-2 pl-4 pr-3">Nhân viên</th>
+                    <th className="py-2 px-3 text-right">Target tháng</th>
+                    <th className="py-2 px-3 text-right">Thực đạt</th>
+                    <th className="py-2 px-3 text-right">Target ngày</th>
+                    <th className="py-2 px-3 text-right">AOV</th>
+                    <th className="py-2 px-3 text-right">IPT</th>
+                    <th className="py-2 px-3 text-right">Đạt (%)</th>
+                    <th className="py-2 pl-3 pr-4 text-right">Dự kiến cuối tháng</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#eef2f6] text-[15px] tabular-nums">
+                <tbody className="divide-y divide-[#eef2f6] text-[13px] xl:text-[13.5px] tabular-nums">
                   {reportData.staff.map((staff) => {
                     const targetForStaff = staff.monthTarget || staffMonthlyTarget;
                     const pct =
@@ -2224,36 +2224,36 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         : 0;
                     return (
                       <tr key={staff.name} className="hover:bg-[#f8fafc]">
-                        <td className="py-3.5 pl-5 pr-3 font-bold text-[#0f172a]">
+                        <td className="py-2 pl-4 pr-3 font-bold text-[#0f172a]">
                           <div className="flex items-center gap-2">
                             <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: staff.dotColor }}
                             />
                             <span>{staff.name}</span>
                           </div>
                         </td>
-                        <td className="py-3.5 px-3 text-right text-[#64748b]">
+                        <td className="py-2 px-3 text-right text-[#64748b]">
                           {formatVND(targetForStaff)}
                         </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-[#243b70]">
+                        <td className="py-2 px-3 text-right font-bold text-[#2563eb]">
                           {formatVND(staff.monthActual)}
                         </td>
-                        <td className="py-3.5 px-3 text-right font-semibold text-[#0f172a]">
+                        <td className="py-2 px-3 text-right font-semibold text-[#0f172a]">
                           {formatShortVND(staff.todayTarget)}
                         </td>
-                        <td className="py-3.5 px-3 text-right font-semibold text-[#243b70]">
+                        <td className="py-2 px-3 text-right font-semibold text-[#2563eb]">
                           {formatShortVND(staff.aovCurrent)}
                         </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-[#9333ea]">
+                        <td className="py-2 px-3 text-right font-bold text-[#9333ea]">
                           {formatDecimalVN(staff.iptCurrent)} món/bill
                         </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-[#9333ea]">
+                        <td className="py-2 px-3 text-right font-bold text-[#9333ea]">
                           {formatPctVN(pct)}
                         </td>
-                        <td className="py-3.5 pl-3 pr-5 text-right">
+                        <td className="py-2 pl-3 pr-4 text-right">
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13.5px] font-bold ${
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] xl:text-[12.5px] font-bold ${
                               staff.projectedPct >= 100
                                 ? 'bg-[#dcfce7] text-[#15803d]'
                                 : 'bg-[#f1f5f9] text-[#475569]'
@@ -2297,7 +2297,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         {staff.name}
                       </td>
                       <td className="py-1.5 px-1.5 text-right whitespace-nowrap">
-                        <span className="font-extrabold text-[#243b70]">
+                        <span className="font-extrabold text-[#2563eb]">
                           {formatShortVND(staff.aovCurrent)}
                         </span>
                         <span className="text-[#94a3b8] mx-0.5">/</span>
@@ -2334,7 +2334,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <div className="space-y-1.5 text-[12px] md:text-[14px] tabular-nums">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[#64748b]">AOV nay:</span>
-                      <span className="font-extrabold text-[#243b70]">
+                      <span className="font-extrabold text-[#2563eb]">
                         {formatShortVND(staff.aovCurrent)}
                       </span>
                     </div>
@@ -2377,8 +2377,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 </h2>
                 {activeSalesWeek && (
                   <p className="text-[11px] sm:text-[12px] md:text-[13.5px] text-[#64748b] mt-0.5 tabular-nums">
-                    <strong className="text-[#243b70]">{activeSalesWeek.label}</strong> ({activeSalesWeek.rangeLabel}) · Tổng:{' '}
-                    <strong className="text-[#243b70]">{formatShortVND(activeWeekRows.grandTotal)}</strong>
+                    <strong className="text-[#2563eb]">{activeSalesWeek.label}</strong> ({activeSalesWeek.rangeLabel}) · Tổng:{' '}
+                    <strong className="text-[#2563eb]">{formatShortVND(activeWeekRows.grandTotal)}</strong>
                   </p>
                 )}
               </div>
@@ -2400,7 +2400,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       onClick={() => setSelectedSalesWeekIdx(idx)}
                       className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[12px] md:text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                         isActive
-                          ? 'bg-[#243b70] text-white shadow-xs'
+                          ? 'bg-[#2563eb] text-white shadow-xs'
                           : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
                       }`}
                     >
@@ -2426,7 +2426,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <span className="text-[12px] font-bold text-[#0f172a] truncate">{staff.name}</span>
                     <span
                       className={`rounded-md px-2 py-0.5 text-[11.5px] font-extrabold ${
-                        total > 0 ? 'bg-[#fde8e8] text-[#243b70]' : 'bg-[#f1f5f9] text-[#64748b]'
+                        total > 0 ? 'bg-[#fde8e8] text-[#2563eb]' : 'bg-[#f1f5f9] text-[#64748b]'
                       }`}
                     >
                       {total > 0 ? formatShortVND(total) : '0'}
@@ -2470,7 +2470,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               <div className="p-2.5 bg-[#f8fafc] space-y-1.5 tabular-nums">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-extrabold uppercase text-[#0f172a]">Tổng cửa hàng</span>
-                  <span className="rounded-md bg-[#243b70] px-2 py-0.5 text-[11.5px] font-extrabold text-white">
+                  <span className="rounded-md bg-[#2563eb] px-2 py-0.5 text-[11.5px] font-extrabold text-white">
                     {activeWeekRows.grandTotal !== 0
                       ? activeWeekRows.grandTotal > 0
                         ? formatShortVND(activeWeekRows.grandTotal)
@@ -2485,7 +2485,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     return (
                       <div key={idx} className="rounded-md bg-[#eff6ff] px-0.5 py-1 text-center">
                         <div className="text-[9px] font-semibold text-[#64748b] leading-none">{dayNum}</div>
-                        <div className="mt-0.5 text-[9.5px] font-extrabold text-[#243b70] leading-none truncate">
+                        <div className="mt-0.5 text-[9.5px] font-extrabold text-[#2563eb] leading-none truncate">
                           {daySum > 0
                             ? formatShortVND(daySum).replace('tr', 't')
                             : daySum < 0
@@ -2512,7 +2512,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           key={d.isoDate || d.date}
                           className={`py-3 px-2 text-right ${isTodayCol ? 'bg-[#eff6ff]/70' : ''}`}
                         >
-                          <div className={isTodayCol ? 'text-[#243b70]' : ''}>{d.dayName}</div>
+                          <div className={isTodayCol ? 'text-[#2563eb]' : ''}>{d.dayName}</div>
                           <div
                             className={`text-[12px] font-medium tabular-nums ${
                               isTodayCol ? 'text-[#2563eb] font-bold' : 'text-[#94a3b8]'
@@ -2560,7 +2560,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                         <div
                           className={`rounded-lg px-3 py-1.5 font-extrabold ${
                             total > 0
-                              ? 'bg-[#fde8e8] text-[#243b70]'
+                              ? 'bg-[#fde8e8] text-[#2563eb]'
                               : total < 0
                               ? 'bg-[#fff1f2] text-[#be123c]'
                               : 'bg-[#f1f5f9] text-[#64748b]'
@@ -2584,7 +2584,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     {activeWeekRows.dayTotals.map((daySum, idx) => (
                       <td key={idx} className="py-2.5 px-1.5 text-right tabular-nums">
                         {daySum > 0 ? (
-                          <div className="rounded-lg bg-[#eff6ff] px-3 py-1.5 font-extrabold text-[#243b70]">
+                          <div className="rounded-lg bg-[#eff6ff] px-3 py-1.5 font-extrabold text-[#2563eb]">
                             {formatShortVND(daySum)}
                           </div>
                         ) : daySum < 0 ? (
@@ -2597,7 +2597,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       </td>
                     ))}
                     <td className="py-2.5 pl-1.5 pr-5 text-right tabular-nums">
-                      <div className="rounded-lg bg-[#243b70] px-3 py-1.5 font-extrabold text-white">
+                      <div className="rounded-lg bg-[#2563eb] px-3 py-1.5 font-extrabold text-white">
                         {activeWeekRows.grandTotal > 0
                           ? formatShortVND(activeWeekRows.grandTotal)
                           : activeWeekRows.grandTotal < 0
@@ -2640,7 +2640,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     onClick={() => setMobileStaffGroupPanel(item.id)}
                     className={`h-8 rounded-lg px-1.5 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
                       active
-                        ? 'bg-[#243b70] text-white shadow-xs'
+                        ? 'bg-[#2563eb] text-white shadow-xs'
                         : 'text-[#475569] active:bg-[#f1f5f9]'
                     }`}
                   >
@@ -2728,7 +2728,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       onClick={() => setMobileTop3mTab('skus')}
                       className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
                         mobileTop3mTab === 'skus'
-                          ? 'bg-white text-[#243b70] shadow-xs'
+                          ? 'bg-white text-[#2563eb] shadow-xs'
                           : 'text-[#64748b]'
                       }`}
                     >
@@ -2761,7 +2761,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           Top mã ({visibleTopSkus3M.length})
                         </p>
                         {totalTopSkuCount > 0 && (
-                          <span className="text-[10px] sm:text-[11px] font-bold text-[#243b70] tabular-nums">
+                          <span className="text-[10px] sm:text-[11px] font-bold text-[#2563eb] tabular-nums">
                             {totalTopSkuCount.toLocaleString('vi-VN')} món
                           </span>
                         )}
@@ -2784,12 +2784,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0 tabular-nums text-right">
                                 {isLegacyMoney ? (
-                                  <span className="font-extrabold text-[#243b70]">
+                                  <span className="font-extrabold text-[#2563eb]">
                                     {sku.count.toLocaleString('vi-VN')} đ
                                   </span>
                                 ) : (
                                   <>
-                                    <span className="font-extrabold text-[#243b70]">
+                                    <span className="font-extrabold text-[#2563eb]">
                                       {sku.count.toLocaleString('vi-VN')} món
                                     </span>
                                     {sku.revenue && sku.revenue > 0 ? (
@@ -2882,7 +2882,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 onClick={() => setMobileGroupMatrixMode('month')}
                 className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
                   mobileGroupMatrixMode === 'month'
-                    ? 'bg-[#243b70] text-white shadow-xs'
+                    ? 'bg-[#2563eb] text-white shadow-xs'
                     : 'text-[#475569]'
                 }`}
               >
@@ -2893,7 +2893,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 onClick={() => setMobileGroupMatrixMode('week')}
                 className={`h-8 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer tabular-nums ${
                   mobileGroupMatrixMode === 'week'
-                    ? 'bg-[#243b70] text-white shadow-xs'
+                    ? 'bg-[#2563eb] text-white shadow-xs'
                     : 'text-[#475569]'
                 }`}
               >
@@ -2914,7 +2914,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                 Nhóm hàng bán theo Tuần
               </h2>
-              <span className="md:hidden rounded-md bg-[#fde8e8] px-2 py-0.5 text-[11px] font-extrabold text-[#243b70] tabular-nums">
+              <span className="md:hidden rounded-md bg-[#fde8e8] px-2 py-0.5 text-[11px] font-extrabold text-[#2563eb] tabular-nums">
                 Tổng: {groupTotalsRow.grandTotal} món
               </span>
             </div>
@@ -2930,7 +2930,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   <div key={staff.name} className="p-2.5 space-y-1.5 tabular-nums">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[12px] font-bold text-[#0f172a] truncate">{staff.name}</span>
-                      <span className="rounded-md bg-[#fde8e8] px-2 py-0.5 text-[11px] font-extrabold text-[#243b70]">
+                      <span className="rounded-md bg-[#fde8e8] px-2 py-0.5 text-[11px] font-extrabold text-[#2563eb]">
                         {rowTotal} món
                       </span>
                     </div>
@@ -2944,7 +2944,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                             className="inline-flex items-center gap-1 rounded-md bg-[#f4f7fc] border border-[#e2e8f0] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#334155]"
                           >
                             <span>{col}:</span>
-                            <strong className="font-extrabold text-[#243b70]">{cnt}</strong>
+                            <strong className="font-extrabold text-[#2563eb]">{cnt}</strong>
                           </span>
                         ))}
                       </div>
@@ -3005,7 +3005,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           );
                         })}
                         <td className="py-1.5 pl-1 pr-3 xl:pr-4 text-center">
-                          <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#243b70] leading-none">
+                          <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#2563eb] leading-none">
                             {rowTotal}
                           </div>
                         </td>
@@ -3036,7 +3036,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                       );
                     })}
                     <td className="py-2 pl-1 pr-3 xl:pr-4 text-center">
-                      <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#243b70] leading-none">
+                      <div className="rounded-md bg-[#fde8e8] px-1.5 py-1 font-extrabold text-[#2563eb] leading-none">
                         {groupTotalsRow.grandTotal}
                       </div>
                     </td>
@@ -3207,11 +3207,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
               </h2>
               <p className="text-[11px] sm:text-[12px] md:text-[14px] text-[#64748b] mt-0.5">
                 Target tháng:{' '}
-                <strong className="text-[#243b70] tabular-nums">
+                <strong className="text-[#2563eb] tabular-nums">
                   {formatVND(effectiveMonthTarget)}
                 </strong>{' '}
                 · BQ/NV:{' '}
-                <strong className="text-[#243b70] tabular-nums">
+                <strong className="text-[#2563eb] tabular-nums">
                   {formatVND(staffMonthlyTarget)}
                 </strong>
               </p>
@@ -3237,7 +3237,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <h3 className="text-[13.5px] sm:text-[15.5px] md:text-[19px] font-extrabold text-[#0f172a]">
                       Bảng Chỉ tiêu KPI Hoạt động &amp; CSKH
                     </h3>
-                    <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[11px] sm:text-[12px] font-extrabold text-[#243b70]">
+                    <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[11px] sm:text-[12px] font-extrabold text-[#2563eb]">
                       {formatMonthLabelVN(activeMonthId)}
                     </span>
                   </div>
@@ -3353,7 +3353,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                     )
                                   )
                                 }
-                                className="w-full h-8 rounded-lg border border-[#cbd5e1] px-2 text-[12px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                                className="w-full h-8 rounded-lg border border-[#cbd5e1] px-2 text-[12px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                               />
                               <input
                                 type="text"
@@ -3366,7 +3366,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                     )
                                   )
                                 }
-                                className="w-full h-7 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2 text-[11px] font-medium text-[#475569] focus:border-[#243b70] focus:outline-none"
+                                className="w-full h-7 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2 text-[11px] font-medium text-[#475569] focus:border-[#2563eb] focus:outline-none"
                               />
                             </div>
                             <button
@@ -3407,13 +3407,13 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                       })
                                     );
                                   }}
-                                  className="w-full h-7 rounded-md border border-[#cbd5e1] text-center text-[11.5px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none"
+                                  className="w-full h-7 rounded-md border border-[#cbd5e1] text-center text-[11.5px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#2563eb] focus:outline-none"
                                 />
                               </div>
                             ))}
                             <div className="flex-1 min-w-[44px] text-center">
-                              <div className="text-[12px] font-extrabold text-[#243b70] mb-1">Tổng</div>
-                              <div className="h-7 rounded-md bg-[#eff6ff] flex items-center justify-center text-[11.5px] font-extrabold text-[#243b70] tabular-nums">
+                              <div className="text-[12px] font-extrabold text-[#2563eb] mb-1">Tổng</div>
+                              <div className="h-7 rounded-md bg-[#eff6ff] flex items-center justify-center text-[11.5px] font-extrabold text-[#2563eb] tabular-nums">
                                 {rowTotal}
                               </div>
                             </div>
@@ -3487,7 +3487,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                     )}
                                     <span className="w-full text-center tabular-nums">{cnt}</span>
                                     {folderId && (
-                                      <FolderOpen className="w-2.5 h-2.5 text-[#243b70] absolute right-1 top-1/2 -translate-y-1/2" />
+                                      <FolderOpen className="w-2.5 h-2.5 text-[#2563eb] absolute right-1 top-1/2 -translate-y-1/2" />
                                     )}
                                   </>
                                 );
@@ -3527,7 +3527,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               <div
                                 className={`flex-1 min-w-[42px] h-[26px] rounded-md flex items-center justify-center text-[11.5px] font-extrabold leading-none tabular-nums ${
                                   row.total > 0
-                                    ? 'bg-[#eff6ff] text-[#243b70]'
+                                    ? 'bg-[#eff6ff] text-[#2563eb]'
                                     : 'bg-[#f1f5f9] text-[#64748b]'
                                 }`}
                               >
@@ -3585,7 +3585,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                       )
                                     )
                                   }
-                                  className="w-full h-9 rounded-lg border border-[#cbd5e1] px-2.5 text-[14px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                                  className="w-full h-9 rounded-lg border border-[#cbd5e1] px-2.5 text-[14px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                                 />
                               </td>
                               <td className="py-2.5 px-2 align-middle">
@@ -3599,7 +3599,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                       )
                                     )
                                   }
-                                  className="w-full h-9 rounded-lg border border-[#cbd5e1] px-2.5 text-[13.5px] font-medium text-[#475569] focus:border-[#243b70] focus:outline-none"
+                                  className="w-full h-9 rounded-lg border border-[#cbd5e1] px-2.5 text-[13.5px] font-medium text-[#475569] focus:border-[#2563eb] focus:outline-none"
                                 />
                               </td>
                               {reportData.kpiShortNames.map((_, cIdx) => (
@@ -3625,14 +3625,14 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                           })
                                         );
                                       }}
-                                      className="w-[72px] h-[38px] rounded-xl border border-[#cbd5e1] bg-white text-center text-[17px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none"
+                                      className="w-[72px] h-[38px] rounded-xl border border-[#cbd5e1] bg-white text-center text-[17px] font-extrabold text-[#0f172a] tabular-nums focus:border-[#2563eb] focus:outline-none"
                                     />
                                     <span className="w-7 h-7 shrink-0" aria-hidden="true" />
                                   </div>
                                 </td>
                               ))}
                               <td className="py-2.5 pl-2 pr-6 text-center align-middle">
-                                <span className="w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl bg-[#eff6ff] text-[18px] font-extrabold text-[#243b70] leading-none tabular-nums">
+                                <span className="w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl bg-[#eff6ff] text-[18px] font-extrabold text-[#2563eb] leading-none tabular-nums">
                                   {rowTotal}
                                 </span>
                               </td>
@@ -3726,7 +3726,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           title={`Mở thư mục Drive của ${reportData.kpiShortNames[idx] || 'nhân viên'}`}
-                                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#eff6ff] text-[#243b70] hover:bg-[#dbeafe] transition-colors shrink-0"
+                                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#eff6ff] text-[#2563eb] hover:bg-[#dbeafe] transition-colors shrink-0"
                                         >
                                           <FolderOpen className="w-3.5 h-3.5" />
                                         </a>
@@ -3741,7 +3741,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                                 <span
                                   className={`w-[72px] h-[38px] inline-flex items-center justify-center rounded-xl text-[20px] font-extrabold leading-none tabular-nums ${
                                     row.total > 0
-                                      ? 'bg-[#eff6ff] text-[#243b70]'
+                                      ? 'bg-[#eff6ff] text-[#2563eb]'
                                       : 'bg-[#f1f5f9] text-[#64748b]'
                                   }`}
                                 >

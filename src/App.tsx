@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
   Award,
   BarChart2,
   CalendarPlus,
@@ -15,7 +14,6 @@ import {
   FolderSearch,
   Gem,
   Gift,
-  Home,
   Loader2,
   Pencil,
   Plus,
@@ -152,6 +150,7 @@ import {
 import type { SummarySubTab } from './data/ht23ReportData';
 import { BONUS_STAFF_LIST, type BonusSubTab } from './data/bonusReportData';
 import { HomeView } from './components/HomeView';
+import { WorkspaceShell } from './components/WorkspaceShell';
 import { OrderEntryView } from './components/OrderEntryView';
 import { OrderTrackingView } from './components/OrderTrackingView';
 import { OrderDataImportModal } from './components/OrderDataImportModal';
@@ -174,10 +173,7 @@ import {
   EditOrderModal,
   PartialReturnModal,
 } from './components/OrderModals';
-import {
-  OfflineIndicator,
-  PWAInstallButton,
-} from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { usePinchSpringBack } from './hooks/usePinchSpringBack';
 import {
   getPermissionsForRole,
@@ -517,6 +513,7 @@ export default function App() {
     loadBirthdayCustomers()
   );
   const [isSyncingCustomerCare, setIsSyncingCustomerCare] = useState(false);
+  const [goldRefreshSignal, setGoldRefreshSignal] = useState(0);
 
   const ordersRef = useRef<OrderRecord[]>(orders);
   useEffect(() => {
@@ -3366,7 +3363,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#f1f5f9] flex items-center justify-center px-4">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-10 h-10 rounded-full border-3 border-[#cbd5e1] border-t-[#243b70] animate-spin" />
+          <div className="w-10 h-10 rounded-full border-3 border-[#cbd5e1] border-t-[#2563eb] animate-spin" />
           <p className="text-[13.5px] font-medium text-[#475569]">
             Đang khôi phục phiên đăng nhập...
           </p>
@@ -3481,133 +3478,48 @@ export default function App() {
       />
     ) : null;
 
-  // Start Screen (Home Portal)
-  if (activeModule === 'home') {
-    return (
-      <>
-        <HomeView
-          currentUser={currentUser}
-          orders={orders}
-          staffList={scheduleStore.staff.map((s) => s.name)}
-          reportData={liveReportData}
-          bonusTotalReward={bonusTotalReward}
-          isSyncing={
-            isSyncingOrders ||
-            isSyncingReport ||
-            isSyncingBonus ||
-            isSyncingCustomerCare
-          }
-          notificationBell={renderNotificationBell('default')}
-          onSelectModule={handleNavigateModuleFromNotification}
-          onRefresh={() => {
-            void loadOrders();
-            loadSummaryReport({ background: false });
-            loadBonusData({ background: false });
-            void loadCustomerCareData();
-          }}
-          onOpenAccountManager={() => setAccountManagerOpen(true)}
-          onOpenChangePassword={() => setChangePasswordOpen(true)}
-          onLogout={() => void handleLogout()}
-        />
+  const handleSelectModuleFromShell = (targetModule: AppModule) => {
+    if (activeModule === 'orders' && targetModule !== 'orders') {
+      void flushPendingTrackingEdits();
+    }
+    handleNavigateModuleFromNotification(targetModule);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
 
-        {renderLiveActivityBanner()}
+  const handleGlobalShellRefresh = () => {
+    if (activeModule === 'home') {
+      setGoldRefreshSignal((n) => n + 1);
+      void loadOrders();
+      loadSummaryReport({ background: false });
+      loadBonusData({ background: false });
+      void loadCustomerCareData();
+      return;
+    }
+    if (activeModule === 'summary') {
+      void loadSummaryReport({ background: false });
+      void loadOrders();
+      return;
+    }
+    if (activeModule === 'bonus') {
+      loadBonusData({ background: false });
+      return;
+    }
+    if (activeModule === 'customer_care') {
+      void loadCustomerCareData({ notifyOnError: true });
+      return;
+    }
+    if (activeModule === 'orders') {
+      void loadOrders({ notifyIfOffline: true });
+      return;
+    }
+    void loadOrders();
+  };
 
-        {permissions.canManageAccounts && (
-          <AccountManagementModal
-            open={accountManagerOpen}
-            currentUser={currentUser}
-            storeStaff={scheduleStore.staff}
-            onClose={() => setAccountManagerOpen(false)}
-            onNotify={showToast}
-            onDirectoryChanged={handleAccountDirectoryChanged}
-          />
-        )}
-
-        <ChangePasswordModal
-          open={changePasswordOpen}
-          onClose={() => setChangePasswordOpen(false)}
-          onNotify={showToast}
-        />
-
-        {toast && (
-          <div className="fixed bottom-5 left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md">
-            <div
-              className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] md:text-[15px] font-medium shadow-lg border ${
-                toast.type === 'success'
-                  ? 'bg-[#0f172a] text-white border-[#1e293b]'
-                  : 'bg-[#be123c] text-white border-[#9f1239]'
-              }`}
-            >
-              {toast.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#34d399] shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-[#fecdd3] shrink-0" />
-              )}
-              <span>{toast.message}</span>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
-
-  // Dedicated Warm Ivory Huy Thanh Jewelry Theme for Chăm sóc khách hàng
-  if (activeModule === 'customer_care') {
-    return (
-      <>
-        <CustomerCareView
-          customers={birthdayCustomers}
-          isSyncing={isSyncingCustomerCare}
-          isAdmin={permissions.canManageCustomerCare}
-          canImportExcel={permissions.canImportCustomerCareExcel}
-          notificationBell={renderNotificationBell('warm')}
-          onCommitCustomers={handleCommitBirthdayCustomers}
-          onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
-          onBackHome={() => {
-            setActiveModule('home');
-            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-          }}
-          onNotify={showToast}
-        />
-
-        {renderLiveActivityBanner()}
-
-        {/* Mobile Fixed Floating Home Button (always stays bottom-right while scrolling) */}
-        <button
-          type="button"
-          onClick={() => {
-            setActiveModule('home');
-            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-          }}
-          aria-label="Về trang bắt đầu"
-          title="Về trang bắt đầu"
-          className="md:hidden fixed right-4 bottom-[calc(20px+env(safe-area-inset-bottom))] z-40 w-12 h-12 rounded-full bg-[#6b3f1a] active:bg-[#573214] active:scale-95 text-white shadow-[0_8px_24px_rgba(107,63,26,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer"
-        >
-          <Home className="w-5 h-5" strokeWidth={2.2} />
-        </button>
-
-        {/* Floating Toast Notification */}
-        {toast && (
-          <div className="fixed bottom-5 left-3.5 right-3.5 md:left-auto md:right-5 z-50 md:max-w-md">
-            <div
-              className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13px] md:text-[15px] font-medium shadow-lg border ${
-                toast.type === 'success'
-                  ? 'bg-[#1c140d] text-white border-[#3a2a1d]'
-                  : 'bg-[#be123c] text-white border-[#9f1239]'
-              }`}
-            >
-              {toast.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#34d399] shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-[#fecdd3] shrink-0" />
-              )}
-              <span>{toast.message}</span>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
+  const isGlobalSyncing =
+    isSyncingOrders ||
+    isSyncingReport ||
+    isSyncingBonus ||
+    isSyncingCustomerCare;
 
   // Bonus sub-tab metadata (exact 2-tone title & 6-tab pill config matching screenshots)
   const bonusTabs: Array<{
@@ -3727,55 +3639,73 @@ export default function App() {
     },
   };
 
-  const {
-    eyebrow: pageEyebrow,
-    title: pageTitle,
-    titleAccent: pageTitleAccent,
-  } = headerConfig[activeModule];
+  const activeHeaderMeta =
+    activeModule !== 'home' && activeModule !== 'customer_care'
+      ? headerConfig[activeModule]
+      : null;
 
   return (
-    <div
-      className={`min-h-screen bg-[#f8fafc] text-[#0f172a] ${
-        activeModule === 'orders' ? 'pb-22 md:pb-6' : 'pb-16 md:pb-8'
-      }`}
+    <WorkspaceShell
+      activeModule={activeModule}
+      currentUser={currentUser}
+      unreturnedOrderCount={unreturnedCount}
+      isSyncing={isGlobalSyncing}
+      notificationBell={renderNotificationBell('default')}
+      onSelectModule={handleSelectModuleFromShell}
+      onRefresh={handleGlobalShellRefresh}
+      onOpenAccountManager={() => setAccountManagerOpen(true)}
+      onOpenChangePassword={() => setChangePasswordOpen(true)}
+      onLogout={() => void handleLogout()}
     >
-      <div className="w-full px-2 sm:px-4 lg:px-5 pt-2.5 sm:pt-5">
-        {/* Top Page Header */}
-        <header className="flex items-center justify-between gap-1.5 sm:gap-3 mb-2.5 sm:mb-5">
-          <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-3.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (activeModule === 'orders') {
-                  void flushPendingTrackingEdits();
-                }
-                setActiveModule('home');
-              }}
-              aria-label="Quay lại trang bắt đầu"
-              title="Về trang bắt đầu"
-              className="min-h-[32px] min-w-[32px] sm:min-h-[40px] px-1.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#334155] transition-colors cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Trang chủ</span>
-            </button>
+      {activeModule === 'home' ? (
+        <HomeView
+          orders={orders}
+          staffList={scheduleStore.staff.map((s) => s.name)}
+          reportData={liveReportData}
+          scheduleStore={scheduleStore}
+          scheduleYear={scheduleYear}
+          scheduleMonth={scheduleMonth}
+          bonusTotalReward={bonusTotalReward}
+          goldRefreshSignal={goldRefreshSignal}
+          onSelectModule={handleSelectModuleFromShell}
+        />
+      ) : activeModule === 'customer_care' ? (
+        <CustomerCareView
+          customers={birthdayCustomers}
+          isSyncing={isSyncingCustomerCare}
+          isAdmin={permissions.canManageCustomerCare}
+          canImportExcel={permissions.canImportCustomerCareExcel}
+          embeddedInShell
+          onCommitCustomers={handleCommitBirthdayCustomers}
+          onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
+          onBackHome={() => handleSelectModuleFromShell('home')}
+          onNotify={showToast}
+        />
+      ) : (
+        <div
+          className={`flex-1 bg-[#f4f7fb] text-[#0f172a] ${
+            activeModule === 'orders' ? 'pb-22 md:pb-4' : 'pb-16 md:pb-4'
+          }`}
+        >
+          <div className="w-full px-2.5 sm:px-4 pt-2.5 sm:pt-3">
+            {/* Top Page Header for Active Module */}
+            <header className="flex items-center justify-between gap-1.5 sm:gap-3 mb-2 sm:mb-3">
+              <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[9.5px] sm:text-[11px] md:text-[12px] font-semibold uppercase tracking-[0.04em] sm:tracking-[0.1em] text-[#64748b] leading-tight tabular-nums sm:truncate">
+                    {activeHeaderMeta?.eyebrow}
+                  </p>
+                  <h1 className="mt-0.5 text-[14.5px] sm:text-[17px] md:text-[20px] font-extrabold tracking-[-0.02em] text-[#0f172a] leading-[1.2] sm:leading-tight sm:truncate">
+                    {activeHeaderMeta?.title}
+                    {activeHeaderMeta?.titleAccent && (
+                      <span className="text-[#2563eb]"> {activeHeaderMeta.titleAccent}</span>
+                    )}
+                  </h1>
+                </div>
+              </div>
 
-            <div className="min-w-0 flex-1">
-              <p className="text-[9px] sm:text-[11px] md:text-[13px] font-semibold uppercase tracking-[0.03em] sm:tracking-[0.14em] text-[#64748b] leading-tight tabular-nums sm:truncate">
-                {pageEyebrow}
-              </p>
-              <h1 className="mt-0.5 sm:mt-1 text-[13.5px] sm:text-[18.5px] md:text-[30px] font-extrabold tracking-[-0.02em] sm:tracking-[-0.025em] text-[#0f172a] leading-[1.2] sm:leading-tight sm:truncate">
-                {pageTitle}
-                {pageTitleAccent && (
-                  <span className="text-[#243b70]"> {pageTitleAccent}</span>
-                )}
-              </h1>
-            </div>
-          </div>
-
-          {/* Right Actions */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {renderNotificationBell('default')}
-            <PWAInstallButton />
+              {/* Right Module-Specific Actions */}
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
 
             {activeModule === 'summary' && permissions.canExportSummaryPdf && (
               <button
@@ -3783,12 +3713,12 @@ export default function App() {
                 onClick={() => setPdfExportModalOpen(true)}
                 disabled={isExportingPdf}
                 title="Chọn tháng hiện tại hoặc các tháng trước đó để xuất PDF"
-                className="min-h-[32px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-65 px-2 sm:px-3.5 py-1 sm:py-2 text-[11px] sm:text-[12px] md:text-[13.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[32px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98] disabled:opacity-65 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[12px] md:text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 {isExportingPdf ? (
-                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <FileDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <FileDown className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>{isExportingPdf ? 'Đang xuất...' : 'Xuất PDF'}</span>
               </button>
@@ -3816,10 +3746,10 @@ export default function App() {
                     ? 'Đồng bộ Báo cáo tổng hợp từ đám mây'
                     : 'Đồng bộ đơn đặt hàng từ đám mây'
                 }
-                className="min-h-[32px] sm:min-h-[40px] min-w-[32px] sm:min-w-[40px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12.5px] md:text-[14.5px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
+                className="min-h-[32px] sm:min-h-[36px] min-w-[32px] sm:min-w-[36px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[12px] md:text-[13px] font-semibold text-[#475569] active:bg-[#f1f5f9] shrink-0 cursor-pointer"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                  className={`w-3.5 h-3.5 ${
                     (activeModule === 'summary' ? isSyncingReport : isSyncingOrders)
                       ? 'animate-spin'
                       : ''
@@ -3834,7 +3764,7 @@ export default function App() {
             {activeModule === 'orders' && (
               <nav
                 aria-label="Chuyển đổi mục đơn đặt hàng"
-                className="hidden md:inline-flex items-center gap-1.5 rounded-2xl bg-[#e6edf7] border border-[#cbd5e1] p-1.5 shadow-xs shrink-0"
+                className="hidden md:inline-flex items-center gap-1 rounded-xl bg-[#e6edf7] border border-[#cbd5e1] p-1 shadow-xs shrink-0"
               >
                 <button
                   type="button"
@@ -3842,30 +3772,30 @@ export default function App() {
                     void flushPendingTrackingEdits();
                     setActiveTab('entry');
                   }}
-                  className={`min-h-[48px] inline-flex items-center gap-2.5 rounded-xl px-6 py-2.5 text-[15px] lg:text-[16px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[36px] inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[13px] lg:text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'entry'
-                      ? 'bg-[#243b70] text-white shadow-md'
+                      ? 'bg-[#2563eb] text-white shadow-sm'
                       : 'bg-white/75 text-[#334155] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
-                  <FilePlus2 className="w-5 h-5 shrink-0" strokeWidth={2.2} />
+                  <FilePlus2 className="w-4 h-4 shrink-0" strokeWidth={2.2} />
                   <span>Đơn đặt</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('tracking')}
-                  className={`min-h-[48px] inline-flex items-center gap-2.5 rounded-xl px-6 py-2.5 text-[15px] lg:text-[16px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[36px] inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[13px] lg:text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'tracking'
-                      ? 'bg-[#243b70] text-white shadow-md'
+                      ? 'bg-[#2563eb] text-white shadow-sm'
                       : 'bg-white/75 text-[#334155] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
-                  <ClipboardList className="w-5 h-5 shrink-0" strokeWidth={2.2} />
+                  <ClipboardList className="w-4 h-4 shrink-0" strokeWidth={2.2} />
                   <span>Theo dõi</span>
                   {unreturnedCount > 0 && (
                     <span
-                      className={`inline-flex items-center justify-center min-w-[26px] h-[26px] px-2 rounded-full text-[13px] font-extrabold tabular-nums ${
+                      className={`inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-extrabold tabular-nums ${
                         activeTab === 'tracking'
                           ? 'bg-white/25 text-white'
                           : 'bg-[#dbe4f3] text-[#1e3a8a]'
@@ -3882,14 +3812,14 @@ export default function App() {
             {activeModule === 'summary' && (
               <nav
                 aria-label="Chuyển đổi mục báo cáo tổng hợp"
-                className="hidden md:inline-flex items-center gap-1 rounded-[12px] bg-[#edf1f7] p-1 shrink-0"
+                className="hidden md:inline-flex items-center gap-1 rounded-[10px] bg-[#edf1f7] p-1 shrink-0"
               >
                 <button
                   type="button"
                   onClick={() => setSummarySubTab('overview')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] md:text-[12.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     summarySubTab === 'overview'
-                      ? 'bg-[#243b70] text-white shadow-sm'
+                      ? 'bg-[#2563eb] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
@@ -3900,9 +3830,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSummarySubTab('staff_groups')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] md:text-[12.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     summarySubTab === 'staff_groups'
-                      ? 'bg-[#243b70] text-white shadow-sm'
+                      ? 'bg-[#2563eb] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
@@ -3913,9 +3843,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSummarySubTab('kpi')}
-                  className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 text-[12px] md:text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] md:text-[12.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     summarySubTab === 'kpi'
-                      ? 'bg-[#243b70] text-white shadow-sm'
+                      ? 'bg-[#2563eb] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
@@ -3939,9 +3869,9 @@ export default function App() {
                         key={tab.id}
                         type="button"
                         onClick={() => setBonusSubTab(tab.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] md:text-[13.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] md:text-[12.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           active
-                            ? 'bg-[#243b70] text-white shadow-xs'
+                            ? 'bg-[#2563eb] text-white shadow-xs'
                             : 'text-[#334155] hover:text-[#0f172a]'
                         }`}
                       >
@@ -3956,18 +3886,18 @@ export default function App() {
 
             {/* Top Action Pill Buttons for Lịch làm việc (Desktop & Tablet inline) */}
             {activeModule === 'schedule' && scheduleSubMode === 'staff' && (
-              <div className="hidden sm:flex items-center gap-2 shrink-0 flex-wrap justify-end">
+              <div className="hidden sm:flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                 <button
                   type="button"
                   onClick={() => setScheduleRegTrigger((c) => c + 1)}
-                  className="min-h-[48px] inline-flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] hover:from-[#1d4ed8] hover:via-[#4338ca] hover:to-[#6d28d9] active:scale-[0.98] pl-2.5 pr-5 py-2 text-[14px] md:text-[15.5px] font-extrabold text-white shadow-[0_6px_18px_rgba(79,70,229,0.34)] transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2563eb] via-[#4f46e5] to-[#7c3aed] hover:from-[#1d4ed8] hover:via-[#4338ca] hover:to-[#6d28d9] active:scale-[0.98] pl-2 pr-3.5 py-1.5 text-[12.5px] md:text-[13.5px] font-extrabold text-white shadow-[0_4px_12px_rgba(79,70,229,0.28)] transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-white/20 ring-1 ring-white/25 shrink-0">
-                    <CalendarPlus className="w-4.5 h-4.5 text-white" />
+                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/20 ring-1 ring-white/25 shrink-0">
+                    <CalendarPlus className="w-4 h-4 text-white" />
                   </span>
                   <span className="flex flex-col items-start leading-tight">
                     <span>Đăng kí ca tuần</span>
-                    <span className="text-[10px] font-semibold text-white/85">
+                    <span className="text-[9.5px] font-semibold text-white/85">
                       Chọn ca S · C · OFF · FULL · P
                     </span>
                   </span>
@@ -3977,7 +3907,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[34px] inline-flex items-center gap-1.5 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] px-3 py-1 text-[12px] md:text-[12.5px] font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Thêm NV</span>
@@ -3990,7 +3920,7 @@ export default function App() {
                       type="button"
                       disabled={isSavingSchedule || isScheduleLocked}
                       onClick={() => void handleSaveOfficialSchedule()}
-                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                      className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] md:text-[12.5px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 ${
                         isScheduleLocked
                           ? 'bg-[#15803d]/55 opacity-55 cursor-not-allowed'
                           : 'bg-[#15803d] hover:bg-[#166534] disabled:opacity-60 cursor-pointer'
@@ -4010,7 +3940,7 @@ export default function App() {
                       type="button"
                       disabled={!isScheduleLocked || isSavingSchedule}
                       onClick={() => void handleUnlockSchedule()}
-                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                      className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] md:text-[12.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
                         isScheduleLocked
                           ? 'bg-[#d97706] hover:bg-[#b45309] text-white cursor-pointer'
                           : 'border border-[#cbd5e1] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
@@ -4025,7 +3955,7 @@ export default function App() {
                       disabled={isScheduleLocked || isSavingSchedule}
                       onClick={() => void handleCancelEditSchedule()}
                       title="Hủy các chỉnh sửa ca chưa lưu và khóa lại"
-                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] md:text-[14px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
+                      className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] md:text-[12.5px] font-bold shadow-xs transition-all whitespace-nowrap shrink-0 ${
                         isScheduleLocked
                           ? 'border border-[#e2e8f0] bg-[#f1f5f9] text-[#94a3b8] opacity-60 cursor-not-allowed'
                           : 'border border-[#cbd5e1] bg-white hover:bg-[#fef2f2] hover:border-[#fca5a5] hover:text-[#dc2626] text-[#475569] disabled:opacity-60 cursor-pointer'
@@ -4126,7 +4056,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setScheduleAddStaffTrigger((c) => c + 1)}
-                      className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] active:bg-[#1c2f5c] px-2.5 text-[11.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+                      className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563eb] active:bg-[#1d4ed8] px-2.5 text-[11.5px] font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5 shrink-0" />
                       <span>Thêm NV</span>
@@ -4204,7 +4134,7 @@ export default function App() {
                   onClick={() => setBonusSubTab(tab.id)}
                   className={`min-h-[32px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-[11.5px] md:text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0 ${
                     active
-                      ? 'bg-[#243b70] text-white shadow-xs'
+                      ? 'bg-[#2563eb] text-white shadow-xs'
                       : 'text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
@@ -4224,7 +4154,7 @@ export default function App() {
               onClick={() => setSummarySubTab('overview')}
               className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'overview'
-                  ? 'bg-[#243b70] text-white shadow-xs'
+                  ? 'bg-[#2563eb] text-white shadow-xs'
                   : 'text-[#475569]'
               }`}
             >
@@ -4237,7 +4167,7 @@ export default function App() {
               onClick={() => setSummarySubTab('staff_groups')}
               className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'staff_groups'
-                  ? 'bg-[#243b70] text-white shadow-xs'
+                  ? 'bg-[#2563eb] text-white shadow-xs'
                   : 'text-[#475569]'
               }`}
             >
@@ -4250,7 +4180,7 @@ export default function App() {
               onClick={() => setSummarySubTab('kpi')}
               className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 summarySubTab === 'kpi'
-                  ? 'bg-[#243b70] text-white shadow-xs'
+                  ? 'bg-[#2563eb] text-white shadow-xs'
                   : 'text-[#475569]'
               }`}
             >
@@ -4473,7 +4403,9 @@ export default function App() {
             <GoldCalculatorView onNotify={showToast} />
           )}
         </main>
-      </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation Bar for Quản lý đơn đặt hàng */}
       {activeModule === 'orders' && (
@@ -4491,7 +4423,7 @@ export default function App() {
               }}
               className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[14.5px] font-extrabold transition-all cursor-pointer ${
                 activeTab === 'entry'
-                  ? 'bg-[#243b70] text-white shadow-md'
+                  ? 'bg-[#2563eb] text-white shadow-md'
                   : 'bg-[#eef2f7] text-[#334155] active:bg-[#e2e8f0]'
               }`}
             >
@@ -4507,7 +4439,7 @@ export default function App() {
               }}
               className={`min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-[14.5px] font-extrabold transition-all cursor-pointer ${
                 activeTab === 'tracking'
-                  ? 'bg-[#243b70] text-white shadow-md'
+                  ? 'bg-[#2563eb] text-white shadow-md'
                   : 'bg-[#eef2f7] text-[#334155] active:bg-[#e2e8f0]'
               }`}
             >
@@ -4518,7 +4450,7 @@ export default function App() {
                   className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full text-[12px] font-extrabold tabular-nums ${
                     activeTab === 'tracking'
                       ? 'bg-white/25 text-white'
-                      : 'bg-[#dbe4f3] text-[#1e3a8a]'
+                      : 'bg-[#dbeafe] text-[#1d4ed8]'
                   }`}
                 >
                   {unreturnedCount}
@@ -4529,28 +4461,25 @@ export default function App() {
         </nav>
       )}
 
-      {/* Mobile Fixed Floating Home Button (bottom-right, always visible while scrolling) */}
-      <button
-        type="button"
-        onClick={() => {
-          if (activeModule === 'orders') {
-            void flushPendingTrackingEdits();
-          }
-          setActiveModule('home');
-          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-        }}
-        aria-label="Về trang bắt đầu"
-        title="Về trang bắt đầu"
-        className={`md:hidden fixed right-3.5 z-40 w-11 h-11 rounded-full bg-[#243b70] active:bg-[#1c2f5c] active:scale-95 text-white shadow-[0_6px_20px_rgba(36,59,112,0.35)] border border-white/15 flex items-center justify-center transition-transform cursor-pointer ${
-          activeModule === 'orders'
-            ? 'bottom-[calc(72px+env(safe-area-inset-bottom))]'
-            : 'bottom-[calc(16px+env(safe-area-inset-bottom))]'
-        }`}
-      >
-        <Home className="w-4.5 h-4.5" strokeWidth={2.2} />
-      </button>
+      {/* Account & Password Modals (accessible from persistent top bar in any module) */}
+      {permissions.canManageAccounts && (
+        <AccountManagementModal
+          open={accountManagerOpen}
+          currentUser={currentUser}
+          storeStaff={scheduleStore.staff}
+          onClose={() => setAccountManagerOpen(false)}
+          onNotify={showToast}
+          onDirectoryChanged={handleAccountDirectoryChanged}
+        />
+      )}
 
-      {/* Modals */}
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+        onNotify={showToast}
+      />
+
+      {/* Order & Report Modals */}
       <OrderDataImportModal
         isOpen={permissions.isAdmin && orderImportModalOpen}
         existingOrders={orders}
@@ -4613,6 +4542,6 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+    </WorkspaceShell>
   );
 }

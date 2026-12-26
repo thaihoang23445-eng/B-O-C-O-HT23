@@ -233,7 +233,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#243b70] text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#2563eb] text-white flex items-center justify-center shrink-0">
               <Users className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -291,7 +291,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                     role: 'admin',
                   })
                 }
-                className="inline-flex items-center gap-1 rounded-lg bg-[#243b70] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#2563eb] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer shrink-0"
               >
                 <Plus className="w-3 h-3" />
                 <span>Đồng bộ {currentUser.code}</span>
@@ -313,8 +313,8 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                     onClick={() => handleQuickFillStaff(st)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#eff6ff] hover:border-[#93c5fd] px-2.5 py-1.5 text-[11.5px] md:text-[12.5px] font-semibold text-[#1e293b] transition-colors cursor-pointer"
                   >
-                    <Plus className="w-3 h-3 text-[#243b70]" />
-                    <span className="font-mono-code text-[#243b70]">{st.code}</span>
+                    <Plus className="w-3 h-3 text-[#2563eb]" />
+                    <span className="font-mono-code text-[#2563eb]">{st.code}</span>
                     <span>· {st.name}</span>
                   </button>
                 ))}
@@ -360,7 +360,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
                   placeholder="VD: HTJ213"
-                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white disabled:bg-[#f1f5f9] px-3 text-[13px] font-mono-code font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white disabled:bg-[#f1f5f9] px-3 text-[13px] font-mono-code font-semibold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 
@@ -373,7 +373,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   placeholder="VD: Võ Hồng Thu"
-                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white px-3 text-[13px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white px-3 text-[13px] text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 
@@ -384,7 +384,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                 <select
                   value={roleInput}
                   onChange={(e) => setRoleInput(e.target.value as UserRole)}
-                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white px-3 text-[13px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white px-3 text-[13px] font-semibold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 >
                   <option value="staff">Nhân viên</option>
                   <option value="admin">Quản lý (Admin)</option>
@@ -400,20 +400,20 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder={editingCode ? 'Nhập mật khẩu mới...' : 'Tối thiểu 4 ký tự'}
-                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white px-3 text-[13px] text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[40px] rounded-lg border border-[#cbd5e1] bg-white px-3 text-[13px] text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
             </div>
 
             <p className="text-[11.5px] text-[#64748b]">
-              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#243b70]">HTJ1231</strong> và <strong className="font-mono-code text-[#243b70]">HTJ213</strong> được chọn/sửa cho tất cả nhân viên, xuất PDF và nhập file Excel; <strong>Admin</strong> toàn quyền.
+              Phân quyền nhập liệu: Tài khoản <strong>Nhân viên</strong> chỉ chọn được tên của chính mình; riêng mã <strong className="font-mono-code text-[#2563eb]">HTJ1231</strong> và <strong className="font-mono-code text-[#2563eb]">HTJ213</strong> được chọn/sửa cho tất cả nhân viên, xuất PDF và nhập file Excel; <strong>Admin</strong> toàn quyền.
             </p>
 
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={isSaving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4 py-2 text-[12.5px] md:text-[13.5px] font-bold text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 px-4 py-2 text-[12.5px] md:text-[13.5px] font-bold text-white cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>
@@ -458,7 +458,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                         <div
                           className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                             acc.role === 'admin'
-                              ? 'bg-[#eef2fb] text-[#243b70]'
+                              ? 'bg-[#eef2fb] text-[#2563eb]'
                               : 'bg-[#f1f5f9] text-[#475569]'
                           }`}
                         >
@@ -490,7 +490,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                           <span
                             className={`inline-block mt-0.5 text-[11px] font-bold ${
                               acc.role === 'admin'
-                                ? 'text-[#243b70]'
+                                ? 'text-[#2563eb]'
                                 : 'text-[#64748b]'
                             }`}
                           >
@@ -509,7 +509,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
                             type="button"
                             onClick={() => handleStartEdit(acc)}
                             title="Sửa vai trò / đặt lại mật khẩu"
-                            className="p-2 rounded-lg text-[#64748b] hover:text-[#243b70] hover:bg-[#eff6ff] cursor-pointer"
+                            className="p-2 rounded-lg text-[#64748b] hover:text-[#2563eb] hover:bg-[#eff6ff] cursor-pointer"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -598,7 +598,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       >
         <div className="px-5 py-4 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-[#243b70]" />
+            <KeyRound className="w-4 h-4 text-[#2563eb]" />
             <h3 className="text-[15.5px] font-extrabold text-[#0f172a]">
               Đổi mật khẩu
             </h3>
@@ -629,7 +629,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[13.5px] focus:border-[#243b70] focus:outline-none"
+              className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[13.5px] focus:border-[#2563eb] focus:outline-none"
             />
           </div>
 
@@ -642,7 +642,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               required
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[13.5px] focus:border-[#243b70] focus:outline-none"
+              className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[13.5px] focus:border-[#2563eb] focus:outline-none"
             />
           </div>
 
@@ -655,7 +655,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               required
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[13.5px] focus:border-[#243b70] focus:outline-none"
+              className="w-full h-[42px] rounded-xl border border-[#cbd5e1] px-3 text-[13.5px] focus:border-[#2563eb] focus:outline-none"
             />
           </div>
 
@@ -670,7 +670,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4 py-2 text-[13px] font-bold text-white cursor-pointer"
+              className="rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 px-4 py-2 text-[13px] font-bold text-white cursor-pointer"
             >
               {isSaving ? 'Đang lưu...' : 'Lưu mật khẩu'}
             </button>

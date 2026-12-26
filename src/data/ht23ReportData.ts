@@ -98,7 +98,7 @@ export const HT23_STAFF_REPORT: StaffReportItem[] = [
   {
     name: 'Lê Nguyễn Khả Nhi',
     dotColor: '#1e3a8a',
-    barColor: '#243b70',
+    barColor: '#2563eb',
     monthActual: 30000000,
     todayActual: 0,
     todayTarget: 14100000,
@@ -276,13 +276,13 @@ export const HT23_DAILY_SALES: DailySalesEntry[] = [
 ];
 
 export const TOP_PRODUCT_GROUPS_CURRENT = [
-  { code: '24K', count: 25, color: '#243b70' },
+  { code: '24K', count: 25, color: '#2563eb' },
   { code: 'BT', count: 20, color: '#3b5bdb' },
   { code: 'NC', count: 10, color: '#758fd6' },
   { code: 'LDIA', count: 10, color: '#bd83dc' },
   { code: 'NAM', count: 8, color: '#a84fd8' },
   { code: 'L', count: 5, color: '#8431a8' },
-  { code: 'NO', count: 4, color: '#243b70' },
+  { code: 'NO', count: 4, color: '#2563eb' },
   { code: 'DC', count: 4, color: '#3b5bdb' },
   { code: 'MD', count: 3, color: '#758fd6' },
   { code: 'MOIS', count: 3, color: '#bd83dc' },

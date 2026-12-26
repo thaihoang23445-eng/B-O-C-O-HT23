@@ -252,10 +252,10 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
             <span className="w-6 h-6 rounded-md bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] inline-flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-3.5 h-3.5" />
             </span>
-            <h3 className="text-[13px] sm:text-[14.5px] font-extrabold text-[#0f172a] truncate">
+            <h3 className="text-[13px] sm:text-[15px] xl:text-[17px] font-extrabold text-[#0f172a] truncate">
               {item.title}
             </h3>
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#eef2fb] text-[#243b70] text-[10.5px] font-extrabold tabular-nums shrink-0">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#eef2fb] text-[#2563eb] text-[10.5px] font-extrabold tabular-nums shrink-0">
               {structure.dataRows.length}
             </span>
           </div>
@@ -264,7 +264,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
             <a
               href={blobUrl}
               download={item.fileName}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] px-2 py-1 text-[11px] font-bold text-[#243b70] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] px-2 py-1 text-[11px] font-bold text-[#2563eb] whitespace-nowrap shrink-0"
             >
               <Download className="w-3 h-3" />
               <span>Tải về</span>
@@ -313,7 +313,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                 setVisibleLimit(100);
               }}
               placeholder={`Tìm nhanh trong ${structure.dataRows.length} mục...`}
-              className="w-full h-[34px] sm:h-[36px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] pl-8 pr-7 text-[12.5px] sm:text-[13.5px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
+              className="w-full h-[34px] sm:h-[36px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] pl-8 pr-7 text-[12.5px] sm:text-[13.5px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#2563eb] focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -333,7 +333,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
               onClick={() => setShowFilters((v) => !v)}
               className={`h-[34px] sm:h-[36px] px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
                 showFilters || activeFilterCount > 0
-                  ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+                  ? 'border-[#2563eb] bg-[#eef2fb] text-[#2563eb]'
                   : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#334155]'
               }`}
             >
@@ -350,7 +350,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                 title="Dạng danh sách"
                 aria-label="Dạng danh sách"
                 className={`h-[30px] w-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${
-                  viewMode === 'list' ? 'bg-white text-[#243b70] shadow-2xs' : 'text-[#64748b]'
+                  viewMode === 'list' ? 'bg-white text-[#2563eb] shadow-2xs' : 'text-[#64748b]'
                 }`}
               >
                 <LayoutList className="w-3.5 h-3.5" />
@@ -361,7 +361,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                 title="Dạng bảng"
                 aria-label="Dạng bảng"
                 className={`h-[30px] w-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${
-                  viewMode === 'table' ? 'bg-white text-[#243b70] shadow-2xs' : 'text-[#64748b]'
+                  viewMode === 'table' ? 'bg-white text-[#2563eb] shadow-2xs' : 'text-[#64748b]'
                 }`}
               >
                 <Table2 className="w-3.5 h-3.5" />
@@ -390,7 +390,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                     setVisibleLimit(100);
                   }}
                   aria-label={col.label}
-                  className="h-8 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12px] font-semibold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                  className="h-8 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12px] font-semibold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 >
                   <option value="">
                     {col.label}: Tất cả ({col.values.length})
@@ -409,7 +409,7 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
         {hasAnyFilter && (
           <div className="flex items-center justify-between gap-2 text-[11.5px]">
             <span className="font-semibold text-[#475569] tabular-nums">
-              Khớp <strong className="text-[#243b70]">{filteredRows.length}</strong> /{' '}
+              Khớp <strong className="text-[#2563eb]">{filteredRows.length}</strong> /{' '}
               {structure.dataRows.length} mục
             </span>
             <button
@@ -430,8 +430,8 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
           Không tìm thấy mục nào phù hợp.
         </div>
       ) : viewMode === 'table' && hasMultipleCols ? (
-        <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
-          <table className="w-full border-collapse text-left text-[12px] sm:text-[13px]">
+        <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
+          <table className="w-full border-collapse text-left text-[12px] sm:text-[14px] xl:text-[15.5px] 2xl:text-[17px]">
             <thead className="sticky top-0 z-10 bg-[#f1f5f9] text-[#1e293b]">
               <tr>
                 <th className="px-2.5 py-1.5 font-extrabold border-b border-[#dce3ee] w-9 text-center">
@@ -512,12 +512,12 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
                   </span>
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] sm:text-[13.5px] font-extrabold text-[#0f172a] break-all sm:break-words leading-snug select-text">
+                    <p className="text-[12.5px] sm:text-[14px] xl:text-[16px] 2xl:text-[17.5px] font-extrabold text-[#0f172a] break-all sm:break-words leading-snug select-text">
                       {primaryVal}
                     </p>
 
                     {secondaryPairs.length > 0 && (
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#475569]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-[12px] xl:text-[13.5px] text-[#475569]">
                         {secondaryPairs.map((pair) => (
                           <span
                             key={pair.colIdx}
@@ -551,14 +551,14 @@ export const ExcelPromotionList: React.FC<ExcelPromotionListProps> = ({
             <button
               type="button"
               onClick={() => setVisibleLimit((prev) => prev + 100)}
-              className="px-2 py-0.5 rounded-md border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] text-[11px] font-bold text-[#243b70] cursor-pointer"
+              className="px-2 py-0.5 rounded-md border border-[#cbd7f0] bg-white hover:bg-[#eef2fb] text-[11px] font-bold text-[#2563eb] cursor-pointer"
             >
               +100 mục
             </button>
             <button
               type="button"
               onClick={() => setVisibleLimit(filteredRows.length)}
-              className="px-2 py-0.5 rounded-md bg-[#243b70] hover:bg-[#1c2f5c] text-[11px] font-bold text-white cursor-pointer"
+              className="px-2 py-0.5 rounded-md bg-[#2563eb] hover:bg-[#1d4ed8] text-[11px] font-bold text-white cursor-pointer"
             >
               Tất cả ({filteredRows.length})
             </button>

@@ -35,7 +35,7 @@ export type DriveKpiCountMode = 'images' | 'subfolders_with_images';
 export type DriveKpiCountsMap = Record<string, number>;
 
 const STAFF_PALETTE = [
-  { dotColor: '#1e3a8a', barColor: '#243b70' },
+  { dotColor: '#1e3a8a', barColor: '#2563eb' },
   { dotColor: '#2563eb', barColor: '#3b5bdb' },
   { dotColor: '#60a5fa', barColor: '#6b85d6' },
   { dotColor: '#b779db', barColor: '#b779db' },
@@ -46,7 +46,7 @@ const STAFF_PALETTE = [
 ];
 
 const GROUP_BAR_PALETTE = [
-  '#243b70',
+  '#2563eb',
   '#3b5bdb',
   '#758fd6',
   '#bd83dc',
@@ -3824,8 +3824,8 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
     staff: normalized.staff.slice(0, 40).map((s) => ({
       name: s.name.slice(0, 100),
       shortName: s.shortName.slice(0, 40),
-      dotColor: (s.dotColor || '#243b70').slice(0, 24),
-      barColor: (s.barColor || '#243b70').slice(0, 24),
+      dotColor: (s.dotColor || '#2563eb').slice(0, 24),
+      barColor: (s.barColor || '#2563eb').slice(0, 24),
       monthActual: Math.round(s.monthActual),
       monthTarget: Math.max(0, Math.round(s.monthTarget)),
       monthPct: roundDecimal(s.monthPct, 2),
@@ -3898,7 +3898,7 @@ function buildCompactSummaryPayload(monthId: string, report: HT23ReportData): Re
     productGroupsCurrent: normalized.productGroupsCurrent.slice(0, 40).map((g) => ({
       code: toText(g.code).slice(0, 32),
       count: Math.max(0, Math.round(toSafeNumber(g.count))),
-      color: toText(g.color || '#243b70').slice(0, 24),
+      color: toText(g.color || '#2563eb').slice(0, 24),
     })),
     topSkus3M: normalized.topSkus3M.slice(0, 40).map((t) => ({
       code: toText(t.code).slice(0, 80),

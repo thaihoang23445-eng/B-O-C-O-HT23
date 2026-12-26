@@ -1127,7 +1127,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             </div>
             <button
               type="submit"
-              className="h-[40px] px-4 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[13px] font-bold cursor-pointer shrink-0"
+              className="h-[40px] px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13px] font-bold cursor-pointer shrink-0"
             >
               Scan
             </button>

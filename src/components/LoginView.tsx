@@ -143,7 +143,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
       <div className="w-full max-w-[440px]">
         {/* Store Identity Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#243b70] text-white shadow-[0_10px_28px_rgba(36,59,112,0.22)] mb-4">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2563eb] text-white shadow-[0_10px_28px_rgba(37, 99, 235,0.22)] mb-4">
             {needsInitialSetup ? (
               <ShieldCheck className="w-7 h-7" />
             ) : (
@@ -218,7 +218,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
                     value={code}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
                     placeholder="VD: ADMIN hoặc HTJ1231"
-                    className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] font-semibold font-mono-code text-[#0f172a] placeholder:font-sans placeholder:font-normal placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                    className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] font-semibold font-mono-code text-[#0f172a] placeholder:font-sans placeholder:font-normal placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15 focus:outline-none"
                   />
                 </div>
               </div>
@@ -239,7 +239,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="VD: Lâm Đạo Thắng"
-                      className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                      className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] font-medium text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -261,7 +261,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Nhập mật khẩu..."
-                    className="w-full h-[46px] pl-10 pr-11 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                    className="w-full h-[46px] pl-10 pr-11 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15 focus:outline-none"
                   />
                   <button
                     type="button"
@@ -295,7 +295,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Nhập lại mật khẩu..."
-                      className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#243b70] focus:ring-2 focus:ring-[#243b70]/15 focus:outline-none"
+                      className="w-full h-[46px] pl-10 pr-3.5 rounded-xl border border-[#cbd5e1] bg-white text-[14px] md:text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -304,7 +304,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full h-[48px] mt-1 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.99] disabled:opacity-60 text-white text-[14px] md:text-[15.5px] font-bold shadow-[0_4px_14px_rgba(36,59,112,0.25)] transition-all cursor-pointer"
+                className="w-full h-[48px] mt-1 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.99] disabled:opacity-60 text-white text-[14px] md:text-[15.5px] font-bold shadow-[0_4px_14px_rgba(37, 99, 235,0.25)] transition-all cursor-pointer"
               >
                 {isSubmitting
                   ? 'Đang xử lý...'
@@ -322,7 +322,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
             <strong className="text-[#1e293b]">Quản lý (Admin):</strong> Toàn quyền trên tất cả phân hệ và quản lý tài khoản đồng bộ đám mây.
           </p>
           <p>
-            <strong className="text-[#1e293b]">Nhân viên:</strong> Khi nhập liệu ở các mục chọn nhân viên chỉ chọn được tên của chính mình; chỉ sửa được dòng đơn của mình (riêng <strong className="font-mono-code text-[#243b70]">HTJ1231</strong>, <strong className="font-mono-code text-[#243b70]">HTJ213</strong> được chọn và thao tác cho tất cả nhân viên).
+            <strong className="text-[#1e293b]">Nhân viên:</strong> Khi nhập liệu ở các mục chọn nhân viên chỉ chọn được tên của chính mình; chỉ sửa được dòng đơn của mình (riêng <strong className="font-mono-code text-[#2563eb]">HTJ1231</strong>, <strong className="font-mono-code text-[#2563eb]">HTJ213</strong> được chọn và thao tác cho tất cả nhân viên).
           </p>
         </div>
       </div>

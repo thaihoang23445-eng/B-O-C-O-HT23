@@ -1,269 +1,589 @@
-import React, { useState } from 'react';
-import {
-  Award,
-  BarChart3,
-  CalendarDays,
-  ClipboardList,
-  Gift,
-  KeyRound,
-  LogOut,
-  QrCode,
-  RefreshCw,
-  Scale,
-  Shield,
-  Tag,
-  Users,
-} from 'lucide-react';
+import React, { useMemo } from 'react';
+import { ArrowUpRight, ChevronRight, Moon, Sun, Trophy, CalendarClock } from 'lucide-react';
 import type { AppModule, OrderRecord } from '../types/order';
-import type { AuthUser } from '../types/auth';
 import type { HT23ReportData } from '../services/reportApi';
-import { PWAInstallButton } from './PWAInstallButton';
+import {
+  loadWorkScheduleStore,
+  type ShiftCode,
+  type WorkScheduleStore,
+} from '../data/workScheduleData';
+import { getTodayVN } from '../services/sheetsApi';
 import { GoldPriceBoard } from './GoldPriceBoard';
 
 interface HomeViewProps {
-  currentUser: AuthUser;
   orders: OrderRecord[];
   staffList: string[];
   reportData: HT23ReportData;
+  scheduleStore: WorkScheduleStore;
+  scheduleYear: number;
+  scheduleMonth: number;
   bonusTotalReward: number;
-  isSyncing: boolean;
-  notificationBell?: React.ReactNode;
+  goldRefreshSignal: number;
   onSelectModule: (module: AppModule) => void;
-  onRefresh: () => void;
-  onOpenAccountManager: () => void;
-  onOpenChangePassword: () => void;
-  onLogout: () => void;
+}
+
+const WEEKDAY_VN = [
+  'Chủ Nhật',
+  'Thứ Hai',
+  'Thứ Ba',
+  'Thứ Tư',
+  'Thứ Năm',
+  'Thứ Sáu',
+  'Thứ Bảy',
+];
+
+function formatCompactMoneyVN(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  if (Math.abs(safe) >= 1_000_000_000) {
+    const billions = safe / 1_000_000_000;
+    return `${billions.toLocaleString('vi-VN', {
+      minimumFractionDigits: billions >= 100 ? 0 : 1,
+      maximumFractionDigits: 2,
+    })} tỷ`;
+  }
+  if (Math.abs(safe) >= 1_000_000) {
+    const millions = safe / 1_000_000;
+    return `${millions.toLocaleString('vi-VN', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1,
+    })} triệu`;
+  }
+  return `${Math.round(safe).toLocaleString('vi-VN')} đ`;
+}
+
+function formatShortMillionsVN(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  if (Math.abs(safe) >= 1_000_000_000) {
+    const b = safe / 1_000_000_000;
+    return `${b.toLocaleString('vi-VN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} tỷ`;
+  }
+  if (Math.abs(safe) >= 1_000_000) {
+    const m = safe / 1_000_000;
+    return `${m.toLocaleString('vi-VN', {
+      minimumFractionDigits: m >= 100 ? 1 : 1,
+      maximumFractionDigits: 1,
+    })} tr`;
+  }
+  if (safe === 0) return '0 đ';
+  return `${Math.round(safe).toLocaleString('vi-VN')} đ`;
+}
+
+function formatPctVN(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return `${safe.toLocaleString('vi-VN', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })}%`;
+}
+
+function getTodayVNMeta() {
+  const iso = getTodayVN(); // YYYY-MM-DD
+  const [yStr, mStr, dStr] = iso.split('-');
+  const year = Number(yStr) || 2026;
+  const month = Number(mStr) || 12;
+  const day = Number(dStr) || 1;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  const weekday = WEEKDAY_VN[dt.getUTCDay()] || '';
+  const dd = String(day).padStart(2, '0');
+  const mm = String(month).padStart(2, '0');
+  return {
+    iso,
+    year,
+    month,
+    dayKey: `${dd}-${mm}`,
+    displayDate: `${weekday}, ${dd}/${mm}/${year}`,
+  };
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
-  currentUser,
-  isSyncing,
-  notificationBell,
+  orders,
+  staffList,
+  reportData,
+  scheduleStore,
+  scheduleYear,
+  scheduleMonth,
+  bonusTotalReward,
+  goldRefreshSignal,
   onSelectModule,
-  onRefresh,
-  onOpenAccountManager,
-  onOpenChangePassword,
-  onLogout,
 }) => {
-  const [goldRefreshSignal, setGoldRefreshSignal] = useState(0);
+  const unreturnedCount = useMemo(
+    () => orders.filter((o) => !o.traHang).length,
+    [orders]
+  );
 
-  const handleRefreshAll = () => {
-    setGoldRefreshSignal((n) => n + 1);
-    onRefresh();
-  };
+  const achievementPct = useMemo(() => {
+    if (!reportData.storeMonthTarget || reportData.storeMonthTarget <= 0) return 0;
+    return (reportData.storeActual / reportData.storeMonthTarget) * 100;
+  }, [reportData.storeActual, reportData.storeMonthTarget]);
 
-  const modules: Array<{
-    id: AppModule;
-    index: string;
-    title: string;
-    icon: React.FC<{ className?: string }>;
-    iconBg: string;
-    iconText: string;
-    hoverBorder: string;
-    featured?: boolean;
+  const rankedStaff = useMemo(() => {
+    const list = reportData.staff || [];
+    const fallbackPerStaffTarget =
+      list.length > 0 && reportData.storeMonthTarget > 0
+        ? reportData.storeMonthTarget / list.length
+        : 0;
+    const enriched = list.map((s) => {
+      const target = s.monthTarget > 0 ? s.monthTarget : fallbackPerStaffTarget;
+      const pct =
+        s.monthPct > 0
+          ? s.monthPct
+          : target > 0
+            ? (s.monthActual / target) * 100
+            : 0;
+      return {
+        name: s.name,
+        shortName: s.shortName || s.name,
+        actual: s.monthActual,
+        target,
+        pct,
+        todayActual: s.todayActual,
+        todayTarget: s.todayTarget,
+      };
+    });
+    return enriched.sort((a, b) => b.actual - a.actual || b.pct - a.pct);
+  }, [reportData.staff, reportData.storeMonthTarget]);
+
+  const maxStaffActual = useMemo(() => {
+    const maxVal = rankedStaff.reduce((acc, s) => Math.max(acc, s.actual), 0);
+    return maxVal > 0 ? maxVal : 1;
+  }, [rankedStaff]);
+
+  const todayMeta = useMemo(() => getTodayVNMeta(), []);
+
+  const todayRoster = useMemo(() => {
+    const effectiveStore =
+      scheduleYear === todayMeta.year && scheduleMonth === todayMeta.month
+        ? scheduleStore
+        : loadWorkScheduleStore(todayMeta.year, todayMeta.month, scheduleStore.staff);
+
+    const morning: Array<{ id: string; name: string; code: ShiftCode }> = [];
+    const afternoon: Array<{ id: string; name: string; code: ShiftCode }> = [];
+    const offList: Array<{ id: string; name: string; code: ShiftCode }> = [];
+    const unassigned: Array<{ id: string; name: string }> = [];
+
+    for (const member of effectiveStore.staff) {
+      const cellKey = `${member.id}__${todayMeta.dayKey}`;
+      const shift = (effectiveStore.shifts[cellKey] || '') as ShiftCode;
+      if (shift === 'S' || shift === 'HC2') {
+        morning.push({ id: member.id, name: member.name, code: shift });
+      } else if (shift === 'C') {
+        afternoon.push({ id: member.id, name: member.name, code: shift });
+      } else if (shift === 'FULL') {
+        morning.push({ id: member.id, name: member.name, code: 'FULL' });
+        afternoon.push({ id: member.id, name: member.name, code: 'FULL' });
+      } else if (shift === 'OFF' || shift === 'P') {
+        offList.push({ id: member.id, name: member.name, code: shift });
+      } else {
+        unassigned.push({ id: member.id, name: member.name });
+      }
+    }
+
+    const workingUnique = new Set([
+      ...morning.map((m) => m.id),
+      ...afternoon.map((m) => m.id),
+    ]).size;
+
+    return {
+      totalStaff: effectiveStore.staff.length,
+      workingCount: workingUnique,
+      morning,
+      afternoon,
+      offList,
+      unassigned,
+    };
+  }, [scheduleStore, scheduleYear, scheduleMonth, todayMeta]);
+
+  const kpiCards: Array<{
+    id: Exclude<AppModule, 'home'>;
+    label: string;
+    value: string;
+    trend: string;
+    gradientClass: string;
   }> = [
     {
       id: 'summary',
-      index: '01',
-      title: 'Báo cáo tổng hợp',
-      icon: BarChart3,
-      iconBg: 'bg-[#eff6ff]',
-      iconText: 'text-[#1d4ed8]',
-      hoverBorder: 'hover:border-[#93c5fd]',
-    },
-    {
-      id: 'bonus',
-      index: '02',
-      title: 'Báo cáo thưởng',
-      icon: Award,
-      iconBg: 'bg-[#fef3c7]',
-      iconText: 'text-[#b45309]',
-      hoverBorder: 'hover:border-[#fcd34d]',
+      label: 'Doanh số tháng',
+      value: formatCompactMoneyVN(reportData.storeActual),
+      trend: `${achievementPct.toLocaleString('vi-VN', {
+        maximumFractionDigits: 1,
+      })}% mục tiêu`,
+      gradientClass:
+        'bg-gradient-to-br from-[#2563eb] via-[#2f71f5] to-[#4185fa] shadow-[0_8px_20px_rgba(37,99,235,0.20)]',
     },
     {
       id: 'orders',
-      index: '03',
-      title: 'Theo dõi đặt hàng',
-      icon: ClipboardList,
-      iconBg: 'bg-[#243b70]',
-      iconText: 'text-white',
-      hoverBorder: 'border-[#bfd0ec] hover:border-[#243b70]',
-      featured: true,
+      label: 'Tổng đơn đặt hàng',
+      value: orders.length.toLocaleString('vi-VN'),
+      trend: `${unreturnedCount} chưa trả`,
+      gradientClass:
+        'bg-gradient-to-br from-[#0ea75b] via-[#13b96b] to-[#1ed07d] shadow-[0_8px_20px_rgba(16,185,129,0.20)]',
+    },
+    {
+      id: 'bonus',
+      label: 'Tổng thưởng tạm tính',
+      value: formatCompactMoneyVN(bonusTotalReward),
+      trend: 'Báo cáo thưởng',
+      gradientClass:
+        'bg-gradient-to-br from-[#f58a07] via-[#f99b1c] to-[#fb9f3a] shadow-[0_8px_20px_rgba(245,158,11,0.20)]',
     },
     {
       id: 'schedule',
-      index: '04',
-      title: 'Lịch làm việc',
-      icon: CalendarDays,
-      iconBg: 'bg-[#ecfdf5]',
-      iconText: 'text-[#047857]',
-      hoverBorder: 'hover:border-[#6ee7b7]',
-    },
-    {
-      id: 'customer_care',
-      index: '05',
-      title: 'Chăm sóc khách hàng',
-      icon: Gift,
-      iconBg: 'bg-[#f3ece2]',
-      iconText: 'text-[#70441e]',
-      hoverBorder: 'hover:border-[#cbb090]',
-    },
-    {
-      id: 'inventory',
-      index: '06',
-      title: 'Kiểm kê hàng',
-      icon: QrCode,
-      iconBg: 'bg-[#ecfeff]',
-      iconText: 'text-[#0e7490]',
-      hoverBorder: 'hover:border-[#67e8f9]',
-    },
-    {
-      id: 'promotions',
-      index: '07',
-      title: 'CTKM, Hậu mãi, Quy định',
-      icon: Tag,
-      iconBg: 'bg-[#fff1f2]',
-      iconText: 'text-[#be123c]',
-      hoverBorder: 'hover:border-[#fda4af]',
-    },
-    {
-      id: 'gold_calc',
-      index: '08',
-      title: 'Tính trọng lượng & hao vàng',
-      icon: Scale,
-      iconBg: 'bg-[#fffbeb]',
-      iconText: 'text-[#b45309]',
-      hoverBorder: 'hover:border-[#fbbf24]',
+      label: 'Nhân sự cửa hàng',
+      value: `${staffList.length} nhân sự`,
+      trend: `${todayRoster.workingCount} đi làm hôm nay`,
+      gradientClass:
+        'bg-gradient-to-br from-[#7b5cf8] via-[#8d6ef9] to-[#a37efb] shadow-[0_8px_20px_rgba(124,92,248,0.20)]',
     },
   ];
 
-  return (
-    <div className="min-h-screen lg:h-dvh lg:min-h-0 lg:overflow-y-auto flex flex-col bg-[#f1f5f9] text-[#0f172a]">
-      <div className="w-full flex-1 min-h-0 flex flex-col px-2.5 sm:px-5 lg:px-7 xl:px-9 py-2.5 sm:py-3.5 lg:py-4 gap-2.5 sm:gap-3 lg:gap-4">
-        {/* Bold Full-Width Executive Top Bar */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 shrink-0">
-          <div className="min-w-0 flex items-baseline gap-3 flex-wrap">
-            <h1 className="text-[18px] sm:text-[22px] lg:text-[28px] xl:text-[32px] 2xl:text-[36px] font-extrabold tracking-[-0.025em] text-[#0f172a] leading-tight whitespace-nowrap">
-              Chọn phân hệ làm việc
-            </h1>
-            <p className="text-[11px] sm:text-[13px] lg:text-[15.5px] xl:text-[17.5px] 2xl:text-[19px] font-semibold tracking-[0.03em] text-[#64748b] truncate">
-              HT23 · 102 Quang Trung
-            </p>
-          </div>
+  const getRankBarGradient = (index: number, pct: number) => {
+    if (pct >= 100) return 'from-[#10b981] to-[#059669]';
+    if (index === 0) return 'from-[#f59e0b] to-[#f97316]';
+    if (index === 1) return 'from-[#2563eb] to-[#3b82f6]';
+    if (index === 2) return 'from-[#6366f1] to-[#818cf8]';
+    return 'from-[#64748b] to-[#94a3b8]';
+  };
 
-          <div className="flex flex-wrap items-center gap-1.5 lg:gap-2 shrink-0">
-            <div className="inline-flex items-center gap-1.5 lg:gap-2 rounded-xl border border-[#dce3ee] bg-white px-2.5 lg:px-3.5 h-8 sm:h-9 lg:h-10 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-              <span
-                className={`inline-flex items-center gap-1 text-[11px] sm:text-[12px] lg:text-[13px] font-bold ${
-                  currentUser.role === 'admin' ? 'text-[#243b70]' : 'text-[#475569]'
-                }`}
-              >
-                {currentUser.role === 'admin' && <Shield className="w-3.5 h-3.5 shrink-0" />}
-                {currentUser.role === 'admin' ? 'Quản lý' : 'NV'}
+  return (
+    <div className="w-full flex-1 flex flex-col px-3 sm:px-4 py-2.5 sm:py-3.5 gap-3.5">
+      {/* Section Title Row */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h1 className="text-[16px] sm:text-[18px] font-bold tracking-[-0.02em] text-[#0f172a]">
+          Tổng quan
+        </h1>
+        <p className="text-[11.5px] sm:text-[12.5px] font-medium text-[#64748b]">
+          HT23 · 102 Quang Trung · {todayMeta.displayDate}
+        </p>
+      </div>
+
+      {/* 4 Vibrant Gradient KPI Cards */}
+      <section aria-label="Chỉ số tổng quan nhanh" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        {kpiCards.map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            onClick={() => onSelectModule(card.id)}
+            className={`group rounded-2xl p-3 sm:p-4 text-left text-white transition-all duration-150 hover:-translate-y-0.5 hover:brightness-[1.03] active:scale-[0.99] cursor-pointer flex flex-col justify-between min-h-[82px] sm:min-h-[92px] ${card.gradientClass}`}
+          >
+            <span className="text-[11.5px] sm:text-[12.5px] font-medium text-white/90 leading-snug truncate">
+              {card.label}
+            </span>
+
+            <div className="mt-2 flex items-baseline justify-between gap-2 flex-wrap">
+              <span className="text-[17px] sm:text-[21px] xl:text-[24px] font-extrabold tracking-[-0.02em] leading-none tabular-nums">
+                {card.value}
               </span>
-              <span aria-hidden="true" className="text-[#cbd5e1]">
-                ·
-              </span>
-              <span className="text-[12px] sm:text-[13.5px] lg:text-[14.5px] font-bold text-[#0f172a] truncate max-w-[115px] sm:max-w-[180px]">
-                {currentUser.name}
-              </span>
-              <span className="hidden lg:inline font-mono-code text-[12px] text-[#64748b]">
-                ({currentUser.code})
+              <span className="inline-flex items-center gap-0.5 text-[10.5px] sm:text-[11.5px] font-semibold text-white/90 whitespace-nowrap tabular-nums">
+                <ArrowUpRight className="w-3 h-3 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                <span>{card.trend}</span>
               </span>
             </div>
+          </button>
+        ))}
+      </section>
 
-            {currentUser.role === 'admin' && (
-              <button
-                type="button"
-                onClick={onOpenAccountManager}
-                title="Quản lý tài khoản & phân quyền"
-                className="inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 lg:h-10 px-2.5 sm:px-3.5 lg:px-4 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-[12px] sm:text-[13px] lg:text-[14px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Users className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
-                <span>Tài khoản</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenChangePassword}
-              title="Đổi mật khẩu"
-              aria-label="Đổi mật khẩu"
-              className="inline-flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 lg:h-10 lg:w-10 rounded-xl border border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569] transition-colors cursor-pointer shrink-0"
-            >
-              <KeyRound className="w-3.5 h-3.5 sm:w-4 sm:h-4 lg:w-4.5 lg:h-4.5" />
-            </button>
-
-            {notificationBell}
-
-            <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={handleRefreshAll}
-              disabled={isSyncing}
-              title="Đồng bộ dữ liệu & giá vàng mới nhất"
-              aria-label="Đồng bộ dữ liệu"
-              className="inline-flex items-center justify-center gap-1.5 h-8 w-8 sm:h-9 sm:w-auto sm:px-3 lg:h-10 lg:px-3.5 rounded-xl border border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[12px] sm:text-[13px] lg:text-[14px] font-semibold text-[#475569] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 lg:w-4 lg:h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">Đồng bộ</span>
-            </button>
+      {/* 2-Column Equal-Width, Equal-Height Executive Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+        {/* LEFT COLUMN (50%): Staff Sales Leaderboard & Target Completion */}
+        <section
+          aria-label="Bảng xếp hạng doanh số nhân viên và tiến độ target"
+          className="bg-white rounded-2xl border border-[#e5ebf3] shadow-[0_1px_4px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col h-full"
+        >
+          {/* Card Header */}
+          <div className="px-4 sm:px-5 py-3 border-b border-[#eef2f7] flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-[#fff7ed] text-[#ea580c] inline-flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4" strokeWidth={2.2} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-[14px] sm:text-[14.5px] font-bold text-[#0f172a] leading-tight truncate">
+                  Xếp hạng doanh số &amp; Target nhân viên
+                </h2>
+                <p className="mt-0.5 text-[11px] sm:text-[11.5px] text-[#64748b] tabular-nums truncate">
+                  Cửa hàng đạt {formatPctVN(achievementPct)} · {formatShortMillionsVN(reportData.storeActual)} / {formatShortMillionsVN(reportData.storeMonthTarget)}
+                </p>
+              </div>
+            </div>
 
             <button
               type="button"
-              onClick={onLogout}
-              title="Đăng xuất"
-              aria-label="Đăng xuất"
-              className="inline-flex items-center justify-center gap-1.5 h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 lg:h-10 lg:px-3.5 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[12px] sm:text-[13px] lg:text-[14px] font-semibold text-[#be123c] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => onSelectModule('summary')}
+              className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-[#2563eb] hover:text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
-              <span className="hidden md:inline">Thoát</span>
+              <span>Chi tiết</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </header>
 
-        {/* 8-Module Full-Width Symmetric Grid: 2x4 on Mobile, 4x2 bold oversized cards on Desktop */}
-        <section
-          aria-label="Danh mục chức năng"
-          className="w-full shrink-0 lg:shrink lg:flex-[1.2] lg:min-h-[300px] flex"
-        >
-          <div className="w-full grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 auto-rows-fr lg:grid-rows-2 gap-2.5 sm:gap-3.5 lg:gap-4">
-            {modules.map((mod) => {
-              const Icon = mod.icon;
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => onSelectModule(mod.id)}
-                  className={`group w-full h-full min-h-[96px] sm:min-h-[118px] lg:min-h-[146px] xl:min-h-[168px] 2xl:min-h-[184px] text-left flex items-center gap-3 sm:gap-4 lg:gap-5 xl:gap-6 rounded-2xl border bg-white px-3.5 py-4 sm:px-5 sm:py-5 lg:px-6 lg:py-6 xl:px-7 xl:py-7 2xl:px-8 2xl:py-8 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_12px_30px_rgba(15,23,42,0.09)] hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 cursor-pointer ${
-                    mod.featured
-                      ? 'border-[#bfd0ec] ring-1 ring-[#243b70]/12 hover:border-[#243b70]'
-                      : `border-[#dce3ee] ${mod.hoverBorder}`
-                  }`}
-                >
+          {/* Store-wide Target Progress Strip */}
+          <div className="px-4 sm:px-5 py-2.5 bg-[#fafcff] border-b border-[#eef2f7] shrink-0">
+            <div className="flex items-baseline justify-between gap-2 text-[11.5px] tabular-nums">
+              <span className="font-semibold text-[#334155]">
+                Tiến độ mục tiêu tháng cửa hàng
+              </span>
+              <span className="font-bold text-[#0f172a]">
+                {formatPctVN(achievementPct)}
+                <span className="font-normal text-[#64748b] ml-1.5">
+                  · Hôm nay: {formatShortMillionsVN(reportData.storeTodayTarget)}
+                </span>
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 w-full rounded-full bg-[#e6edf7] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#2563eb] via-[#3b82f6] to-[#10b981] transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, achievementPct))}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Ranked Horizontal Bar Leaderboard */}
+          <div className="flex-1 flex flex-col justify-between divide-y divide-[#f1f5f9]">
+            {rankedStaff.length === 0 ? (
+              <div className="px-5 py-10 text-center text-[13px] text-[#64748b]">
+                Chưa có dữ liệu doanh số nhân viên tháng này.
+              </div>
+            ) : (
+              rankedStaff.map((staff, idx) => {
+                const rank = idx + 1;
+                const barWidthPct = Math.max(
+                  staff.actual > 0 ? 6 : 0,
+                  Math.min(100, (staff.actual / maxStaffActual) * 100)
+                );
+                const targetPctClamped = Math.min(100, Math.max(0, staff.pct));
+                const rankTextClass =
+                  rank === 1
+                    ? 'text-[#d97706] font-extrabold'
+                    : rank === 2
+                      ? 'text-[#2563eb] font-extrabold'
+                      : rank === 3
+                        ? 'text-[#7c3aed] font-extrabold'
+                        : 'text-[#64748b] font-bold';
+
+                return (
                   <div
-                    className={`w-11 h-11 sm:w-13 sm:h-13 lg:w-16 lg:h-16 xl:w-[72px] xl:h-[72px] 2xl:w-20 2xl:h-20 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${mod.iconBg} ${mod.iconText}`}
+                    key={staff.name}
+                    className="flex-1 flex flex-col justify-center px-4 sm:px-5 py-2.5 hover:bg-[#f8fafc]/80 transition-colors"
                   >
-                    <Icon className="w-5 h-5 sm:w-6 sm:h-6 lg:w-8 lg:h-8 xl:w-9 xl:h-9 2xl:w-10 2xl:h-10" />
-                  </div>
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-baseline gap-2 min-w-0">
+                        <span
+                          className={`w-5 text-[12.5px] tabular-nums shrink-0 ${rankTextClass}`}
+                        >
+                          #{rank}
+                        </span>
+                        <span className="text-[13px] font-bold text-[#0f172a] truncate">
+                          {staff.name}
+                        </span>
+                        <span className="hidden sm:inline text-[11px] text-[#64748b] tabular-nums whitespace-nowrap">
+                          · Mục tiêu {formatShortMillionsVN(staff.target)}
+                        </span>
+                      </div>
 
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-[14.5px] sm:text-[17.5px] lg:text-[22px] xl:text-[26px] 2xl:text-[30px] font-extrabold text-[#0f172a] tracking-[-0.02em] leading-snug group-hover:text-[#243b70] transition-colors">
-                      {mod.title}
-                    </h2>
+                      <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
+                        <span className="text-[13px] sm:text-[13.5px] font-extrabold text-[#0f172a]">
+                          {formatShortMillionsVN(staff.actual)}
+                        </span>
+                        <span
+                          className={`text-[11.5px] font-bold min-w-[44px] text-right ${
+                            staff.pct >= 100
+                              ? 'text-[#059669]'
+                              : staff.pct >= 70
+                                ? 'text-[#2563eb]'
+                                : 'text-[#d97706]'
+                          }`}
+                        >
+                          {formatPctVN(staff.pct)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Dual Progress Visualization */}
+                    <div className="mt-1.5 pl-7 space-y-1">
+                      <div className="h-2 w-full rounded-full bg-[#f1f5f9] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full bg-gradient-to-r ${getRankBarGradient(
+                            idx,
+                            staff.pct
+                          )} transition-all duration-500`}
+                          style={{ width: `${barWidthPct}%` }}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748b] tabular-nums">
+                        <span>
+                          Hoàn thành target:{' '}
+                          <strong className="font-semibold text-[#334155]">
+                            {formatPctVN(targetPctClamped)}
+                            {staff.pct > 100 ? ` (vượt ${formatPctVN(staff.pct - 100)})` : ''}
+                          </strong>
+                        </span>
+                        <span className="whitespace-nowrap">
+                          Hôm nay:{' '}
+                          <strong
+                            className={`font-semibold ${
+                              staff.todayActual > 0 ? 'text-[#0f172a]' : 'text-[#94a3b8]'
+                            }`}
+                          >
+                            {staff.todayActual > 0
+                              ? formatShortMillionsVN(staff.todayActual)
+                              : '0 đ'}
+                          </strong>
+                          <span className="text-[#94a3b8]">
+                            {' '}
+                            / {formatShortMillionsVN(staff.todayTarget)}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </button>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
 
-        {/* Live Full-Screen Gold Price Board right below modules */}
-        <GoldPriceBoard
-          refreshSignal={goldRefreshSignal}
-          className="lg:flex-[1.08] lg:min-h-[320px]"
-        />
+        {/* RIGHT COLUMN (50%): Today's Work Schedule Roster + Compact Gold Price Board */}
+        <div className="flex flex-col gap-3.5 min-w-0 h-full">
+          {/* Today's Duty Roster */}
+          <section
+            aria-label="Lịch làm việc hôm nay"
+            className="bg-white rounded-2xl border border-[#e5ebf3] shadow-[0_1px_4px_rgba(15,23,42,0.04)] overflow-hidden shrink-0"
+          >
+            <div className="px-4 sm:px-5 py-3 border-b border-[#eef2f7] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#eff6ff] text-[#2563eb] inline-flex items-center justify-center shrink-0">
+                  <CalendarClock className="w-4 h-4" strokeWidth={2.2} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[14px] sm:text-[14.5px] font-bold text-[#0f172a] leading-tight truncate">
+                    Lịch làm việc hôm nay
+                  </h2>
+                  <p className="mt-0.5 text-[11px] sm:text-[11.5px] text-[#64748b] tabular-nums truncate">
+                    {todayMeta.displayDate} · {todayRoster.workingCount}/{todayRoster.totalStaff} đi làm
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onSelectModule('schedule')}
+                className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-[#2563eb] hover:text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Xem lịch</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* 2-Lane Morning & Afternoon Duty Split */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#eef2f7]">
+              {/* Ca Sáng */}
+              <div className="px-4 sm:px-5 py-3">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f1f5f9]">
+                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#d97706]">
+                    <Sun className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ca Sáng</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#64748b] tabular-nums">
+                    {todayRoster.morning.length} NV
+                  </span>
+                </div>
+
+                {todayRoster.morning.length === 0 ? (
+                  <p className="mt-2.5 text-[12px] text-[#94a3b8]">Chưa có nhân sự ca sáng</p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {todayRoster.morning.map((item) => (
+                      <li
+                        key={`m-${item.id}`}
+                        className="flex items-center justify-between gap-2 text-[12.5px]"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b] shrink-0" />
+                          <span className="font-semibold text-[#0f172a] truncate">
+                            {item.name}
+                          </span>
+                        </span>
+                        {item.code !== 'S' && (
+                          <span className="text-[10.5px] font-bold text-[#059669] uppercase shrink-0">
+                            {item.code === 'FULL' ? 'Full' : item.code}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Ca Chiều */}
+              <div className="px-4 sm:px-5 py-3">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f1f5f9]">
+                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#2563eb]">
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ca Chiều</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#64748b] tabular-nums">
+                    {todayRoster.afternoon.length} NV
+                  </span>
+                </div>
+
+                {todayRoster.afternoon.length === 0 ? (
+                  <p className="mt-2.5 text-[12px] text-[#94a3b8]">Chưa có nhân sự ca chiều</p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {todayRoster.afternoon.map((item) => (
+                      <li
+                        key={`a-${item.id}`}
+                        className="flex items-center justify-between gap-2 text-[12.5px]"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#3b82f6] shrink-0" />
+                          <span className="font-semibold text-[#0f172a] truncate">
+                            {item.name}
+                          </span>
+                        </span>
+                        {item.code === 'FULL' && (
+                          <span className="text-[10.5px] font-bold text-[#059669] uppercase shrink-0">
+                            Full
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            {/* Quiet Footer Line for Off / Leave / Unassigned Staff */}
+            {(todayRoster.offList.length > 0 || todayRoster.unassigned.length > 0) && (
+              <div className="px-4 sm:px-5 py-2 bg-[#f8fafc] border-t border-[#eef2f7] text-[11.5px] text-[#64748b] flex flex-wrap items-center gap-x-3 gap-y-1">
+                {todayRoster.offList.length > 0 && (
+                  <span>
+                    Nghỉ hôm nay:{' '}
+                    <strong className="font-semibold text-[#475569]">
+                      {todayRoster.offList
+                        .map((o) => (o.code === 'P' ? `${o.name} (Phép)` : o.name))
+                        .join(' · ')}
+                    </strong>
+                  </span>
+                )}
+                {todayRoster.unassigned.length > 0 && (
+                  <span>
+                    Chưa xếp ca:{' '}
+                    <span className="text-[#475569]">
+                      {todayRoster.unassigned.map((u) => u.name).join(' · ')}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Compact Gold Price Board stretched cleanly to match Left column bottom edge */}
+          <GoldPriceBoard refreshSignal={goldRefreshSignal} compact className="flex-1" />
+        </div>
       </div>
     </div>
   );

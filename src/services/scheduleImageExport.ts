@@ -196,7 +196,7 @@ export async function generateWeeklyScheduleImage(
   // 3. Top Navy Banner
   const bannerGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + bannerH);
   bannerGrad.addColorStop(0, '#192b56');
-  bannerGrad.addColorStop(0.6, '#243b70');
+  bannerGrad.addColorStop(0.6, '#2563eb');
   bannerGrad.addColorStop(1, '#2c4a8c');
   ctx.fillStyle = bannerGrad;
   ctx.fillRect(cardX, cardY, cardW, bannerH);

@@ -17,7 +17,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
-        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] rounded-[10px] border border-[#bfd0ec] bg-[#f1f5fb] hover:bg-[#e5edf9] px-3 py-1.5 text-[12px] md:text-[14px] font-bold text-[#243b70] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] rounded-[10px] border border-[#bfd0ec] bg-[#f1f5fb] hover:bg-[#e5edf9] px-3 py-1.5 text-[12px] md:text-[14px] font-bold text-[#2563eb] transition-colors cursor-pointer whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span>Cài app</span>
@@ -32,7 +32,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] rounded-[10px] border border-[#bfd0ec] bg-[#f1f5fb] hover:bg-[#e5edf9] px-3 py-1.5 text-[12px] md:text-[14px] font-bold text-[#243b70] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] rounded-[10px] border border-[#bfd0ec] bg-[#f1f5fb] hover:bg-[#e5edf9] px-3 py-1.5 text-[12px] md:text-[14px] font-bold text-[#2563eb] transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
           <span>Cài app</span>
@@ -67,7 +67,7 @@ export const PWAInstallButton: React.FC = () => {
 
               <div className="p-5 space-y-3 text-[13.5px] md:text-[15.5px] text-[#334155] leading-relaxed">
                 <p className="flex items-start gap-2.5">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#eff6ff] text-[#243b70] text-[12px] md:text-[14px] font-bold shrink-0">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#eff6ff] text-[#2563eb] text-[12px] md:text-[14px] font-bold shrink-0">
                     1
                   </span>
                   <span>
@@ -75,7 +75,7 @@ export const PWAInstallButton: React.FC = () => {
                   </span>
                 </p>
                 <p className="flex items-start gap-2.5">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#eff6ff] text-[#243b70] text-[12px] md:text-[14px] font-bold shrink-0">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#eff6ff] text-[#2563eb] text-[12px] md:text-[14px] font-bold shrink-0">
                     2
                   </span>
                   <span>
@@ -85,7 +85,7 @@ export const PWAInstallButton: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="mt-2 w-full min-h-[44px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[13.5px] md:text-[15.5px] font-semibold transition-colors cursor-pointer"
+                  className="mt-2 w-full min-h-[44px] rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13.5px] md:text-[15.5px] font-semibold transition-colors cursor-pointer"
                 >
                   Đã hiểu
                 </button>

@@ -75,7 +75,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#eef2f6] flex items-center justify-between gap-3 bg-[#f8fafc]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#eef3fc] text-[#243b70] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#eef3fc] text-[#2563eb] flex items-center justify-center shrink-0">
               <FileText className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
@@ -166,7 +166,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
           {/* Step 2: Inspecting Drive folder */}
           {state.step === 'inspecting' && (
             <div className="py-6 flex flex-col items-center justify-center text-center gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-[#243b70]" />
+              <Loader2 className="w-8 h-8 animate-spin text-[#2563eb]" />
               <div>
                 <p className="text-[13.5px] font-bold text-[#0f172a]">
                   {state.statusText || 'Đang quét hình ảnh trong thư mục Google Drive...'}
@@ -183,7 +183,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
             <div className="space-y-3.5">
               <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3.5 space-y-2.5 text-[12.5px]">
                 <div className="flex items-start gap-2.5">
-                  <FolderOpen className="w-4 h-4 text-[#243b70] shrink-0 mt-0.5" />
+                  <FolderOpen className="w-4 h-4 text-[#2563eb] shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <span className="text-[#64748b]">Thư mục Drive: </span>
                     <strong className="text-[#0f172a] break-words">
@@ -249,7 +249,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onCopyLink(state.inspection!.existingPdf!.webViewLink, state.inspection!.existingPdf!.name)}
-                    className="h-[40px] rounded-xl border border-[#c7d7f4] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3.5 text-[12.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="h-[40px] rounded-xl border border-[#c7d7f4] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3.5 text-[12.5px] font-bold text-[#2563eb] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Chép link PDF cũ</span>
@@ -260,7 +260,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
                   <button
                     type="button"
                     onClick={onConfirmMerge}
-                    className="h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-4 text-[13px] font-bold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="h-[40px] rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-4 text-[13px] font-bold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <FileText className="w-4 h-4" />
                     <span>
@@ -277,7 +277,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
           {/* Step 4: Processing / Uploading */}
           {state.step === 'processing' && (
             <div className="py-6 flex flex-col items-center justify-center text-center gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-[#243b70]" />
+              <Loader2 className="w-8 h-8 animate-spin text-[#2563eb]" />
               <div>
                 <p className="text-[13.5px] font-bold text-[#0f172a]">
                   {state.statusText || 'Đang tạo file PDF và lưu lên Google Drive...'}
@@ -317,7 +317,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
                 <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b] mb-1">
                   Link file PDF trong Google Drive
                 </p>
-                <p className="text-[12px] font-mono text-[#243b70] break-all select-all">
+                <p className="text-[12px] font-mono text-[#2563eb] break-all select-all">
                   {state.result.webViewLink}
                 </p>
               </div>
@@ -327,7 +327,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
                   href={state.result.webViewLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-[40px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3.5 text-[12.5px] font-bold text-[#243b70] inline-flex items-center justify-center gap-1.5 transition-colors"
+                  className="h-[40px] rounded-xl border border-[#d6e2f5] bg-[#eef3fc] hover:bg-[#e1eaf9] px-3.5 text-[12.5px] font-bold text-[#2563eb] inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <span>Mở file PDF</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -335,7 +335,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onCopyLink(state.result!.webViewLink, state.result!.fileName)}
-                  className="h-[40px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-4 text-[13px] font-bold text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-[40px] rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-4 text-[13px] font-bold text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Copy className="w-4 h-4" />
                   <span>Sao chép link PDF</span>
@@ -363,7 +363,7 @@ export const DrivePdfCopyModal: React.FC<DrivePdfCopyModalProps> = ({
                 <button
                   type="button"
                   onClick={onRetryInspect}
-                  className="h-[38px] rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] px-4 text-[12.5px] font-bold text-white cursor-pointer"
+                  className="h-[38px] rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-4 text-[12.5px] font-bold text-white cursor-pointer"
                 >
                   Thử lại
                 </button>

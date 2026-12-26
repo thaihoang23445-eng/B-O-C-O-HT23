@@ -179,7 +179,7 @@ export const PartialReturnModal: React.FC<PartialReturnModalProps> = ({
                   }
                 }}
                 placeholder="VD: BTAM66"
-                className="flex-1 h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13.5px] md:text-[14.5px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                className="flex-1 h-[40px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[13.5px] md:text-[14.5px] text-[#0f172a] focus:bg-white focus:border-[#2563eb] focus:outline-none"
               />
               <button
                 type="button"
@@ -290,7 +290,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   };
 
   const inputClass =
-    'w-full h-[44px] sm:h-[40px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[15px] text-[#0f172a] focus:bg-white focus:border-[#243b70] focus:outline-none focus:ring-2 focus:ring-[#243b70]/12';
+    'w-full h-[44px] sm:h-[40px] rounded-xl sm:rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] px-3 text-[14px] md:text-[15px] text-[#0f172a] focus:bg-white focus:border-[#2563eb] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/12';
 
   return (
     <div
@@ -470,7 +470,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </button>
             <button
               type="submit"
-              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#243b70] hover:bg-[#1c2f5c] px-4 py-2 text-[14px] md:text-[15px] font-semibold text-white transition-colors cursor-pointer"
+              className="min-h-[46px] sm:min-h-[38px] rounded-xl sm:rounded-[10px] bg-[#2563eb] hover:bg-[#1d4ed8] px-4 py-2 text-[14px] md:text-[15px] font-semibold text-white transition-colors cursor-pointer"
             >
               Cập nhật đơn
             </button>

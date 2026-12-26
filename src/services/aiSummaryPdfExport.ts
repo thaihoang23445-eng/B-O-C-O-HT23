@@ -8,7 +8,7 @@ import {
 } from './summaryAiApi';
 import { getPdfMakeRuntime } from './pdfExport';
 
-const NAVY = '#243b70';
+const NAVY = '#2563eb';
 const SLATE_900 = '#0f172a';
 const SLATE_700 = '#334155';
 const SLATE_500 = '#64748b';

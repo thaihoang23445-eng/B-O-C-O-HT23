@@ -438,7 +438,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
           onClick={() => setMobileTab('loss')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
             mobileTab === 'loss'
-              ? 'bg-[#243b70] text-white shadow-xs'
+              ? 'bg-[#2563eb] text-white shadow-xs'
               : 'text-[#475569] hover:text-[#0f172a]'
           }`}
         >
@@ -451,7 +451,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
           onClick={() => setMobileTab('convert')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
             mobileTab === 'convert'
-              ? 'bg-[#243b70] text-white shadow-xs'
+              ? 'bg-[#2563eb] text-white shadow-xs'
               : 'text-[#475569] hover:text-[#0f172a]'
           }`}
         >
@@ -464,18 +464,18 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
       <div
         className={`${
           mobileTab === 'loss' ? 'grid' : 'hidden lg:grid'
-        } grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-4 items-stretch`}
+        } grid-cols-1 lg:grid-cols-12 gap-2 lg:gap-2.5 items-stretch`}
       >
         {/* Left: Compact Input Form (5 cols on PC) */}
-        <section className="lg:col-span-5 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 lg:gap-3">
-          <div className="space-y-2.5 lg:space-y-3">
+        <section className="lg:col-span-5 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-2.5 sm:p-3 flex flex-col justify-between gap-2 lg:gap-2.5">
+          <div className="space-y-2 lg:space-y-2.5">
             {/* Single-Line Header + Unit Toggle + Reset */}
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eef2f6]">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#eef2f6]">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-[#eef2fb] text-[#243b70] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[#eef2fb] text-[#2563eb] flex items-center justify-center shrink-0">
                   <Scale className="w-4 h-4" />
                 </div>
-                <h2 className="text-[14px] sm:text-[15.5px] lg:text-[17px] font-extrabold text-[#0f172a] truncate">
+                <h2 className="text-[14px] sm:text-[15px] lg:text-[16px] font-extrabold text-[#0f172a] truncate">
                   Nhập số liệu chỉnh size
                 </h2>
               </div>
@@ -486,7 +486,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                     type="button"
                     onClick={() => setInputUnit('chi')}
                     className={`px-2 py-0.5 rounded-md text-[11.5px] lg:text-[12.5px] font-bold cursor-pointer ${
-                      inputUnit === 'chi' ? 'bg-[#243b70] text-white' : 'text-[#64748b]'
+                      inputUnit === 'chi' ? 'bg-[#2563eb] text-white' : 'text-[#64748b]'
                     }`}
                   >
                     Chỉ
@@ -495,7 +495,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                     type="button"
                     onClick={() => setInputUnit('gram')}
                     className={`px-2 py-0.5 rounded-md text-[11.5px] lg:text-[12.5px] font-bold cursor-pointer ${
-                      inputUnit === 'gram' ? 'bg-[#243b70] text-white' : 'text-[#64748b]'
+                      inputUnit === 'gram' ? 'bg-[#2563eb] text-white' : 'text-[#64748b]'
                     }`}
                   >
                     Gram
@@ -516,7 +516,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             {/* 3-Column Compact Weight + Allowed % Row */}
             <div className="grid grid-cols-12 gap-2">
               <div className="col-span-5">
-                <label className="block text-[11.5px] lg:text-[13px] font-bold text-[#334155] mb-1">
+                <label className="block text-[11.5px] lg:text-[12.5px] font-bold text-[#334155] mb-1">
                   Ban đầu ({inputUnit === 'chi' ? 'chỉ' : 'g'})
                 </label>
                 <input
@@ -525,12 +525,12 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   value={initialWeightStr}
                   onChange={(e) => setInitialWeightStr(e.target.value)}
                   placeholder={inputUnit === 'chi' ? '0.787' : '2.95'}
-                  className="w-full h-[38px] lg:h-[42px] rounded-xl border border-[#cbd5e1] bg-white px-2.5 lg:px-3 text-[15px] lg:text-[17px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[38px] lg:h-[40px] rounded-xl border border-[#cbd5e1] bg-white px-2.5 lg:px-3 text-[15px] lg:text-[16.5px] xl:text-[17.5px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 
               <div className="col-span-5">
-                <label className="block text-[11.5px] lg:text-[13px] font-bold text-[#334155] mb-1">
+                <label className="block text-[11.5px] lg:text-[12.5px] font-bold text-[#334155] mb-1">
                   Sau chỉnh ({inputUnit === 'chi' ? 'chỉ' : 'g'})
                 </label>
                 <input
@@ -539,12 +539,12 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   value={afterWeightStr}
                   onChange={(e) => setAfterWeightStr(e.target.value)}
                   placeholder={inputUnit === 'chi' ? '0.747' : '2.80'}
-                  className="w-full h-[38px] lg:h-[42px] rounded-xl border border-[#cbd5e1] bg-white px-2.5 lg:px-3 text-[15px] lg:text-[17px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[38px] lg:h-[40px] rounded-xl border border-[#cbd5e1] bg-white px-2.5 lg:px-3 text-[15px] lg:text-[16.5px] xl:text-[17.5px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 
               <div className="col-span-2">
-                <label className="block text-[11.5px] lg:text-[13px] font-bold text-[#334155] mb-1 truncate">
+                <label className="block text-[11.5px] lg:text-[12.5px] font-bold text-[#334155] mb-1 truncate">
                   Hao %
                 </label>
                 <input
@@ -552,7 +552,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   inputMode="decimal"
                   value={allowedPctStr}
                   onChange={(e) => setAllowedPctStr(e.target.value)}
-                  className="w-full h-[38px] lg:h-[42px] rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-2 text-center text-[14px] lg:text-[16px] font-black text-[#243b70] tabular-nums focus:bg-white focus:border-[#243b70] focus:outline-none"
+                  className="w-full h-[38px] lg:h-[40px] rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-2 text-center text-[14px] lg:text-[15.5px] font-black text-[#2563eb] tabular-nums focus:bg-white focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
             </div>
@@ -572,7 +572,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                       onClick={() => setAllowedPctStr(String(pct))}
                       className={`h-6 px-2 rounded-md border text-[11px] lg:text-[12px] font-bold tabular-nums cursor-pointer ${
                         active
-                          ? 'border-[#243b70] bg-[#243b70] text-white'
+                          ? 'border-[#2563eb] bg-[#2563eb] text-white'
                           : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eef2f6] text-[#475569]'
                       }`}
                     >
@@ -599,7 +599,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   type="button"
                   disabled={isRefreshingGoldPrice}
                   onClick={() => void handleRefreshLivePrices()}
-                  className="inline-flex items-center gap-1 text-[11px] lg:text-[12px] font-bold text-[#243b70] hover:underline cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-[11px] lg:text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3 h-3 ${isRefreshingGoldPrice ? 'animate-spin' : ''}`}
@@ -614,7 +614,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   value={selectedGoldType}
                   onChange={(e) => setSelectedGoldType(e.target.value)}
                   placeholder="Vàng 10K"
-                  className="col-span-5 h-[38px] lg:h-[40px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-2.5 text-[13px] lg:text-[14.5px] font-bold text-[#334155] focus:bg-white focus:border-[#243b70] focus:outline-none"
+                  className="col-span-5 h-[38px] lg:h-[40px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-2.5 text-[13px] lg:text-[14.5px] font-bold text-[#334155] focus:bg-white focus:border-[#2563eb] focus:outline-none"
                 />
                 <input
                   type="text"
@@ -625,7 +625,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                     setBuybackPriceStr(num > 0 ? num.toLocaleString('vi-VN') : '');
                   }}
                   placeholder="5.311.000"
-                  className="col-span-7 h-[38px] lg:h-[40px] rounded-xl border border-[#cbd5e1] bg-white px-3 text-[14.5px] lg:text-[16px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#243b70] focus:outline-none"
+                  className="col-span-7 h-[38px] lg:h-[40px] rounded-xl border border-[#cbd5e1] bg-white px-3 text-[14.5px] lg:text-[16px] font-black text-[#0f172a] placeholder:font-medium placeholder:text-[#94a3b8] tabular-nums focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
 
@@ -646,7 +646,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                         title={`${opt.fullName}: ${opt.buybackVnd.toLocaleString('vi-VN')} đ/chỉ`}
                         className={`rounded-lg border px-2 py-1 text-[11px] lg:text-[12px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap text-center ${
                           isSelected
-                            ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+                            ? 'border-[#2563eb] bg-[#eef2fb] text-[#2563eb]'
                             : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#eef2fb]/60 text-[#475569]'
                         }`}
                       >
@@ -668,13 +668,13 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               onChange={(e) => setNoteStr(e.target.value)}
               placeholder="Mã SP / Tên khách..."
               maxLength={100}
-              className="flex-1 min-w-0 h-[36px] lg:h-[38px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-3 text-[12.5px] lg:text-[13.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#243b70] focus:outline-none"
+              className="flex-1 min-w-0 h-[36px] lg:h-[38px] rounded-xl border border-[#dce3ee] bg-[#f8fafc] px-3 text-[12.5px] lg:text-[13.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:border-[#2563eb] focus:outline-none"
             />
             <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleAddRowToTable}
-                className="h-[36px] lg:h-[38px] px-3 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] text-white text-[12.5px] lg:text-[13.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                className="h-[36px] lg:h-[38px] px-3 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] lg:text-[13.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Lưu bảng</span>
@@ -697,29 +697,29 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
         </section>
 
         {/* Right: Compact 3-KPI Strip + 4-Row Breakdown Table (7 cols on PC) */}
-        <section className="lg:col-span-7 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 lg:gap-3">
+        <section className="lg:col-span-7 bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-2.5 sm:p-3 flex flex-col justify-between gap-2 lg:gap-2.5">
           {/* Always 3-column horizontal KPI bar (zero vertical stacking on mobile!) */}
           <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-4 lg:py-3">
-              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-bold text-[#64748b] truncate">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
+              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
                 Chênh lệch
               </p>
-              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[24px] xl:text-[28px] 2xl:text-[32px] font-black text-[#0f172a] tabular-nums leading-tight truncate">
+              <p className="mt-0.5 text-[15px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black text-[#0f172a] tabular-nums leading-tight truncate">
                 {calc.hasWeights
                   ? `${calc.isWeightIncreased ? '+' : ''}${fmtNum(Math.abs(calc.diffChi), 3)} chỉ`
                   : '—'}
               </p>
-              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-medium text-[#64748b] tabular-nums truncate">
+              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
                 {calc.hasWeights ? `${fmtNum(Math.abs(calc.diffChi) * 3.75, 2)} g` : 'Ban đầu − Sau'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-4 lg:py-3">
-              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-bold text-[#64748b] truncate">
+            <div className="rounded-xl bg-[#f8fafc] border border-[#dce3ee] px-2.5 py-2 lg:px-3.5 lg:py-2.5">
+              <p className="text-[10.5px] lg:text-[12px] font-bold text-[#64748b] truncate">
                 Vượt mức ({fmtNum(calc.allowedPct, 2)}%)
               </p>
               <p
-                className={`mt-0.5 text-[15px] sm:text-[18px] lg:text-[24px] xl:text-[28px] 2xl:text-[32px] font-black tabular-nums leading-tight truncate ${
+                className={`mt-0.5 text-[15px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black tabular-nums leading-tight truncate ${
                   calc.excessChi > 0
                     ? 'text-[#dc2626]'
                     : calc.hasWeights
@@ -729,7 +729,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
               >
                 {calc.hasWeights ? `${fmtNum(calc.excessChi, 3)} chỉ` : '—'}
               </p>
-              <p className="text-[10.5px] lg:text-[13px] xl:text-[14px] font-medium text-[#64748b] tabular-nums truncate">
+              <p className="text-[10.5px] lg:text-[12px] font-medium text-[#64748b] tabular-nums truncate">
                 {calc.hasWeights
                   ? calc.excessChi > 0
                     ? formatChiPhanLy(calc.excessChi * 3.75)
@@ -739,22 +739,22 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             </div>
 
             <div
-              className={`rounded-xl border px-2.5 py-2 lg:px-4 lg:py-3 ${
+              className={`rounded-xl border px-2.5 py-2 lg:px-3.5 lg:py-2.5 ${
                 calc.excessChi > 0
-                  ? 'bg-[#243b70] border-[#243b70] text-white'
+                  ? 'bg-[#2563eb] border-[#2563eb] text-white'
                   : calc.hasWeights
                   ? 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
-                  : 'bg-[#eef2fb] border-[#cbd7f0] text-[#243b70]'
+                  : 'bg-[#eef2fb] border-[#cbd7f0] text-[#2563eb]'
               }`}
             >
               <p
-                className={`text-[10.5px] lg:text-[13px] xl:text-[14px] font-bold truncate ${
+                className={`text-[10.5px] lg:text-[12px] font-bold truncate ${
                   calc.excessChi > 0 ? 'text-white/80' : 'opacity-80'
                 }`}
               >
                 Thành tiền
               </p>
-              <p className="mt-0.5 text-[15px] sm:text-[18px] lg:text-[24px] xl:text-[28px] 2xl:text-[32px] font-black tabular-nums leading-tight truncate">
+              <p className="mt-0.5 text-[15px] sm:text-[17px] lg:text-[19px] xl:text-[21px] font-black tabular-nums leading-tight truncate">
                 {!calc.hasWeights
                   ? '—'
                   : calc.excessChi > 0
@@ -762,7 +762,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   : '0 đ'}
               </p>
               <p
-                className={`text-[10.5px] lg:text-[13px] xl:text-[14px] font-semibold tabular-nums truncate ${
+                className={`text-[10.5px] lg:text-[12px] font-semibold tabular-nums truncate ${
                   calc.excessChi > 0 ? 'text-white/85' : 'opacity-80'
                 }`}
               >
@@ -780,16 +780,16 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] lg:text-[13.5px] xl:text-[14.5px] font-bold text-[#475569] uppercase">
-                    <th className="py-2 px-2.5 lg:px-3.5 w-8 text-center">#</th>
+                  <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[11px] lg:text-[12px] font-bold text-[#475569] uppercase">
+                    <th className="py-2 px-2.5 lg:px-3 w-8 text-center">#</th>
                     <th className="py-2 px-2 lg:px-3">Bước tính hao vàng</th>
                     <th className="py-2 px-2 lg:px-3 hidden sm:table-cell">Phép tính</th>
-                    <th className="py-2 px-2.5 lg:px-3.5 text-right whitespace-nowrap">Kết quả</th>
+                    <th className="py-2 px-2.5 lg:px-3 text-right whitespace-nowrap">Kết quả</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#eef2f6] text-[12.5px] lg:text-[15.5px] xl:text-[17px] 2xl:text-[18.5px]">
+                <tbody className="divide-y divide-[#eef2f6] text-[12.5px] lg:text-[13.5px] xl:text-[14px]">
                   <tr>
-                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#2563eb]">
                       1
                     </td>
                     <td className="py-2 px-2 lg:px-3">
@@ -811,7 +811,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   </tr>
 
                   <tr>
-                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#2563eb]">
                       2
                     </td>
                     <td className="py-2 px-2 lg:px-3">
@@ -829,13 +829,13 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                         ? `${fmtNum(calc.initialChi, 3)} × ${fmtNum(calc.allowedPct, 2)}% (miễn phí)`
                         : `Ban đầu × ${fmtNum(calc.allowedPct, 2)}%`}
                     </td>
-                    <td className="py-2 px-2.5 lg:px-3.5 text-right font-black text-[#243b70] tabular-nums whitespace-nowrap">
+                    <td className="py-2 px-2.5 lg:px-3.5 text-right font-black text-[#2563eb] tabular-nums whitespace-nowrap">
                       {calc.initialChi > 0 ? `${fmtNum(calc.allowedLossChi, 3)} chỉ` : '—'}
                     </td>
                   </tr>
 
                   <tr>
-                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                    <td className="py-2 px-2.5 lg:px-3.5 text-center font-extrabold text-[#2563eb]">
                       3
                     </td>
                     <td className="py-2 px-2 lg:px-3">
@@ -871,7 +871,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   </tr>
 
                   <tr className="bg-[#f8fafc]">
-                    <td className="py-2.5 px-2.5 lg:px-3.5 text-center font-extrabold text-[#243b70]">
+                    <td className="py-2.5 px-2.5 lg:px-3.5 text-center font-extrabold text-[#2563eb]">
                       4
                     </td>
                     <td className="py-2.5 px-2 lg:px-3">
@@ -891,7 +891,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                       {!calc.hasWeights ? (
                         <span className="font-black text-[#0f172a]">—</span>
                       ) : calc.excessChi > 0 ? (
-                        <span className="font-black text-[#243b70] text-[14px] lg:text-[16px]">
+                        <span className="font-black text-[#2563eb] text-[14px] lg:text-[16px]">
                           {fmtVnd(calc.exactAmountVnd)}{' '}
                           <span className="text-[#dc2626]">(~{fmtVnd(calc.roundedAmountVnd)})</span>
                         </span>
@@ -974,7 +974,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                     >
                       {fmtNum(row.excessChi, 3)} chỉ
                     </td>
-                    <td className="py-2 px-2.5 text-right font-black text-[#243b70] tabular-nums whitespace-nowrap">
+                    <td className="py-2 px-2.5 text-right font-black text-[#2563eb] tabular-nums whitespace-nowrap">
                       {row.excessChi > 0 ? `~${fmtVnd(row.roundedAmountVnd)}` : '0 đ'}
                     </td>
                     <td className="py-2 px-2.5 text-right whitespace-nowrap">
@@ -1005,7 +1005,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                 ))}
               </tbody>
               <tfoot>
-                <tr className="bg-[#eef2fb] border-t border-[#cbd7f0] text-[12.5px] lg:text-[14px] font-black text-[#243b70]">
+                <tr className="bg-[#eef2fb] border-t border-[#cbd7f0] text-[12.5px] lg:text-[14px] font-black text-[#2563eb]">
                   <td colSpan={3} className="py-2 px-3">
                     TỔNG CỘNG ({savedRows.length})
                   </td>
@@ -1025,29 +1025,29 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
 
       {/* ==================== ROW 2: QUY ĐỔI ĐƠN VỊ TRỌNG LƯỢNG (COMPACT) ==================== */}
       <div className={mobileTab === 'convert' ? 'block' : 'hidden lg:block'}>
-        <section className="w-full bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-3 sm:p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#eef2f6]">
+        <section className="w-full bg-white rounded-2xl border border-[#dce3ee] shadow-[0_2px_8px_rgba(15,23,42,0.04)] p-2.5 sm:p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#eef2f6]">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-[#eff6ff] text-[#1d4ed8] flex items-center justify-center shrink-0">
                 <ArrowRightLeft className="w-4 h-4" />
               </div>
-              <h2 className="text-[14px] sm:text-[15.5px] lg:text-[17px] font-extrabold text-[#0f172a]">
+              <h2 className="text-[14px] sm:text-[15px] lg:text-[16px] font-extrabold text-[#0f172a]">
                 Quy đổi đơn vị trọng lượng &amp; Carat
               </h2>
             </div>
 
-            <div className="rounded-lg bg-[#eef2fb]/80 border border-[#cbd7f0] px-2.5 py-1 flex items-center gap-1.5 text-[12px] lg:text-[13.5px]">
+            <div className="rounded-lg bg-[#eef2fb]/80 border border-[#cbd7f0] px-2.5 py-1 flex items-center gap-1.5 text-[12px] lg:text-[13px]">
               <span className="font-bold text-[#475569]">Đọc:</span>
-              <span className="font-black text-[#243b70] tabular-nums">
+              <span className="font-black text-[#2563eb] tabular-nums">
                 {formatChiPhanLy(convGram)}
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 lg:gap-2.5">
+          <div className="grid grid-cols-3 lg:grid-cols-6 gap-2">
             {(['chi', 'gram', 'phan', 'ly', 'luong', 'carat'] as WeightUnit[]).map((u) => (
               <div key={u}>
-                <label className="block text-[11px] lg:text-[12.5px] font-bold text-[#334155] mb-1 truncate">
+                <label className="block text-[11px] lg:text-[12px] font-bold text-[#334155] mb-1 truncate">
                   {UNIT_LABELS[u]}
                 </label>
                 <input
@@ -1056,7 +1056,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
                   value={convInputs[u]}
                   onChange={(e) => handleConvInputChange(u, e.target.value)}
                   placeholder="0"
-                  className={`w-full h-[36px] lg:h-[40px] rounded-xl border bg-white px-2.5 text-[14px] lg:text-[16px] font-extrabold tabular-nums focus:border-[#243b70] focus:outline-none ${
+                  className={`w-full h-[36px] lg:h-[38px] rounded-xl border bg-white px-2.5 text-[14px] lg:text-[16px] font-extrabold tabular-nums focus:border-[#2563eb] focus:outline-none ${
                     u === 'carat'
                       ? 'border-[#bfd0ec] text-[#1d4ed8]'
                       : 'border-[#dce3ee] text-[#0f172a]'
@@ -1066,7 +1066,7 @@ export const GoldCalculatorView: React.FC<GoldCalculatorViewProps> = ({ onNotify
             ))}
           </div>
 
-          <p className="text-[11px] lg:text-[12.5px] font-semibold text-[#64748b] tabular-nums text-center">
+          <p className="text-[11px] lg:text-[12px] font-semibold text-[#64748b] tabular-nums text-center">
             1 Lượng = 10 chỉ = 37,5g · 1 Chỉ = 10 phân = 3,75g = 18,75 ct · 1 Carat = 0,2g = 5,33 ly
           </p>
         </section>

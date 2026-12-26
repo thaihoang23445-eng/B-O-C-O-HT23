@@ -165,7 +165,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#243b70] text-white shrink-0">
+            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#2563eb] text-white shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </span>
             <div className="min-w-0">
@@ -201,7 +201,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
           {/* File Picker Dropzone */}
           <div className="rounded-2xl border-2 border-dashed border-[#bfd0ee] bg-[#f4f8ff] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white border border-[#dce6f7] text-[#243b70] shadow-xs shrink-0">
+              <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white border border-[#dce6f7] text-[#2563eb] shadow-xs shrink-0">
                 {isParsing ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
@@ -225,7 +225,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
               type="button"
               disabled={isParsing || isSubmitting}
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] active:scale-[0.98] disabled:opacity-60 px-4 py-2 text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98] disabled:opacity-60 px-4 py-2 text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <Upload className="w-4 h-4" />
               <span>{fileName ? 'Chọn file khác' : 'Đính kèm file'}</span>
@@ -284,7 +284,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                               disabled={isSubmitting || visibleDrafts.length === 0}
                               onChange={(e) => toggleSelectAll(e.target.checked)}
                               title="Chọn / bỏ chọn tất cả"
-                              className="w-4 h-4 rounded border-[#cbd5e1] text-[#243b70] cursor-pointer"
+                              className="w-4 h-4 rounded border-[#cbd5e1] text-[#2563eb] cursor-pointer"
                             />
                           </th>
                           <th className="py-2.5 px-2.5">Mã đơn & Ngày</th>
@@ -310,12 +310,12 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                                 onChange={(e) =>
                                   updateDraft(d.tempId, { selected: e.target.checked })
                                 }
-                                className="w-4 h-4 rounded border-[#cbd5e1] text-[#243b70] cursor-pointer"
+                                className="w-4 h-4 rounded border-[#cbd5e1] text-[#2563eb] cursor-pointer"
                               />
                             </td>
                             <td className="py-2 px-2.5 align-middle">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-[#243b70]">{d.maDon || '—'}</span>
+                                <span className="font-bold text-[#2563eb]">{d.maDon || '—'}</span>
                               </div>
                               <div className="text-[11px] text-[#64748b] tabular-nums">
                                 Lập: {formatDateVN(d.ngayLap)}
@@ -383,7 +383,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
                                     tongTien: parseVNDInput(e.target.value),
                                   })
                                 }
-                                className="w-full rounded-lg border border-[#cbd5e1] bg-white px-2 py-1 text-right text-[12px] font-bold text-[#243b70] tabular-nums"
+                                className="w-full rounded-lg border border-[#cbd5e1] bg-white px-2 py-1 text-right text-[12px] font-bold text-[#2563eb] tabular-nums"
                               />
                               {d.tongDuTinhRaw > 0 && d.tongDuTinhRaw !== d.tongTien && (
                                 <div className="text-[10px] text-[#64748b] tabular-nums mt-0.5">
@@ -418,7 +418,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
               </div>
               <div className="h-2 w-full rounded-full bg-[#dbeafe] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[#243b70] transition-all duration-300"
+                  className="h-full rounded-full bg-[#2563eb] transition-all duration-300"
                   style={{ width: `${Math.max(8, progressPct)}%` }}
                 />
               </div>
@@ -441,7 +441,7 @@ export const OrderDataImportModal: React.FC<OrderDataImportModalProps> = ({
             type="button"
             disabled={!parsedSheet || selectedDrafts.length === 0 || isSubmitting}
             onClick={() => void handleConfirmImport()}
-            className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-50 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
+            className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
           >
             {isSubmitting ? (
               <>

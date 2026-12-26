@@ -6,10 +6,10 @@
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 13.5px;
+    font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13px;
     -webkit-font-smoothing: antialiased;
-    background-color: #f8fafc;
+    background-color: #f4f7fb;
     color: #0f172a;
     overscroll-behavior-y: contain;
   }
@@ -24,19 +24,19 @@
 
   @media (min-width: 768px) {
     body {
-      font-size: 15px;
+      font-size: 13.5px;
     }
   }
 
   @media (min-width: 1280px) {
     body {
-      font-size: 16.5px;
+      font-size: 14px;
     }
   }
 
   @media (min-width: 1536px) {
     body {
-      font-size: 18px;
+      font-size: 14.5px;
     }
   }
 

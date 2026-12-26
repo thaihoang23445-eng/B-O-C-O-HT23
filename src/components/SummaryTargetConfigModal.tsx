@@ -280,7 +280,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#243b70] text-white shrink-0">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#2563eb] text-white shrink-0">
               <SlidersHorizontal className="w-4.5 h-4.5" />
             </span>
             <div className="min-w-0">
@@ -347,7 +347,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                   const num = parseMoneyInput(e.target.value);
                   setStoreTargetText(formatNumberInput(num));
                 }}
-                className="w-full h-11 rounded-xl border border-[#cbd5e1] bg-white px-3.5 pr-10 text-[16px] sm:text-[18px] font-extrabold text-[#243b70] tabular-nums focus:border-[#243b70] focus:outline-none"
+                className="w-full h-11 rounded-xl border border-[#cbd5e1] bg-white px-3.5 pr-10 text-[16px] sm:text-[18px] font-extrabold text-[#2563eb] tabular-nums focus:border-[#2563eb] focus:outline-none"
               />
               <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[#64748b]">
                 đ
@@ -359,7 +359,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-[#243b70]" />
+                <Users className="w-4 h-4 text-[#2563eb]" />
                 <h4 className="text-[12.5px] sm:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#0f172a]">
                   2. Target cá nhân từng nhân viên
                 </h4>
@@ -404,7 +404,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                           )
                         );
                       }}
-                      className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 pr-6 text-right text-[13.5px] font-bold text-[#243b70] tabular-nums focus:border-[#243b70] focus:outline-none"
+                      className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 pr-6 text-right text-[13.5px] font-bold text-[#2563eb] tabular-nums focus:border-[#2563eb] focus:outline-none"
                     />
                     <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#64748b]">
                       đ
@@ -419,7 +419,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <CalendarRange className="w-4 h-4 text-[#243b70]" />
+                <CalendarRange className="w-4 h-4 text-[#2563eb]" />
                 <h4 className="text-[12.5px] sm:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#0f172a]">
                   3. Target tuần &amp; Khoảng ngày tính doanh số
                 </h4>
@@ -484,7 +484,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                               )
                             )
                           }
-                          className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[12.5px] font-extrabold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+                          className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[12.5px] font-extrabold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                         />
                       </div>
 
@@ -508,7 +508,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                               )
                             );
                           }}
-                          className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#2563eb] focus:outline-none cursor-pointer"
                         >
                           {isoDateOptions.map((iso) => (
                             <option key={iso} value={iso}>
@@ -532,7 +532,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                               )
                             );
                           }}
-                          className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#243b70] focus:outline-none cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12.5px] font-bold text-[#0f172a] tabular-nums focus:border-[#2563eb] focus:outline-none cursor-pointer"
                         >
                           {isoDateOptions
                             .filter((iso) => iso >= wk.startIso)
@@ -561,7 +561,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                                 )
                               );
                             }}
-                            className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 pr-6 text-right text-[13px] font-bold text-[#243b70] tabular-nums focus:border-[#243b70] focus:outline-none"
+                            className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 pr-6 text-right text-[13px] font-bold text-[#2563eb] tabular-nums focus:border-[#2563eb] focus:outline-none"
                           />
                           <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#64748b]">
                             đ
@@ -589,7 +589,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
                       </span>
                       <span>
                         Doanh số thực đạt trong khoảng:{' '}
-                        <strong className="text-[#243b70]">{formatVND(previewActual)}</strong>
+                        <strong className="text-[#2563eb]">{formatVND(previewActual)}</strong>
                       </span>
                     </div>
                   </div>
@@ -612,7 +612,7 @@ export const SummaryTargetConfigModal: React.FC<SummaryTargetConfigModalProps> =
           <button
             type="submit"
             disabled={isSaving}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 px-5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
           >
             <Check className="w-4 h-4" />
             <span>{isSaving ? 'Đang lưu...' : 'Lưu cấu hình'}</span>

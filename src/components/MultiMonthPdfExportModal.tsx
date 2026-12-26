@@ -65,7 +65,7 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
       <div className="w-full max-w-md rounded-2xl bg-white border border-[#e2e8f0] shadow-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#243b70] text-white shrink-0">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#2563eb] text-white shrink-0">
               <FileDown className="w-4.5 h-4.5" />
             </span>
             <div className="min-w-0">
@@ -106,14 +106,14 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
                     onClick={() => setSelectedMonthId(mId)}
                     className={`w-full flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-[#eff6ff] border-[#243b70] ring-1 ring-[#243b70]/25'
+                        ? 'bg-[#eff6ff] border-[#2563eb] ring-1 ring-[#2563eb]/25'
                         : 'bg-white border-[#e2e8f0] hover:bg-[#f8fafc]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Calendar
                         className={`w-4 h-4 shrink-0 ${
-                          isSelected ? 'text-[#243b70]' : 'text-[#64748b]'
+                          isSelected ? 'text-[#2563eb]' : 'text-[#64748b]'
                         }`}
                       />
                       <span className="text-[13.5px] font-bold text-[#0f172a]">
@@ -157,7 +157,7 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
                   setSelectedMonthId(e.target.value);
                 }
               }}
-              className="w-full h-10 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13.5px] font-bold text-[#0f172a] focus:border-[#243b70] focus:outline-none"
+              className="w-full h-10 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13.5px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
             />
           </div>
         </div>
@@ -175,7 +175,7 @@ export const MultiMonthPdfExportModal: React.FC<MultiMonthPdfExportModalProps> =
             type="button"
             disabled={isExporting || !isAllowedReportMonthId(selectedMonthId)}
             onClick={() => void onConfirmExport(selectedMonthId)}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#243b70] hover:bg-[#1c2f5c] disabled:opacity-60 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 px-4.5 py-2 text-[13px] font-bold text-white shadow-xs cursor-pointer"
           >
             {isExporting ? (
               <>

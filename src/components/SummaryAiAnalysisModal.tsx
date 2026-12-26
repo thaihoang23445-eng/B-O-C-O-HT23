@@ -49,7 +49,7 @@ const RATING_ACCENT_MAP: Record<
   },
   good: {
     text: 'text-[#1d4ed8]',
-    bar: 'bg-[#243b70]',
+    bar: 'bg-[#2563eb]',
     surface: 'bg-[#f8faff]',
     label: 'Bám sát mục tiêu',
   },
@@ -78,8 +78,8 @@ const STAFF_STATUS_STYLE: Record<
   },
   on_track: {
     label: 'Ổn định',
-    text: 'text-[#243b70]',
-    bar: 'bg-[#243b70]',
+    text: 'text-[#2563eb]',
+    bar: 'bg-[#2563eb]',
   },
   needs_support: {
     label: 'Cần đẩy số',
@@ -415,7 +415,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopy(activeView === 'boss' ? 'boss' : 'full')}
-                className="flex-1 sm:flex-initial h-8.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#243b70] hover:bg-[#1c2f5c] px-3.5 text-[12px] font-bold text-white cursor-pointer whitespace-nowrap transition-colors"
+                className="flex-1 sm:flex-initial h-8.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] px-3.5 text-[12px] font-bold text-white cursor-pointer whitespace-nowrap transition-colors"
               >
                 {copiedMode ? (
                   <>
@@ -467,7 +467,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6">
           {isLoading ? (
             <div className="py-16 flex flex-col items-center justify-center text-center space-y-3">
-              <div className="w-11 h-11 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#243b70] flex items-center justify-center">
+              <div className="w-11 h-11 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] flex items-center justify-center">
                 <Loader2 className="w-5 h-5 animate-spin" />
               </div>
               <div className="space-y-1 max-w-md">
@@ -582,7 +582,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                           <div className="text-[11px] font-semibold text-[#64748b]">
                             Thực đạt thuần
                           </div>
-                          <div className="text-[15px] sm:text-[16px] font-extrabold text-[#243b70] tabular-nums mt-0.5">
+                          <div className="text-[15px] sm:text-[16px] font-extrabold text-[#2563eb] tabular-nums mt-0.5">
                             {formatShortVND(rev.actualNetVnd)}
                           </div>
                           <div className="text-[11px] font-bold text-[#475569] tabular-nums">
@@ -644,7 +644,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                           const roman = ROMAN_NUMERALS[secIdx] || String(secIdx + 1);
                           return (
                             <section key={secIdx} className="space-y-2.5">
-                              <h4 className="text-[13px] sm:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#243b70] pb-1.5 border-b border-[#eef2f6]">
+                              <h4 className="text-[13px] sm:text-[13.5px] font-extrabold uppercase tracking-[0.04em] text-[#2563eb] pb-1.5 border-b border-[#eef2f6]">
                                 {roman}. {section.title}
                               </h4>
                               <ul className="space-y-2">
@@ -653,7 +653,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                                     key={bIdx}
                                     className="flex items-start gap-2.5 text-[13px] sm:text-[13.5px] leading-[1.65]"
                                   >
-                                    <span className="mt-[9px] w-1.5 h-1.5 rounded-full bg-[#243b70] shrink-0" />
+                                    <span className="mt-[9px] w-1.5 h-1.5 rounded-full bg-[#2563eb] shrink-0" />
                                     <div className="min-w-0">
                                       {renderScannableBullet(bullet)}
                                     </div>
@@ -681,7 +681,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleCopy('boss')}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[#243b70] hover:bg-[#1c2f5c] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#2563eb] hover:bg-[#1d4ed8] px-2.5 py-1 text-[11.5px] font-bold text-white cursor-pointer"
                       >
                         {copiedMode === 'boss' ? (
                           <>
@@ -716,7 +716,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                             return (
                               <p
                                 key={i}
-                                className="font-extrabold text-[#243b70] pt-1 text-[13px] tracking-[0.02em]"
+                                className="font-extrabold text-[#2563eb] pt-1 text-[13px] tracking-[0.02em]"
                               >
                                 {trimmed}
                               </p>
@@ -784,7 +784,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                         <div className="mt-2 h-2 w-full rounded-full bg-[#e2e8f0] overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
-                              rev.projectedPct >= 100 ? 'bg-[#16a34a]' : 'bg-[#243b70]'
+                              rev.projectedPct >= 100 ? 'bg-[#16a34a]' : 'bg-[#2563eb]'
                             }`}
                             style={{ width: `${Math.min(100, Math.max(2, rev.projectedPct))}%` }}
                           />
@@ -895,7 +895,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                                     isDone
                                       ? 'text-[#15803d]'
                                       : isMid
-                                        ? 'text-[#243b70]'
+                                        ? 'text-[#2563eb]'
                                         : 'text-[#c2410c]'
                                   }`}
                                 >
@@ -908,7 +908,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                                     isDone
                                       ? 'bg-[#16a34a]'
                                       : isMid
-                                        ? 'bg-[#243b70]'
+                                        ? 'bg-[#2563eb]'
                                         : 'bg-[#f59e0b]'
                                   }`}
                                   style={{ width: `${barWidth}%` }}
@@ -1075,11 +1075,11 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                             <div key={g.code} className="space-y-0.5">
                               <div className="flex items-center justify-between text-[11.5px] tabular-nums">
                                 <span className="font-bold text-[#0f172a]">{g.code}</span>
-                                <span className="font-bold text-[#243b70]">{g.count} sp</span>
+                                <span className="font-bold text-[#2563eb]">{g.count} sp</span>
                               </div>
                               <div className="h-1.5 rounded-full bg-[#f1f5f9] overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-[#243b70]"
+                                  className="h-full rounded-full bg-[#2563eb]"
                                   style={{
                                     width: `${Math.max(8, Math.round((g.count / maxGroupCount) * 100))}%`,
                                   }}
@@ -1118,7 +1118,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                     <ul className="space-y-2 text-[12.5px] leading-[1.55]">
                       {analysis.productAndInventoryInsights.map((item, idx) => (
                         <li key={idx} className="flex items-start gap-2.5">
-                          <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-[#243b70] shrink-0" />
+                          <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-[#2563eb] shrink-0" />
                           <div className="min-w-0">{renderScannableBullet(item)}</div>
                         </li>
                       ))}
@@ -1161,7 +1161,7 @@ export const SummaryAiAnalysisModal: React.FC<SummaryAiAnalysisModalProps> = ({
                               </span>
                               <span
                                 className={`text-[11px] font-bold ${
-                                  act.priority === 'high' ? 'text-[#dc2626]' : 'text-[#243b70]'
+                                  act.priority === 'high' ? 'text-[#dc2626]' : 'text-[#2563eb]'
                                 }`}
                               >
                                 ({act.priority === 'high' ? 'Ưu tiên cao' : 'Đề xuất'})

@@ -33,7 +33,7 @@ export interface ExportCombinedReportPdfInput {
   bonusMonthOverride?: string | null;
 }
 
-const NAVY = '#243b70';
+const NAVY = '#2563eb';
 const NAVY_DARK = '#16274f';
 const NAVY_SOFT = '#eef3fb';
 const SLATE_900 = '#0f172a';

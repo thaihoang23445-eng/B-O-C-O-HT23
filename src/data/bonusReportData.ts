@@ -112,7 +112,7 @@ export const BONUS_STAFF_LIST = [
 export const BONUS_KPI_SHORT_STAFF = ['Nhi', 'Vy', 'Quỳnh', 'Thu', 'Trang'] as const;
 
 export const BONUS_STAFF_STYLE_BY_RANK = [
-  { dot: '#1e3a8a', bar: '#243b70' },
+  { dot: '#1e3a8a', bar: '#2563eb' },
   { dot: '#2563eb', bar: '#3b5bdb' },
   { dot: '#60a5fa', bar: '#6b85d6' },
   { dot: '#c084fc', bar: '#bd75d8' },

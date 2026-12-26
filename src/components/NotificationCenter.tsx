@@ -51,8 +51,8 @@ function getModuleVisual(module: ActivityModuleKey): {
     case 'orders':
       return {
         icon: ClipboardList,
-        badgeClass: 'bg-[#eef2fb] text-[#243b70] border-[#cbd7f0]',
-        iconBgClass: 'bg-[#243b70] text-white',
+        badgeClass: 'bg-[#eef2fb] text-[#2563eb] border-[#cbd7f0]',
+        iconBgClass: 'bg-[#2563eb] text-white',
       };
     case 'summary':
       return {
@@ -288,12 +288,12 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               ? 'border-[#6b3f1a] bg-[#f3ece2] text-[#6b3f1a]'
               : 'border-[#e5dacb] bg-white hover:bg-[#f3ece2] text-[#5b4b3c]'
             : open
-            ? 'border-[#243b70] bg-[#eef2fb] text-[#243b70]'
+            ? 'border-[#2563eb] bg-[#eef2fb] text-[#2563eb]'
             : 'border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569]'
         }`}
       >
         {pushActive ? (
-          <BellRing className="w-4 h-4 text-[#243b70]" />
+          <BellRing className="w-4 h-4 text-[#2563eb]" />
         ) : (
           <Bell className="w-4 h-4" />
         )}
@@ -356,7 +356,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     type="button"
                     onClick={onMarkAllRead}
                     title="Đánh dấu tất cả là đã đọc"
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-[#243b70] hover:bg-[#eef2fb] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-[#2563eb] hover:bg-[#eef2fb] transition-colors cursor-pointer"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     <span>Đã đọc</span>
@@ -383,7 +383,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         ? 'bg-[#dcfce7] text-[#15803d]'
                         : inAppOnly
                         ? 'bg-[#fef3c7] text-[#b45309]'
-                        : 'bg-[#eef2fb] text-[#243b70]'
+                        : 'bg-[#eef2fb] text-[#2563eb]'
                     }`}
                   >
                     {pushActive ? (
@@ -441,7 +441,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
                       pushActive
                         ? 'border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c]'
-                        : 'bg-[#243b70] hover:bg-[#1c2f5c] text-white shadow-xs'
+                        : 'bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xs'
                     }`}
                   >
                     {isTogglingPush && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -510,7 +510,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     onClick={() => setFilterModule(tab.id)}
                     className={`rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                       active
-                        ? 'bg-[#243b70] text-white'
+                        ? 'bg-[#2563eb] text-white'
                         : 'bg-white border border-[#e2e8f0] text-[#475569] hover:text-[#0f172a]'
                     }`}
                   >
