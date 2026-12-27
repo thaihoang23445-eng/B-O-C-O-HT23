@@ -40,6 +40,7 @@ import {
   ensurePromotionItemPayload,
   fetchPromotionItemsByIds,
   formatFileSizeVN,
+  readCachedPromotionsSnapshot,
   renameProcedureGroup,
   renamePromotionItem,
   reorderPromotionItem,
@@ -532,12 +533,24 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   isAdmin,
   onNotify,
 }) => {
-  const [items, setItems] = useState<PromotionItem[]>([]);
-  const [itemIds, setItemIds] = useState<string[]>([]);
-  const [metaProcedureGroups, setMetaProcedureGroups] = useState<ProcedureGroupMeta[]>([]);
-  const [metaStoreRuleGroups, setMetaStoreRuleGroups] = useState<ProcedureGroupMeta[]>([]);
-  const [metaPriceListGroups, setMetaPriceListGroups] = useState<ProcedureGroupMeta[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const initialCacheRef = useRef<ReturnType<typeof readCachedPromotionsSnapshot> | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = readCachedPromotionsSnapshot();
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [items, setItems] = useState<PromotionItem[]>(() => initialCache.items);
+  const [itemIds, setItemIds] = useState<string[]>(() => initialCache.itemIds);
+  const [metaProcedureGroups, setMetaProcedureGroups] = useState<ProcedureGroupMeta[]>(
+    () => initialCache.procedureGroups
+  );
+  const [metaStoreRuleGroups, setMetaStoreRuleGroups] = useState<ProcedureGroupMeta[]>(
+    () => initialCache.storeRuleGroups
+  );
+  const [metaPriceListGroups, setMetaPriceListGroups] = useState<ProcedureGroupMeta[]>(
+    () => initialCache.priceListGroups
+  );
+  const [isLoading, setIsLoading] = useState(() => !initialCache.hasCache);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState('');
@@ -1730,11 +1743,20 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
 
       {/* Vertical Top-to-Bottom Display Stream for Active Section */}
       {isLoading ? (
-        <div className="rounded-2xl border border-[#dce3ee] bg-white p-10 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
-          <Loader2 className="w-7 h-7 animate-spin text-[#2563eb]" />
-          <p className="text-[13px] font-semibold">
-            Đang tải Chương trình khuyến mãi, Hậu mãi, Quy định, Quy trình, Quy định cửa hàng &amp; Các bảng giá...
-          </p>
+        <div className="space-y-3 ht23-view-enter" aria-busy="true">
+          <div className="ht23-top-loader" />
+          {[0, 1].map((i) => (
+            <div
+              key={i}
+              className="rounded-2xl border border-[#dce3ee] bg-white p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="h-4 w-52 rounded-md ht23-shimmer" />
+                <div className="h-7 w-20 rounded-lg ht23-shimmer" />
+              </div>
+              <div className="h-44 sm:h-56 w-full rounded-xl ht23-shimmer" />
+            </div>
+          ))}
         </div>
       ) : visibleItems.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white px-5 py-10 sm:py-14 text-center flex flex-col items-center justify-center gap-3">

@@ -65,6 +65,7 @@ import { QrScannerModal } from './QrScannerModal';
 interface InventoryCheckViewProps {
   currentUser: AuthUser;
   canImportExcel?: boolean;
+  isActive?: boolean;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -74,22 +75,65 @@ type ReconcileFilter = 'all_issues' | 'unscanned' | 'qty_diff' | 'extra' | 'matc
 
 const PAGE_SIZE = 50;
 
-export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
-  currentUser,
-  canImportExcel = false,
-  onNotify,
-}) => {
-  const [activeTab, setActiveTab] = useState<InventoryTab>('scan');
-  const [baseItems, setBaseItems] = useState<InventoryItem[]>([]);
-  const [meta, setMeta] = useState<InventoryDatasetMeta>({
+let defaultInventoryMemoryCache: {
+  items: InventoryItem[];
+  meta: InventoryDatasetMeta;
+} | null = null;
+
+function createFallbackInventoryMeta(): InventoryDatasetMeta {
+  return {
     title: 'TỒN KHO HÀNG HOÁ',
     fileName: 'KIỂM HÀNG HT23 (Mặc định)',
     reportDate: 'Ngày 08/11/2026',
     warehouseCode: '23',
     warehouseName: 'HT 23',
     importedAt: formatNowVN(),
-  });
-  const [isLoading, setIsLoading] = useState(true);
+  };
+}
+
+export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
+  currentUser,
+  canImportExcel = false,
+  isActive = true,
+  onNotify,
+}) => {
+  const initialDatasetRef = useRef<{
+    items: InventoryItem[];
+    meta: InventoryDatasetMeta;
+    mode: 'default' | 'custom';
+    hydrated: boolean;
+  } | null>(null);
+  if (initialDatasetRef.current === null) {
+    const saved = loadSavedInventoryDataset();
+    if (saved && saved.items.length > 0) {
+      initialDatasetRef.current = {
+        items: saved.items,
+        meta: saved.meta,
+        mode: 'custom',
+        hydrated: true,
+      };
+    } else if (defaultInventoryMemoryCache && defaultInventoryMemoryCache.items.length > 0) {
+      initialDatasetRef.current = {
+        items: defaultInventoryMemoryCache.items,
+        meta: defaultInventoryMemoryCache.meta,
+        mode: 'default',
+        hydrated: true,
+      };
+    } else {
+      initialDatasetRef.current = {
+        items: [],
+        meta: createFallbackInventoryMeta(),
+        mode: 'default',
+        hydrated: false,
+      };
+    }
+  }
+  const initialDataset = initialDatasetRef.current;
+
+  const [activeTab, setActiveTab] = useState<InventoryTab>('scan');
+  const [baseItems, setBaseItems] = useState<InventoryItem[]>(() => initialDataset.items);
+  const [meta, setMeta] = useState<InventoryDatasetMeta>(() => initialDataset.meta);
+  const [isLoading, setIsLoading] = useState(() => !initialDataset.hydrated);
 
   const [checkOverrides, setCheckOverrides] = useState<
     Record<string, InventoryCheckOverride>
@@ -129,10 +173,17 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
   const extraItemsRef = useRef(extraItems);
   const baseItemsRef = useRef(baseItems);
   const metaRef = useRef(meta);
-  const datasetModeRef = useRef<'default' | 'custom'>('default');
+  const datasetModeRef = useRef<'default' | 'custom'>(initialDataset.mode);
   const datasetRevisionRef = useRef<number | null>(loadSavedInventoryDatasetRevision());
   const pendingDeletedChecksRef = useRef<Set<string>>(new Set());
   const pendingDeletedExtrasRef = useRef<Set<string>>(new Set());
+
+  // Auto-close barcode camera modal when switching to another module (keep-alive safety)
+  useEffect(() => {
+    if (!isActive && scannerOpen) {
+      setScannerOpen(false);
+    }
+  }, [isActive, scannerOpen]);
   const syncTimerRef = useRef<number | null>(null);
   const cloudSyncChainRef = useRef<Promise<void>>(Promise.resolve());
   const syncGenerationRef = useRef(0);
@@ -270,26 +321,20 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
     let unsubscribeCloud: (() => void) | null = null;
 
     const loadInitial = async () => {
+      if (initialDataset.hydrated) {
+        setIsLoading(false);
+        return;
+      }
       setIsLoading(true);
       try {
-        const saved = loadSavedInventoryDataset();
-        if (saved && saved.items.length > 0) {
-          if (!cancelled) {
-            datasetModeRef.current = 'custom';
-            baseItemsRef.current = saved.items;
-            metaRef.current = saved.meta;
-            setBaseItems(saved.items);
-            setMeta(saved.meta);
-          }
-        } else {
-          const res = await fetchDefaultInventoryCsv();
-          if (!cancelled) {
-            datasetModeRef.current = 'default';
-            baseItemsRef.current = res.items;
-            metaRef.current = res.meta;
-            setBaseItems(res.items);
-            setMeta(res.meta);
-          }
+        const res = await fetchDefaultInventoryCsv();
+        defaultInventoryMemoryCache = res;
+        if (!cancelled) {
+          datasetModeRef.current = 'default';
+          baseItemsRef.current = res.items;
+          metaRef.current = res.meta;
+          setBaseItems(res.items);
+          setMeta(res.meta);
         }
       } catch (err) {
         if (!cancelled) {
@@ -1804,11 +1849,11 @@ export const InventoryCheckView: React.FC<InventoryCheckViewProps> = ({
 
         {/* Loading / Empty / Data */}
         {isLoading ? (
-          <div className="py-12 sm:py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
-            <Loader2 className="w-7 h-7 animate-spin text-[#2563eb]" />
-            <span className="text-[13px] sm:text-[13.5px] font-semibold">
-              Đang nạp danh mục tồn kho...
-            </span>
+          <div className="p-4 sm:p-5 space-y-2.5 ht23-view-enter" aria-busy="true">
+            <div className="ht23-top-loader mb-3" />
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-11 w-full rounded-xl ht23-shimmer" />
+            ))}
           </div>
         ) : pagedItems.length === 0 ? (
           <div className="py-10 sm:py-14 flex flex-col items-center justify-center gap-1.5 sm:gap-2 text-[#64748b] px-4 text-center">

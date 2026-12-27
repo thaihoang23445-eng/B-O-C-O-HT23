@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v85-instant-atomic';
+const CACHE_NAME = 'ql-don-dat-hang-v87-launch-fx';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

@@ -68,6 +68,7 @@ interface HomeViewProps {
   isAdmin: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
   onSelectModule: (module: AppModule) => void;
+  onPrefetchModule?: (module: AppModule) => void;
 }
 
 const WEEKDAY_VN = [
@@ -198,6 +199,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   isAdmin,
   onNotify,
   onSelectModule,
+  onPrefetchModule,
 }) => {
   const [isAddingReminder, setIsAddingReminder] = useState(false);
   const [newReminderText, setNewReminderText] = useState('');
@@ -525,6 +527,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             key={card.id}
             type="button"
             onClick={() => onSelectModule(card.id)}
+            onMouseEnter={() => onPrefetchModule?.(card.id)}
+            onPointerDown={() => onPrefetchModule?.(card.id)}
             className={`group h-full rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-left text-white transition-all duration-150 hover:-translate-y-0.5 hover:brightness-[1.03] active:scale-[0.99] cursor-pointer flex flex-col justify-between min-h-[72px] sm:min-h-[96px] ${card.gradientClass}`}
           >
             <span className="text-[11px] sm:text-[12.5px] font-medium text-white/95 leading-[1.3] break-words">
@@ -577,6 +581,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectModule('summary')}
+              onMouseEnter={() => onPrefetchModule?.('summary')}
+              onPointerDown={() => onPrefetchModule?.('summary')}
               className="mt-0.5 sm:mt-0 inline-flex items-center gap-0.5 text-[11px] sm:text-[11.5px] font-semibold text-[#2563eb] hover:text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Chi tiết</span>
@@ -736,6 +742,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectModule('schedule')}
+                onMouseEnter={() => onPrefetchModule?.('schedule')}
+                onPointerDown={() => onPrefetchModule?.('schedule')}
                 className="mt-0.5 sm:mt-0 inline-flex items-center gap-0.5 text-[11px] sm:text-[11.5px] font-semibold text-[#2563eb] hover:text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Xem lịch</span>
@@ -878,6 +886,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectModule('reminders')}
+              onMouseEnter={() => onPrefetchModule?.('reminders')}
+              onPointerDown={() => onPrefetchModule?.('reminders')}
               className="inline-flex items-center gap-0.5 text-[11px] sm:text-[11.5px] font-semibold text-[#2563eb] hover:text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Mở mục Nhắc nhở</span>

@@ -37,31 +37,144 @@
     </noscript>
   </head>
   <body class="bg-[#f4f7fb] text-[#0f172a] antialiased selection:bg-[#2563eb]/15 selection:text-[#2563eb]">
-    <div id="root">
-      <div
-        id="ht23-boot-shell"
-        style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#f4f7fb;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-align:center;opacity:0;animation:ht23fadein .25s ease 1.5s forwards;"
-      >
-        <div
-          style="width:32px;height:32px;border-radius:9999px;border:3px solid #dbe4f0;border-top-color:#2563eb;animation:ht23spin .8s linear infinite;"
-        ></div>
-        <p style="margin:12px 0 0;font-size:13.5px;font-weight:600;color:#475569;">
-          Đang tải ứng dụng HT23...
-        </p>
+    <div id="ht23-launch-splash" aria-hidden="true">
+      <div class="ht23-splash-inner">
+        <div class="ht23-splash-mark">
+          <svg
+            width="28"
+            height="28"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M3 3v18h18" />
+            <path d="M18 17V9" />
+            <path d="M13 17V5" />
+            <path d="M8 17v-3" />
+          </svg>
+          <span class="ht23-splash-sheen"></span>
+        </div>
+        <div class="ht23-splash-title">HT23</div>
+        <div class="ht23-splash-sub">Huy Thanh · 102 Quang Trung</div>
+        <div class="ht23-splash-track">
+          <span class="ht23-splash-bar"></span>
+        </div>
       </div>
       <style>
-        @keyframes ht23spin {
-          to {
-            transform: rotate(360deg);
-          }
+        #ht23-launch-splash {
+          position: fixed;
+          inset: 0;
+          z-index: 9999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 24px;
+          background: radial-gradient(circle at 50% 34%, #ffffff 0%, #f4f7fb 68%, #eaf0f8 100%);
+          font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+          transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1), transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+          will-change: opacity, transform;
         }
-        @keyframes ht23fadein {
+        #ht23-launch-splash.ht23-splash-exit {
+          opacity: 0;
+          transform: scale(1.025);
+          pointer-events: none;
+        }
+        .ht23-splash-inner {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          animation: ht23SplashPop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .ht23-splash-mark {
+          position: relative;
+          width: 58px;
+          height: 58px;
+          border-radius: 16px;
+          background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+          color: #ffffff;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 14px 30px -8px rgba(37, 99, 235, 0.42), 0 2px 6px rgba(15, 23, 42, 0.08);
+          overflow: hidden;
+        }
+        .ht23-splash-sheen {
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(115deg, transparent 22%, rgba(255, 255, 255, 0.42) 50%, transparent 78%);
+          transform: translateX(-140%);
+          animation: ht23SplashSheen 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        .ht23-splash-title {
+          margin-top: 14px;
+          font-size: 20px;
+          font-weight: 800;
+          letter-spacing: -0.025em;
+          color: #0f172a;
+          line-height: 1.2;
+        }
+        .ht23-splash-sub {
+          margin-top: 4px;
+          font-size: 12px;
+          font-weight: 500;
+          color: #64748b;
+          letter-spacing: 0.01em;
+        }
+        .ht23-splash-track {
+          margin-top: 18px;
+          width: 112px;
+          height: 3px;
+          border-radius: 9999px;
+          background: #dbe4f0;
+          overflow: hidden;
+          position: relative;
+        }
+        .ht23-splash-bar {
+          position: absolute;
+          inset: 0 auto 0 0;
+          width: 48%;
+          border-radius: 9999px;
+          background: linear-gradient(90deg, #60a5fa, #2563eb);
+          animation: ht23SplashSlide 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @keyframes ht23SplashPop {
+          from {
+            opacity: 0;
+            transform: translateY(8px) scale(0.95);
+          }
           to {
             opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+        @keyframes ht23SplashSheen {
+          0% { transform: translateX(-140%); }
+          60%, 100% { transform: translateX(160%); }
+        }
+        @keyframes ht23SplashSlide {
+          0% { transform: translateX(-110%); }
+          100% { transform: translateX(240%); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ht23-splash-inner,
+          .ht23-splash-sheen,
+          .ht23-splash-bar {
+            animation: none;
+          }
+          #ht23-launch-splash {
+            transition: opacity 150ms ease;
+          }
+          #ht23-launch-splash.ht23-splash-exit {
+            transform: none;
           }
         }
       </style>
     </div>
+    <div id="root"></div>
     <script>
       (function () {
         window.__HT23_APP_MOUNTED__ = false;
@@ -130,6 +243,10 @@
 
         function renderBootFallback() {
           if (window.__HT23_APP_MOUNTED__) return;
+          var splash = document.getElementById('ht23-launch-splash');
+          if (splash && splash.parentNode) {
+            splash.parentNode.removeChild(splash);
+          }
           var root = document.getElementById('root');
           if (!root) return;
           root.innerHTML = '';

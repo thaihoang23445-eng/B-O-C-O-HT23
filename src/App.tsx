@@ -195,54 +195,97 @@ import {
 } from './services/remindersApi';
 import { formatCloudSyncError } from './firebase';
 
-// Code-split secondary views & heavy modals so initial Home/Login load stays fast
-const OrderEntryView = lazy(() =>
-  import('./components/OrderEntryView').then((m) => ({ default: m.OrderEntryView }))
-);
-const OrderTrackingView = lazy(() =>
-  import('./components/OrderTrackingView').then((m) => ({ default: m.OrderTrackingView }))
-);
+// Code-split secondary views & heavy modals with explicit loaders for instant idle/hover prefetching
+const loadOrderEntryView = () =>
+  import('./components/OrderEntryView').then((m) => ({ default: m.OrderEntryView }));
+const loadOrderTrackingView = () =>
+  import('./components/OrderTrackingView').then((m) => ({ default: m.OrderTrackingView }));
+const loadSummaryReportView = () =>
+  import('./components/SummaryReportView').then((m) => ({ default: m.SummaryReportView }));
+const loadSheetImportBar = () =>
+  import('./components/SheetImportBar').then((m) => ({ default: m.SheetImportBar }));
+const loadBonusReportView = () =>
+  import('./components/BonusReportView').then((m) => ({ default: m.BonusReportView }));
+const loadWorkScheduleView = () =>
+  import('./components/WorkScheduleView').then((m) => ({ default: m.WorkScheduleView }));
+const loadCustomerCareView = () =>
+  import('./components/CustomerCareView').then((m) => ({ default: m.CustomerCareView }));
+const loadInventoryCheckView = () =>
+  import('./components/InventoryCheckView').then((m) => ({ default: m.InventoryCheckView }));
+const loadPromotionsView = () =>
+  import('./components/PromotionsView').then((m) => ({ default: m.PromotionsView }));
+const loadGoldCalculatorView = () =>
+  import('./components/GoldCalculatorView').then((m) => ({ default: m.GoldCalculatorView }));
+const loadContactsView = () =>
+  import('./components/ContactsView').then((m) => ({ default: m.ContactsView }));
+const loadFileArchiveView = () =>
+  import('./components/FileArchiveView').then((m) => ({ default: m.FileArchiveView }));
+const loadRemindersView = () =>
+  import('./components/RemindersView').then((m) => ({ default: m.RemindersView }));
+
+const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>>> = {
+  orders: [loadOrderEntryView, loadOrderTrackingView],
+  summary: [loadSummaryReportView, loadSheetImportBar],
+  bonus: [loadBonusReportView],
+  schedule: [loadWorkScheduleView],
+  customer_care: [loadCustomerCareView],
+  inventory: [loadInventoryCheckView],
+  promotions: [loadPromotionsView],
+  gold_calc: [loadGoldCalculatorView],
+  contacts: [loadContactsView],
+  file_archive: [loadFileArchiveView],
+  reminders: [loadRemindersView],
+};
+
+const IDLE_PRELOAD_ORDER: AppModule[] = [
+  'orders',
+  'summary',
+  'reminders',
+  'schedule',
+  'contacts',
+  'bonus',
+  'customer_care',
+  'gold_calc',
+  'file_archive',
+  'promotions',
+  'inventory',
+];
+
+const preloadedModulesSet = new Set<AppModule>();
+
+function preloadModuleChunk(mod: AppModule): void {
+  if (mod === 'home' || preloadedModulesSet.has(mod)) return;
+  const loaders = MODULE_PRELOADERS[mod];
+  if (!loaders || loaders.length === 0) return;
+  preloadedModulesSet.add(mod);
+  loaders.forEach((loader) => {
+    void loader().catch(() => {
+      preloadedModulesSet.delete(mod);
+    });
+  });
+}
+
+const OrderEntryView = lazy(loadOrderEntryView);
+const OrderTrackingView = lazy(loadOrderTrackingView);
 const OrderDataImportModal = lazy(() =>
   import('./components/OrderDataImportModal').then((m) => ({ default: m.OrderDataImportModal }))
 );
-const SummaryReportView = lazy(() =>
-  import('./components/SummaryReportView').then((m) => ({ default: m.SummaryReportView }))
-);
+const SummaryReportView = lazy(loadSummaryReportView);
 const MultiMonthPdfExportModal = lazy(() =>
   import('./components/MultiMonthPdfExportModal').then((m) => ({
     default: m.MultiMonthPdfExportModal,
   }))
 );
-const SheetImportBar = lazy(() =>
-  import('./components/SheetImportBar').then((m) => ({ default: m.SheetImportBar }))
-);
-const BonusReportView = lazy(() =>
-  import('./components/BonusReportView').then((m) => ({ default: m.BonusReportView }))
-);
-const WorkScheduleView = lazy(() =>
-  import('./components/WorkScheduleView').then((m) => ({ default: m.WorkScheduleView }))
-);
-const CustomerCareView = lazy(() =>
-  import('./components/CustomerCareView').then((m) => ({ default: m.CustomerCareView }))
-);
-const InventoryCheckView = lazy(() =>
-  import('./components/InventoryCheckView').then((m) => ({ default: m.InventoryCheckView }))
-);
-const PromotionsView = lazy(() =>
-  import('./components/PromotionsView').then((m) => ({ default: m.PromotionsView }))
-);
-const GoldCalculatorView = lazy(() =>
-  import('./components/GoldCalculatorView').then((m) => ({ default: m.GoldCalculatorView }))
-);
-const ContactsView = lazy(() =>
-  import('./components/ContactsView').then((m) => ({ default: m.ContactsView }))
-);
-const FileArchiveView = lazy(() =>
-  import('./components/FileArchiveView').then((m) => ({ default: m.FileArchiveView }))
-);
-const RemindersView = lazy(() =>
-  import('./components/RemindersView').then((m) => ({ default: m.RemindersView }))
-);
+const SheetImportBar = lazy(loadSheetImportBar);
+const BonusReportView = lazy(loadBonusReportView);
+const WorkScheduleView = lazy(loadWorkScheduleView);
+const CustomerCareView = lazy(loadCustomerCareView);
+const InventoryCheckView = lazy(loadInventoryCheckView);
+const PromotionsView = lazy(loadPromotionsView);
+const GoldCalculatorView = lazy(loadGoldCalculatorView);
+const ContactsView = lazy(loadContactsView);
+const FileArchiveView = lazy(loadFileArchiveView);
+const RemindersView = lazy(loadRemindersView);
 const AccountManagementModal = lazy(() =>
   import('./components/AccountManagementModal').then((m) => ({
     default: m.AccountManagementModal,
@@ -263,12 +306,42 @@ const PartialReturnModal = lazy(() =>
   import('./components/OrderModals').then((m) => ({ default: m.PartialReturnModal }))
 );
 
-const ModuleLoadingFallback = () => (
-  <div className="w-full py-16 flex flex-col items-center justify-center gap-2.5 text-[#64748b]">
-    <Loader2 className="w-6 h-6 animate-spin text-[#2563eb]" />
-    <span className="text-[13px] font-semibold">Đang tải...</span>
-  </div>
-);
+// Smooth shimmer skeleton fallback (delayed 110ms so preloaded/cached views never flash, while slow loads show a clean animated reveal)
+const ModuleLoadingFallback = () => {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setVisible(true), 110);
+    return () => window.clearTimeout(id);
+  }, []);
+  if (!visible) return <div className="w-full min-h-[240px]" />;
+  return (
+    <div className="w-full space-y-3 ht23-view-enter" aria-busy="true" aria-label="Đang mở nội dung">
+      <div className="ht23-top-loader" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="rounded-xl sm:rounded-2xl border border-[#e5ebf3] bg-white p-3.5 sm:p-4 space-y-2.5"
+          >
+            <div className="h-3 w-24 rounded-md ht23-shimmer" />
+            <div className="h-6 w-28 rounded-lg ht23-shimmer" />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl sm:rounded-2xl border border-[#e5ebf3] bg-white p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="h-4 w-44 rounded-md ht23-shimmer" />
+          <div className="h-8 w-24 rounded-lg ht23-shimmer" />
+        </div>
+        <div className="space-y-2.5 pt-1">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="h-11 w-full rounded-xl ht23-shimmer" />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
 import {
   type ActivityNotificationItem,
   disableWebPushNotifications,
@@ -411,10 +484,66 @@ export default function App() {
     return 'home';
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>('entry');
+  const [visitedModules, setVisitedModules] = useState<AppModule[]>(() =>
+    activeModule === 'home' ? ['home'] : ['home', activeModule]
+  );
+  const [visitedOrderTabs, setVisitedOrderTabs] = useState<ActiveTab[]>(['entry']);
+  const lastModuleBgSyncRef = useRef<Partial<Record<AppModule, number>>>({});
   const [summarySubTab, setSummarySubTab] = useState<SummarySubTab>('overview');
   const [bonusSubTab, setBonusSubTab] = useState<BonusSubTab>('combo');
   const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
   const [orderImportModalOpen, setOrderImportModalOpen] = useState(false);
+
+  // Keep visited modules & order sub-tabs mounted for 0ms instant switching
+  useEffect(() => {
+    setVisitedModules((prev) => (prev.includes(activeModule) ? prev : [...prev, activeModule]));
+  }, [activeModule]);
+
+  useEffect(() => {
+    setVisitedOrderTabs((prev) => (prev.includes(activeTab) ? prev : [...prev, activeTab]));
+  }, [activeTab]);
+
+  // Silently preload all secondary module chunks in background idle time after first paint
+  useEffect(() => {
+    if (!currentUser || !isCloudReady) return;
+    let cancelled = false;
+    let idx = 0;
+    let timerId: number | null = null;
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+
+    const preloadNext = () => {
+      if (cancelled || idx >= IDLE_PRELOAD_ORDER.length) return;
+      const mod = IDLE_PRELOAD_ORDER[idx++];
+      preloadModuleChunk(mod);
+      if (idx < IDLE_PRELOAD_ORDER.length) {
+        timerId = window.setTimeout(scheduleNext, 110);
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      if (typeof winWithIdle.requestIdleCallback === 'function') {
+        idleId = winWithIdle.requestIdleCallback(preloadNext, { timeout: 600 });
+      } else {
+        timerId = window.setTimeout(preloadNext, 60);
+      }
+    };
+
+    // Start shortly after initial paint settles so home interaction stays silky smooth
+    timerId = window.setTimeout(scheduleNext, 300);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      if (idleId !== null && typeof winWithIdle.cancelIdleCallback === 'function') {
+        winWithIdle.cancelIdleCallback(idleId);
+      }
+    };
+  }, [currentUser, isCloudReady]);
 
   // Hydrate immediately from localStorage cache; cloud Firestore syncs automatically when Google is connected
   const [orders, setOrders] = useState<OrderRecord[]>(() => loadInitialOrders());
@@ -3058,17 +3187,23 @@ export default function App() {
     };
   }, [currentUser, loadBonusData, syncDriveKpiCounts, autoScanKpiTiktokDrive]);
 
-  // Automatically sync Bonus Report sheets from Google Sheets when opening Báo cáo thưởng or switching sub-tabs
+  // Automatically sync Bonus Report sheets from Google Sheets periodically while viewing Báo cáo thưởng
   useEffect(() => {
     if (activeModule !== 'bonus') return;
-    void loadBonusData({ background: true });
+    const now = Date.now();
+    const lastSync = lastModuleBgSyncRef.current.bonus || 0;
+    if (now - lastSync > 35_000) {
+      lastModuleBgSyncRef.current.bonus = now;
+      void loadBonusData({ background: true });
+    }
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
+        lastModuleBgSyncRef.current.bonus = Date.now();
         void loadBonusData({ background: true });
       }
     }, 45_000);
     return () => window.clearInterval(id);
-  }, [activeModule, bonusSubTab, loadBonusData]);
+  }, [activeModule, loadBonusData]);
 
   const staffList = useMemo(() => {
     const list: string[] = [...dynamicSalesStaffNames];
@@ -3726,7 +3861,10 @@ export default function App() {
   }
 
   const handleNavigateModuleFromNotification = (mod: AppModule) => {
+    preloadModuleChunk(mod);
+    setVisitedModules((prev) => (prev.includes(mod) ? prev : [...prev, mod]));
     setActiveModule(mod);
+    const now = Date.now();
     if (mod === 'schedule') {
       const cur = getCurrentScheduleMonthYear();
       if (
@@ -3740,12 +3878,21 @@ export default function App() {
       hasUnsavedTrackingChangesRef.current = false;
       setIsTrackingEditMode(false);
     } else if (mod === 'summary') {
-      loadSummaryReport({ background: true });
-      loadBonusData({ background: true });
+      if (now - (lastModuleBgSyncRef.current.summary || 0) > 45_000) {
+        lastModuleBgSyncRef.current.summary = now;
+        loadSummaryReport({ background: true });
+        loadBonusData({ background: true });
+      }
     } else if (mod === 'bonus') {
-      loadBonusData({ background: true });
+      if (now - (lastModuleBgSyncRef.current.bonus || 0) > 45_000) {
+        lastModuleBgSyncRef.current.bonus = now;
+        loadBonusData({ background: true });
+      }
     } else if (mod === 'customer_care') {
-      void loadCustomerCareData();
+      if (now - (lastModuleBgSyncRef.current.customer_care || 0) > 45_000) {
+        lastModuleBgSyncRef.current.customer_care = now;
+        void loadCustomerCareData();
+      }
     }
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
@@ -4012,12 +4159,14 @@ export default function App() {
       isSyncing={isGlobalSyncing}
       notificationBell={renderNotificationBell('default')}
       onSelectModule={handleSelectModuleFromShell}
+      onPrefetchModule={preloadModuleChunk}
       onRefresh={handleGlobalShellRefresh}
       onOpenAccountManager={() => setAccountManagerOpen(true)}
       onOpenChangePassword={() => setChangePasswordOpen(true)}
       onLogout={() => void handleLogout()}
     >
-      {activeModule === 'home' ? (
+      {/* Keep-Alive HomeView: stays mounted so switching back to Tổng quan is 0ms */}
+      <div className={activeModule === 'home' ? 'flex-1 flex flex-col min-w-0 ht23-view-enter' : 'hidden'}>
         <HomeView
           orders={orders}
           birthdayCustomers={birthdayCustomers}
@@ -4034,30 +4183,42 @@ export default function App() {
           isAdmin={currentUser.role === 'admin'}
           onNotify={showToast}
           onSelectModule={handleSelectModuleFromShell}
+          onPrefetchModule={preloadModuleChunk}
         />
-      ) : activeModule === 'customer_care' ? (
-        <Suspense fallback={<ModuleLoadingFallback />}>
-          <CustomerCareView
-            customers={birthdayCustomers}
-            isSyncing={isSyncingCustomerCare}
-            isAdmin={permissions.canManageCustomerCare}
-            canImportExcel={permissions.canImportCustomerCareExcel}
-            embeddedInShell
-            onCommitCustomers={handleCommitBirthdayCustomers}
-            onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
-            onBackHome={() => handleSelectModuleFromShell('home')}
-            onNotify={showToast}
-          />
-        </Suspense>
-      ) : (
-        <div
-          className={`flex-1 bg-[#f4f7fb] text-[#0f172a] ${
-            activeModule === 'orders' ? 'pb-22 md:pb-4' : 'pb-16 md:pb-4'
-          }`}
-        >
-          <div className="w-full px-2.5 sm:px-4 pt-2.5 sm:pt-3">
-            {/* Top Page Header for Active Module */}
-            <header className="flex items-center justify-between gap-1.5 sm:gap-3 mb-2 sm:mb-3">
+      </div>
+
+      {/* Keep-Alive CustomerCareView: mounted on first visit, then toggled instantaneously */}
+      {visitedModules.includes('customer_care') && (
+        <div className={activeModule === 'customer_care' ? 'flex-1 flex flex-col min-w-0 ht23-view-enter' : 'hidden'}>
+          <Suspense fallback={<ModuleLoadingFallback />}>
+            <CustomerCareView
+              customers={birthdayCustomers}
+              isSyncing={isSyncingCustomerCare}
+              isAdmin={permissions.canManageCustomerCare}
+              canImportExcel={permissions.canImportCustomerCareExcel}
+              embeddedInShell
+              onCommitCustomers={handleCommitBirthdayCustomers}
+              onRefresh={() => void loadCustomerCareData({ notifyOnError: true })}
+              onBackHome={() => handleSelectModuleFromShell('home')}
+              onNotify={showToast}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Keep-Alive Standard Workspace Modules Shell */}
+      <div
+        className={
+          activeModule !== 'home' && activeModule !== 'customer_care'
+            ? `flex-1 bg-[#f4f7fb] text-[#0f172a] ${
+                activeModule === 'orders' ? 'pb-22 md:pb-4' : 'pb-16 md:pb-4'
+              }`
+            : 'hidden'
+        }
+      >
+        <div className="w-full px-2.5 sm:px-4 pt-2.5 sm:pt-3">
+          {/* Top Page Header for Active Module */}
+          <header className="flex items-center justify-between gap-1.5 sm:gap-3 mb-2 sm:mb-3">
               <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-[9.5px] sm:text-[11px] md:text-[12px] font-semibold uppercase tracking-[0.04em] sm:tracking-[0.1em] text-[#64748b] leading-tight tabular-nums">
@@ -4600,81 +4761,89 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Module Content */}
+        {/* Active Module Content (Keep-Alive: visited modules remain mounted for instant 0ms switching) */}
         <main>
           <Suspense fallback={<ModuleLoadingFallback />}>
-          {activeModule === 'orders' && activeTab === 'entry' && (
-            <OrderEntryView
-              orders={orders}
-              staffList={staffList}
-              isLoading={isLoadingOrders}
-              isSaving={isSavingOrder}
-              canEditOrder={permissions.canEditOrder}
-              canSelectAllStaff={permissions.canSelectAllStaff}
-              currentUserName={currentUser.name}
-              onSaveOrder={handleSaveOrder}
-              onRefresh={() => void loadOrders({ notifyIfOffline: true })}
-              onEditOrder={(order) => {
-                if (permissions.canEditOrder && canModifyOrderRecord(order)) {
-                  setEditTarget(order);
-                }
-              }}
-              onDeleteOrder={(order) => {
-                if (canModifyOrderRecord(order)) {
-                  setDeleteTarget(order);
-                }
-              }}
-              onOpenImportModal={
-                permissions.isAdmin ? () => setOrderImportModalOpen(true) : undefined
-              }
-            />
+          {visitedModules.includes('orders') && (
+            <div className={activeModule === 'orders' ? 'ht23-view-enter' : 'hidden'}>
+              {visitedOrderTabs.includes('entry') && (
+                <div className={activeTab === 'entry' ? 'ht23-view-enter' : 'hidden'}>
+                  <OrderEntryView
+                    orders={orders}
+                    staffList={staffList}
+                    isLoading={isLoadingOrders}
+                    isSaving={isSavingOrder}
+                    canEditOrder={permissions.canEditOrder}
+                    canSelectAllStaff={permissions.canSelectAllStaff}
+                    currentUserName={currentUser.name}
+                    onSaveOrder={handleSaveOrder}
+                    onRefresh={() => void loadOrders({ notifyIfOffline: true })}
+                    onEditOrder={(order) => {
+                      if (permissions.canEditOrder && canModifyOrderRecord(order)) {
+                        setEditTarget(order);
+                      }
+                    }}
+                    onDeleteOrder={(order) => {
+                      if (canModifyOrderRecord(order)) {
+                        setDeleteTarget(order);
+                      }
+                    }}
+                    onOpenImportModal={
+                      permissions.isAdmin ? () => setOrderImportModalOpen(true) : undefined
+                    }
+                  />
+                </div>
+              )}
+
+              {visitedOrderTabs.includes('tracking') && (
+                <div className={activeTab === 'tracking' ? 'ht23-view-enter' : 'hidden'}>
+                  <OrderTrackingView
+                    orders={orders}
+                    staffList={staffList}
+                    isLoading={isLoadingOrders}
+                    isAdmin={permissions.isAdmin}
+                    canEditOrder={permissions.canEditOrder}
+                    canUpdateOrderStatus={permissions.canUpdateOrderStatus}
+                    canEditAllOrders={permissions.canEditAllOrders}
+                    currentUserName={currentUser.name}
+                    isEditMode={isTrackingEditMode}
+                    isSavingTracking={isSavingTracking}
+                    onStartEditTracking={handleStartEditTracking}
+                    onSaveTracking={() => void handleSaveTracking()}
+                    onCancelEditTracking={handleCancelEditTracking}
+                    onToggleHasGoods={handleToggleHasGoods}
+                    onToggleReturned={handleToggleReturned}
+                    onPartialReturn={(order) => {
+                      if (
+                        permissions.canUpdateOrderStatus &&
+                        isTrackingEditMode &&
+                        canModifyOrderRecord(order)
+                      ) {
+                        setPartialReturnTarget(order);
+                      }
+                    }}
+                    onEditOrder={(order) => {
+                      if (
+                        permissions.canEditOrder &&
+                        isTrackingEditMode &&
+                        canModifyOrderRecord(order)
+                      ) {
+                        setEditTarget(order);
+                      }
+                    }}
+                    onDeleteOrder={(order) => {
+                      if (isTrackingEditMode && canModifyOrderRecord(order)) {
+                        setDeleteTarget(order);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           )}
 
-          {activeModule === 'orders' && activeTab === 'tracking' && (
-            <OrderTrackingView
-              orders={orders}
-              staffList={staffList}
-              isLoading={isLoadingOrders}
-              isAdmin={permissions.isAdmin}
-              canEditOrder={permissions.canEditOrder}
-              canUpdateOrderStatus={permissions.canUpdateOrderStatus}
-              canEditAllOrders={permissions.canEditAllOrders}
-              currentUserName={currentUser.name}
-              isEditMode={isTrackingEditMode}
-              isSavingTracking={isSavingTracking}
-              onStartEditTracking={handleStartEditTracking}
-              onSaveTracking={() => void handleSaveTracking()}
-              onCancelEditTracking={handleCancelEditTracking}
-              onToggleHasGoods={handleToggleHasGoods}
-              onToggleReturned={handleToggleReturned}
-              onPartialReturn={(order) => {
-                if (
-                  permissions.canUpdateOrderStatus &&
-                  isTrackingEditMode &&
-                  canModifyOrderRecord(order)
-                ) {
-                  setPartialReturnTarget(order);
-                }
-              }}
-              onEditOrder={(order) => {
-                if (
-                  permissions.canEditOrder &&
-                  isTrackingEditMode &&
-                  canModifyOrderRecord(order)
-                ) {
-                  setEditTarget(order);
-                }
-              }}
-              onDeleteOrder={(order) => {
-                if (isTrackingEditMode && canModifyOrderRecord(order)) {
-                  setDeleteTarget(order);
-                }
-              }}
-            />
-          )}
-
-          {activeModule === 'summary' && (
-            <>
+          {visitedModules.includes('summary') && (
+            <div className={activeModule === 'summary' ? 'ht23-view-enter' : 'hidden'}>
               {permissions.canImportSummaryReport && (
                 <SheetImportBar
                   reportData={liveReportData}
@@ -4710,105 +4879,121 @@ export default function App() {
                   })
                 }
               />
-            </>
+            </div>
           )}
 
-          {activeModule === 'bonus' && (
-            <BonusReportView
-              activeSubTab={bonusSubTab}
-              bonusData={displayedBonusData}
-              activeMonthId={bonusMonthId}
-              availableMonths={availableBonusMonths}
-              onChangeMonth={(mId) => void handleChangeBonusMonth(mId)}
-              isLoadingMonth={isLoadingBonusMonth}
-              linkedGoogleSheetUrl={bonusGoogleSheetUrl}
-              onSaveLinkedGoogleSheetUrl={handleSaveBonusGoogleSheetUrl}
-              isAdmin={permissions.isAdmin}
-              canSelectAllStaff={permissions.canSelectAllStaff}
-              currentUserName={currentUser.name}
-              currentUserCode={currentUser.code}
-              staffOptions={dynamicSalesStaffNames}
-              onUpdateBonusData={handleUpdateBonusData}
-              onRefreshBonus={() => loadBonusData({ background: true })}
-              addModalTrigger={bonusAddTrigger}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('bonus') && (
+            <div className={activeModule === 'bonus' ? 'ht23-view-enter' : 'hidden'}>
+              <BonusReportView
+                activeSubTab={bonusSubTab}
+                bonusData={displayedBonusData}
+                activeMonthId={bonusMonthId}
+                availableMonths={availableBonusMonths}
+                onChangeMonth={(mId) => void handleChangeBonusMonth(mId)}
+                isLoadingMonth={isLoadingBonusMonth}
+                linkedGoogleSheetUrl={bonusGoogleSheetUrl}
+                onSaveLinkedGoogleSheetUrl={handleSaveBonusGoogleSheetUrl}
+                isAdmin={permissions.isAdmin}
+                canSelectAllStaff={permissions.canSelectAllStaff}
+                currentUserName={currentUser.name}
+                currentUserCode={currentUser.code}
+                staffOptions={dynamicSalesStaffNames}
+                onUpdateBonusData={handleUpdateBonusData}
+                onRefreshBonus={() => loadBonusData({ background: true })}
+                addModalTrigger={bonusAddTrigger}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
-          {activeModule === 'schedule' && (
-            <WorkScheduleView
-              store={scheduleStore}
-              selectedYear={scheduleYear}
-              selectedMonth={scheduleMonth}
-              onChangeMonthYear={handleChangeScheduleMonthYear}
-              isAdmin={permissions.isAdmin}
-              canSelectAllStaff={permissions.canSelectAllStaff}
-              isScheduleLocked={isScheduleLocked}
-              currentUserCode={currentUser.code}
-              currentUserName={currentUser.name}
-              onUpdateStore={handleUpdateScheduleStore}
-              openRegisterTrigger={scheduleRegTrigger}
-              openAddStaffTrigger={scheduleAddStaffTrigger}
-              scheduleSubMode={scheduleSubMode}
-              onChangeScheduleSubMode={setScheduleSubMode}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('schedule') && (
+            <div className={activeModule === 'schedule' ? 'ht23-view-enter' : 'hidden'}>
+              <WorkScheduleView
+                store={scheduleStore}
+                selectedYear={scheduleYear}
+                selectedMonth={scheduleMonth}
+                onChangeMonthYear={handleChangeScheduleMonthYear}
+                isAdmin={permissions.isAdmin}
+                canSelectAllStaff={permissions.canSelectAllStaff}
+                isScheduleLocked={isScheduleLocked}
+                currentUserCode={currentUser.code}
+                currentUserName={currentUser.name}
+                onUpdateStore={handleUpdateScheduleStore}
+                openRegisterTrigger={scheduleRegTrigger}
+                openAddStaffTrigger={scheduleAddStaffTrigger}
+                scheduleSubMode={scheduleSubMode}
+                onChangeScheduleSubMode={setScheduleSubMode}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
-          {activeModule === 'inventory' && (
-            <InventoryCheckView
-              currentUser={currentUser}
-              canImportExcel={permissions.canImportInventoryExcel}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('inventory') && (
+            <div className={activeModule === 'inventory' ? 'ht23-view-enter' : 'hidden'}>
+              <InventoryCheckView
+                currentUser={currentUser}
+                canImportExcel={permissions.canImportInventoryExcel}
+                isActive={activeModule === 'inventory'}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
-          {activeModule === 'promotions' && (
-            <PromotionsView
-              currentUser={currentUser}
-              isAdmin={permissions.isAdmin}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('promotions') && (
+            <div className={activeModule === 'promotions' ? 'ht23-view-enter' : 'hidden'}>
+              <PromotionsView
+                currentUser={currentUser}
+                isAdmin={permissions.isAdmin}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
-          {activeModule === 'gold_calc' && (
-            <GoldCalculatorView onNotify={showToast} />
+          {visitedModules.includes('gold_calc') && (
+            <div className={activeModule === 'gold_calc' ? 'ht23-view-enter' : 'hidden'}>
+              <GoldCalculatorView onNotify={showToast} />
+            </div>
           )}
 
-          {activeModule === 'contacts' && (
-            <ContactsView
-              currentUser={currentUser}
-              canManageContacts={permissions.canManageContacts}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('contacts') && (
+            <div className={activeModule === 'contacts' ? 'ht23-view-enter' : 'hidden'}>
+              <ContactsView
+                currentUser={currentUser}
+                canManageContacts={permissions.canManageContacts}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
-          {activeModule === 'file_archive' && (
-            <FileArchiveView
-              currentUser={currentUser}
-              canManageAll={permissions.isAdmin}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('file_archive') && (
+            <div className={activeModule === 'file_archive' ? 'ht23-view-enter' : 'hidden'}>
+              <FileArchiveView
+                currentUser={currentUser}
+                canManageAll={permissions.isAdmin}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
-          {activeModule === 'reminders' && (
-            <RemindersView
-              reminders={reminders}
-              currentUser={currentUser}
-              isAdmin={permissions.isAdmin}
-              staffOptions={reminderStaffOptions}
-              scheduleStore={scheduleStore}
-              scheduleYear={scheduleYear}
-              scheduleMonth={scheduleMonth}
-              onRemindersUpdated={setReminders}
-              onNotify={showToast}
-            />
+          {visitedModules.includes('reminders') && (
+            <div className={activeModule === 'reminders' ? 'ht23-view-enter' : 'hidden'}>
+              <RemindersView
+                reminders={reminders}
+                currentUser={currentUser}
+                isAdmin={permissions.isAdmin}
+                staffOptions={reminderStaffOptions}
+                scheduleStore={scheduleStore}
+                scheduleYear={scheduleYear}
+                scheduleMonth={scheduleMonth}
+                onRemindersUpdated={setReminders}
+                onNotify={showToast}
+              />
+            </div>
           )}
           </Suspense>
         </main>
-          </div>
         </div>
-      )}
+      </div>
 
       {/* Mobile Bottom Navigation Bar for Quản lý đơn đặt hàng */}
       {activeModule === 'orders' && (

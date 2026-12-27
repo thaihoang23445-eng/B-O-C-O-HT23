@@ -34,6 +34,7 @@ import {
   extractFullExcelSheetsFromDataUrl,
   fetchArchiveItemsByIds,
   formatFileSizeVN,
+  readCachedFileArchiveSnapshot,
   renameArchiveFolder,
   subscribeFileArchiveMeta,
   updateArchiveFileMeta,
@@ -106,14 +107,20 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   canManageAll,
   onNotify,
 }) => {
-  const [folders, setFolders] = useState<ArchiveFolderMeta[]>([]);
-  const [itemIds, setItemIds] = useState<string[]>([]);
-  const [items, setItems] = useState<ArchiveFileItem[]>([]);
+  const initialCacheRef = useRef<ReturnType<typeof readCachedFileArchiveSnapshot> | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = readCachedFileArchiveSnapshot();
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [folders, setFolders] = useState<ArchiveFolderMeta[]>(() => initialCache.folders);
+  const [itemIds, setItemIds] = useState<string[]>(() => initialCache.itemIds);
+  const [items, setItems] = useState<ArchiveFileItem[]>(() => initialCache.items);
   const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !initialCache.hasCache);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState('');
@@ -827,11 +834,12 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
           </div>
 
           {isLoading ? (
-            <div className="p-6 space-y-3">
-              {[0, 1, 2].map((i) => (
+            <div className="p-4 sm:p-5 space-y-3" aria-busy="true">
+              <div className="ht23-top-loader" />
+              {[0, 1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="h-14 rounded-xl bg-[#f1f5f9] animate-pulse"
+                  className="h-14 rounded-xl ht23-shimmer"
                 />
               ))}
             </div>

@@ -23,7 +23,7 @@ interface LoginViewProps {
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
-  const [isLoadingStatus, setIsLoadingStatus] = useState(true);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
 
   const [code, setCode] = useState('');
@@ -36,8 +36,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
 
   const [connectionFailed, setConnectionFailed] = useState(false);
 
-  const checkAuthStatus = React.useCallback(async () => {
-    setIsLoadingStatus(true);
+  const checkAuthStatus = React.useCallback(async (silent = false) => {
+    if (!silent) {
+      setIsLoadingStatus(true);
+    }
     setConnectionFailed(false);
     setErrorMsg(null);
 
@@ -74,7 +76,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
   }, []);
 
   useEffect(() => {
-    void checkAuthStatus();
+    void checkAuthStatus(true);
   }, [checkAuthStatus]);
 
   const handleSubmit = async (e: React.FormEvent) => {

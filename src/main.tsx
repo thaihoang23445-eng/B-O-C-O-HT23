@@ -171,3 +171,19 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </AppErrorBoundary>
 );
+
+if (typeof document !== 'undefined') {
+  const dismissLaunchSplash = () => {
+    const splash = document.getElementById('ht23-launch-splash');
+    if (!splash || splash.classList.contains('ht23-splash-exit')) return;
+    splash.classList.add('ht23-splash-exit');
+    window.setTimeout(() => {
+      splash.remove();
+    }, 320);
+  };
+
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(dismissLaunchSplash);
+  });
+  window.setTimeout(dismissLaunchSplash, 1400);
+}

@@ -33,6 +33,7 @@ interface WorkspaceShellProps {
   isSyncing: boolean;
   notificationBell?: React.ReactNode;
   onSelectModule: (module: AppModule) => void;
+  onPrefetchModule?: (module: AppModule) => void;
   onRefresh: () => void;
   onOpenAccountManager: () => void;
   onOpenChangePassword: () => void;
@@ -73,6 +74,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   isSyncing,
   notificationBell,
   onSelectModule,
+  onPrefetchModule,
   onRefresh,
   onOpenAccountManager,
   onOpenChangePassword,
@@ -84,6 +86,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const handleNavClick = (mod: AppModule) => {
     onSelectModule(mod);
     setMobileMenuOpen(false);
+  };
+
+  const handlePrefetch = (mod: AppModule) => {
+    onPrefetchModule?.(mod);
   };
 
   const renderSidebarNav = () => (
@@ -130,6 +136,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               key={mod.id}
               type="button"
               onClick={() => handleNavClick(mod.id)}
+              onMouseEnter={() => handlePrefetch(mod.id)}
+              onPointerDown={() => handlePrefetch(mod.id)}
+              onFocus={() => handlePrefetch(mod.id)}
               title={mod.label}
               className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
                 isActive

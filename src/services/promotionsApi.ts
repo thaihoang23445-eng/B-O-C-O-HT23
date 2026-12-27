@@ -36,6 +36,108 @@ const MAX_TABLE_PREVIEW_JSON_CHARS = 150_000;
 const MAX_TEXT_PREVIEW_CHARS = 75_000;
 
 const itemMemoryCache = new Map<string, PromotionItem>();
+const PROMOTIONS_CACHE_KEY = 'ht23_promotions_cache_v1';
+
+interface CachedPromotionsSnapshot {
+  itemIds: string[];
+  procedureGroups: ProcedureGroupMeta[];
+  storeRuleGroups: ProcedureGroupMeta[];
+  priceListGroups: ProcedureGroupMeta[];
+  items: PromotionItem[];
+  hasCache: boolean;
+}
+
+let lastPromotionsMetaMemory: PromotionsMeta | null = null;
+let lastPromotionsItemsMemory: PromotionItem[] | null = null;
+
+function persistPromotionsSnapshot(meta: PromotionsMeta | null, items: PromotionItem[] | null) {
+  if (meta) lastPromotionsMetaMemory = meta;
+  if (items) lastPromotionsItemsMemory = items;
+  try {
+    const resolvedMeta = meta ?? lastPromotionsMetaMemory;
+    const sourceItems = items ?? lastPromotionsItemsMemory ?? [];
+    // Keep lightweight metadata + small inline thumbnails under 60KB to stay well within localStorage quota
+    let totalDataChars = 0;
+    const MAX_TOTAL_DATA_CHARS = 900_000;
+    const compactItems = sourceItems.slice(0, MAX_PROMOTION_ITEMS).map((it) => {
+      let cachedDataUrl = '';
+      if (it.dataUrl && it.dataUrl.length <= 120_000 && totalDataChars + it.dataUrl.length <= MAX_TOTAL_DATA_CHARS) {
+        cachedDataUrl = it.dataUrl;
+        totalDataChars += it.dataUrl.length;
+      }
+      return {
+        ...it,
+        dataUrl: cachedDataUrl,
+        textPreview: it.textPreview ? it.textPreview.slice(0, 4000) : '',
+        tablePreview: it.tablePreview.slice(0, 2).map((s) => ({
+          ...s,
+          rows: s.rows.slice(0, 20),
+        })),
+      };
+    });
+    localStorage.setItem(
+      PROMOTIONS_CACHE_KEY,
+      JSON.stringify({
+        itemIds: resolvedMeta?.itemIds ?? compactItems.map((it) => it.itemId),
+        procedureGroups: resolvedMeta?.procedureGroups ?? [],
+        storeRuleGroups: resolvedMeta?.storeRuleGroups ?? [],
+        priceListGroups: resolvedMeta?.priceListGroups ?? [],
+        items: compactItems,
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function readCachedPromotionsSnapshot(): CachedPromotionsSnapshot {
+  if (lastPromotionsMetaMemory || lastPromotionsItemsMemory) {
+    const baseItems = lastPromotionsItemsMemory ?? [];
+    const hydrated = baseItems.map((it) => itemMemoryCache.get(it.itemId) ?? it);
+    return {
+      itemIds: lastPromotionsMetaMemory?.itemIds ?? hydrated.map((it) => it.itemId),
+      procedureGroups: lastPromotionsMetaMemory?.procedureGroups ?? [],
+      storeRuleGroups: lastPromotionsMetaMemory?.storeRuleGroups ?? [],
+      priceListGroups: lastPromotionsMetaMemory?.priceListGroups ?? [],
+      items: hydrated,
+      hasCache: true,
+    };
+  }
+  try {
+    const raw = localStorage.getItem(PROMOTIONS_CACHE_KEY);
+    if (!raw) {
+      return {
+        itemIds: [],
+        procedureGroups: [],
+        storeRuleGroups: [],
+        priceListGroups: [],
+        items: [],
+        hasCache: false,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<CachedPromotionsSnapshot>;
+    const items = Array.isArray(parsed.items)
+      ? parsed.items.map((it) => itemMemoryCache.get(it.itemId) ?? it)
+      : [];
+    return {
+      itemIds: Array.isArray(parsed.itemIds) ? parsed.itemIds : items.map((it) => it.itemId),
+      procedureGroups: Array.isArray(parsed.procedureGroups) ? parsed.procedureGroups : [],
+      storeRuleGroups: Array.isArray(parsed.storeRuleGroups) ? parsed.storeRuleGroups : [],
+      priceListGroups: Array.isArray(parsed.priceListGroups) ? parsed.priceListGroups : [],
+      items,
+      hasCache: true,
+    };
+  } catch {
+    return {
+      itemIds: [],
+      procedureGroups: [],
+      storeRuleGroups: [],
+      priceListGroups: [],
+      items: [],
+      hasCache: false,
+    };
+  }
+}
 
 function sanitizeStaffCode(code: string): string {
   const cleaned = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -355,26 +457,30 @@ export function subscribePromotionsMeta(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
-        onMeta({
+        const emptyMeta: PromotionsMeta = {
           itemIds: [],
           procedureGroups: [],
           storeRuleGroups: [],
           priceListGroups: [],
           revision: 0,
-        });
+        };
+        persistPromotionsSnapshot(emptyMeta, []);
+        onMeta(emptyMeta);
         return;
       }
       const data = snap.data();
       const rawIds = Array.isArray(data.itemIds)
         ? data.itemIds.filter((id): id is string => typeof id === 'string' && id.startsWith('ht23_pm_'))
         : [];
-      onMeta({
+      const parsedMeta: PromotionsMeta = {
         itemIds: rawIds,
         procedureGroups: parseProcedureGroups(data.procedureGroups),
         storeRuleGroups: parseProcedureGroups(data.storeRuleGroups),
         priceListGroups: parseProcedureGroups(data.priceListGroups),
         revision: typeof data.revision === 'number' ? data.revision : 1,
-      });
+      };
+      persistPromotionsSnapshot(parsedMeta, null);
+      onMeta(parsedMeta);
     },
     (err) => {
       onError?.(err);
@@ -538,12 +644,17 @@ export async function fetchPromotionItemsByIds(
   if (options?.forceRefresh) {
     itemMemoryCache.clear();
   }
-  if (itemIds.length === 0) return [];
+  if (itemIds.length === 0) {
+    persistPromotionsSnapshot(null, []);
+    return [];
+  }
   const includeChunks = Boolean(options?.includeChunks);
   const results = await mapWithConcurrency(itemIds, 6, (id) =>
     fetchSinglePromotionItem(id, includeChunks)
   );
-  return results.filter((item): item is PromotionItem => item !== null);
+  const validItems = results.filter((item): item is PromotionItem => item !== null);
+  persistPromotionsSnapshot(null, validItems);
+  return validItems;
 }
 
 interface PreparedUploadItem {

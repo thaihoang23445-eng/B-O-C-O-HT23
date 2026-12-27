@@ -53,6 +53,79 @@ export const ALLOWED_ARCHIVE_EXTENSIONS = [
 export const ARCHIVE_FILE_ACCEPT = '.xlsx,.xls,.csv,.pdf,.doc,.docx,.ppt,.pptx';
 
 const itemMemoryCache = new Map<string, ArchiveFileItem>();
+const FILE_ARCHIVE_CACHE_KEY = 'ht23_file_archive_cache_v1';
+
+interface CachedFileArchiveSnapshot {
+  folders: ArchiveFolderMeta[];
+  itemIds: string[];
+  items: ArchiveFileItem[];
+  hasCache: boolean;
+}
+
+let lastArchiveMetaMemory: FileArchiveMeta | null = null;
+let lastArchiveItemsMemory: ArchiveFileItem[] | null = null;
+
+function persistFileArchiveSnapshot(meta: FileArchiveMeta | null, items: ArchiveFileItem[] | null) {
+  if (meta) lastArchiveMetaMemory = meta;
+  if (items) lastArchiveItemsMemory = items;
+  try {
+    const folders = meta?.folders ?? lastArchiveMetaMemory?.folders ?? [];
+    const itemIds = meta?.itemIds ?? lastArchiveMetaMemory?.itemIds ?? [];
+    const sourceItems = items ?? lastArchiveItemsMemory ?? [];
+    // Strip large base64 dataUrl payloads from localStorage to stay lightweight & fast
+    const compactItems = sourceItems.slice(0, MAX_ARCHIVE_ITEMS).map((it) => ({
+      ...it,
+      dataUrl: it.dataUrl.length <= 24_000 ? it.dataUrl : '',
+      tablePreview: it.tablePreview.slice(0, 2).map((s) => ({
+        ...s,
+        rows: s.rows.slice(0, 20),
+      })),
+    }));
+    localStorage.setItem(
+      FILE_ARCHIVE_CACHE_KEY,
+      JSON.stringify({ folders, itemIds, items: compactItems })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function readCachedFileArchiveSnapshot(): CachedFileArchiveSnapshot {
+  if (lastArchiveMetaMemory || lastArchiveItemsMemory) {
+    const baseItems = lastArchiveItemsMemory ?? [];
+    const hydrated = baseItems.map((it) => itemMemoryCache.get(it.itemId) ?? it);
+    return {
+      folders: lastArchiveMetaMemory?.folders ?? [],
+      itemIds: lastArchiveMetaMemory?.itemIds ?? hydrated.map((it) => it.itemId),
+      items: hydrated,
+      hasCache: true,
+    };
+  }
+  try {
+    const raw = localStorage.getItem(FILE_ARCHIVE_CACHE_KEY);
+    if (!raw) {
+      return { folders: [], itemIds: [], items: [], hasCache: false };
+    }
+    const parsed = JSON.parse(raw) as {
+      folders?: ArchiveFolderMeta[];
+      itemIds?: string[];
+      items?: ArchiveFileItem[];
+    };
+    const folders = Array.isArray(parsed.folders) ? parsed.folders : [];
+    const itemIds = Array.isArray(parsed.itemIds) ? parsed.itemIds : [];
+    const items = Array.isArray(parsed.items)
+      ? parsed.items.map((it) => itemMemoryCache.get(it.itemId) ?? it)
+      : [];
+    return {
+      folders,
+      itemIds,
+      items,
+      hasCache: true,
+    };
+  } catch {
+    return { folders: [], itemIds: [], items: [], hasCache: false };
+  }
+}
 
 function sanitizeStaffCode(code: string): string {
   const cleaned = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -299,7 +372,9 @@ export function subscribeFileArchiveMeta(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
-        onMeta({ folders: [], itemIds: [], revision: 0 });
+        const emptyMeta: FileArchiveMeta = { folders: [], itemIds: [], revision: 0 };
+        persistFileArchiveSnapshot(emptyMeta, []);
+        onMeta(emptyMeta);
         return;
       }
       const data = snap.data();
@@ -308,11 +383,13 @@ export function subscribeFileArchiveMeta(
             (id): id is string => typeof id === 'string' && id.startsWith('ht23_fa_')
           )
         : [];
-      onMeta({
+      const parsedMeta: FileArchiveMeta = {
         folders: parseFolders(data.folders),
         itemIds: rawIds,
         revision: typeof data.revision === 'number' ? data.revision : 1,
-      });
+      };
+      persistFileArchiveSnapshot(parsedMeta, null);
+      onMeta(parsedMeta);
     },
     (err) => {
       onError?.(err);
@@ -455,12 +532,17 @@ export async function fetchArchiveItemsByIds(
   if (options?.forceRefresh) {
     itemMemoryCache.clear();
   }
-  if (itemIds.length === 0) return [];
+  if (itemIds.length === 0) {
+    persistFileArchiveSnapshot(null, []);
+    return [];
+  }
   const includeChunks = Boolean(options?.includeChunks);
   const results = await mapWithConcurrency(itemIds, 6, (id) =>
     fetchSingleArchiveItem(id, includeChunks)
   );
-  return results.filter((item): item is ArchiveFileItem => item !== null);
+  const validItems = results.filter((item): item is ArchiveFileItem => item !== null);
+  persistFileArchiveSnapshot(null, validItems);
+  return validItems;
 }
 
 export async function createArchiveFolder(
