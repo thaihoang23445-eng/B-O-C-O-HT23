@@ -1,25 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Bell,
   BellOff,
   BellRing,
-  Calendar,
   CalendarClock,
   Check,
   CheckCircle2,
   Circle,
   Clock,
-  Filter,
-  Loader2,
   Pencil,
   Plus,
-  Repeat,
   Search,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
   Users,
   X,
+  Loader2,
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type { WorkScheduleStore } from '../data/workScheduleData';
@@ -66,23 +63,23 @@ interface RemindersViewProps {
 
 const PRIORITY_META: Record<
   ReminderPriority,
-  { label: string; badgeClass: string; activeBtnClass: string; order: number }
+  { label: string; textClass: string; activeBtnClass: string; order: number }
 > = {
   urgent: {
     label: 'Gấp',
-    badgeClass: 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]',
-    activeBtnClass: 'bg-[#ef4444] text-white border-[#ef4444]',
+    textClass: 'text-[#dc2626]',
+    activeBtnClass: 'bg-[#dc2626] text-white border-[#dc2626]',
     order: 0,
   },
   important: {
     label: 'Quan trọng',
-    badgeClass: 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]',
-    activeBtnClass: 'bg-[#f59e0b] text-white border-[#f59e0b]',
+    textClass: 'text-[#b45309]',
+    activeBtnClass: 'bg-[#d97706] text-white border-[#d97706]',
     order: 1,
   },
   normal: {
     label: 'Thường',
-    badgeClass: 'bg-[#eff6ff] text-[#2563eb] border-[#bfdbfe]',
+    textClass: 'text-[#2563eb]',
     activeBtnClass: 'bg-[#2563eb] text-white border-[#2563eb]',
     order: 2,
   },
@@ -96,7 +93,7 @@ function formatReminderTimestampVN(iso: string): string {
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const hh = String(d.getHours()).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${dd}/${mm} · ${hh}:${mi}`;
+  return `${dd}/${mm} ${hh}:${mi}`;
 }
 
 interface ReminderFormState {
@@ -146,7 +143,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
     [currentUser, scheduleStore, scheduleYear, scheduleMonth, vnNow.minutesOfDay, todayIso]
   );
 
-  // Device browser notification preference (available to BOTH Staff & Admin)
+  // Device browser notification preference (for Staff — Admin is assigner and doesn't receive reminder alerts)
   const [deviceNotifPref, setDeviceNotifPref] = useState<boolean>(() =>
     readReminderDeviceNotifEnabled()
   );
@@ -163,6 +160,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
   const [priorityFilter, setPriorityFilter] = useState<'all' | ReminderPriority>('all');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'store' | 'personal'>('all');
   const [staffFilterCode, setStaffFilterCode] = useState<string>('ALL');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Admin Create / Edit Form
   const [formOpen, setFormOpen] = useState(false);
@@ -192,6 +190,11 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
     () => reminders.filter((item) => isReminderVisibleToUser(item, currentUser)),
     [reminders, currentUser]
   );
+
+  const activeExtraFiltersCount =
+    (priorityFilter !== 'all' ? 1 : 0) +
+    (scopeFilter !== 'all' ? 1 : 0) +
+    (isAdmin && staffFilterCode !== 'ALL' ? 1 : 0);
 
   const stats = useMemo(() => {
     let active = 0;
@@ -277,14 +280,20 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
 
   const handleToggleDeviceNotif = async () => {
     if (browserPermission === 'unsupported') {
-      onNotify('error', 'Trình duyệt hiện tại không hỗ trợ thông báo thiết bị (vẫn báo trong app).');
+      onNotify(
+        'error',
+        'Trình duyệt hiện tại không hỗ trợ thông báo thiết bị (vẫn báo trong app).'
+      );
       return;
     }
 
     if (deviceNotifPref && browserPermission === 'granted') {
       writeReminderDeviceNotifEnabled(false);
       setDeviceNotifPref(false);
-      onNotify('success', 'Đã tắt thông báo trình duyệt trên thiết bị này (vẫn hiện bảng nhắc trong app).');
+      onNotify(
+        'success',
+        'Đã tắt thông báo trình duyệt trên thiết bị này (vẫn hiện bảng nhắc trong app).'
+      );
       return;
     }
 
@@ -375,7 +384,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
         'success',
         editingId
           ? 'Đã cập nhật công việc nhắc nhở.'
-          : 'Đã thêm nhắc nhở mới và bật thông báo tự động theo ca.'
+          : 'Đã thêm nhắc nhở mới và bật thông báo tự động cho nhân viên trong ca.'
       );
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể lưu nhắc nhở.'));
@@ -428,7 +437,9 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
       onRemindersUpdated(next);
       onNotify(
         'success',
-        !item.notifyEnabled ? 'Đã bật thông báo cho công việc này.' : 'Đã tắt thông báo cho công việc này.'
+        !item.notifyEnabled
+          ? 'Đã bật thông báo cho công việc này.'
+          : 'Đã tắt thông báo cho công việc này.'
       );
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể thay đổi trạng thái thông báo.'));
@@ -473,396 +484,462 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
     }
   };
 
+  const resetFilters = () => {
+    setPriorityFilter('all');
+    setScopeFilter('all');
+    setStaffFilterCode('ALL');
+    setSearchQuery('');
+  };
+
   const deviceNotifActive = browserPermission === 'granted' && deviceNotifPref;
 
   return (
-    <div className="space-y-3 sm:space-y-4">
-      {/* Shift & 5-Slot Notification Status Strip */}
-      <section className="bg-white rounded-2xl border border-[#e5ebf3] shadow-[0_1px_4px_rgba(15,23,42,0.04)] p-3.5 sm:p-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
-            <span
-              className={`w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 ${
-                shiftWindow.isCurrentlyInShift
-                  ? 'bg-[#ecfdf5] text-[#059669]'
-                  : shiftWindow.isWorkingToday
-                    ? 'bg-[#eff6ff] text-[#2563eb]'
-                    : 'bg-[#f1f5f9] text-[#64748b]'
-              }`}
-            >
-              <Clock className="w-5 h-5" />
-            </span>
-
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* Top Contextual Strip: Admin Assigner Bar vs Staff Shift Notification Card */}
+      {isAdmin ? (
+        <section className="bg-white rounded-2xl border border-[#e5ebf3] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[14px] sm:text-[15px] font-bold text-[#0f172a] leading-snug">
+              Giao việc &amp; quản lý nhắc nhở
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[#64748b] leading-relaxed">
+              Thông báo chỉ gửi đến nhân viên đang trong ca làm việc (Sáng 08:30–16:00 · Chiều 14:30–21:30), 5 lần/ca cho đến khi tích Hoàn thành.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openCreateForm}
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.99] text-white text-[13.5px] sm:text-[12.5px] font-bold transition-transform cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Thêm công việc</span>
+          </button>
+        </section>
+      ) : (
+        <section className="bg-white rounded-2xl border border-[#e5ebf3] p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-[13.5px] sm:text-[14.5px] font-extrabold text-[#0f172a]">
-                  Ca hôm nay của bạn: {shiftWindow.shiftLabel}
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <h2 className="text-[14px] sm:text-[15px] font-bold text-[#0f172a] leading-snug">
+                  {shiftWindow.shiftLabel}
                 </h2>
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                  className={`text-[12px] font-semibold tabular-nums ${
                     shiftWindow.isCurrentlyInShift
-                      ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                      ? 'text-[#059669]'
                       : shiftWindow.isWorkingToday
-                        ? 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-                        : 'bg-[#f8fafc] text-[#64748b] border-[#e2e8f0]'
+                        ? 'text-[#b45309]'
+                        : 'text-[#64748b]'
                   }`}
                 >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      shiftWindow.isCurrentlyInShift
-                        ? 'bg-[#10b981]'
-                        : shiftWindow.isWorkingToday
-                          ? 'bg-[#f59e0b]'
-                          : 'bg-[#94a3b8]'
-                    }`}
-                  />
-                  <span>
-                    {shiftWindow.isCurrentlyInShift
-                      ? `Đang trong ca (${shiftWindow.windowLabel})`
-                      : shiftWindow.isWorkingToday
-                        ? `Ngoài giờ ca (${shiftWindow.windowLabel})`
-                        : shiftWindow.windowLabel}
-                  </span>
+                  {shiftWindow.isCurrentlyInShift
+                    ? `Đang trong ca · ${shiftWindow.windowLabel}`
+                    : shiftWindow.isWorkingToday
+                      ? `Ngoài giờ ca · ${shiftWindow.windowLabel}`
+                      : shiftWindow.windowLabel}
                 </span>
               </div>
-
-              <p className="mt-1 text-[11.5px] sm:text-[12px] text-[#64748b] leading-snug">
-                Hệ thống tự động báo <strong>5 lần đều trong ca làm việc</strong> (Ca sáng 08:30–16:00, Ca chiều 14:30–21:30) và chỉ tắt khi công việc được tích <strong>Hoàn thành</strong>.
+              <p className="mt-0.5 text-[12px] text-[#64748b] leading-snug">
+                Nhắc 5 lần đều trong ca làm việc, tự tắt khi tích Hoàn thành.
               </p>
-
-              {/* 5 Shift Notification Slots Timeline */}
-              {shiftWindow.slots.length > 0 && (
-                <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-[#475569] mr-0.5">
-                    5 mốc nhắc hôm nay:
-                  </span>
-                  {shiftWindow.slots.map((slot) => {
-                    const passed = shiftWindow.nowMinutes >= slot.minutes;
-                    return (
-                      <span
-                        key={slot.index}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold tabular-nums border ${
-                          passed
-                            ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#1d4ed8]'
-                            : 'bg-[#f8fafc] border-[#e2e8f0] text-[#475569]'
-                        }`}
-                      >
-                        <span className="text-[10px] opacity-70">L{slot.index + 1}</span>
-                        <span>{slot.label}</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
             </div>
-          </div>
 
-          {/* Right Controls: Device Notification Toggle + Admin Add Task Button */}
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
               type="button"
               onClick={() => void handleToggleDeviceNotif()}
-              className={`h-9 px-3 inline-flex items-center gap-1.5 rounded-xl border text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl border text-[13px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 deviceNotifActive
                   ? 'border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d] hover:bg-[#dcfce7]'
-                  : 'border-[#dce4ef] bg-white text-[#334155] hover:bg-[#f8fafc]'
+                  : 'border-[#dce4ef] bg-[#f8fafc] text-[#334155] hover:bg-[#eff6ff] hover:text-[#2563eb]'
               }`}
             >
               {deviceNotifActive ? (
-                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <BellRing className="w-4 h-4 shrink-0" />
               ) : (
-                <BellOff className="w-3.5 h-3.5 shrink-0 text-[#64748b]" />
+                <BellOff className="w-4 h-4 shrink-0 text-[#64748b]" />
               )}
               <span>{deviceNotifActive ? 'Thông báo máy: Đang bật' : 'Bật thông báo máy'}</span>
             </button>
-
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={openCreateForm}
-                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Thêm công việc</span>
-              </button>
-            )}
           </div>
-        </div>
-      </section>
 
-      {/* Summary Stats */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
-        <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e5ebf3] p-3 sm:p-3.5">
-          <p className="text-[11px] sm:text-[12px] font-semibold text-[#64748b]">Chưa hoàn thành</p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-none">
+          {shiftWindow.slots.length > 0 && (
+            <div className="pt-2 border-t border-[#f1f5f9]">
+              <p className="text-[11px] font-semibold text-[#64748b] mb-1.5">
+                5 mốc nhắc trong ca hôm nay
+              </p>
+              <div className="grid grid-cols-5 gap-1.5">
+                {shiftWindow.slots.map((slot) => {
+                  const passed = shiftWindow.nowMinutes >= slot.minutes;
+                  return (
+                    <div
+                      key={slot.index}
+                      className={`py-1.5 px-1 rounded-lg text-center tabular-nums border ${
+                        passed
+                          ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#1d4ed8]'
+                          : 'bg-[#f8fafc] border-[#e5ebf3] text-[#475569]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-medium opacity-75 leading-none">
+                        Lần {slot.index + 1}
+                      </div>
+                      <div className="mt-1 text-[12px] sm:text-[12.5px] font-bold leading-none">
+                        {slot.label}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Compact 4-Column Summary Metrics (Single clean row on mobile & desktop) */}
+      <section className="grid grid-cols-4 gap-1.5 sm:gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('active');
+            setPriorityFilter('all');
+          }}
+          className={`bg-white rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 text-left transition-colors cursor-pointer ${
+            statusFilter === 'active' && priorityFilter === 'all'
+              ? 'border-[#93c5fd] bg-[#fafcff]'
+              : 'border-[#e5ebf3] hover:border-[#cbd5e1]'
+          }`}
+        >
+          <p className="text-[10.5px] sm:text-[12px] font-semibold text-[#64748b] truncate">
+            Chưa xong
+          </p>
+          <p className="mt-1 text-[19px] sm:text-[24px] font-extrabold text-[#0f172a] tabular-nums leading-none">
             {stats.active}
           </p>
-        </div>
-        <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e5ebf3] p-3 sm:p-3.5">
-          <p className="text-[11px] sm:text-[12px] font-semibold text-[#64748b]">Đang nhắc hôm nay</p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#2563eb] tabular-nums leading-none">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('active');
+            setPriorityFilter('all');
+          }}
+          className="bg-white rounded-xl sm:rounded-2xl border border-[#e5ebf3] hover:border-[#cbd5e1] p-2.5 sm:p-3.5 text-left transition-colors cursor-pointer"
+        >
+          <p className="text-[10.5px] sm:text-[12px] font-semibold text-[#64748b] truncate">
+            Nhắc nay
+          </p>
+          <p className="mt-1 text-[19px] sm:text-[24px] font-extrabold text-[#2563eb] tabular-nums leading-none">
             {stats.dueTodayNotifying}
           </p>
-        </div>
-        <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e5ebf3] p-3 sm:p-3.5">
-          <p className="text-[11px] sm:text-[12px] font-semibold text-[#64748b]">Gấp / Quá hạn</p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#dc2626] tabular-nums leading-none">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('active');
+            setPriorityFilter('urgent');
+          }}
+          className={`bg-white rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 text-left transition-colors cursor-pointer ${
+            priorityFilter === 'urgent'
+              ? 'border-[#fca5a5] bg-[#fffbfb]'
+              : 'border-[#e5ebf3] hover:border-[#cbd5e1]'
+          }`}
+        >
+          <p className="text-[10.5px] sm:text-[12px] font-semibold text-[#64748b] truncate">
+            Gấp / Trễ
+          </p>
+          <p className="mt-1 text-[19px] sm:text-[24px] font-extrabold text-[#dc2626] tabular-nums leading-none">
             {stats.urgentOrOverdue}
           </p>
-        </div>
-        <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e5ebf3] p-3 sm:p-3.5">
-          <p className="text-[11px] sm:text-[12px] font-semibold text-[#64748b]">Đã hoàn thành</p>
-          <p className="mt-1 text-[20px] sm:text-[24px] font-extrabold text-[#059669] tabular-nums leading-none">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('done');
+            setPriorityFilter('all');
+          }}
+          className={`bg-white rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 text-left transition-colors cursor-pointer ${
+            statusFilter === 'done'
+              ? 'border-[#86efac] bg-[#f7fef9]'
+              : 'border-[#e5ebf3] hover:border-[#cbd5e1]'
+          }`}
+        >
+          <p className="text-[10.5px] sm:text-[12px] font-semibold text-[#64748b] truncate">
+            Đã xong
+          </p>
+          <p className="mt-1 text-[19px] sm:text-[24px] font-extrabold text-[#059669] tabular-nums leading-none">
             {stats.done}
           </p>
-        </div>
+        </button>
       </section>
 
-      {/* Admin-Only Create / Edit Task Form */}
+      {/* Admin-Only Create / Edit Form: Bottom Sheet on Mobile, Clean Inline Card on Desktop */}
       {isAdmin && formOpen && (
-        <section className="bg-white rounded-2xl border-2 border-[#bfdbfe] shadow-[0_6px_22px_rgba(37,99,235,0.10)] overflow-hidden">
-          <div className="px-4 py-3 bg-[#eff6ff] border-b border-[#dbeafe] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <BellRing className="w-4 h-4 text-[#2563eb]" />
-              <h3 className="text-[14px] font-extrabold text-[#0f172a]">
-                {editingId ? 'Chỉnh sửa công việc nhắc nhở' : 'Tạo công việc nhắc nhở mới'}
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-end md:static md:z-auto md:block">
+          {/* Mobile backdrop */}
+          <div
+            className="md:hidden fixed inset-0 bg-[#0f172a]/45 backdrop-blur-[1px]"
+            onClick={() => {
+              setFormOpen(false);
+              setEditingId(null);
+            }}
+          />
+
+          <section
+            role="dialog"
+            aria-label={editingId ? 'Chỉnh sửa công việc nhắc nhở' : 'Tạo công việc nhắc nhở mới'}
+            className="relative z-10 w-full max-h-[90dvh] md:max-h-none flex flex-col bg-white rounded-t-3xl md:rounded-2xl border border-[#bfdbfe] shadow-[0_-12px_36px_rgba(15,23,42,0.22)] md:shadow-[0_6px_20px_rgba(37,99,235,0.08)] overflow-hidden"
+          >
+            {/* Mobile Sheet Grab Handle */}
+            <div className="md:hidden pt-2.5 pb-1 flex justify-center bg-[#eff6ff]">
+              <span className="w-10 h-1 rounded-full bg-[#93c5fd]" />
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFormOpen(false);
-                setEditingId(null);
-              }}
-              aria-label="Đóng biểu mẫu"
-              className="p-1 rounded-lg text-[#64748b] hover:bg-white/80 hover:text-[#0f172a] cursor-pointer"
+
+            <div className="px-4 py-3 bg-[#eff6ff] border-b border-[#dbeafe] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <BellRing className="w-4 h-4 text-[#2563eb] shrink-0" />
+                <h3 className="text-[14.5px] font-extrabold text-[#0f172a] truncate">
+                  {editingId ? 'Chỉnh sửa công việc' : 'Tạo công việc nhắc nhở'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingId(null);
+                }}
+                aria-label="Đóng biểu mẫu"
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl text-[#64748b] hover:bg-white/80 hover:text-[#0f172a] cursor-pointer"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSubmitForm(e)}
+              className="flex-1 flex flex-col min-h-0"
             >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <form onSubmit={(e) => void handleSubmitForm(e)} className="p-4 space-y-4">
-            {/* Content */}
-            <div>
-              <label className="block text-[12px] font-bold text-[#334155] mb-1.5">
-                Nội dung công việc <span className="text-[#dc2626]">*</span>
-              </label>
-              <textarea
-                rows={2}
-                maxLength={400}
-                value={formState.content}
-                onChange={(e) => setFormState((prev) => ({ ...prev, content: e.target.value }))}
-                placeholder="VD: Kiểm tra quầy trưng bày nhẫn cưới & cập nhật đơn khách hẹn lấy..."
-                autoFocus
-                className="w-full rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
-              />
-            </div>
-
-            {/* Priority + Repeat Type + Due Date */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {/* Priority */}
-              <div>
-                <label className="block text-[12px] font-bold text-[#334155] mb-1.5">
-                  Mức độ ưu tiên
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['normal', 'important', 'urgent'] as ReminderPriority[]).map((p) => {
-                    const active = formState.priority === p;
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setFormState((prev) => ({ ...prev, priority: p }))}
-                        className={`h-9 rounded-xl border text-[12px] font-bold transition-colors cursor-pointer ${
-                          active
-                            ? PRIORITY_META[p].activeBtnClass
-                            : 'border-[#dce4ef] bg-white text-[#475569] hover:bg-[#f8fafc]'
-                        }`}
-                      >
-                        {PRIORITY_META[p].label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Repeat Type */}
-              <div>
-                <label className="block text-[12px] font-bold text-[#334155] mb-1.5">
-                  Chế độ nhắc nhở
-                </label>
-                <select
-                  value={formState.repeatType}
-                  onChange={(e) =>
-                    setFormState((prev) => ({
-                      ...prev,
-                      repeatType: e.target.value as ReminderRepeatType,
-                    }))
-                  }
-                  className="w-full h-9 rounded-xl border border-[#cbd5e1] bg-white px-2.5 text-[12.5px] font-semibold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
-                >
-                  <option value="once">Báo 1 lần (có nút hẹn ngày)</option>
-                  <option value="daily">Lặp hàng ngày</option>
-                  <option value="weekly">Lặp hàng tuần</option>
-                  <option value="monthly">Lặp hàng tháng</option>
-                </select>
-              </div>
-
-              {/* Due Date */}
-              <div>
-                <label className="block text-[12px] font-bold text-[#334155] mb-1.5">
-                  {formState.repeatType === 'once' ? 'Ngày đến hạn' : 'Ngày bắt đầu áp dụng'}
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="date"
-                    value={formState.dueDate}
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* Content */}
+                <div>
+                  <label className="block text-[12.5px] font-bold text-[#334155] mb-1.5">
+                    Nội dung công việc <span className="text-[#dc2626]">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={400}
+                    value={formState.content}
                     onChange={(e) =>
-                      setFormState((prev) => ({ ...prev, dueDate: e.target.value }))
+                      setFormState((prev) => ({ ...prev, content: e.target.value }))
                     }
-                    className="flex-1 min-w-0 h-9 rounded-xl border border-[#cbd5e1] bg-white px-2.5 text-[12.5px] font-semibold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
+                    placeholder="VD: Kiểm tra quầy trưng bày nhẫn cưới & cập nhật đơn khách hẹn lấy..."
+                    autoFocus
+                    className="w-full rounded-xl border border-[#cbd5e1] bg-white px-3.5 py-2.5 text-[14px] sm:text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setFormState((prev) => ({ ...prev, dueDate: todayIso }))}
-                    className="h-9 px-2 rounded-xl border border-[#dce4ef] bg-[#f8fafc] hover:bg-[#eff6ff] hover:text-[#2563eb] text-[11px] font-bold text-[#475569] cursor-pointer shrink-0"
-                  >
-                    Hôm nay
-                  </button>
                 </div>
-              </div>
-            </div>
 
-            {/* Assignee Scope */}
-            <div className="rounded-xl border border-[#e5ebf3] bg-[#fafcff] p-3 space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-[12px] font-bold text-[#334155]">
-                  Phạm vi giao nhắc nhở
-                </span>
-                <div className="inline-flex items-center rounded-xl bg-white border border-[#dce4ef] p-0.5 self-start">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFormState((prev) => ({
-                        ...prev,
-                        assigneeType: 'all',
-                        assigneeCodes: [],
-                      }))
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      formState.assigneeType === 'all'
-                        ? 'bg-[#2563eb] text-white'
-                        : 'text-[#64748b] hover:text-[#0f172a]'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Toàn cửa hàng</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFormState((prev) => ({ ...prev, assigneeType: 'staff' }))
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      formState.assigneeType === 'staff'
-                        ? 'bg-[#2563eb] text-white'
-                        : 'text-[#64748b] hover:text-[#0f172a]'
-                    }`}
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span>Giao từng nhân viên</span>
-                  </button>
-                </div>
-              </div>
-
-              {formState.assigneeType === 'all' ? (
-                <p className="text-[11.5px] text-[#64748b]">
-                  Toàn bộ nhân viên trong cửa hàng sẽ thấy và nhận cùng thông báo theo đúng ca làm việc của từng người.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11.5px] text-[#64748b]">
-                      Chỉ nhân viên được chọn mới nhận thông báo riêng cho công việc này (đã chọn{' '}
-                      <strong className="text-[#0f172a]">{formState.assigneeCodes.length}</strong>):
-                    </p>
-                    {formState.assigneeCodes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setFormState((prev) => ({ ...prev, assigneeCodes: [] }))}
-                        className="text-[11px] font-bold text-[#dc2626] hover:underline cursor-pointer"
-                      >
-                        Bỏ chọn tất cả
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {staffOptions.map((st) => {
-                      const codeUpper = st.code.toUpperCase();
-                      const selected = formState.assigneeCodes.includes(codeUpper);
+                {/* Priority */}
+                <div>
+                  <label className="block text-[12.5px] font-bold text-[#334155] mb-1.5">
+                    Mức độ ưu tiên
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['normal', 'important', 'urgent'] as ReminderPriority[]).map((p) => {
+                      const active = formState.priority === p;
                       return (
                         <button
-                          key={codeUpper}
+                          key={p}
                           type="button"
-                          onClick={() => toggleStaffAssignee(codeUpper)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[12px] font-semibold transition-colors cursor-pointer ${
-                            selected
-                              ? 'bg-[#2563eb] border-[#2563eb] text-white shadow-xs'
-                              : 'bg-white border-[#dce4ef] text-[#334155] hover:border-[#93c5fd]'
+                          onClick={() => setFormState((prev) => ({ ...prev, priority: p }))}
+                          className={`min-h-[42px] sm:min-h-[38px] rounded-xl border text-[13px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? PRIORITY_META[p].activeBtnClass
+                              : 'border-[#dce4ef] bg-white text-[#475569] hover:bg-[#f8fafc]'
                           }`}
                         >
-                          {selected ? (
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                          ) : (
-                            <span className="w-3.5 h-3.5 rounded-full border border-[#cbd5e1] shrink-0" />
-                          )}
-                          <span>{st.name}</span>
-                          <span
-                            className={`text-[10.5px] font-mono ${
-                              selected ? 'text-white/80' : 'text-[#94a3b8]'
-                            }`}
-                          >
-                            {codeUpper}
-                          </span>
+                          {PRIORITY_META[p].label}
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Notification Auto-On Toggle + Submit */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={formState.notifyEnabled}
-                  onChange={(e) =>
-                    setFormState((prev) => ({ ...prev, notifyEnabled: e.target.checked }))
-                  }
-                  className="w-4 h-4 rounded accent-[#2563eb] cursor-pointer"
-                />
-                <span className="text-[12.5px] font-bold text-[#0f172a]">
-                  Bật thông báo nhắc nhở (5 lần đều theo ca làm việc)
-                </span>
-              </label>
+                {/* Repeat Type + Due Date */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[12.5px] font-bold text-[#334155] mb-1.5">
+                      Chế độ nhắc nhở
+                    </label>
+                    <select
+                      value={formState.repeatType}
+                      onChange={(e) =>
+                        setFormState((prev) => ({
+                          ...prev,
+                          repeatType: e.target.value as ReminderRepeatType,
+                        }))
+                      }
+                      className="w-full h-11 sm:h-9.5 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13.5px] sm:text-[12.5px] font-semibold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
+                    >
+                      <option value="once">Báo 1 lần (có hẹn ngày)</option>
+                      <option value="daily">Lặp hàng ngày</option>
+                      <option value="weekly">Lặp hàng tuần</option>
+                      <option value="monthly">Lặp hàng tháng</option>
+                    </select>
+                  </div>
 
-              <div className="flex items-center justify-end gap-2">
+                  <div>
+                    <label className="block text-[12.5px] font-bold text-[#334155] mb-1.5">
+                      {formState.repeatType === 'once' ? 'Ngày đến hạn' : 'Ngày bắt đầu'}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={formState.dueDate}
+                        onChange={(e) =>
+                          setFormState((prev) => ({ ...prev, dueDate: e.target.value }))
+                        }
+                        className="flex-1 min-w-0 h-11 sm:h-9.5 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13.5px] sm:text-[12.5px] font-semibold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setFormState((prev) => ({ ...prev, dueDate: todayIso }))}
+                        className="h-11 sm:h-9.5 px-3 rounded-xl border border-[#dce4ef] bg-[#f8fafc] hover:bg-[#eff6ff] hover:text-[#2563eb] text-[12px] font-bold text-[#475569] cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Hôm nay
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Assignee Scope */}
+                <div className="pt-2 border-t border-[#eef2f7] space-y-2.5">
+                  <label className="block text-[12.5px] font-bold text-[#334155]">
+                    Giao cho đối tượng
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#f1f5f9]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormState((prev) => ({
+                          ...prev,
+                          assigneeType: 'all',
+                          assigneeCodes: [],
+                        }))
+                      }
+                      className={`min-h-[40px] sm:min-h-[36px] px-2.5 rounded-lg text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        formState.assigneeType === 'all'
+                          ? 'bg-white text-[#2563eb] shadow-xs'
+                          : 'text-[#64748b] hover:text-[#0f172a]'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span>Toàn cửa hàng</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormState((prev) => ({ ...prev, assigneeType: 'staff' }))
+                      }
+                      className={`min-h-[40px] sm:min-h-[36px] px-2.5 rounded-lg text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        formState.assigneeType === 'staff'
+                          ? 'bg-white text-[#2563eb] shadow-xs'
+                          : 'text-[#64748b] hover:text-[#0f172a]'
+                      }`}
+                    >
+                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Từng nhân viên</span>
+                    </button>
+                  </div>
+
+                  {formState.assigneeType === 'all' ? (
+                    <p className="text-[12px] text-[#64748b] leading-snug">
+                      Tất cả nhân viên trong ca làm việc sẽ nhận cùng thông báo nhắc nhở.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[12px] text-[#64748b]">
+                          Đã chọn{' '}
+                          <strong className="text-[#0f172a]">
+                            {formState.assigneeCodes.length}
+                          </strong>{' '}
+                          nhân viên:
+                        </p>
+                        {formState.assigneeCodes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormState((prev) => ({ ...prev, assigneeCodes: [] }))
+                            }
+                            className="text-[12px] font-bold text-[#dc2626] hover:underline cursor-pointer"
+                          >
+                            Bỏ chọn tất cả
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+                        {staffOptions
+                          .filter((st) => st.code.toUpperCase() !== 'ADMIN')
+                          .map((st) => {
+                            const codeUpper = st.code.toUpperCase();
+                            const selected = formState.assigneeCodes.includes(codeUpper);
+                            return (
+                              <button
+                                key={codeUpper}
+                                type="button"
+                                onClick={() => toggleStaffAssignee(codeUpper)}
+                                className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[12.5px] sm:text-[12px] font-semibold inline-flex items-center gap-1.5 text-left transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'bg-[#2563eb] border-[#2563eb] text-white'
+                                    : 'bg-white border-[#dce4ef] text-[#334155] hover:border-[#93c5fd]'
+                                }`}
+                              >
+                                {selected ? (
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <span className="w-3.5 h-3.5 rounded-full border border-[#cbd5e1] shrink-0" />
+                                )}
+                                <span className="truncate">{st.name}</span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Auto-Notify Toggle */}
+                <label className="flex items-center gap-2.5 pt-2 border-t border-[#eef2f7] cursor-pointer select-none min-h-[40px]">
+                  <input
+                    type="checkbox"
+                    checked={formState.notifyEnabled}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, notifyEnabled: e.target.checked }))
+                    }
+                    className="w-4.5 h-4.5 rounded accent-[#2563eb] cursor-pointer shrink-0"
+                  />
+                  <span className="text-[13px] font-bold text-[#0f172a] leading-snug">
+                    Bật thông báo nhắc nhở (5 lần/ca làm việc của nhân viên)
+                  </span>
+                </label>
+              </div>
+
+              {/* Sticky Footer Actions (always reachable on mobile above safe area) */}
+              <div className="px-4 py-3 pb-[calc(12px+env(safe-area-inset-bottom))] md:pb-3 bg-[#fafcff] border-t border-[#e5ebf3] flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setFormOpen(false);
                     setEditingId(null);
                   }}
-                  className="h-9 px-3.5 rounded-xl border border-[#dce4ef] bg-white hover:bg-[#f8fafc] text-[12.5px] font-bold text-[#475569] cursor-pointer"
+                  className="flex-1 md:flex-none min-h-[44px] md:min-h-[38px] px-4 rounded-xl border border-[#dce4ef] bg-white hover:bg-[#f8fafc] text-[13.5px] md:text-[12.5px] font-bold text-[#475569] cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingForm || !formState.content.trim()}
-                  className="h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-[12.5px] font-bold shadow-xs cursor-pointer"
+                  className="flex-[2] md:flex-none min-h-[44px] md:min-h-[38px] px-5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-[13.5px] md:text-[12.5px] font-bold cursor-pointer whitespace-nowrap"
                 >
                   {isSavingForm ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -872,28 +949,54 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                   <span>{editingId ? 'Lưu thay đổi' : 'Thêm & Bật thông báo'}</span>
                 </button>
               </div>
-            </div>
-          </form>
-        </section>
+            </form>
+          </section>
+        </div>
       )}
 
-      {/* Search & Filter Bar */}
-      <section className="bg-white rounded-2xl border border-[#e5ebf3] shadow-[0_1px_4px_rgba(15,23,42,0.04)] p-3 sm:p-3.5 space-y-2.5">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2">
-          {/* Search */}
+      {/* Search & Filter Toolbar (Mobile-streamlined with collapsible secondary filters) */}
+      <section className="bg-white rounded-2xl border border-[#e5ebf3] p-3 sm:p-3.5 space-y-2.5">
+        <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm nội dung nhắc nhở hoặc tên nhân viên..."
-              className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#dce4ef] bg-[#fafcff] text-[12.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
+              placeholder="Tìm công việc hoặc nhân viên..."
+              className="w-full h-10 sm:h-9 pl-9 pr-8 rounded-xl border border-[#dce4ef] bg-[#fafcff] text-[13.5px] sm:text-[12.5px] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb]"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Xóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center rounded-md text-[#94a3b8] hover:text-[#334155] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Status Tabs */}
-          <div className="inline-flex items-center rounded-xl bg-[#f1f5f9] p-0.5 shrink-0">
+          {/* Mobile Filter Drawer Toggle */}
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            className={`md:hidden h-10 px-3 inline-flex items-center gap-1.5 rounded-xl border text-[12.5px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+              mobileFiltersOpen || activeExtraFiltersCount > 0
+                ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
+                : 'border-[#dce4ef] bg-white text-[#475569]'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>Lọc</span>
+            {activeExtraFiltersCount > 0 && (
+              <span className="tabular-nums">({activeExtraFiltersCount})</span>
+            )}
+          </button>
+
+          {/* Desktop Status Segmented Tabs */}
+          <div className="hidden md:inline-flex items-center rounded-xl bg-[#f1f5f9] p-0.5 shrink-0">
             {(
               [
                 { id: 'active', label: `Chưa xong (${stats.active})` },
@@ -905,7 +1008,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   statusFilter === tab.id
                     ? 'bg-white text-[#2563eb] shadow-xs'
                     : 'text-[#64748b] hover:text-[#0f172a]'
@@ -917,18 +1020,41 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
           </div>
         </div>
 
-        {/* Secondary Filters */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#64748b]">
-            <Filter className="w-3.5 h-3.5" />
-            <span>Lọc:</span>
-          </span>
+        {/* Mobile Full-Width 3-Segment Status Tabs */}
+        <div className="md:hidden grid grid-cols-3 gap-1 rounded-xl bg-[#f1f5f9] p-1">
+          {(
+            [
+              { id: 'active', label: `Chưa xong (${stats.active})` },
+              { id: 'done', label: `Đã xong (${stats.done})` },
+              { id: 'all', label: `Tất cả (${stats.total})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`min-h-[36px] px-1.5 rounded-lg text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate ${
+                statusFilter === tab.id
+                  ? 'bg-white text-[#2563eb] shadow-xs'
+                  : 'text-[#64748b]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
+        {/* Secondary Filters (always visible on md+, toggled on mobile) */}
+        <div
+          className={`${
+            mobileFiltersOpen ? 'grid' : 'hidden md:flex'
+          } grid-cols-2 md:flex-wrap items-center gap-2 pt-0.5`}
+        >
           <select
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value as 'all' | ReminderPriority)}
             aria-label="Lọc mức độ ưu tiên"
-            className="h-8 rounded-lg border border-[#dce4ef] bg-white px-2 text-[12px] font-semibold text-[#334155]"
+            className="h-10 md:h-8.5 rounded-xl md:rounded-lg border border-[#dce4ef] bg-white px-2.5 text-[12.5px] md:text-[12px] font-semibold text-[#334155]"
           >
             <option value="all">Mọi mức ưu tiên</option>
             <option value="urgent">Gấp</option>
@@ -940,11 +1066,11 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value as 'all' | 'store' | 'personal')}
             aria-label="Lọc phạm vi giao việc"
-            className="h-8 rounded-lg border border-[#dce4ef] bg-white px-2 text-[12px] font-semibold text-[#334155]"
+            className="h-10 md:h-8.5 rounded-xl md:rounded-lg border border-[#dce4ef] bg-white px-2.5 text-[12.5px] md:text-[12px] font-semibold text-[#334155]"
           >
-            <option value="all">Toàn cửa hàng &amp; Giao riêng</option>
+            <option value="all">Mọi phạm vi</option>
             <option value="store">Toàn cửa hàng</option>
-            <option value="personal">Giao riêng nhân viên</option>
+            <option value="personal">Giao riêng NV</option>
           </select>
 
           {isAdmin && (
@@ -952,33 +1078,45 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
               value={staffFilterCode}
               onChange={(e) => setStaffFilterCode(e.target.value)}
               aria-label="Lọc theo nhân viên"
-              className="h-8 rounded-lg border border-[#dce4ef] bg-white px-2 text-[12px] font-semibold text-[#334155]"
+              className="col-span-2 md:col-span-1 h-10 md:h-8.5 rounded-xl md:rounded-lg border border-[#dce4ef] bg-white px-2.5 text-[12.5px] md:text-[12px] font-semibold text-[#334155]"
             >
               <option value="ALL">Tất cả nhân viên</option>
-              {staffOptions.map((st) => (
-                <option key={st.code} value={st.code}>
-                  {st.name} ({st.code})
-                </option>
-              ))}
+              {staffOptions
+                .filter((st) => st.code.toUpperCase() !== 'ADMIN')
+                .map((st) => (
+                  <option key={st.code} value={st.code}>
+                    {st.name} ({st.code})
+                  </option>
+                ))}
             </select>
+          )}
+
+          {(activeExtraFiltersCount > 0 || searchQuery) && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="col-span-2 md:col-span-1 h-9 md:h-8 px-2.5 text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer text-left md:text-center"
+            >
+              Đặt lại bộ lọc
+            </button>
           )}
         </div>
       </section>
 
       {/* Reminders List */}
-      <section className="bg-white rounded-2xl border border-[#e5ebf3] shadow-[0_1px_4px_rgba(15,23,42,0.04)] overflow-hidden">
+      <section className="bg-white rounded-2xl border border-[#e5ebf3] overflow-hidden">
         {filteredReminders.length === 0 ? (
           <div className="px-5 py-12 text-center">
             <div className="w-12 h-12 rounded-2xl bg-[#f1f5f9] text-[#94a3b8] mx-auto flex items-center justify-center mb-3">
               <Bell className="w-5.5 h-5.5" />
             </div>
             <p className="text-[14px] font-bold text-[#334155]">
-              Không có công việc nhắc nhở nào phù hợp
+              Không có công việc nhắc nhở nào
             </p>
-            <p className="mt-1 text-[12px] text-[#64748b]">
+            <p className="mt-1 text-[12.5px] text-[#64748b]">
               {isAdmin
-                ? 'Nhấn "Thêm công việc" để tạo nhắc nhở cho toàn cửa hàng hoặc giao riêng từng nhân viên.'
-                : 'Bạn không có nhắc nhở nào cần xử lý trong bộ lọc này.'}
+                ? 'Nhấn "Thêm công việc" để tạo nhắc nhở cho toàn cửa hàng hoặc từng nhân viên.'
+                : 'Bạn không có nhắc nhở nào cần xử lý trong mục này.'}
             </p>
           </div>
         ) : (
@@ -993,11 +1131,11 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
               const isPostponeOpen = postponeTargetId === item.id;
               const isConfirmDelete = confirmDeleteId === item.id;
 
-              const firedTodayCount = getFiredReminderSlotsForToday(
-                currentUser.code,
-                item.id,
-                todayIso
-              ).filter((k) => k !== 'new').length;
+              const firedTodayCount = !isAdmin
+                ? getFiredReminderSlotsForToday(currentUser.code, item.id, todayIso).filter(
+                    (k) => k !== 'new'
+                  ).length
+                : 0;
 
               const assigneeLabels =
                 item.assigneeType === 'staff'
@@ -1006,6 +1144,20 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                     )
                   : [];
 
+              const notifySummary = completed
+                ? ''
+                : !item.notifyEnabled
+                  ? 'Tắt thông báo'
+                  : isFutureDue
+                    ? `Báo ngày ${formatIsoDateVN(item.dueDate).slice(0, 5)}`
+                    : scheduledToday
+                      ? isAdmin
+                        ? 'Đang nhắc 5 lần/ca'
+                        : `Nhắc trong ca (${Math.min(5, firedTodayCount)}/5)`
+                      : 'Chờ chu kỳ lặp';
+
+              const hasActions = (!completed && item.repeatType === 'once') || isAdmin;
+
               return (
                 <li
                   key={item.id}
@@ -1013,13 +1165,13 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                     completed
                       ? 'bg-[#fafcff]/80'
                       : isOverdue
-                        ? 'bg-[#fffbfb] hover:bg-[#fef2f2]/40'
-                        : 'hover:bg-[#f8fafc]/80'
+                        ? 'bg-[#fffbfb]'
+                        : 'hover:bg-[#f8fafc]/70'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    {/* Left: Checkbox + Details */}
-                    <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-3">
+                    {/* Left: Generous 44px Touch Checkbox + Task Content & Unboxed Metadata */}
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
                       <button
                         type="button"
                         disabled={isBusy}
@@ -1027,286 +1179,275 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                         title={
                           completed
                             ? 'Bỏ tích hoàn thành'
-                            : 'Tích hoàn thành (sẽ tắt thông báo công việc này)'
+                            : 'Tích hoàn thành (tắt thông báo công việc này)'
                         }
                         aria-label={completed ? 'Bỏ tích hoàn thành' : 'Đánh dấu hoàn thành'}
-                        className="mt-0.5 shrink-0 cursor-pointer disabled:opacity-50 transition-transform active:scale-95"
+                        className="min-w-[44px] min-h-[44px] -ml-2.5 -mt-2.5 -mb-2 inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 active:scale-95 transition-transform"
                       >
                         {isBusy ? (
                           <Loader2 className="w-5 h-5 animate-spin text-[#2563eb]" />
                         ) : completed ? (
-                          <CheckCircle2 className="w-5 h-5 text-[#0ea75b]" />
+                          <CheckCircle2 className="w-5.5 h-5.5 text-[#0ea75b]" />
                         ) : (
-                          <Circle className="w-5 h-5 text-[#cbd5e1] hover:text-[#2563eb]" />
+                          <Circle className="w-5.5 h-5.5 text-[#cbd5e1] hover:text-[#2563eb]" />
                         )}
                       </button>
 
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        {/* Main Content */}
-                        <div className="flex items-start gap-2 flex-wrap">
-                          <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold leading-none shrink-0 mt-0.5 ${pMeta.badgeClass}`}
-                          >
-                            {pMeta.label}
-                          </span>
-                          <p
-                            className={`text-[13.5px] sm:text-[14px] leading-snug break-words flex-1 min-w-[180px] ${
-                              completed
-                                ? 'line-through text-[#94a3b8] font-medium'
-                                : 'text-[#0f172a] font-bold'
-                            }`}
-                          >
-                            {item.content}
-                          </p>
-                        </div>
+                        {/* Primary Content */}
+                        <p
+                          className={`text-[14.5px] sm:text-[14px] leading-[1.4] break-words ${
+                            completed
+                              ? 'line-through text-[#94a3b8] font-medium'
+                              : 'text-[#0f172a] font-bold'
+                          }`}
+                        >
+                          {!completed && item.priority !== 'normal' && (
+                            <span className={`font-extrabold mr-1.5 ${pMeta.textClass}`}>
+                              {pMeta.label} ·
+                            </span>
+                          )}
+                          {item.content}
+                        </p>
 
-                        {/* Metadata Chips */}
-                        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                          {/* Repeat Type */}
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#f8fafc] border border-[#e2e8f0] font-semibold text-[#475569]">
-                            <Repeat className="w-3 h-3 text-[#64748b]" />
-                            <span>{REPEAT_TYPE_LABELS[item.repeatType]}</span>
+                        {/* Clean Unboxed Metadata Line (zero pill clutter) */}
+                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[12px] text-[#64748b] tabular-nums leading-snug">
+                          <span className="font-medium text-[#475569]">
+                            {REPEAT_TYPE_LABELS[item.repeatType]}
                           </span>
 
-                          {/* Due Date */}
                           {item.dueDate && (
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold tabular-nums ${
-                                isOverdue
-                                  ? 'bg-[#fef2f2] border-[#fecaca] text-[#dc2626]'
-                                  : isFutureDue
-                                    ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#1d4ed8]'
-                                    : 'bg-[#fffbeb] border-[#fde68a] text-[#b45309]'
-                              }`}
-                            >
-                              {isOverdue ? (
-                                <AlertTriangle className="w-3 h-3" />
-                              ) : (
-                                <Calendar className="w-3 h-3" />
-                              )}
-                              <span>
-                                Hạn: {formatIsoDateVN(item.dueDate)}
-                                {isOverdue ? ' · Quá hạn' : item.dueDate === todayIso ? ' · Hôm nay' : ''}
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={
+                                  isOverdue
+                                    ? 'font-bold text-[#dc2626]'
+                                    : item.dueDate === todayIso && !completed
+                                      ? 'font-semibold text-[#b45309]'
+                                      : 'font-medium text-[#475569]'
+                                }
+                              >
+                                Hạn {formatIsoDateVN(item.dueDate)}
+                                {isOverdue ? ' (Quá hạn)' : item.dueDate === todayIso ? ' (Hôm nay)' : ''}
                               </span>
-                            </span>
+                            </>
                           )}
 
-                          {/* Scope / Assignee */}
-                          {item.assigneeType === 'all' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#eef2ff] border border-[#c7d2fe] font-semibold text-[#3730a3]">
-                              <Users className="w-3 h-3" />
-                              <span>Toàn cửa hàng</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#fdf2f8] border border-[#fbcfe8] font-semibold text-[#9d174d]">
-                              <UserCheck className="w-3 h-3" />
-                              <span>Giao: {assigneeLabels.join(', ')}</span>
-                            </span>
-                          )}
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              item.assigneeType === 'staff'
+                                ? 'font-semibold text-[#9d174d]'
+                                : 'font-semibold text-[#3730a3]'
+                            }
+                          >
+                            {item.assigneeType === 'all'
+                              ? 'Toàn cửa hàng'
+                              : `Giao: ${assigneeLabels.join(', ')}`}
+                          </span>
 
-                          {/* Notification status */}
-                          {!completed && (
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold tabular-nums ${
-                                !item.notifyEnabled
-                                  ? 'bg-[#f8fafc] border-[#e2e8f0] text-[#94a3b8]'
-                                  : isFutureDue
-                                    ? 'bg-[#f0fdf4] border-[#bbf7d0] text-[#15803d]'
+                          {notifySummary && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={
+                                  !item.notifyEnabled
+                                    ? 'text-[#94a3b8]'
                                     : scheduledToday
-                                      ? 'bg-[#eff6ff] border-[#bfdbfe] text-[#2563eb]'
-                                      : 'bg-[#f8fafc] border-[#e2e8f0] text-[#64748b]'
-                              }`}
-                            >
-                              {item.notifyEnabled ? (
-                                <BellRing className="w-3 h-3" />
-                              ) : (
-                                <BellOff className="w-3 h-3" />
-                              )}
-                              <span>
-                                {!item.notifyEnabled
-                                  ? 'Đã tắt thông báo'
-                                  : isFutureDue
-                                    ? `Sẽ báo ngày ${formatIsoDateVN(item.dueDate)}`
-                                    : scheduledToday
-                                      ? `Đang nhắc theo ca (${Math.min(5, firedTodayCount)}/5 lần)`
-                                      : 'Chờ chu kỳ lặp tiếp theo'}
+                                      ? 'font-semibold text-[#2563eb]'
+                                      : 'text-[#64748b]'
+                                }
+                              >
+                                {notifySummary}
                               </span>
-                            </span>
+                            </>
                           )}
 
                           {item.postponedCount > 0 && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#f8fafc] border border-[#e2e8f0] text-[#64748b] font-medium tabular-nums">
-                              Đã hẹn lại {item.postponedCount} lần
-                            </span>
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Hẹn lại {item.postponedCount} lần</span>
+                            </>
                           )}
                         </div>
 
-                        {/* Creator & Completion Footer */}
-                        <p className="text-[11px] text-[#94a3b8] tabular-nums">
-                          Tạo bởi {item.createdByName} · {formatReminderTimestampVN(item.createdAtIso)}
+                        {/* Creator / Completion Sub-line */}
+                        <p className="text-[11.5px] text-[#94a3b8] tabular-nums leading-snug">
+                          {item.createdByName} · {formatReminderTimestampVN(item.createdAtIso)}
                           {completed && item.completedByName && (
-                            <span className="text-[#059669] font-semibold ml-1.5">
-                              · Hoàn thành bởi {item.completedByName}
-                              {item.completedAtIso
-                                ? ` (${formatReminderTimestampVN(item.completedAtIso)})`
-                                : ''}
+                            <span className="text-[#059669] font-semibold">
+                              {' '}
+                              · Xong bởi {item.completedByName}
                             </span>
                           )}
                         </p>
                       </div>
                     </div>
 
-                    {/* Right Action Buttons */}
-                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                      {/* Postpone button for incomplete ONE-TIME reminders (both Staff & Admin!) */}
-                      {!completed && item.repeatType === 'once' && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            if (isPostponeOpen) {
-                              setPostponeTargetId(null);
-                            } else {
-                              const base =
-                                item.dueDate && item.dueDate > todayIso ? item.dueDate : todayIso;
-                              setPostponeDateInput(addDaysToIso(base, 1));
-                              setPostponeTargetId(item.id);
-                            }
-                          }}
-                          className={`h-8 px-2.5 inline-flex items-center gap-1 rounded-xl border text-[11.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                            isPostponeOpen
-                              ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
-                              : 'border-[#dce4ef] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#334155]'
-                          }`}
-                        >
-                          <CalendarClock className="w-3.5 h-3.5 shrink-0" />
-                          <span>Hẹn ngày</span>
-                        </button>
-                      )}
-
-                      {/* Admin-only controls: Bell toggle, Edit, Delete */}
-                      {isAdmin && (
-                        <>
-                          {!completed && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleNotifyEnabled(item)}
-                              title={item.notifyEnabled ? 'Tắt thông báo công việc này' : 'Bật thông báo công việc này'}
-                              aria-label={item.notifyEnabled ? 'Tắt thông báo' : 'Bật thông báo'}
-                              className={`h-8 w-8 inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-                                item.notifyEnabled
-                                  ? 'border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb] hover:bg-[#dbeafe]'
-                                  : 'border-[#e2e8f0] bg-white text-[#94a3b8] hover:text-[#334155]'
-                              }`}
-                            >
-                              {item.notifyEnabled ? (
-                                <BellRing className="w-3.5 h-3.5" />
-                              ) : (
-                                <BellOff className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          )}
-
+                    {/* Action Bar: Full-width thumb row on mobile, compact right-aligned on desktop */}
+                    {hasActions && (
+                      <div className="flex items-center justify-end sm:justify-end gap-1.5 pt-2 sm:pt-0 border-t border-[#f1f5f9] sm:border-t-0 shrink-0 flex-wrap">
+                        {!completed && item.repeatType === 'once' && (
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => openEditForm(item)}
-                            title="Sửa công việc"
-                            aria-label="Sửa công việc"
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-xl border border-[#e5ebf3] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#64748b] transition-colors cursor-pointer"
+                            onClick={() => {
+                              if (isPostponeOpen) {
+                                setPostponeTargetId(null);
+                              } else {
+                                const base =
+                                  item.dueDate && item.dueDate > todayIso ? item.dueDate : todayIso;
+                                setPostponeDateInput(addDaysToIso(base, 1));
+                                setPostponeTargetId(item.id);
+                              }
+                            }}
+                            className={`flex-1 sm:flex-none min-h-[38px] sm:min-h-[34px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-[12.5px] sm:text-[11.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                              isPostponeOpen
+                                ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
+                                : 'border-[#dce4ef] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#334155]'
+                            }`}
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Hẹn ngày</span>
                           </button>
+                        )}
 
-                          {isConfirmDelete ? (
-                            <div className="inline-flex items-center gap-1">
+                        {isAdmin && (
+                          <>
+                            {!completed && (
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void handleDelete(item.id)}
-                                className="h-8 px-2.5 rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] text-white text-[11px] font-bold cursor-pointer"
+                                onClick={() => void handleToggleNotifyEnabled(item)}
+                                title={
+                                  item.notifyEnabled
+                                    ? 'Tắt thông báo công việc này'
+                                    : 'Bật thông báo công việc này'
+                                }
+                                aria-label={item.notifyEnabled ? 'Tắt thông báo' : 'Bật thông báo'}
+                                className={`min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-0 sm:w-8.5 inline-flex items-center justify-center gap-1 rounded-xl border text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                  item.notifyEnabled
+                                    ? 'border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb] hover:bg-[#dbeafe]'
+                                    : 'border-[#e2e8f0] bg-white text-[#64748b] hover:text-[#334155]'
+                                }`}
                               >
-                                Xóa
+                                {item.notifyEnabled ? (
+                                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <BellOff className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span className="sm:hidden">
+                                  {item.notifyEnabled ? 'Đang báo' : 'Tắt báo'}
+                                </span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="h-8 px-2 rounded-xl border border-[#e2e8f0] bg-white text-[#64748b] text-[11px] font-semibold cursor-pointer"
-                              >
-                                Hủy
-                              </button>
-                            </div>
-                          ) : (
+                            )}
+
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => setConfirmDeleteId(item.id)}
-                              title="Xóa công việc"
-                              aria-label="Xóa công việc"
-                              className="h-8 w-8 inline-flex items-center justify-center rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] transition-colors cursor-pointer"
+                              onClick={() => openEditForm(item)}
+                              title="Sửa công việc"
+                              aria-label="Sửa công việc"
+                              className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-0 sm:w-8.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#e5ebf3] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#475569] text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Pencil className="w-3.5 h-3.5 shrink-0" />
+                              <span className="sm:hidden">Sửa</span>
                             </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* Inline Postpone Panel (for 'once' reminders) */}
-                  {!completed && item.repeatType === 'once' && isPostponeOpen && (
-                    <div className="mt-3 ml-7 sm:ml-8 p-3 rounded-xl bg-[#f8fbff] border border-[#bfdbfe] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="space-y-1.5">
-                        <p className="text-[12px] font-bold text-[#1e3a8a]">
-                          Hẹn ngày hoàn thành mới (dời lịch nhắc sang ngày chọn):
-                        </p>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {[
-                            { label: 'Ngày mai', days: 1 },
-                            { label: '+2 ngày', days: 2 },
-                            { label: '+3 ngày', days: 3 },
-                            { label: 'Tuần sau', days: 7 },
-                          ].map((preset) => {
-                            const targetIso = addDaysToIso(todayIso, preset.days);
-                            return (
+                            {isConfirmDelete ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDelete(item.id)}
+                                  className="min-h-[38px] sm:min-h-[34px] px-3 rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] text-white text-[12px] font-bold cursor-pointer whitespace-nowrap"
+                                >
+                                  Xác nhận xóa
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl border border-[#e2e8f0] bg-white text-[#64748b] text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            ) : (
                               <button
-                                key={preset.days}
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void handleConfirmPostpone(item, targetIso)}
-                                className="px-2.5 py-1 rounded-lg bg-white border border-[#cbd5e1] hover:border-[#2563eb] hover:text-[#2563eb] text-[11.5px] font-bold text-[#334155] transition-colors cursor-pointer"
+                                onClick={() => setConfirmDeleteId(item.id)}
+                                title="Xóa công việc"
+                                aria-label="Xóa công việc"
+                                className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-0 sm:w-8.5 inline-flex items-center justify-center gap-1 rounded-xl border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                               >
-                                {preset.label} ({formatIsoDateVN(targetIso).slice(0, 5)})
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span className="sm:hidden">Xóa</span>
                               </button>
-                            );
-                          })}
-                        </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Full-width Mobile-Friendly Inline Postpone Panel */}
+                  {!completed && item.repeatType === 'once' && isPostponeOpen && (
+                    <div className="mt-3 p-3 rounded-xl bg-[#f8fbff] border border-[#bfdbfe] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[12.5px] font-bold text-[#1e3a8a] flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Hẹn ngày hoàn thành mới</span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setPostponeTargetId(null)}
+                          aria-label="Đóng hẹn ngày"
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[#64748b] hover:bg-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+                        {[
+                          { label: 'Ngày mai', days: 1 },
+                          { label: '+2 ngày', days: 2 },
+                          { label: '+3 ngày', days: 3 },
+                          { label: 'Tuần sau', days: 7 },
+                        ].map((preset) => {
+                          const targetIso = addDaysToIso(todayIso, preset.days);
+                          return (
+                            <button
+                              key={preset.days}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleConfirmPostpone(item, targetIso)}
+                              className="min-h-[38px] sm:min-h-[32px] px-2.5 rounded-xl bg-white border border-[#cbd5e1] hover:border-[#2563eb] hover:text-[#2563eb] text-[12px] font-bold text-[#334155] tabular-nums transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              {preset.label} ({formatIsoDateVN(targetIso).slice(0, 5)})
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center gap-2">
                         <input
                           type="date"
                           min={todayIso}
                           value={postponeDateInput}
                           onChange={(e) => setPostponeDateInput(e.target.value)}
-                          className="h-8.5 rounded-xl border border-[#cbd5e1] bg-white px-2.5 text-[12px] font-semibold text-[#0f172a]"
+                          className="flex-1 min-w-0 h-10 sm:h-9 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13px] sm:text-[12px] font-semibold text-[#0f172a]"
                         />
                         <button
                           type="button"
                           disabled={isBusy || !postponeDateInput}
                           onClick={() => void handleConfirmPostpone(item, postponeDateInput)}
-                          className="h-8.5 px-3 inline-flex items-center gap-1 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-[12px] font-bold cursor-pointer"
+                          className="h-10 sm:h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-[13px] sm:text-[12px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>Lưu hẹn</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPostponeTargetId(null)}
-                          className="h-8.5 w-8.5 inline-flex items-center justify-center rounded-xl border border-[#dce4ef] bg-white text-[#64748b] cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>

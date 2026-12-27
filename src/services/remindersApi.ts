@@ -427,14 +427,15 @@ export function isReminderVisibleToUser(
 
 /**
  * Checks whether the current user should receive notifications for this reminder.
- * Admin receives store-wide reminders + reminders assigned specifically to Admin's own code
- * (so tasks assigned strictly to another individual employee only alert that employee).
+ * Admin is the task assigner and therefore does not receive reminder notifications.
+ * Staff receive store-wide reminders + reminders explicitly assigned to their code.
  */
 export function isReminderTargetedForNotification(
   item: StoreReminderItem,
   user: AuthUser | null
 ): boolean {
   if (!user) return false;
+  if (user.role === 'admin') return false;
   if (item.assigneeType === 'all' || item.assigneeCodes.length === 0) return true;
   const userCode = sanitizeCode(user.code);
   return item.assigneeCodes.some((c) => c.toUpperCase() === userCode);

@@ -171,6 +171,7 @@ import {
   syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
 import { NotificationCenter } from './components/NotificationCenter';
+import { StaffReminderBell } from './components/StaffReminderBell';
 import {
   ReminderAlertBanner,
   type ActiveReminderAlert,
@@ -885,6 +886,15 @@ export default function App() {
           return;
         }
 
+        // Admin is the assigner and does not receive reminder notifications
+        if (currentUser.role === 'admin') {
+          setActiveReminderAlerts([]);
+          for (const item of items) {
+            seenReminderIdsRef.current.add(item.id);
+          }
+          return;
+        }
+
         const shiftWindow = getEmployeeShiftWindowForToday(
           currentUser,
           scheduleStoreRef.current,
@@ -951,9 +961,12 @@ export default function App() {
     return () => unsubReminders();
   }, [currentUser, cloudReconnectEpoch]);
 
-  // Shift-aware 5-times-per-shift notification scheduler (runs immediately & every 30s while logged in)
+  // Shift-aware 5-times-per-shift notification scheduler (Staff only — Admin is the assigner)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || currentUser.role === 'admin') {
+      setActiveReminderAlerts([]);
+      return;
+    }
 
     const evaluateShiftSlots = () => {
       const shiftWindow = getEmployeeShiftWindowForToday(
@@ -3803,7 +3816,20 @@ export default function App() {
         onNavigateModule={handleNavigateModuleFromNotification}
         onNotify={showToast}
       />
-    ) : null;
+    ) : (
+      <StaffReminderBell
+        currentUser={currentUser}
+        reminders={reminders}
+        scheduleStore={scheduleStore}
+        scheduleYear={scheduleYear}
+        scheduleMonth={scheduleMonth}
+        variant={variant}
+        onToggleDone={handleCompleteReminderFromBanner}
+        onPostpone={handlePostponeReminderFromBanner}
+        onOpenReminders={() => handleSelectModuleFromShell('reminders')}
+        onNotify={showToast}
+      />
+    );
 
   const handleSelectModuleFromShell = (targetModule: AppModule) => {
     if (activeModule === 'orders' && targetModule !== 'orders') {
@@ -4917,17 +4943,19 @@ export default function App() {
 
       {renderLiveActivityBanner()}
 
-      <ReminderAlertBanner
-        alerts={activeReminderAlerts}
-        todayIso={getVNNowParts().todayIso}
-        onComplete={handleCompleteReminderFromBanner}
-        onPostpone={handlePostponeReminderFromBanner}
-        onOpenReminders={() => handleSelectModuleFromShell('reminders')}
-        onDismiss={(alertKey) =>
-          setActiveReminderAlerts((prev) => prev.filter((a) => a.alertKey !== alertKey))
-        }
-        onDismissAll={() => setActiveReminderAlerts([])}
-      />
+      {currentUser.role !== 'admin' && (
+        <ReminderAlertBanner
+          alerts={activeReminderAlerts}
+          todayIso={getVNNowParts().todayIso}
+          onComplete={handleCompleteReminderFromBanner}
+          onPostpone={handlePostponeReminderFromBanner}
+          onOpenReminders={() => handleSelectModuleFromShell('reminders')}
+          onDismiss={(alertKey) =>
+            setActiveReminderAlerts((prev) => prev.filter((a) => a.alertKey !== alertKey))
+          }
+          onDismissAll={() => setActiveReminderAlerts([])}
+        />
+      )}
 
       {/* Floating Toast Notification */}
       {toast && (

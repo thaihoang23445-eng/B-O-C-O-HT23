@@ -4,11 +4,8 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
-  Clock,
   ExternalLink,
   Loader2,
-  Repeat,
-  Users,
   X,
 } from 'lucide-react';
 import {
@@ -114,7 +111,7 @@ export const ReminderAlertBanner: React.FC<ReminderAlertBannerProps> = ({
     <div
       role="alertdialog"
       aria-label="Thông báo nhắc nhở công việc"
-      className="fixed top-14 sm:top-4 left-2.5 right-2.5 sm:left-auto sm:right-5 z-50 sm:w-[410px] max-w-[calc(100vw-20px)]"
+      className="fixed bottom-3 sm:bottom-auto sm:top-4 left-2.5 right-2.5 sm:left-auto sm:right-5 z-50 sm:w-[400px] pb-[env(safe-area-inset-bottom)] sm:pb-0"
     >
       <div
         className={`rounded-2xl border ${accentBorder} bg-white/98 backdrop-blur-md shadow-[0_18px_42px_rgba(15,23,42,0.22)] overflow-hidden`}
@@ -132,33 +129,14 @@ export const ReminderAlertBanner: React.FC<ReminderAlertBannerProps> = ({
               </span>
 
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#0f172a]">
-                    {slotLabel}
-                  </span>
-                  {isUrgent && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-[#fef2f2] border border-[#fecaca] text-[#dc2626] text-[10px] font-extrabold leading-none">
-                      Gấp
-                    </span>
-                  )}
-                  {isImportant && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-[#fffbeb] border border-[#fde68a] text-[#b45309] text-[10px] font-extrabold leading-none">
-                      Quan trọng
-                    </span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-[11px] font-medium text-[#64748b] flex items-center gap-1.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3 h-3 shrink-0" />
-                    <span>{shiftLabel}</span>
-                  </span>
-                  <span>·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="w-3 h-3 shrink-0" />
-                    <span>
-                      {reminder.assigneeType === 'staff' ? 'Giao riêng cho bạn' : 'Toàn cửa hàng'}
-                    </span>
-                  </span>
+                <p className="text-[12px] font-extrabold text-[#0f172a] leading-snug">
+                  {slotLabel}
+                  {isUrgent && <span className="text-[#dc2626] ml-1.5">· Gấp</span>}
+                  {isImportant && <span className="text-[#b45309] ml-1.5">· Quan trọng</span>}
+                </p>
+                <p className="mt-0.5 text-[11.5px] font-medium text-[#64748b] truncate">
+                  {shiftLabel} ·{' '}
+                  {reminder.assigneeType === 'staff' ? 'Giao riêng cho bạn' : 'Toàn cửa hàng'}
                 </p>
               </div>
             </div>
@@ -167,47 +145,46 @@ export const ReminderAlertBanner: React.FC<ReminderAlertBannerProps> = ({
               type="button"
               onClick={() => onDismiss(alertKey)}
               aria-label="Đóng nhắc nhở này"
-              className="p-1 rounded-lg text-[#94a3b8] hover:text-[#334155] hover:bg-[#f1f5f9] transition-colors cursor-pointer shrink-0"
+              className="min-w-[34px] min-h-[34px] -mr-1 -mt-1 inline-flex items-center justify-center rounded-xl text-[#94a3b8] hover:text-[#334155] hover:bg-[#f1f5f9] transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Content */}
-          <p className="mt-2.5 text-[13.5px] font-bold text-[#0f172a] leading-snug break-words">
+          <p className="mt-2.5 text-[14px] font-bold text-[#0f172a] leading-snug break-words">
             {reminder.content}
           </p>
 
-          {/* Meta badges */}
-          <div className="mt-2 flex items-center gap-2 flex-wrap text-[11px] text-[#475569]">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#f8fafc] border border-[#e2e8f0] font-semibold">
-              <Repeat className="w-3 h-3 text-[#64748b]" />
-              <span>{REPEAT_TYPE_LABELS[reminder.repeatType]}</span>
+          {/* Clean Unboxed Metadata */}
+          <p className="mt-1.5 text-[11.5px] text-[#64748b] tabular-nums">
+            <span className="font-medium text-[#475569]">
+              {REPEAT_TYPE_LABELS[reminder.repeatType]}
             </span>
             {reminder.dueDate && (
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold tabular-nums ${
-                  reminder.dueDate < todayIso
-                    ? 'bg-[#fef2f2] border-[#fecaca] text-[#dc2626]'
-                    : 'bg-[#f8fafc] border-[#e2e8f0] text-[#334155]'
-                }`}
-              >
-                <CalendarClock className="w-3 h-3" />
-                <span>
-                  Hạn: {formatIsoDateVN(reminder.dueDate)}
+              <>
+                {' · '}
+                <span
+                  className={
+                    reminder.dueDate < todayIso
+                      ? 'font-bold text-[#dc2626]'
+                      : 'font-medium text-[#475569]'
+                  }
+                >
+                  Hạn {formatIsoDateVN(reminder.dueDate)}
                   {reminder.dueDate < todayIso ? ' (Quá hạn)' : ''}
                 </span>
-              </span>
+              </>
             )}
-          </div>
+          </p>
 
           {/* Inline Postpone Picker (only for 'once' reminders) */}
           {reminder.repeatType === 'once' && showPostponePicker && (
             <div className="mt-2.5 p-2.5 rounded-xl bg-[#f8fbff] border border-[#bfdbfe] space-y-2">
-              <p className="text-[11.5px] font-bold text-[#1e3a8a]">
+              <p className="text-[12px] font-bold text-[#1e3a8a]">
                 Chọn ngày hẹn hoàn thành mới:
               </p>
-              <div className="flex items-center gap-1 flex-wrap">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {[
                   { label: 'Ngày mai', days: 1 },
                   { label: '+2 ngày', days: 2 },
@@ -221,7 +198,7 @@ export const ReminderAlertBanner: React.FC<ReminderAlertBannerProps> = ({
                       type="button"
                       disabled={busyAction !== null}
                       onClick={() => void handleConfirmPostpone(target)}
-                      className="px-2 py-1 rounded-lg bg-white border border-[#cbd5e1] hover:border-[#2563eb] hover:text-[#2563eb] text-[11px] font-bold text-[#334155] transition-colors cursor-pointer"
+                      className="min-h-[36px] px-2 rounded-lg bg-white border border-[#cbd5e1] hover:border-[#2563eb] hover:text-[#2563eb] text-[11.5px] font-bold text-[#334155] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {opt.label}
                     </button>
@@ -234,13 +211,13 @@ export const ReminderAlertBanner: React.FC<ReminderAlertBannerProps> = ({
                   min={todayIso}
                   value={postponeDate}
                   onChange={(e) => setPostponeDate(e.target.value)}
-                  className="flex-1 min-w-0 h-8 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[12px] font-medium text-[#0f172a]"
+                  className="flex-1 min-w-0 h-10 sm:h-8.5 rounded-xl border border-[#cbd5e1] bg-white px-2.5 text-[12.5px] font-semibold text-[#0f172a]"
                 />
                 <button
                   type="button"
                   disabled={busyAction !== null || !postponeDate}
                   onClick={() => void handleConfirmPostpone(postponeDate)}
-                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-[11.5px] font-bold cursor-pointer shrink-0"
+                  className="h-10 sm:h-8.5 px-3 inline-flex items-center gap-1 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white text-[12px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {busyAction === 'postpone' ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -253,62 +230,59 @@ export const ReminderAlertBanner: React.FC<ReminderAlertBannerProps> = ({
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="mt-3 pt-2.5 border-t border-[#f1f5f9] flex items-center justify-between gap-1.5 flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Thumb-Friendly Action Row */}
+          <div className="mt-3 pt-2.5 border-t border-[#f1f5f9] flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleMarkDone()}
+              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0ea75b] hover:bg-[#059669] disabled:opacity-60 text-white text-[13px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {busyAction === 'done' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+              <span>Hoàn thành</span>
+            </button>
+
+            {reminder.repeatType === 'once' && (
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={() => void handleMarkDone()}
-                className="h-8 px-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0ea75b] hover:bg-[#059669] disabled:opacity-60 text-white text-[12px] font-bold shadow-xs transition-colors cursor-pointer"
+                onClick={() => setShowPostponePicker((v) => !v)}
+                className={`min-h-[40px] sm:min-h-[36px] px-3 inline-flex items-center justify-center gap-1 rounded-xl border text-[13px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  showPostponePicker
+                    ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
+                    : 'border-[#dce4ef] bg-white hover:bg-[#f8fafc] text-[#334155]'
+                }`}
               >
-                {busyAction === 'done' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                )}
-                <span>Hoàn thành</span>
+                <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                <span>Hẹn ngày</span>
               </button>
+            )}
 
-              {reminder.repeatType === 'once' && (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => setShowPostponePicker((v) => !v)}
-                  className={`h-8 px-2.5 inline-flex items-center gap-1 rounded-xl border text-[12px] font-bold transition-colors cursor-pointer ${
-                    showPostponePicker
-                      ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
-                      : 'border-[#dce4ef] bg-white hover:bg-[#f8fafc] text-[#334155]'
-                  }`}
-                >
-                  <CalendarClock className="w-3.5 h-3.5" />
-                  <span>Hẹn ngày</span>
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onDismiss(alertKey);
+                onOpenReminders();
+              }}
+              className="min-h-[40px] sm:min-h-[36px] px-2.5 ml-auto inline-flex items-center justify-center gap-1 rounded-xl text-[12px] font-bold text-[#2563eb] hover:bg-[#eff6ff] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>Xem</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </button>
 
-            <div className="flex items-center gap-1.5">
-              {remainingCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onDismissAll}
-                  className="text-[11px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer px-1.5 py-1"
-                >
-                  Ẩn tất cả (+{remainingCount})
-                </button>
-              )}
+            {remainingCount > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  onDismiss(alertKey);
-                  onOpenReminders();
-                }}
-                className="h-8 px-2.5 inline-flex items-center gap-1 rounded-xl text-[11.5px] font-bold text-[#2563eb] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+                onClick={onDismissAll}
+                className="w-full sm:w-auto text-center text-[11.5px] font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer py-1"
               >
-                <span>Mở Nhắc nhở</span>
-                <ExternalLink className="w-3 h-3" />
+                Ẩn tất cả (+{remainingCount} nhắc nhở)
               </button>
-            </div>
+            )}
           </div>
         </div>
       </div>
