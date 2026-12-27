@@ -33,6 +33,7 @@ export type ActivityModuleKey =
   | 'promotions'
   | 'contacts'
   | 'file_archive'
+  | 'reminders'
   | 'accounts'
   | 'home';
 
@@ -66,6 +67,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
   promotions: 'KM, Quy định & Hậu mãi',
   contacts: 'Thông tin liên hệ',
   file_archive: 'Lưu trữ file',
+  reminders: 'Nhắc nhở',
   accounts: 'Tài khoản',
   home: 'Hệ thống HT23',
 };
@@ -80,6 +82,7 @@ const VALID_MODULES = new Set<ActivityModuleKey>([
   'promotions',
   'contacts',
   'file_archive',
+  'reminders',
   'accounts',
   'home',
 ]);

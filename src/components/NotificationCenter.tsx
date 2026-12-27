@@ -104,6 +104,12 @@ function getModuleVisual(module: ActivityModuleKey): {
         badgeClass: 'bg-[#f0fdf4] text-[#166534] border-[#bbf7d0]',
         iconBgClass: 'bg-[#16a34a] text-white',
       };
+    case 'reminders':
+      return {
+        icon: BellRing,
+        badgeClass: 'bg-[#eff6ff] text-[#2563eb] border-[#bfdbfe]',
+        iconBgClass: 'bg-[#2563eb] text-white',
+      };
     case 'accounts':
       return {
         icon: Users,

@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BellRing,
+  Calendar,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -11,9 +12,12 @@ import {
   Moon,
   Pencil,
   Plus,
+  Repeat,
   Sun,
   Trash2,
   Trophy,
+  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import type { AppModule, OrderRecord } from '../types/order';
@@ -31,10 +35,15 @@ import {
 } from '../data/workScheduleData';
 import { getTodayVN } from '../services/sheetsApi';
 import {
+  addDaysToIso,
   addStoreReminder,
   deleteStoreReminder,
-  readCachedReminders,
-  subscribeStoreReminders,
+  formatIsoDateVN,
+  getVNNowParts,
+  isReminderCompletedForDate,
+  isReminderVisibleToUser,
+  postponeStoreReminder,
+  REPEAT_TYPE_LABELS,
   toggleStoreReminderDone,
   updateStoreReminder,
   type ReminderPriority,
@@ -52,6 +61,9 @@ interface HomeViewProps {
   scheduleMonth: number;
   bonusTotalReward: number;
   goldRefreshSignal: number;
+  reminders: StoreReminderItem[];
+  staffOptions: Array<{ code: string; name: string }>;
+  onRemindersUpdated: (items: StoreReminderItem[]) => void;
   currentUser: AuthUser;
   isAdmin: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
@@ -179,12 +191,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   scheduleMonth,
   bonusTotalReward,
   goldRefreshSignal,
+  reminders,
+  staffOptions,
+  onRemindersUpdated,
   currentUser,
   isAdmin,
   onNotify,
   onSelectModule,
 }) => {
-  const [reminders, setReminders] = useState<StoreReminderItem[]>(() => readCachedReminders());
   const [isAddingReminder, setIsAddingReminder] = useState(false);
   const [newReminderText, setNewReminderText] = useState('');
   const [newReminderPriority, setNewReminderPriority] = useState<ReminderPriority>('normal');
@@ -193,18 +207,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
   const [editingReminderText, setEditingReminderText] = useState('');
   const [editingReminderPriority, setEditingReminderPriority] = useState<ReminderPriority>('normal');
-
-  useEffect(() => {
-    const unsub = subscribeStoreReminders(
-      (items) => {
-        setReminders(items);
-      },
-      () => {
-        // Keep cached reminders silently if offline
-      }
-    );
-    return () => unsub();
-  }, []);
+  const [postponeReminderId, setPostponeReminderId] = useState<string | null>(null);
+  const [postponeDateValue, setPostponeDateValue] = useState<string>(() =>
+    addDaysToIso(getVNNowParts().todayIso, 1)
+  );
 
   const unreturnedOrders = useMemo(
     () => orders.filter((o) => !o.traHang),
@@ -320,22 +326,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
     };
   }, [scheduleStore, scheduleYear, scheduleMonth, todayMeta]);
 
+  const todayIsoVN = todayMeta.iso;
+
+  const staffNameByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const st of staffOptions) {
+      map.set(st.code.toUpperCase(), st.name);
+    }
+    return map;
+  }, [staffOptions]);
+
+  const visibleReminders = useMemo(
+    () => reminders.filter((r) => isReminderVisibleToUser(r, currentUser)),
+    [reminders, currentUser]
+  );
+
   const sortedReminders = useMemo(() => {
-    return [...reminders].sort((a, b) => {
-      if (a.done !== b.done) return a.done ? 1 : -1;
+    return [...visibleReminders].sort((a, b) => {
+      const aDone = isReminderCompletedForDate(a, todayIsoVN);
+      const bDone = isReminderCompletedForDate(b, todayIsoVN);
+      if (aDone !== bDone) return aDone ? 1 : -1;
       const pDiff = PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order;
       if (pDiff !== 0) return pDiff;
       return Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso);
     });
-  }, [reminders]);
+  }, [visibleReminders, todayIsoVN]);
 
   const activeRemindersCount = useMemo(
-    () => reminders.filter((r) => !r.done).length,
-    [reminders]
+    () => visibleReminders.filter((r) => !isReminderCompletedForDate(r, todayIsoVN)).length,
+    [visibleReminders, todayIsoVN]
   );
 
   const handleCreateReminder = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!isAdmin) return;
     const trimmed = newReminderText.trim();
     if (!trimmed || isSavingReminder) return;
     setIsSavingReminder(true);
@@ -344,11 +368,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         code: currentUser.code,
         name: currentUser.name,
       });
-      setReminders(next);
+      onRemindersUpdated(next);
       setNewReminderText('');
       setNewReminderPriority('normal');
       setIsAddingReminder(false);
-      onNotify('success', 'Đã thêm nhắc nhở mới.');
+      onNotify('success', 'Đã thêm nhắc nhở mới và bật thông báo theo ca.');
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể lưu nhắc nhở.'));
     } finally {
@@ -364,7 +388,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         code: currentUser.code,
         name: currentUser.name,
       });
-      setReminders(next);
+      onRemindersUpdated(next);
+      setPostponeReminderId((prev) => (prev === id ? null : prev));
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể cập nhật trạng thái nhắc nhở.'));
     } finally {
@@ -372,7 +397,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
+  const handlePostponeReminder = async (id: string, nextDate: string) => {
+    if (busyReminderId || !nextDate) return;
+    setBusyReminderId(id);
+    try {
+      const next = await postponeStoreReminder(id, nextDate, {
+        code: currentUser.code,
+        name: currentUser.name,
+      });
+      onRemindersUpdated(next);
+      setPostponeReminderId(null);
+      onNotify('success', `Đã hẹn ngày hoàn thành mới sang ${formatIsoDateVN(nextDate)}.`);
+    } catch (err) {
+      onNotify('error', formatCloudSyncError(err, 'Không thể hẹn lại ngày hoàn thành.'));
+    } finally {
+      setBusyReminderId(null);
+    }
+  };
+
   const handleSaveEditReminder = async (id: string) => {
+    if (!isAdmin) return;
     const trimmed = editingReminderText.trim();
     if (!trimmed || busyReminderId) return;
     setBusyReminderId(id);
@@ -381,7 +425,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         code: currentUser.code,
         name: currentUser.name,
       });
-      setReminders(next);
+      onRemindersUpdated(next);
       setEditingReminderId(null);
       onNotify('success', 'Đã cập nhật nhắc nhở.');
     } catch (err) {
@@ -399,7 +443,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         code: currentUser.code,
         name: currentUser.name,
       });
-      setReminders(next);
+      onRemindersUpdated(next);
       onNotify('success', 'Đã xóa nhắc nhở.');
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể xóa nhắc nhở.'));
@@ -823,35 +867,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 Nhắc nhở
               </h2>
               <p className="mt-0.5 text-[10.5px] sm:text-[11.5px] text-[#64748b] leading-snug tabular-nums">
-                {reminders.length === 0
-                  ? 'Chưa có nhắc nhở nào cho cửa hàng'
-                  : `${activeRemindersCount} việc cần lưu ý · Tổng ${reminders.length} nhắc nhở`}
+                {visibleReminders.length === 0
+                  ? 'Chưa có nhắc nhở nào dành cho bạn'
+                  : `${activeRemindersCount} việc cần lưu ý · Đồng bộ với mục Nhắc nhở`}
               </p>
             </div>
           </div>
 
-          {isAdmin && (
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setIsAddingReminder((v) => !v);
-                setEditingReminderId(null);
-              }}
-              className="h-7.5 sm:h-8 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11.5px] sm:text-[12px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => onSelectModule('reminders')}
+              className="inline-flex items-center gap-0.5 text-[11px] sm:text-[11.5px] font-semibold text-[#2563eb] hover:text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
-              {isAddingReminder ? (
-                <>
-                  <X className="w-3.5 h-3.5 shrink-0" />
-                  <span>Đóng</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Thêm nhắc nhở</span>
-                </>
-              )}
+              <span>Mở mục Nhắc nhở</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
-          )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddingReminder((v) => !v);
+                  setEditingReminderId(null);
+                }}
+                className="h-7.5 sm:h-8 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11.5px] sm:text-[12px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isAddingReminder ? (
+                  <>
+                    <X className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đóng</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Thêm nhanh</span>
+                    <span className="sm:hidden">Thêm</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Admin Inline Add Reminder Composer */}
@@ -923,137 +979,255 @@ export const HomeView: React.FC<HomeViewProps> = ({
               const pMeta = PRIORITY_META[item.priority];
               const isBusy = busyReminderId === item.id;
               const isEditing = editingReminderId === item.id;
+              const completed = isReminderCompletedForDate(item, todayIsoVN);
+              const isOverdue = Boolean(!completed && item.dueDate && item.dueDate < todayIsoVN);
+              const isPostponeOpen = postponeReminderId === item.id;
+              const assigneeNames =
+                item.assigneeType === 'staff'
+                  ? item.assigneeCodes.map((c) => staffNameByCode.get(c.toUpperCase()) || c)
+                  : [];
 
               return (
                 <li
                   key={item.id}
-                  className={`px-3 sm:px-5 py-2 sm:py-2.5 flex items-start sm:items-center justify-between gap-2 transition-colors ${
-                    item.done ? 'bg-[#fafcff]/80' : 'hover:bg-[#f8fafc]/80'
+                  className={`px-3 sm:px-5 py-2 sm:py-2.5 transition-colors ${
+                    completed ? 'bg-[#fafcff]/80' : 'hover:bg-[#f8fafc]/80'
                   }`}
                 >
-                  {isEditing ? (
-                    <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={editingReminderText}
-                        onChange={(e) => setEditingReminderText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            void handleSaveEditReminder(item.id);
-                          } else if (e.key === 'Escape') {
-                            setEditingReminderId(null);
-                          }
-                        }}
-                        maxLength={400}
-                        autoFocus
-                        className="flex-1 min-w-0 h-8 rounded-lg border border-[#93c5fd] bg-white px-2.5 text-[12.5px] text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20"
-                      />
-                      <div className="flex items-center gap-1 shrink-0">
-                        {(['normal', 'important', 'urgent'] as ReminderPriority[]).map((p) => (
+                  <div className="flex items-start sm:items-center justify-between gap-2">
+                    {isEditing ? (
+                      <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={editingReminderText}
+                          onChange={(e) => setEditingReminderText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              void handleSaveEditReminder(item.id);
+                            } else if (e.key === 'Escape') {
+                              setEditingReminderId(null);
+                            }
+                          }}
+                          maxLength={400}
+                          autoFocus
+                          className="flex-1 min-w-0 h-8 rounded-lg border border-[#93c5fd] bg-white px-2.5 text-[12.5px] text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20"
+                        />
+                        <div className="flex items-center gap-1 shrink-0">
+                          {(['normal', 'important', 'urgent'] as ReminderPriority[]).map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => setEditingReminderPriority(p)}
+                              className={`h-7 px-2 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                                editingReminderPriority === p
+                                  ? PRIORITY_META[p].badgeClass
+                                  : 'border-[#e2e8f0] bg-white text-[#64748b]'
+                              }`}
+                            >
+                              {PRIORITY_META[p].label}
+                            </button>
+                          ))}
                           <button
-                            key={p}
                             type="button"
-                            onClick={() => setEditingReminderPriority(p)}
-                            className={`h-7 px-2 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
-                              editingReminderPriority === p
-                                ? PRIORITY_META[p].badgeClass
-                                : 'border-[#e2e8f0] bg-white text-[#64748b]'
-                            }`}
+                            disabled={isBusy}
+                            onClick={() => void handleSaveEditReminder(item.id)}
+                            aria-label="Lưu sửa"
+                            className="h-7 w-7 inline-flex items-center justify-center rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white cursor-pointer"
                           >
-                            {PRIORITY_META[p].label}
+                            <Check className="w-3.5 h-3.5" />
                           </button>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => setEditingReminderId(null)}
+                            aria-label="Hủy sửa"
+                            className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dce4ef] bg-white text-[#64748b] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-start gap-2 sm:gap-2.5 min-w-0 flex-1">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleDone(item.id)}
+                            title={completed ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
+                            aria-label={completed ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
+                            className="mt-0.5 text-[#64748b] hover:text-[#2563eb] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            {completed ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#0ea75b]" />
+                            ) : (
+                              <Circle className="w-4 h-4 text-[#cbd5e1] hover:text-[#2563eb]" />
+                            )}
+                          </button>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {item.priority !== 'normal' && !completed && (
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-bold leading-none shrink-0 ${pMeta.badgeClass}`}
+                                >
+                                  {pMeta.label}
+                                </span>
+                              )}
+                              <span
+                                className={`text-[12.5px] sm:text-[13px] leading-snug break-words ${
+                                  completed
+                                    ? 'line-through text-[#94a3b8] font-medium'
+                                    : 'text-[#0f172a] font-semibold'
+                                }`}
+                              >
+                                {item.content}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10.5px] text-[#64748b] tabular-nums">
+                              <span className="inline-flex items-center gap-0.5">
+                                <Repeat className="w-2.5 h-2.5" />
+                                <span>{REPEAT_TYPE_LABELS[item.repeatType]}</span>
+                              </span>
+                              {item.dueDate && (
+                                <span
+                                  className={`inline-flex items-center gap-0.5 font-semibold ${
+                                    isOverdue ? 'text-[#dc2626]' : 'text-[#475569]'
+                                  }`}
+                                >
+                                  <span>·</span>
+                                  <Calendar className="w-2.5 h-2.5" />
+                                  <span>Hạn {formatIsoDateVN(item.dueDate)}</span>
+                                </span>
+                              )}
+                              <span>·</span>
+                              {item.assigneeType === 'staff' ? (
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-[#9d174d]">
+                                  <UserCheck className="w-2.5 h-2.5" />
+                                  <span>{assigneeNames.join(', ')}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-[#3730a3]">
+                                  <Users className="w-2.5 h-2.5" />
+                                  <span>Toàn cửa hàng</span>
+                                </span>
+                              )}
+                              <span className="text-[#94a3b8]">
+                                · {item.createdByName} ({formatReminderTimeVN(item.createdAtIso)})
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!completed && item.repeatType === 'once' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                if (isPostponeOpen) {
+                                  setPostponeReminderId(null);
+                                } else {
+                                  const base =
+                                    item.dueDate && item.dueDate > todayIsoVN
+                                      ? item.dueDate
+                                      : todayIsoVN;
+                                  setPostponeDateValue(addDaysToIso(base, 1));
+                                  setPostponeReminderId(item.id);
+                                }
+                              }}
+                              title="Hẹn ngày hoàn thành"
+                              className={`h-7 px-2 inline-flex items-center gap-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                isPostponeOpen
+                                  ? 'border-[#2563eb] bg-[#eff6ff] text-[#2563eb]'
+                                  : 'border-[#e5ebf3] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#475569]'
+                              }`}
+                            >
+                              <CalendarClock className="w-3 h-3 shrink-0" />
+                              <span className="hidden sm:inline">Hẹn ngày</span>
+                            </button>
+                          )}
+
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setEditingReminderId(item.id);
+                                  setEditingReminderText(item.content);
+                                  setEditingReminderPriority(item.priority);
+                                }}
+                                title="Sửa nhắc nhở"
+                                aria-label="Sửa nhắc nhở"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#e5ebf3] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#64748b] transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDeleteReminder(item.id)}
+                                title="Xóa nhắc nhở"
+                                aria-label="Xóa nhắc nhở"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Quick Inline Postpone Bar on Home */}
+                  {!completed && item.repeatType === 'once' && isPostponeOpen && (
+                    <div className="mt-2 ml-6 p-2 rounded-xl bg-[#f8fbff] border border-[#bfdbfe] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {[
+                          { label: 'Ngày mai', days: 1 },
+                          { label: '+2 ngày', days: 2 },
+                          { label: 'Tuần sau', days: 7 },
+                        ].map((opt) => {
+                          const target = addDaysToIso(todayIsoVN, opt.days);
+                          return (
+                            <button
+                              key={opt.days}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handlePostponeReminder(item.id, target)}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#cbd5e1] hover:border-[#2563eb] hover:text-[#2563eb] text-[11px] font-bold text-[#334155] cursor-pointer"
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="date"
+                          min={todayIsoVN}
+                          value={postponeDateValue}
+                          onChange={(e) => setPostponeDateValue(e.target.value)}
+                          className="h-7 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[11.5px] font-semibold text-[#0f172a]"
+                        />
                         <button
                           type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleSaveEditReminder(item.id)}
-                          aria-label="Lưu sửa"
-                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white cursor-pointer"
+                          disabled={isBusy || !postponeDateValue}
+                          onClick={() => void handlePostponeReminder(item.id, postponeDateValue)}
+                          className="h-7 px-2.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-bold cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" />
+                          Lưu
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEditingReminderId(null)}
-                          aria-label="Hủy sửa"
+                          onClick={() => setPostponeReminderId(null)}
                           className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dce4ef] bg-white text-[#64748b] cursor-pointer"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-3 h-3" />
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <>
-                      <div className="flex items-start gap-2 sm:gap-2.5 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleToggleDone(item.id)}
-                          title={item.done ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
-                          aria-label={item.done ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
-                          className="mt-0.5 text-[#64748b] hover:text-[#2563eb] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                        >
-                          {item.done ? (
-                            <CheckCircle2 className="w-4 h-4 text-[#0ea75b]" />
-                          ) : (
-                            <Circle className="w-4 h-4 text-[#cbd5e1] hover:text-[#2563eb]" />
-                          )}
-                        </button>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {item.priority !== 'normal' && !item.done && (
-                              <span
-                                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-bold leading-none shrink-0 ${pMeta.badgeClass}`}
-                              >
-                                {pMeta.label}
-                              </span>
-                            )}
-                            <span
-                              className={`text-[12.5px] sm:text-[13px] leading-snug break-words ${
-                                item.done
-                                  ? 'line-through text-[#94a3b8] font-medium'
-                                  : 'text-[#0f172a] font-semibold'
-                              }`}
-                            >
-                              {item.content}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-[10.5px] text-[#94a3b8] tabular-nums">
-                            {item.createdByName} · {formatReminderTimeVN(item.createdAtIso)}
-                          </p>
-                        </div>
-                      </div>
-
-                      {isAdmin && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => {
-                              setEditingReminderId(item.id);
-                              setEditingReminderText(item.content);
-                              setEditingReminderPriority(item.priority);
-                            }}
-                            title="Sửa nhắc nhở"
-                            aria-label="Sửa nhắc nhở"
-                            className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#e5ebf3] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] text-[#64748b] transition-colors cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleDeleteReminder(item.id)}
-                            title="Xóa nhắc nhở"
-                            aria-label="Xóa nhắc nhở"
-                            className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[#be123c] transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </>
                   )}
                 </li>
               );

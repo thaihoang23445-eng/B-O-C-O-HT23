@@ -1,11 +1,10 @@
-const CACHE_NAME = 'ql-don-dat-hang-v81-css-safe';
+const CACHE_NAME = 'ql-don-dat-hang-v82-fast-cache';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
   '/apple-touch-icon.png',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
-  '/wasm/zxing_reader.wasm',
 ];
 
 self.addEventListener('install', (event) => {
@@ -93,48 +92,84 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigations so mobile PWA always gets latest app & login screen
+  // Network-first with fast timeout fallback for HTML navigations so mobile PWA stays fresh without hanging on slow networks
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request, { cache: 'no-store' })
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            // Do not cache Vite dev HTML (which references /@vite/client)
-            copy
-              .text()
-              .then((html) => {
-                if (!html.includes('/@vite/client')) {
-                  caches.open(CACHE_NAME).then((cache) =>
-                    cache.put(
-                      '/index.html',
-                      new Response(html, {
-                        status: response.status,
-                        statusText: response.statusText,
-                        headers: response.headers,
-                      })
-                    )
-                  );
-                }
-              })
-              .catch(() => {});
-          }
-          return response;
-        })
-        .catch(() =>
-          caches.match('/index.html').then((cached) => cached || caches.match('/'))
-        )
+      (async () => {
+        const cachedHtml =
+          (await caches.match('/index.html')) || (await caches.match('/'));
+
+        const networkPromise = fetch(request, { cache: 'no-store' })
+          .then((response) => {
+            if (response && response.ok) {
+              const copy = response.clone();
+              // Do not cache Vite dev HTML (which references /@vite/client)
+              copy
+                .text()
+                .then((html) => {
+                  if (!html.includes('/@vite/client')) {
+                    caches.open(CACHE_NAME).then((cache) =>
+                      cache.put(
+                        '/index.html',
+                        new Response(html, {
+                          status: response.status,
+                          statusText: response.statusText,
+                          headers: response.headers,
+                        })
+                      )
+                    );
+                  }
+                })
+                .catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => null);
+
+        if (cachedHtml) {
+          const raceResult = await Promise.race([
+            networkPromise,
+            new Promise((resolve) => setTimeout(() => resolve(null), 2200)),
+          ]);
+          return raceResult || cachedHtml;
+        }
+
+        const netRes = await networkPromise;
+        return netRes || Response.error();
+      })()
     );
     return;
   }
 
-  // Network-first for JS/CSS bundles on same origin with validation against stale 404/HTML responses
-  if (
-    isSameOrigin &&
-    (url.pathname.startsWith('/assets/') ||
-      url.pathname.endsWith('.js') ||
-      url.pathname.endsWith('.css'))
-  ) {
+  // Cache-first for Vite content-hashed immutable bundles in /assets/* (instant repeat loads)
+  if (isSameOrigin && url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(request).then(async (cached) => {
+        if (cached) {
+          const cachedType = cached.headers.get('content-type') || '';
+          if (!cachedType.includes('text/html')) {
+            return cached;
+          }
+        }
+        try {
+          const response = await fetch(request);
+          const contentType = response.headers.get('content-type') || '';
+          const isValidAsset = response && response.ok && !contentType.includes('text/html');
+          if (isValidAsset) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        } catch {
+          return cached || Response.error();
+        }
+      })
+    );
+    return;
+  }
+
+  // Network-first for non-hashed JS/CSS on same origin with validation against stale 404/HTML responses
+  if (isSameOrigin && (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))) {
     event.respondWith(
       fetch(request, { cache: 'no-cache' })
         .then(async (response) => {

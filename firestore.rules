@@ -1002,7 +1002,7 @@ service cloud.firestore {
         item.id is string && item.id.size() >= 4 && item.id.size() <= 80 &&
         item.actorCode is string && item.actorCode.size() >= 1 && item.actorCode.size() <= 32 && item.actorCode.matches('^[A-Z0-9_\\-]+$') &&
         item.actorName is string && item.actorName.size() >= 1 && item.actorName.size() <= 100 &&
-        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'contacts', 'file_archive', 'accounts', 'home'] &&
+        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'contacts', 'file_archive', 'reminders', 'accounts', 'home'] &&
         item.moduleLabel is string && item.moduleLabel.size() >= 1 && item.moduleLabel.size() <= 60 &&
         item.actionText is string && item.actionText.size() >= 1 && item.actionText.size() <= 220 &&
         item.detail is string && item.detail.size() <= 260 &&
@@ -1298,6 +1298,16 @@ service cloud.firestore {
           'content',
           'priority',
           'done',
+          'repeatType',
+          'dueDate',
+          'notifyEnabled',
+          'assigneeType',
+          'assigneeCodes',
+          'doneDateIso',
+          'completedByCode',
+          'completedByName',
+          'completedAtIso',
+          'postponedCount',
           'createdByName',
           'createdByCode',
           'createdAtIso'
@@ -1306,6 +1316,20 @@ service cloud.firestore {
         item.content is string && item.content.size() >= 1 && item.content.size() <= 400 &&
         item.priority in ['normal', 'important', 'urgent'] &&
         item.done is bool &&
+        (!('repeatType' in item) || item.repeatType in ['once', 'daily', 'weekly', 'monthly']) &&
+        (!('dueDate' in item) || (item.dueDate is string && item.dueDate.size() <= 16 && item.dueDate.matches('^(|[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))$'))) &&
+        (!('notifyEnabled' in item) || item.notifyEnabled is bool) &&
+        (!('assigneeType' in item) || item.assigneeType in ['all', 'staff']) &&
+        (!('assigneeCodes' in item) || (
+          item.assigneeCodes is list &&
+          item.assigneeCodes.size() <= 30 &&
+          (item.assigneeCodes.size() == 0 || (item.assigneeCodes[0] is string && item.assigneeCodes[0].size() >= 1 && item.assigneeCodes[0].size() <= 32 && item.assigneeCodes[0].matches('^[A-Z0-9_\\-]+$')))
+        )) &&
+        (!('doneDateIso' in item) || (item.doneDateIso is string && item.doneDateIso.size() <= 16)) &&
+        (!('completedByCode' in item) || (item.completedByCode is string && item.completedByCode.size() <= 32)) &&
+        (!('completedByName' in item) || (item.completedByName is string && item.completedByName.size() <= 100)) &&
+        (!('completedAtIso' in item) || (item.completedAtIso is string && item.completedAtIso.size() <= 64)) &&
+        (!('postponedCount' in item) || (item.postponedCount is int && item.postponedCount >= 0 && item.postponedCount <= 999)) &&
         item.createdByName is string && item.createdByName.size() >= 1 && item.createdByName.size() <= 100 &&
         item.createdByCode is string && item.createdByCode.size() >= 1 && item.createdByCode.size() <= 32 && item.createdByCode.matches('^[A-Z0-9_\\-]+$') &&
         item.createdAtIso is string && item.createdAtIso.size() >= 10 && item.createdAtIso.size() <= 64;
@@ -1335,7 +1359,7 @@ service cloud.firestore {
         data.revision is int &&
         data.revision >= 1 &&
         data.items is list &&
-        data.items.size() <= 40 &&
+        data.items.size() <= 80 &&
         (data.items.size() == 0 || isValidReminderItem(data.items[0])) &&
         isValidStaffCode(data.updatedByCode) &&
         isValidActorUid(data.updatedByUid, data.updatedByCode) &&

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Award,
   BarChart3,
+  BellRing,
   CalendarDays,
   ChevronDown,
   ClipboardList,
@@ -28,6 +29,7 @@ interface WorkspaceShellProps {
   activeModule: AppModule;
   currentUser: AuthUser;
   unreturnedOrderCount: number;
+  activeReminderCount?: number;
   isSyncing: boolean;
   notificationBell?: React.ReactNode;
   onSelectModule: (module: AppModule) => void;
@@ -53,6 +55,7 @@ export const SIDEBAR_MODULES: Array<{
   { id: 'gold_calc', label: 'Tính trọng lượng & hao vàng', icon: Scale },
   { id: 'contacts', label: 'Thông tin liên hệ', icon: Contact },
   { id: 'file_archive', label: 'Lưu trữ file', icon: FolderArchive },
+  { id: 'reminders', label: 'Nhắc nhở', icon: BellRing },
 ];
 
 function getInitials(name: string): string {
@@ -66,6 +69,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   activeModule,
   currentUser,
   unreturnedOrderCount,
+  activeReminderCount = 0,
   isSyncing,
   notificationBell,
   onSelectModule,
@@ -153,6 +157,18 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   }`}
                 >
                   {unreturnedOrderCount}
+                </span>
+              )}
+
+              {mod.id === 'reminders' && activeReminderCount > 0 && (
+                <span
+                  className={`min-w-[20px] h-[20px] px-1.5 rounded-full text-[10.5px] font-extrabold tabular-nums inline-flex items-center justify-center shrink-0 ${
+                    isActive
+                      ? 'bg-[#2563eb] text-white'
+                      : 'bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]'
+                  }`}
+                >
+                  {activeReminderCount > 99 ? '99+' : activeReminderCount}
                 </span>
               )}
             </button>

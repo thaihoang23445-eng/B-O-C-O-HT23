@@ -1517,7 +1517,7 @@
     },
     "StoreReminders": {
       "title": "StoreReminders",
-      "description": "Bounded list (max 40) of store-wide reminders created by admins and displayed on the HT23 Overview dashboard.",
+      "description": "Bounded list (max 80) of store-wide and staff-assigned reminders with repeat schedule, due date, priority, shift-based notifications, and postponement support synced between Overview and Reminders modules.",
       "type": "object",
       "properties": {
         "storeId": {
@@ -1533,7 +1533,7 @@
         },
         "items": {
           "type": "array",
-          "description": "Up to 40 active and completed reminder records."
+          "description": "Up to 80 reminder records { id, content, priority, done, repeatType?, dueDate?, notifyEnabled?, assigneeType?, assigneeCodes?, doneDateIso?, completedByCode?, completedByName?, completedAtIso?, postponedCount?, createdByName, createdByCode, createdAtIso }."
         },
         "updatedByCode": {
           "type": "string",

@@ -25,8 +25,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('load', () => {
     window.setTimeout(() => {
       try {
-        const fontFamily = window.getComputedStyle(document.body).fontFamily || '';
-        const hasLoadedAppStyles = fontFamily.toLowerCase().includes('plus jakarta sans');
+        const bodyStyle = window.getComputedStyle(document.body);
+        const fontFamily = (bodyStyle.fontFamily || '').toLowerCase();
+        const bgColor = (bodyStyle.backgroundColor || '').replace(/\s+/g, '');
+        const hasLoadedAppStyles =
+          fontFamily.includes('be vietnam pro') || bgColor === 'rgb(244,247,251)';
         if (!hasLoadedAppStyles) {
           triggerSafeReloadOnce('ht23_css_reload_ts');
         }

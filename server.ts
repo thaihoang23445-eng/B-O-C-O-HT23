@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import * as webpush from 'web-push';
@@ -1421,10 +1422,10 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Trigger initial daily scan shortly after server start, check every 15m for new day rollover, and refresh every 4h
+  // Trigger initial daily scan after server warm-up, check every 15m for new day rollover, and refresh every 4h
   setTimeout(() => {
     void runServerDailyDriveAutoScan(true);
-  }, 5000);
+  }, 30_000);
   setInterval(() => {
     void runServerDailyDriveAutoScan(false);
   }, 15 * 60 * 1000);
@@ -1968,11 +1969,102 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    const distAssetsDir = path.resolve(distDir, 'assets');
+    const COMPRESSIBLE_MIME: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.svg': 'image/svg+xml; charset=utf-8',
+      '.wasm': 'application/wasm',
+    };
+    const compressedAssetCache = new Map<string, { br: Buffer; gzip: Buffer; mime: string }>();
+
+    app.get('/assets/*', (req, res, next) => {
+      const relAssetPath = req.path.replace(/^\/assets\/+/, '');
+      if (!relAssetPath || relAssetPath.includes('..') || relAssetPath.includes('\0')) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
+      const resolvedFile = path.resolve(distAssetsDir, relAssetPath);
+      if (!resolvedFile.startsWith(distAssetsDir + path.sep)) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
+      const ext = path.extname(resolvedFile).toLowerCase();
+      const mime = COMPRESSIBLE_MIME[ext];
+      if (!mime) {
+        next();
+        return;
+      }
+
+      const acceptEnc = String(req.headers['accept-encoding'] || '');
+      const wantsBr = acceptEnc.includes('br');
+      const wantsGzip = acceptEnc.includes('gzip');
+      if (!wantsBr && !wantsGzip) {
+        next();
+        return;
+      }
+
+      try {
+        let entry = compressedAssetCache.get(resolvedFile);
+        if (!entry) {
+          if (!fs.existsSync(resolvedFile) || !fs.statSync(resolvedFile).isFile()) {
+            res.status(404).type('text/plain').send('Asset not found');
+            return;
+          }
+          const raw = fs.readFileSync(resolvedFile);
+          entry = {
+            br: zlib.brotliCompressSync(raw, {
+              params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+            }),
+            gzip: zlib.gzipSync(raw, { level: 6 }),
+            mime,
+          };
+          if (compressedAssetCache.size < 80) {
+            compressedAssetCache.set(resolvedFile, entry);
+          }
+        }
+
+        res.setHeader('Content-Type', entry.mime);
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (wantsBr) {
+          res.setHeader('Content-Encoding', 'br');
+          res.send(entry.br);
+        } else {
+          res.setHeader('Content-Encoding', 'gzip');
+          res.send(entry.gzip);
+        }
+        return;
+      } catch {
+        next();
+      }
+    });
+
+    app.use(
+      '/assets',
+      express.static(distAssetsDir, {
+        maxAge: '1y',
+        immutable: true,
+        fallthrough: false,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.use('/assets', (_req, res) => {
       res.status(404).type('text/plain').send('Asset not found');
     });
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }

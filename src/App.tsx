@@ -171,6 +171,28 @@ import {
   syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
 import { NotificationCenter } from './components/NotificationCenter';
+import {
+  ReminderAlertBanner,
+  type ActiveReminderAlert,
+} from './components/ReminderAlertBanner';
+import {
+  formatIsoDateVN,
+  getEmployeeShiftWindowForToday,
+  getFiredReminderSlotsForToday,
+  getVNNowParts,
+  isReminderCompletedForDate,
+  isReminderScheduledForDate,
+  isReminderTargetedForNotification,
+  isReminderVisibleToUser,
+  markReminderSlotFired,
+  postponeStoreReminder,
+  readCachedReminders,
+  showBrowserReminderNotification,
+  subscribeStoreReminders,
+  toggleStoreReminderDone,
+  type StoreReminderItem,
+} from './services/remindersApi';
+import { formatCloudSyncError } from './firebase';
 
 // Code-split secondary views & heavy modals so initial Home/Login load stays fast
 const OrderEntryView = lazy(() =>
@@ -216,6 +238,9 @@ const ContactsView = lazy(() =>
 );
 const FileArchiveView = lazy(() =>
   import('./components/FileArchiveView').then((m) => ({ default: m.FileArchiveView }))
+);
+const RemindersView = lazy(() =>
+  import('./components/RemindersView').then((m) => ({ default: m.RemindersView }))
 );
 const AccountManagementModal = lazy(() =>
   import('./components/AccountManagementModal').then((m) => ({
@@ -364,6 +389,7 @@ export default function App() {
         'gold_calc',
         'contacts',
         'file_archive',
+        'reminders',
       ];
       if (mod && allowed.includes(mod as AppModule)) {
         return mod as AppModule;
@@ -662,6 +688,47 @@ export default function App() {
     new Set(readCachedActivityFeed().map((i) => i.id))
   );
 
+  // Store Reminders (shared between HomeView, RemindersView, and shift-aware 5-slot notifier)
+  const [reminders, setReminders] = useState<StoreReminderItem[]>(() => readCachedReminders());
+  const [activeReminderAlerts, setActiveReminderAlerts] = useState<ActiveReminderAlert[]>([]);
+  const remindersInitializedRef = useRef(false);
+  const seenReminderIdsRef = useRef<Set<string>>(
+    new Set(readCachedReminders().map((r) => r.id))
+  );
+  const scheduleStoreRef = useRef(scheduleStore);
+  const reminderScheduleYearRef = useRef(scheduleYear);
+  const reminderScheduleMonthRef = useRef(scheduleMonth);
+  useEffect(() => {
+    scheduleStoreRef.current = scheduleStore;
+    reminderScheduleYearRef.current = scheduleYear;
+    reminderScheduleMonthRef.current = scheduleMonth;
+  }, [scheduleStore, scheduleYear, scheduleMonth]);
+
+  const reminderStaffOptions = useMemo(() => {
+    const byCode = new Map<string, { code: string; name: string }>();
+    for (const acc of managedAccounts) {
+      const code = (acc.code || '').trim().toUpperCase();
+      const name = (acc.name || '').trim();
+      if (!code || !name) continue;
+      byCode.set(code, { code, name });
+    }
+    for (const member of scheduleStore.staff) {
+      const code = (member.code || '').trim().toUpperCase();
+      const name = (member.name || '').trim();
+      if (!code || !name || byCode.has(code)) continue;
+      byCode.set(code, { code, name });
+    }
+    return Array.from(byCode.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  }, [managedAccounts, scheduleStore.staff]);
+
+  const activeReminderCountForUser = useMemo(() => {
+    if (!currentUser) return 0;
+    const todayIso = getVNNowParts().todayIso;
+    return reminders.filter(
+      (r) => isReminderVisibleToUser(r, currentUser) && !isReminderCompletedForDate(r, todayIso)
+    ).length;
+  }, [reminders, currentUser]);
+
   const showToast = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
   }, []);
@@ -702,7 +769,9 @@ export default function App() {
       return;
     }
 
-    void syncPushSubscriptionOnSession(currentUser);
+    const pushSyncTimer = window.setTimeout(() => {
+      void syncPushSubscriptionOnSession(currentUser);
+    }, 3500);
 
     activityFeedInitializedRef.current = false;
     const unsubActivity = subscribeActivityFeedFromCloud((items) => {
@@ -734,6 +803,7 @@ export default function App() {
     });
 
     return () => {
+      window.clearTimeout(pushSyncTimer);
       unsubActivity();
     };
   }, [currentUser, cloudReconnectEpoch]);
@@ -774,6 +844,7 @@ export default function App() {
         'gold_calc',
         'contacts',
         'file_archive',
+        'reminders',
       ];
       if (allowed.includes(data.module as AppModule)) {
         setActiveModule(data.module as AppModule);
@@ -782,6 +853,219 @@ export default function App() {
     navigator.serviceWorker.addEventListener('message', onSwMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, [currentUser]);
+
+  // Real-time Firestore subscription for Store Reminders + instant notification when a new task is added during shift
+  useEffect(() => {
+    if (!currentUser) {
+      setActiveReminderAlerts([]);
+      return;
+    }
+
+    remindersInitializedRef.current = false;
+    const unsubReminders = subscribeStoreReminders(
+      (items) => {
+        setReminders(items);
+        const todayIso = getVNNowParts().todayIso;
+
+        // Auto-clear any active alert banner whose reminder was completed, deleted, disabled, or postponed
+        setActiveReminderAlerts((prev) =>
+          prev.filter((alert) => {
+            const latest = items.find((r) => r.id === alert.reminder.id);
+            if (!latest) return false;
+            if (!latest.notifyEnabled) return false;
+            return isReminderScheduledForDate(latest, todayIso);
+          })
+        );
+
+        if (!remindersInitializedRef.current) {
+          remindersInitializedRef.current = true;
+          for (const item of items) {
+            seenReminderIdsRef.current.add(item.id);
+          }
+          return;
+        }
+
+        const shiftWindow = getEmployeeShiftWindowForToday(
+          currentUser,
+          scheduleStoreRef.current,
+          reminderScheduleYearRef.current,
+          reminderScheduleMonthRef.current
+        );
+
+        const newlyAdded: StoreReminderItem[] = [];
+        for (const item of items) {
+          if (seenReminderIdsRef.current.has(item.id)) continue;
+          seenReminderIdsRef.current.add(item.id);
+          if (
+            item.notifyEnabled &&
+            isReminderTargetedForNotification(item, currentUser) &&
+            isReminderScheduledForDate(item, shiftWindow.todayIso)
+          ) {
+            newlyAdded.push(item);
+          }
+        }
+
+        // Only notify when employee is currently inside their scheduled shift
+        if (newlyAdded.length > 0 && shiftWindow.isCurrentlyInShift) {
+          const freshAlerts: ActiveReminderAlert[] = [];
+          for (const item of newlyAdded) {
+            const fired = getFiredReminderSlotsForToday(
+              currentUser.code,
+              item.id,
+              shiftWindow.todayIso
+            );
+            if (fired.includes('new')) continue;
+            markReminderSlotFired(currentUser.code, item.id, 'new', shiftWindow.todayIso);
+
+            const alertKey = `${item.id}__${shiftWindow.todayIso}__new`;
+            freshAlerts.push({
+              alertKey,
+              reminder: item,
+              slotLabel: 'Công việc nhắc nhở mới',
+              shiftLabel: `${shiftWindow.shiftLabel} (${shiftWindow.windowLabel})`,
+              firedAtIso: new Date().toISOString(),
+            });
+            void showBrowserReminderNotification({
+              reminder: item,
+              slotLabel: 'Công việc mới',
+              shiftLabel: shiftWindow.shiftLabel,
+              tag: alertKey,
+            });
+          }
+
+          if (freshAlerts.length > 0) {
+            playActivityNotificationChime();
+            setActiveReminderAlerts((prev) => {
+              const existingKeys = new Set(prev.map((a) => a.alertKey));
+              const deduped = freshAlerts.filter((a) => !existingKeys.has(a.alertKey));
+              return [...deduped, ...prev];
+            });
+          }
+        }
+      },
+      () => {
+        // Keep cached reminders silently if offline
+      }
+    );
+
+    return () => unsubReminders();
+  }, [currentUser, cloudReconnectEpoch]);
+
+  // Shift-aware 5-times-per-shift notification scheduler (runs immediately & every 30s while logged in)
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const evaluateShiftSlots = () => {
+      const shiftWindow = getEmployeeShiftWindowForToday(
+        currentUser,
+        scheduleStore,
+        scheduleYear,
+        scheduleMonth
+      );
+
+      // Strictly only notify while the employee is actively inside their work shift window
+      if (!shiftWindow.isCurrentlyInShift || shiftWindow.slots.length === 0) {
+        return;
+      }
+
+      const newlyTriggered: ActiveReminderAlert[] = [];
+
+      for (const item of reminders) {
+        if (!item.notifyEnabled) continue;
+        if (!isReminderTargetedForNotification(item, currentUser)) continue;
+        if (!isReminderScheduledForDate(item, shiftWindow.todayIso)) continue;
+
+        const firedKeys = getFiredReminderSlotsForToday(
+          currentUser.code,
+          item.id,
+          shiftWindow.todayIso
+        );
+        const elapsedUnfired = shiftWindow.slots.filter(
+          (slot) => slot.minutes <= shiftWindow.nowMinutes && !firedKeys.includes(String(slot.index))
+        );
+        if (elapsedUnfired.length === 0) continue;
+
+        // Mark all elapsed slots up to the latest as handled; surface ONLY the latest slot to avoid duplicate popups
+        const latestSlot = elapsedUnfired[elapsedUnfired.length - 1];
+        for (const s of elapsedUnfired) {
+          markReminderSlotFired(
+            currentUser.code,
+            item.id,
+            String(s.index),
+            shiftWindow.todayIso
+          );
+        }
+
+        const slotLabel = `Nhắc lần ${latestSlot.index + 1}/5 · ${latestSlot.label}`;
+        const alertKey = `${item.id}__${shiftWindow.todayIso}__slot_${latestSlot.index}`;
+
+        newlyTriggered.push({
+          alertKey,
+          reminder: item,
+          slotLabel,
+          shiftLabel: `${shiftWindow.shiftLabel} (${shiftWindow.windowLabel})`,
+          firedAtIso: new Date().toISOString(),
+        });
+
+        void showBrowserReminderNotification({
+          reminder: item,
+          slotLabel,
+          shiftLabel: shiftWindow.shiftLabel,
+          tag: alertKey,
+        });
+      }
+
+      if (newlyTriggered.length > 0) {
+        playActivityNotificationChime();
+        setActiveReminderAlerts((prev) => {
+          const existingKeys = new Set(prev.map((a) => a.alertKey));
+          const merged = [
+            ...newlyTriggered.filter((a) => !existingKeys.has(a.alertKey)),
+            ...prev,
+          ];
+          return merged;
+        });
+      }
+    };
+
+    evaluateShiftSlots();
+    const timer = window.setInterval(evaluateShiftSlots, 30_000);
+    return () => window.clearInterval(timer);
+  }, [currentUser, reminders, scheduleStore, scheduleYear, scheduleMonth]);
+
+  const handleCompleteReminderFromBanner = useCallback(
+    async (reminderId: string) => {
+      if (!currentUser) return;
+      try {
+        const next = await toggleStoreReminderDone(reminderId, {
+          code: currentUser.code,
+          name: currentUser.name,
+        });
+        setReminders(next);
+        showToast('success', 'Đã tích hoàn thành — thông báo nhắc nhở đã tắt.');
+      } catch (err) {
+        showToast('error', formatCloudSyncError(err, 'Không thể đánh dấu hoàn thành nhắc nhở.'));
+      }
+    },
+    [currentUser, showToast]
+  );
+
+  const handlePostponeReminderFromBanner = useCallback(
+    async (reminderId: string, nextDueDate: string) => {
+      if (!currentUser) return;
+      try {
+        const next = await postponeStoreReminder(reminderId, nextDueDate, {
+          code: currentUser.code,
+          name: currentUser.name,
+        });
+        setReminders(next);
+        showToast('success', `Đã hẹn ngày hoàn thành sang ${formatIsoDateVN(nextDueDate)}.`);
+      } catch (err) {
+        showToast('error', formatCloudSyncError(err, 'Không thể hẹn ngày hoàn thành.'));
+      }
+    },
+    [currentUser, showToast]
+  );
 
   const unreadActivityCount = useMemo(() => {
     if (!currentUser || currentUser.role !== 'admin') return 0;
@@ -1762,9 +2046,9 @@ export default function App() {
     [permissions.isAdmin, currentUser, showToast]
   );
 
-  // Subscribe to cloud Bonus Report archive index & back up current/pending snapshots on login
+  // Subscribe to cloud Bonus Report archive index only when viewing Bonus module (keeps initial Home load light)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || activeModule !== 'bonus') return;
     let cancelled = false;
     const actor = { code: currentUser.code, name: currentUser.name };
 
@@ -1808,11 +2092,11 @@ export default function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [currentUser]);
+  }, [currentUser, activeModule]);
 
-  // Real-time cloud Firestore sync for BC KPI (standalone from Google Sheets)
+  // Real-time cloud Firestore sync for BC KPI only when viewing Bonus module
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || activeModule !== 'bonus') return;
     let cancelled = false;
     const actor = { code: currentUser.code, name: currentUser.name };
     const targetMonthId = liveCalendarMonthId;
@@ -1888,7 +2172,7 @@ export default function App() {
       cancelled = true;
       unsubscribeKpi();
     };
-  }, [currentUser, liveCalendarMonthId, cloudReconnectEpoch, notifyCloudListenerError]);
+  }, [currentUser, activeModule, liveCalendarMonthId, cloudReconnectEpoch, notifyCloudListenerError]);
 
   const handleUpdateScheduleStore = useCallback(
     (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => {
@@ -2216,13 +2500,16 @@ export default function App() {
     [permissions.isAdmin, currentUser, showToast]
   );
 
-  // Trigger guarded monthly cloud cleanup when Admin signs in
+  // Trigger guarded monthly cloud cleanup after initial render settles when Admin signs in
   useEffect(() => {
     if (!permissions.isAdmin || !currentUser) return;
-    void runMonthlyCloudCleanup(getCurrentMonthIdVN());
+    const timer = window.setTimeout(() => {
+      void runMonthlyCloudCleanup(getCurrentMonthIdVN());
+    }, 6000);
+    return () => window.clearTimeout(timer);
   }, [permissions.isAdmin, currentUser, runMonthlyCloudCleanup]);
 
-  // One-time cloud purge of Summary & Bonus reports before 2026-12
+  // One-time cloud purge of Summary & Bonus reports before 2026-12 (deferred off critical startup path)
   useEffect(() => {
     if (!permissions.isAdmin || !currentUser) return;
     const cutoffKey = `ht23_cutoff_2026_12_v1_${currentUser.code}`;
@@ -2232,18 +2519,21 @@ export default function App() {
       // ignore storage errors
     }
     const actor = { code: currentUser.code, name: currentUser.name };
-    void Promise.all([
-      pruneSummaryReportsBeforeMonth(MIN_REPORT_MONTH_ID, actor),
-      pruneBonusReportsBeforeMonth(MIN_BONUS_MONTH_ID, actor),
-    ]).then(() => {
-      setAvailableSummaryMonths((prev) => prev.filter(isAllowedReportMonthId));
-      setAvailableBonusMonths((prev) => prev.filter(isAllowedBonusMonthId));
-      try {
-        localStorage.setItem(cutoffKey, 'done');
-      } catch {
-        // ignore storage errors
-      }
-    });
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        pruneSummaryReportsBeforeMonth(MIN_REPORT_MONTH_ID, actor),
+        pruneBonusReportsBeforeMonth(MIN_BONUS_MONTH_ID, actor),
+      ]).then(() => {
+        setAvailableSummaryMonths((prev) => prev.filter(isAllowedReportMonthId));
+        setAvailableBonusMonths((prev) => prev.filter(isAllowedBonusMonthId));
+        try {
+          localStorage.setItem(cutoffKey, 'done');
+        } catch {
+          // ignore storage errors
+        }
+      });
+    }, 7000);
+    return () => window.clearTimeout(timer);
   }, [permissions.isAdmin, currentUser]);
 
   // Automatic Month Rollover:
@@ -3679,6 +3969,10 @@ export default function App() {
       eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'Lưu trữ file',
     },
+    reminders: {
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
+      title: 'Nhắc nhở',
+    },
   };
 
   const activeHeaderMeta =
@@ -3691,6 +3985,7 @@ export default function App() {
       activeModule={activeModule}
       currentUser={currentUser}
       unreturnedOrderCount={unreturnedCount}
+      activeReminderCount={activeReminderCountForUser}
       isSyncing={isGlobalSyncing}
       notificationBell={renderNotificationBell('default')}
       onSelectModule={handleSelectModuleFromShell}
@@ -3709,6 +4004,9 @@ export default function App() {
           scheduleMonth={scheduleMonth}
           bonusTotalReward={bonusTotalReward}
           goldRefreshSignal={goldRefreshSignal}
+          reminders={reminders}
+          staffOptions={reminderStaffOptions}
+          onRemindersUpdated={setReminders}
           currentUser={currentUser}
           isAdmin={currentUser.role === 'admin'}
           onNotify={showToast}
@@ -3777,7 +4075,8 @@ export default function App() {
               activeModule !== 'promotions' &&
               activeModule !== 'gold_calc' &&
               activeModule !== 'contacts' &&
-              activeModule !== 'file_archive' && (
+              activeModule !== 'file_archive' &&
+              activeModule !== 'reminders' && (
               <button
                 type="button"
                 onClick={() => {
@@ -4468,6 +4767,20 @@ export default function App() {
               onNotify={showToast}
             />
           )}
+
+          {activeModule === 'reminders' && (
+            <RemindersView
+              reminders={reminders}
+              currentUser={currentUser}
+              isAdmin={permissions.isAdmin}
+              staffOptions={reminderStaffOptions}
+              scheduleStore={scheduleStore}
+              scheduleYear={scheduleYear}
+              scheduleMonth={scheduleMonth}
+              onRemindersUpdated={setReminders}
+              onNotify={showToast}
+            />
+          )}
           </Suspense>
         </main>
           </div>
@@ -4603,6 +4916,18 @@ export default function App() {
       </Suspense>
 
       {renderLiveActivityBanner()}
+
+      <ReminderAlertBanner
+        alerts={activeReminderAlerts}
+        todayIso={getVNNowParts().todayIso}
+        onComplete={handleCompleteReminderFromBanner}
+        onPostpone={handlePostponeReminderFromBanner}
+        onOpenReminders={() => handleSelectModuleFromShell('reminders')}
+        onDismiss={(alertKey) =>
+          setActiveReminderAlerts((prev) => prev.filter((a) => a.alertKey !== alertKey))
+        }
+        onDismissAll={() => setActiveReminderAlerts([])}
+      />
 
       {/* Floating Toast Notification */}
       {toast && (
