@@ -37,21 +37,197 @@
     </noscript>
   </head>
   <body class="bg-[#f4f7fb] text-[#0f172a] antialiased selection:bg-[#2563eb]/15 selection:text-[#2563eb]">
-    <div id="root"></div>
+    <div id="root">
+      <div
+        id="ht23-boot-shell"
+        style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#f4f7fb;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-align:center;opacity:0;animation:ht23fadein .25s ease 1.5s forwards;"
+      >
+        <div
+          style="width:32px;height:32px;border-radius:9999px;border:3px solid #dbe4f0;border-top-color:#2563eb;animation:ht23spin .8s linear infinite;"
+        ></div>
+        <p style="margin:12px 0 0;font-size:13.5px;font-weight:600;color:#475569;">
+          Đang tải ứng dụng HT23...
+        </p>
+      </div>
+      <style>
+        @keyframes ht23spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+        @keyframes ht23fadein {
+          to {
+            opacity: 1;
+          }
+        }
+      </style>
+    </div>
+    <script>
+      (function () {
+        window.__HT23_APP_MOUNTED__ = false;
+        var bootErrorMsg = '';
+        var recoveryTriggered = false;
+
+        function clearCachesAndReload(forceUi) {
+          if (recoveryTriggered) return;
+          recoveryTriggered = true;
+
+          var canAutoReload = false;
+          try {
+            var lastTs = Number(sessionStorage.getItem('ht23_boot_heal_ts') || '0');
+            if (!forceUi && (!lastTs || Date.now() - lastTs > 30000)) {
+              sessionStorage.setItem('ht23_boot_heal_ts', String(Date.now()));
+              canAutoReload = true;
+            }
+          } catch (e) {}
+
+          var tasks = [];
+          try {
+            if ('caches' in window) {
+              tasks.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(
+                    keys.map(function (k) {
+                      return caches.delete(k);
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+
+          try {
+            if ('serviceWorker' in navigator) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(
+                    regs.map(function (r) {
+                      return r.unregister();
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+
+          if (canAutoReload) {
+            Promise.all(tasks)
+              .catch(function () {})
+              .finally(function () {
+                try {
+                  var url = new URL(window.location.href);
+                  url.searchParams.set('_r', String(Date.now()));
+                  window.location.replace(url.toString());
+                } catch (e) {
+                  window.location.reload();
+                }
+              });
+            return;
+          }
+
+          renderBootFallback();
+        }
+
+        function renderBootFallback() {
+          if (window.__HT23_APP_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.innerHTML = '';
+
+          var wrap = document.createElement('div');
+          wrap.style.cssText =
+            'min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;background:#f4f7fb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+
+          var card = document.createElement('div');
+          card.style.cssText =
+            'width:100%;max-width:380px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:22px;box-shadow:0 12px 30px rgba(15,23,42,0.08);text-align:center;';
+
+          var title = document.createElement('h2');
+          title.textContent = 'Không thể tải ứng dụng';
+          title.style.cssText = 'margin:0;font-size:17px;font-weight:800;color:#0f172a;';
+
+          var desc = document.createElement('p');
+          desc.textContent =
+            'Ứng dụng vừa có bản cập nhật mới hoặc kết nối mạng bị gián đoạn. Bấm nút bên dưới để làm mới bộ nhớ đệm và tải lại.';
+          desc.style.cssText = 'margin:10px 0 0;font-size:13px;line-height:1.5;color:#475569;';
+
+          card.appendChild(title);
+          card.appendChild(desc);
+
+          if (bootErrorMsg) {
+            var errBox = document.createElement('p');
+            errBox.textContent = bootErrorMsg.slice(0, 180);
+            errBox.style.cssText =
+              'margin:10px 0 0;padding:8px 10px;border-radius:10px;background:#fef2f2;color:#b91c1c;font-size:11.5px;word-break:break-word;text-align:left;';
+            card.appendChild(errBox);
+          }
+
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Xóa bộ nhớ đệm & Tải lại';
+          btn.style.cssText =
+            'margin-top:16px;width:100%;height:44px;border:none;border-radius:12px;background:#2563eb;color:#fff;font-size:14px;font-weight:700;cursor:pointer;';
+          btn.onclick = function () {
+            btn.disabled = true;
+            btn.textContent = 'Đang làm mới...';
+            try {
+              sessionStorage.removeItem('ht23_boot_heal_ts');
+            } catch (e) {}
+            recoveryTriggered = false;
+            clearCachesAndReload(false);
+          };
+
+          card.appendChild(btn);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+
+        // Catch failed module script loads (e.g. stale SW cached HTML pointing to 404 hashed chunk)
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (window.__HT23_APP_MOUNTED__) return;
+            var target = event && event.target;
+            if (target && target.tagName === 'SCRIPT') {
+              bootErrorMsg = 'Không tải được tệp mã nguồn mới (' + (target.src || 'script') + ')';
+              clearCachesAndReload(false);
+              return;
+            }
+            if (event && event.message) {
+              bootErrorMsg = String(event.message);
+            }
+          },
+          true
+        );
+
+        window.addEventListener('unhandledrejection', function (event) {
+          if (window.__HT23_APP_MOUNTED__) return;
+          try {
+            var reason = event && event.reason;
+            var msg = (reason && reason.message) || String(reason || '');
+            if (msg) bootErrorMsg = msg;
+            if (
+              msg.indexOf('Failed to fetch dynamically imported module') !== -1 ||
+              msg.indexOf('Importing a module script failed') !== -1 ||
+              msg.indexOf('ChunkLoadError') !== -1
+            ) {
+              clearCachesAndReload(false);
+            }
+          } catch (e) {}
+        });
+
+        // Safety watchdog: if React still has not mounted after 8s, self-heal automatically
+        window.setTimeout(function () {
+          if (!window.__HT23_APP_MOUNTED__) {
+            clearCachesAndReload(false);
+          }
+        }, 8000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          var hadController = Boolean(navigator.serviceWorker.controller);
-          var hasReloaded = false;
-
-          navigator.serviceWorker.addEventListener('controllerchange', function () {
-            if (hadController && !hasReloaded) {
-              hasReloaded = true;
-              window.location.reload();
-            }
-          });
-
           navigator.serviceWorker
             .register('/sw.js', { scope: '/', updateViaCache: 'none' })
             .then(function (reg) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v82-fast-cache';
+const CACHE_NAME = 'ql-don-dat-hang-v85-instant-atomic';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -7,11 +7,78 @@ const APP_SHELL_ASSETS = [
   '/icons/icon-512x512.png',
 ];
 
+function extractEntryAssetsFromHtml(html) {
+  const urls = new Set();
+  const re = /(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g;
+  let match;
+  while ((match = re.exec(html)) !== null) {
+    if (match[1]) urls.add(match[1]);
+  }
+  return Array.from(urls);
+}
+
+async function areAllEntryAssetsCached(cache, html) {
+  const assets = extractEntryAssetsFromHtml(html);
+  if (assets.length === 0) return false;
+  const checks = await Promise.all(
+    assets.map(async (assetUrl) => {
+      const hit = await cache.match(assetUrl);
+      if (!hit || !hit.ok) return false;
+      const ct = hit.headers.get('content-type') || '';
+      return !ct.includes('text/html');
+    })
+  );
+  return checks.every(Boolean);
+}
+
+async function atomicallyCacheHtmlAndAssets(html) {
+  if (!html || html.includes('/@vite/client') || !html.includes('id="root"')) {
+    return false;
+  }
+  const assets = extractEntryAssetsFromHtml(html);
+  if (assets.length === 0) return false;
+
+  const cache = await caches.open(CACHE_NAME);
+  const results = await Promise.all(
+    assets.map(async (assetUrl) => {
+      const existing = await cache.match(assetUrl);
+      if (existing && existing.ok && !(existing.headers.get('content-type') || '').includes('text/html')) {
+        return true;
+      }
+      try {
+        const res = await fetch(assetUrl, { cache: 'no-cache' });
+        const ct = res.headers.get('content-type') || '';
+        if (res && res.ok && !ct.includes('text/html')) {
+          await cache.put(assetUrl, res.clone());
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    })
+  );
+
+  // Only swap cached /index.html once EVERY single JS/CSS asset it needs is safely in Cache Storage
+  if (results.every(Boolean)) {
+    await cache.put(
+      '/index.html',
+      new Response(html, {
+        status: 200,
+        statusText: 'OK',
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    );
+    return true;
+  }
+  return false;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then((cache) => cache.addAll(APP_SHELL_ASSETS).catch(() => {}))
       .then(() => self.skipWaiting())
   );
 });
@@ -92,56 +159,64 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with fast timeout fallback for HTML navigations so mobile PWA stays fresh without hanging on slow networks
+  // Atomic Verified Cache-First + Background Revalidate for HTML navigations:
+  // Serves cached HTML in 0ms ONLY when 100% of its referenced /assets/*.js & *.css are verified cached,
+  // while silently pre-downloading any newer build in the background for the next open.
   if (request.mode === 'navigate') {
+    const isForceBypass = url.searchParams.has('_r');
     event.respondWith(
       (async () => {
-        const cachedHtml =
-          (await caches.match('/index.html')) || (await caches.match('/'));
+        const cache = await caches.open(CACHE_NAME);
 
-        const networkPromise = fetch(request, { cache: 'no-store' })
-          .then((response) => {
-            if (response && response.ok) {
-              const copy = response.clone();
-              // Do not cache Vite dev HTML (which references /@vite/client)
-              copy
-                .text()
-                .then((html) => {
-                  if (!html.includes('/@vite/client')) {
-                    caches.open(CACHE_NAME).then((cache) =>
-                      cache.put(
-                        '/index.html',
-                        new Response(html, {
-                          status: response.status,
-                          statusText: response.statusText,
-                          headers: response.headers,
-                        })
-                      )
-                    );
-                  }
-                })
-                .catch(() => {});
+        if (!isForceBypass) {
+          const cachedHtml = await cache.match('/index.html');
+          if (cachedHtml && cachedHtml.ok) {
+            try {
+              const cachedText = await cachedHtml.clone().text();
+              const isCompletePair = await areAllEntryAssetsCached(cache, cachedText);
+              if (isCompletePair) {
+                // Background silent update: download new HTML + all new assets before atomically swapping
+                event.waitUntil(
+                  fetch(request, { cache: 'no-store' })
+                    .then((netRes) => (netRes && netRes.ok ? netRes.text() : ''))
+                    .then((freshHtml) => {
+                      if (freshHtml && freshHtml !== cachedText) {
+                        return atomicallyCacheHtmlAndAssets(freshHtml);
+                      }
+                      return false;
+                    })
+                    .catch(() => false)
+                );
+                return cachedHtml;
+              }
+            } catch {
+              // Fall through to fresh network fetch
             }
-            return response;
-          })
-          .catch(() => null);
-
-        if (cachedHtml) {
-          const raceResult = await Promise.race([
-            networkPromise,
-            new Promise((resolve) => setTimeout(() => resolve(null), 2200)),
-          ]);
-          return raceResult || cachedHtml;
+          }
         }
 
-        const netRes = await networkPromise;
-        return netRes || Response.error();
+        try {
+          const response = await fetch(request, { cache: 'no-store' });
+          if (response && response.ok) {
+            const copy = response.clone();
+            event.waitUntil(
+              copy
+                .text()
+                .then((html) => atomicallyCacheHtmlAndAssets(html))
+                .catch(() => false)
+            );
+          }
+          return response;
+        } catch {
+          const fallbackHtml = await cache.match('/index.html');
+          return fallbackHtml || Response.error();
+        }
       })()
     );
     return;
   }
 
-  // Cache-first for Vite content-hashed immutable bundles in /assets/* (instant repeat loads)
+  // Cache-first for Vite content-hashed immutable bundles in /assets/* (0ms instant load)
   if (isSameOrigin && url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(request).then(async (cached) => {
@@ -152,12 +227,17 @@ self.addEventListener('fetch', (event) => {
           }
         }
         try {
-          const response = await fetch(request);
+          const response = await fetch(request, { cache: 'no-cache' });
           const contentType = response.headers.get('content-type') || '';
           const isValidAsset = response && response.ok && !contentType.includes('text/html');
           if (isValidAsset) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          } else if (response && response.status === 404) {
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.delete('/index.html').catch(() => {});
+              cache.delete('/').catch(() => {});
+            });
           }
           return response;
         } catch {

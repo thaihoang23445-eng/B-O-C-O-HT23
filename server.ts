@@ -2054,7 +2054,9 @@ async function startServer(): Promise<void> {
       express.static(distDir, {
         maxAge: '1h',
         setHeaders(res, filePath) {
-          if (filePath.endsWith('index.html')) {
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+          } else if (filePath.endsWith('manifest.json')) {
             res.setHeader('Cache-Control', 'no-cache');
           }
         },
@@ -2064,7 +2066,7 @@ async function startServer(): Promise<void> {
       res.status(404).type('text/plain').send('Asset not found');
     });
     app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }

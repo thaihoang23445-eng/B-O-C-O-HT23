@@ -333,9 +333,8 @@ export default function App() {
 
   // Authenticated session (permanently persisted across reloads & time until explicit logout)
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => readPersistedUserSync());
-  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(
-    () => readPersistedUserSync() === null
-  );
+  // Defer heavy Firestore listener setup until right after the first interactive frame paints
+  const [isCloudReady, setIsCloudReady] = useState(false);
   const [accountManagerOpen, setAccountManagerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -354,6 +353,19 @@ export default function App() {
   );
 
   useEffect(() => {
+    let timerId: number | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      timerId = window.setTimeout(() => {
+        setIsCloudReady(true);
+      }, 60);
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     const initSession = async () => {
       try {
@@ -362,10 +374,8 @@ export default function App() {
         if (restored) {
           setCurrentUser((prev) => prev ?? restored);
         }
-      } finally {
-        if (!cancelled) {
-          setIsRestoringSession(false);
-        }
+      } catch {
+        // ignore silent background restoration errors
       }
     };
     void initSession();
@@ -761,7 +771,7 @@ export default function App() {
 
   // Sync Web Push subscription & subscribe to real-time Cloud Activity Feed (Admin only)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !isCloudReady) return;
 
     if (currentUser.role !== 'admin') {
       setActivityFeed([]);
@@ -807,7 +817,7 @@ export default function App() {
       window.clearTimeout(pushSyncTimer);
       unsubActivity();
     };
-  }, [currentUser, cloudReconnectEpoch]);
+  }, [currentUser, isCloudReady, cloudReconnectEpoch]);
 
   // Re-sync Web Push registration when returning to the app (Admin only)
   useEffect(() => {
@@ -861,6 +871,7 @@ export default function App() {
       setActiveReminderAlerts([]);
       return;
     }
+    if (!isCloudReady) return;
 
     remindersInitializedRef.current = false;
     const unsubReminders = subscribeStoreReminders(
@@ -959,7 +970,7 @@ export default function App() {
     );
 
     return () => unsubReminders();
-  }, [currentUser, cloudReconnectEpoch]);
+  }, [currentUser, isCloudReady, cloudReconnectEpoch]);
 
   // Shift-aware 5-times-per-shift notification scheduler (Staff only — Admin is the assigner)
   useEffect(() => {
@@ -2200,7 +2211,7 @@ export default function App() {
 
   // Subscribe to real-time Firestore updates for the active schedule month (automatic for all accounts)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !isCloudReady) return;
     let cancelled = false;
     const targetYear = scheduleYear;
     const targetMonth = scheduleMonth;
@@ -2249,11 +2260,11 @@ export default function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [currentUser, scheduleYear, scheduleMonth, cloudReconnectEpoch, notifyCloudListenerError]);
+  }, [currentUser, isCloudReady, scheduleYear, scheduleMonth, cloudReconnectEpoch, notifyCloudListenerError]);
 
   // Subscribe to real-time Firestore updates for Orders & Customer Care (automatic for all accounts)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !isCloudReady) return;
     let cancelled = false;
     let seededOrders = false;
     let seededCustomers = false;
@@ -2361,11 +2372,11 @@ export default function App() {
       unsubOrders();
       unsubCustomers();
     };
-  }, [currentUser, permissions.isAdmin, cloudReconnectEpoch, notifyCloudListenerError]);
+  }, [currentUser, isCloudReady, permissions.isAdmin, cloudReconnectEpoch, notifyCloudListenerError]);
 
   // Subscribe to real-time Firestore updates for active Summary Report month (automatic for all accounts)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !isCloudReady) return;
     let cancelled = false;
     let seededReport = false;
     const targetMonthId = summaryMonthId;
@@ -2436,7 +2447,7 @@ export default function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [currentUser, permissions.isAdmin, summaryMonthId, cloudReconnectEpoch, notifyCloudListenerError]);
+  }, [currentUser, isCloudReady, permissions.isAdmin, summaryMonthId, cloudReconnectEpoch, notifyCloudListenerError]);
 
   // Guarded automatic cloud retention cleanup (runs at most once per month & on month rollover):
   // 1) Delete Summary Reports >= 2 months older than current month
@@ -3698,21 +3709,7 @@ export default function App() {
     setActiveModule('home');
   };
 
-  // Wait briefly for persisted session restoration before rendering login screen
-  if (isRestoringSession) {
-    return (
-      <div className="min-h-screen bg-[#f1f5f9] flex items-center justify-center px-4">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-10 h-10 rounded-full border-3 border-[#cbd5e1] border-t-[#2563eb] animate-spin" />
-          <p className="text-[13.5px] font-medium text-[#475569]">
-            Đang khôi phục phiên đăng nhập...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // Authentication Gate: Require Mã NV + Mật khẩu login
+  // Authentication Gate: Require Mã NV + Mật khẩu login (renders immediately with zero blocking spinner)
   if (!currentUser) {
     return (
       <LoginView

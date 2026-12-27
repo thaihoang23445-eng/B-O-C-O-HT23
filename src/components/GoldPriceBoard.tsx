@@ -66,9 +66,15 @@ export const GoldPriceBoard: React.FC<GoldPriceBoardProps> = ({
     }
   }, []);
 
-  // Initial load: force refresh if cache belongs to an earlier daily slot
+  // Initial load: when cached prices exist, render instantly and defer background refresh past first paint
   useEffect(() => {
     const needsForce = shouldForceRefreshGoldPrice(dataRef.current);
+    if (dataRef.current) {
+      const timer = window.setTimeout(() => {
+        void loadPrices(needsForce);
+      }, 250);
+      return () => window.clearTimeout(timer);
+    }
     void loadPrices(needsForce);
   }, [loadPrices]);
 
