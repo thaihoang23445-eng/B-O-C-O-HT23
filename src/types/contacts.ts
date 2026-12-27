@@ -3,7 +3,9 @@ export type ShippingHighlight = 'none' | 'yellow' | 'red';
 export interface ShippingContactItem {
   id: string;
   phone: string;
+  internalPhone?: string;
   code: string;
+  contactPerson?: string;
   city: string;
   region: string;
   detail: string;

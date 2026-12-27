@@ -1587,7 +1587,7 @@
         },
         "shippingContacts": {
           "type": "array",
-          "description": "Bounded list (max 150) of shipping destination rows { id, phone, code, city, region, detail, highlight }."
+          "description": "Bounded list (max 150) of shipping destination rows { id, phone, internalPhone? (max 40), code, contactPerson? (max 120), city, region, detail, highlight }."
         },
         "departmentContacts": {
           "type": "array",

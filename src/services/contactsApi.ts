@@ -71,6 +71,10 @@ export function normalizeShippingContact(raw: unknown): ShippingContactItem | nu
   const detail = typeof obj.detail === 'string' ? obj.detail.trim().slice(0, 500) : '';
   if (!code || !detail) return null;
   const phone = typeof obj.phone === 'string' ? obj.phone.trim().slice(0, 40) : '';
+  const internalPhone =
+    typeof obj.internalPhone === 'string' ? obj.internalPhone.trim().slice(0, 40) : '';
+  const contactPerson =
+    typeof obj.contactPerson === 'string' ? obj.contactPerson.trim().slice(0, 120) : '';
   const city = typeof obj.city === 'string' ? obj.city.trim().slice(0, 60) : '';
   const region = typeof obj.region === 'string' ? obj.region.trim().slice(0, 60) : '';
   const highlight: ShippingHighlight =
@@ -78,7 +82,9 @@ export function normalizeShippingContact(raw: unknown): ShippingContactItem | nu
   return {
     id: sanitizeId(obj.id, 'ship'),
     phone,
+    internalPhone,
     code,
+    contactPerson,
     city,
     region,
     detail,

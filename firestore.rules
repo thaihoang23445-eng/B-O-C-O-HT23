@@ -1371,10 +1371,12 @@ service cloud.firestore {
     function isValidShippingContactItem(item) {
       return item is map &&
         item.keys().hasAll(['id', 'phone', 'code', 'city', 'region', 'detail', 'highlight']) &&
-        item.keys().hasOnly(['id', 'phone', 'code', 'city', 'region', 'detail', 'highlight']) &&
+        item.keys().hasOnly(['id', 'phone', 'internalPhone', 'code', 'contactPerson', 'city', 'region', 'detail', 'highlight']) &&
         item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$') &&
         item.phone is string && item.phone.size() <= 40 &&
+        (!('internalPhone' in item) || (item.internalPhone is string && item.internalPhone.size() <= 40)) &&
         item.code is string && item.code.size() >= 1 && item.code.size() <= 60 &&
+        (!('contactPerson' in item) || (item.contactPerson is string && item.contactPerson.size() <= 120)) &&
         item.city is string && item.city.size() <= 60 &&
         item.region is string && item.region.size() <= 60 &&
         item.detail is string && item.detail.size() >= 1 && item.detail.size() <= 500 &&

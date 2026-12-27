@@ -47,7 +47,9 @@ type MobileSectionView = 'shipping' | 'departments';
 interface ShippingFormState {
   id: string | null;
   phone: string;
+  internalPhone: string;
   code: string;
+  contactPerson: string;
   city: string;
   region: string;
   detail: string;
@@ -289,7 +291,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       }
 
       if (!normalizedQuery) return true;
-      const haystack = `${item.phone} ${item.code} ${item.city} ${item.region} ${item.detail}`.toLowerCase();
+      const haystack = `${item.phone} ${item.internalPhone || ''} ${item.code} ${item.contactPerson || ''} ${item.city} ${item.region} ${item.detail}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
   }, [storeContacts, regionFilter, normalizedQuery]);
@@ -383,7 +385,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     setShippingModal({
       id: null,
       phone: '',
+      internalPhone: '',
       code: '',
+      contactPerson: '',
       city: '',
       region: regionFilter === 'all' ? 'MIỀN NAM' : regionFilter,
       detail: '',
@@ -395,7 +399,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     setShippingModal({
       id: item.id,
       phone: item.phone,
+      internalPhone: item.internalPhone || '',
       code: item.code,
+      contactPerson: item.contactPerson || '',
       city: item.city,
       region: item.region,
       detail: item.detail,
@@ -422,7 +428,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       const entry: ShippingContactItem = {
         id: entryId,
         phone: shippingModal.phone.trim(),
+        internalPhone: shippingModal.internalPhone.trim(),
         code,
+        contactPerson: shippingModal.contactPerson.trim(),
         city: shippingModal.city.trim(),
         region: shippingModal.region.trim(),
         detail,
@@ -872,22 +880,22 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
         {/* DESKTOP / TABLET TABLE */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full border-collapse text-[12px] sm:text-[12.5px]">
+          <table className="w-full border-collapse text-[11.5px] sm:text-[12px]">
             <thead>
-              <tr className="bg-[#f8fafc] border-b border-[#cbd5e1] text-[11px] font-bold text-[#475569]">
-                <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 w-[19%]">
+              <tr className="bg-[#f8fafc] border-b border-[#cbd5e1] text-[10.5px] font-bold text-[#475569]">
+                <th className="px-1.5 py-2 text-center border-r border-[#cbd5e1]/80 w-[20%]">
                   Bộ phận
                 </th>
-                <th className="px-2 py-2 text-left border-r border-[#cbd5e1]/80 w-[22%]">
+                <th className="px-1.5 py-2 text-left border-r border-[#cbd5e1]/80 w-[24%]">
                   Người liên hệ
                 </th>
-                <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 w-[21%] whitespace-nowrap">
+                <th className="px-1.5 py-2 text-center border-r border-[#cbd5e1]/80 w-[23%] whitespace-nowrap">
                   SĐT / Ghi chú
                 </th>
-                <th className="px-2.5 py-2 text-left border-r border-[#cbd5e1]/80">
+                <th className="px-2 py-2 text-left border-r border-[#cbd5e1]/80">
                   Địa chỉ
                 </th>
-                <th className="px-2 py-2 text-center whitespace-nowrap w-[1%]">
+                <th className="px-1.5 py-2 text-center whitespace-nowrap w-[1%]">
                   Thao tác
                 </th>
               </tr>
@@ -1225,7 +1233,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm mã CH, SĐT, địa chỉ, bộ phận..."
+              placeholder="Tìm mã CH, SĐT, số nội bộ, người liên hệ, địa chỉ, bộ phận..."
               className="w-full h-8.5 sm:h-9.5 pl-8 sm:pl-9 pr-8 rounded-xl border border-[#dce3ee] bg-[#f8fafc] focus:bg-white text-[12.5px] sm:text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15 transition-colors"
             />
             {searchQuery && (
@@ -1339,7 +1347,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       </section>
 
       {/* Main Two-Column Directory Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.22fr)_minmax(0,1.28fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.72fr)_minmax(0,0.88fr)] gap-3 items-start">
         {/* LEFT TABLE: DANH SÁCH CỬA HÀNG */}
         <section
           className={`rounded-2xl border border-[#cbd5e1] bg-white overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)] ${
@@ -1416,6 +1424,28 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                       {row.phone}
                                     </a>
                                   )}
+                                  {row.internalPhone && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyText(
+                                          `${row.id}:internal`,
+                                          row.internalPhone!,
+                                          `Số nội bộ ${row.code}: ${row.internalPhone}`
+                                        )
+                                      }
+                                      title={`Sao chép số nội bộ ${row.internalPhone}`}
+                                      aria-label={`Sao chép số nội bộ ${row.code}`}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f0fdfa] active:bg-[#ccfbf1] text-[10.5px] font-bold text-[#0f766e] tabular-nums cursor-pointer"
+                                    >
+                                      <span>NB {row.internalPhone}</span>
+                                      {copiedId === `${row.id}:internal` ? (
+                                        <Check className="w-2.5 h-2.5 text-[#16a34a] shrink-0" />
+                                      ) : (
+                                        <Copy className="w-2.5 h-2.5 opacity-75 shrink-0" />
+                                      )}
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1">
                                   {dialablePhone && (
@@ -1489,6 +1519,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   )}
                                 </div>
                               </div>
+                              {row.contactPerson && (
+                                <p className="mt-0.5 text-[11px] font-semibold text-[#334155] leading-tight break-words">
+                                  LH: {row.contactPerson}
+                                </p>
+                              )}
                               <p
                                 className={`mt-0.5 text-[11.5px] leading-[1.35] break-words ${
                                   isYellow || isRed
@@ -1516,7 +1551,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         SĐT
                       </th>
                       <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 whitespace-nowrap">
+                        Số nội bộ
+                      </th>
+                      <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 whitespace-nowrap">
                         Mã CH
+                      </th>
+                      <th className="px-2.5 py-2 text-left border-r border-[#cbd5e1]/80 whitespace-nowrap">
+                        Người liên hệ
                       </th>
                       <th className="px-2 py-2 text-center border-r border-[#cbd5e1]/80 whitespace-nowrap">
                         Khu vực
@@ -1554,8 +1595,43 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           <td className="px-2 py-2 text-center font-bold text-[#dc2626] border-r border-[#cbd5e1]/80 whitespace-nowrap tabular-nums">
                             {row.phone || ''}
                           </td>
+                          <td className="px-2 py-2 text-center font-bold text-[#0f766e] border-r border-[#cbd5e1]/80 whitespace-nowrap tabular-nums">
+                            {row.internalPhone ? (
+                              <div className="inline-flex items-center justify-center gap-1">
+                                <span>{row.internalPhone}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleCopyText(
+                                      `${row.id}:internal`,
+                                      row.internalPhone!,
+                                      `Số nội bộ ${row.code}: ${row.internalPhone}`
+                                    )
+                                  }
+                                  title={`Sao chép số nội bộ ${row.internalPhone}`}
+                                  aria-label={`Sao chép số nội bộ ${row.code}`}
+                                  className="w-6 h-6 rounded-md hover:bg-[#f0fdfa] text-[#0f766e]/75 hover:text-[#0f766e] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                                >
+                                  {copiedId === `${row.id}:internal` ? (
+                                    <Check className="w-3 h-3 text-[#16a34a]" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[#cbd5e1] font-normal">—</span>
+                            )}
+                          </td>
                           <td className="px-2 py-2 text-center font-extrabold text-[#dc2626] border-r border-[#cbd5e1]/80 whitespace-nowrap leading-snug">
                             {row.code}
+                          </td>
+                          <td className="px-2.5 py-2 text-left font-semibold text-[#0f172a] border-r border-[#cbd5e1]/80 leading-snug min-w-[115px]">
+                            {row.contactPerson ? (
+                              <span className="break-words">{row.contactPerson}</span>
+                            ) : (
+                              <span className="text-[#cbd5e1] font-normal">—</span>
+                            )}
                           </td>
                           {citySpan > 0 && (
                             <td
@@ -1754,6 +1830,43 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     }
                     placeholder="VD: 0287 300 0896"
                     className="w-full h-9.5 px-3 rounded-xl border border-[#cbd5e1] text-[13px] text-[#0f172a] tabular-nums focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[12px] font-bold text-[#334155] mb-1">
+                    Số nội bộ
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={shippingModal.internalPhone}
+                    onChange={(e) =>
+                      setShippingModal((prev) =>
+                        prev ? { ...prev, internalPhone: e.target.value } : null
+                      )
+                    }
+                    placeholder="VD: 101, 2024..."
+                    className="w-full h-9.5 px-3 rounded-xl border border-[#cbd5e1] text-[13px] text-[#0f172a] tabular-nums focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-bold text-[#334155] mb-1">
+                    Tên người liên hệ
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={shippingModal.contactPerson}
+                    onChange={(e) =>
+                      setShippingModal((prev) =>
+                        prev ? { ...prev, contactPerson: e.target.value } : null
+                      )
+                    }
+                    placeholder="VD: Chị Lan, Anh Minh..."
+                    className="w-full h-9.5 px-3 rounded-xl border border-[#cbd5e1] text-[13px] text-[#0f172a] focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
                   />
                 </div>
               </div>
