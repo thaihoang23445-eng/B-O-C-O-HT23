@@ -5007,6 +5007,7 @@ export default function App() {
             <div className={activeModule === 'shift_close' ? 'ht23-view-enter' : 'hidden'}>
               <ShiftCloseView
                 currentUser={currentUser}
+                canExportFunds={permissions.canExportShiftCloseFunds}
                 onNotify={showToast}
               />
             </div>

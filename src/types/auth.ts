@@ -47,6 +47,8 @@ export interface RolePermissions {
   canSelectAllStaff: boolean;
   // Thông tin liên hệ (Admin + Lâm Đạo Thắng + Võ Hồng Thu được thêm/sửa/xóa)
   canManageContacts: boolean;
+  // Kết ca: Xuất Sổ quỹ & Xuất Tiếp quỹ (Admin + Võ Hồng Thu + Lâm Đạo Thắng)
+  canExportShiftCloseFunds: boolean;
   // Quản trị tài khoản
   canManageAccounts: boolean;
 }
@@ -186,6 +188,8 @@ export function getPermissionsForRole(
     canSelectAllStaff,
     // Thông tin liên hệ: Admin, Lâm Đạo Thắng, Võ Hồng Thu được thêm/sửa/xóa
     canManageContacts,
+    // Kết ca: Xuất Sổ quỹ & Xuất Tiếp quỹ chỉ dành cho Admin, Võ Hồng Thu và Lâm Đạo Thắng
+    canExportShiftCloseFunds: canManageContacts,
     // Quản lý tài khoản: chỉ Admin
     canManageAccounts: isAdmin,
   };
