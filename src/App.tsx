@@ -236,6 +236,10 @@ const loadPermissionsManagementView = () =>
   import('./components/PermissionsManagementView').then((m) => ({
     default: m.PermissionsManagementView,
   }));
+const loadGoogleSheetView = () =>
+  import('./components/GoogleSheetView').then((m) => ({
+    default: m.GoogleSheetView,
+  }));
 
 const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>>> = {
   orders: [loadOrderEntryView, loadOrderTrackingView],
@@ -251,6 +255,7 @@ const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>
   reminders: [loadRemindersView],
   shift_close: [loadShiftCloseView],
   permissions: [loadPermissionsManagementView],
+  google_sheet: [loadGoogleSheetView],
 };
 
 const IDLE_PRELOAD_ORDER: AppModule[] = [
@@ -305,6 +310,7 @@ const FileArchiveView = lazy(loadFileArchiveView);
 const RemindersView = lazy(loadRemindersView);
 const ShiftCloseView = lazy(loadShiftCloseView);
 const PermissionsManagementView = lazy(loadPermissionsManagementView);
+const GoogleSheetView = lazy(loadGoogleSheetView);
 const AccountManagementModal = lazy(() =>
   import('./components/AccountManagementModal').then((m) => ({
     default: m.AccountManagementModal,
@@ -2257,9 +2263,9 @@ export default function App() {
     [permissions.isAdmin, currentUser, showToast]
   );
 
-  // Subscribe to cloud Bonus Report archive index only when viewing Bonus module (keeps initial Home load light)
+  // Subscribe to cloud Bonus Report archive index & Google Sheet URL when viewing Bonus or Google Sheet module
   useEffect(() => {
-    if (!currentUser || activeModule !== 'bonus') return;
+    if (!currentUser || (activeModule !== 'bonus' && activeModule !== 'google_sheet')) return;
     let cancelled = false;
     const actor = { code: currentUser.code, name: currentUser.name };
 
@@ -4224,6 +4230,10 @@ export default function App() {
       eyebrow: 'HUY THANH · HT23 · QUẢN TRỊ HỆ THỐNG',
       title: 'Phân quyền tài khoản',
     },
+    google_sheet: {
+      eyebrow: 'HUY THANH · HT23 · QUẢN TRỊ HỆ THỐNG',
+      title: 'Google Sheet cửa hàng',
+    },
   };
 
   const activeHeaderMeta =
@@ -4981,8 +4991,31 @@ export default function App() {
                 availableMonths={availableBonusMonths}
                 onChangeMonth={(mId) => void handleChangeBonusMonth(mId)}
                 isLoadingMonth={isLoadingBonusMonth}
-                linkedGoogleSheetUrl={bonusGoogleSheetUrl}
-                onSaveLinkedGoogleSheetUrl={handleSaveBonusGoogleSheetUrl}
+                kpiChecklist={liveReportData.kpiChecklist}
+                kpiMonthId={summaryMonthId}
+                isSavingKpiTargets={isSavingReport}
+                onSaveKpiChecklist={
+                  permissions.canEditSummaryConfig || permissions.canManageBonusReport
+                    ? async (nextChecklist) => {
+                        const baseNextReport = {
+                          ...liveReportData,
+                          kpiChecklist: nextChecklist,
+                          lastSyncedAt: new Date().toISOString(),
+                        };
+                        const nextReport =
+                          summaryMonthId === getCurrentMonthIdVN()
+                            ? applyDriveKpiCountsToReport(
+                                baseNextReport,
+                                loadCachedDriveKpiCounts()
+                              )
+                            : baseNextReport;
+                        await handleSaveSummaryReport(
+                          nextReport,
+                          `Đã cập nhật Target KPI (${formatMonthLabelVN(summaryMonthId)}) và áp dụng cho Báo cáo thưởng.`
+                        );
+                      }
+                    : undefined
+                }
                 isAdmin={permissions.canManageBonusReport}
                 canSelectAllStaff={permissions.canSelectAllStaff}
                 currentUserName={currentUser.name}
@@ -5091,6 +5124,18 @@ export default function App() {
               />
             </div>
           )}
+
+          {(permissions.canManageAccounts ||
+            permissions.canManageBonusReport ||
+            permissions.isAdmin) &&
+            visitedModules.includes('google_sheet') && (
+              <div className={activeModule === 'google_sheet' ? 'ht23-view-enter' : 'hidden'}>
+                <GoogleSheetView
+                  sheetUrl={bonusGoogleSheetUrl}
+                  onSaveSheetUrl={handleSaveBonusGoogleSheetUrl}
+                />
+              </div>
+            )}
 
           {permissions.canManageAccounts && visitedModules.includes('permissions') && (
             <div className={activeModule === 'permissions' ? 'ht23-view-enter' : 'hidden'}>

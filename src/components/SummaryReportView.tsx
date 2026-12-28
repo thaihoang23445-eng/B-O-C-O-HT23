@@ -14,6 +14,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Target,
   Trash2,
   Users,
   X,
@@ -27,7 +28,9 @@ import {
   type SummarySubTab,
 } from '../data/ht23ReportData';
 import {
+  applyDriveKpiCountsToReport,
   enumerateIsoDates,
+  extractPerStaffTarget,
   formatIsoDateUTC,
   formatMonthLabelVN,
   formatWeekRangeLabel,
@@ -37,6 +40,7 @@ import {
   getWeek1MondayIso,
   isAllowedReportMonthId,
   isExcludedTop3mItem,
+  loadCachedDriveKpiCounts,
   MIN_REPORT_MONTH_ID,
   normalizeKpiChecklistRow,
   recalculateSummaryReport,
@@ -50,6 +54,7 @@ import {
 } from '../services/bonusApi';
 import { SlowMovingProductsCard } from './SlowMovingProductsCard';
 import { SummaryTargetConfigModal } from './SummaryTargetConfigModal';
+import { KpiTargetConfigModal } from './KpiTargetConfigModal';
 import {
   buildSummaryAiSnapshot,
   requestSummaryAiAnalysis,
@@ -57,21 +62,6 @@ import {
   type SummaryAiSnapshot,
 } from '../services/summaryAiApi';
 import { SummaryAiAnalysisModal } from './SummaryAiAnalysisModal';
-
-/**
- * Extracts numeric per-staff target from KPI target description (e.g. "20 đánh giá/nv" -> 20,
- * "Min 5 bill / nv" -> 5, "1sp/nv" -> 1, "15 KH/nv" -> 15).
- * Returns null if the row does not specify a fixed numeric target per staff.
- */
-function extractPerStaffTarget(targetDesc: string): number | null {
-  if (!targetDesc) return null;
-  const match = targetDesc.match(
-    /(\d+(?:[.,]\d+)?)\s*[^\n/]*?\/\s*(?:1\s*)?(?:nv|nhân\s*viên)\b/i
-  );
-  if (!match) return null;
-  const val = Number(match[1].replace(',', '.'));
-  return Number.isFinite(val) && val > 0 ? val : null;
-}
 
 interface SummaryReportViewProps {
   reportData: HT23ReportData;
@@ -165,6 +155,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [mobileGroupMatrixMode, setMobileGroupMatrixMode] = useState<'month' | 'week'>('month');
   const [mobileTop3mTab, setMobileTop3mTab] = useState<'skus' | 'groups'>('skus');
   const [targetConfigOpen, setTargetConfigOpen] = useState(false);
+  const [kpiTargetModalOpen, setKpiTargetModalOpen] = useState(false);
   const [isEditingKpi, setIsEditingKpi] = useState(false);
   const [kpiDraftRows, setKpiDraftRows] = useState<LiveKpiChecklistRow[]>([]);
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -838,6 +829,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
       `Đã lưu bảng chỉ tiêu KPI hoạt động (${formatMonthLabelVN(reportData.monthId)}).`
     );
     setIsEditingKpi(false);
+  };
+
+  const handleSaveKpiTargets = async (nextChecklist: LiveKpiChecklistRow[]) => {
+    if (!isAdmin || !onSaveReportUpdates) return;
+    const baseNextReport: HT23ReportData = {
+      ...reportData,
+      kpiChecklist: nextChecklist,
+      lastSyncedAt: new Date().toISOString(),
+    };
+    const nextReport =
+      activeMonthId === getCurrentMonthIdVN()
+        ? applyDriveKpiCountsToReport(baseNextReport, loadCachedDriveKpiCounts())
+        : baseNextReport;
+    await onSaveReportUpdates(
+      nextReport,
+      `Đã cập nhật Target KPI (${formatMonthLabelVN(reportData.monthId)}) và đồng bộ sang Báo cáo thưởng.`
+    );
+    setKpiTargetModalOpen(false);
   };
 
   const canGoPrevMonth = activeMonthId > MIN_REPORT_MONTH_ID;
@@ -3246,14 +3255,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                 {/* Controls: Admin Edit/Save + Drive Recount + Legend */}
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-[11.5px] md:text-[12.5px] font-bold">
                   {isAdmin && onSaveReportUpdates && !isEditingKpi && (
-                    <button
-                      type="button"
-                      onClick={handleStartEditKpi}
-                      className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#f59e0b] hover:bg-[#d97706] px-2.5 py-1 text-white shadow-xs transition-colors cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                      <span>Sửa bảng KPI</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setKpiTargetModalOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] px-2.5 py-1 text-white shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Target className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                        <span>Sửa Target KPI</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleStartEditKpi}
+                        className="inline-flex items-center gap-1 rounded-md sm:rounded-lg bg-[#f59e0b] hover:bg-[#d97706] px-2.5 py-1 text-white shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                        <span>Sửa bảng KPI</span>
+                      </button>
+                    </>
                   )}
 
                   {isAdmin && isEditingKpi && (
@@ -3672,7 +3691,9 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                           const targetPerStaff = extractPerStaffTarget(row.targetDesc);
                           const driveMode = getKpiDriveCountMode(row);
                           const driveHint =
-                            driveMode === 'images'
+                            driveMode === 'has_any_image'
+                              ? 'Có hình trong thư mục Drive sẽ tự đạt số theo target'
+                              : driveMode === 'images'
                               ? 'Tự đếm số hình ảnh trong thư mục Drive'
                               : driveMode === 'subfolders_with_images'
                               ? 'Tự đếm số thư mục con có hình ảnh trong Drive'
@@ -3761,13 +3782,24 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
       {/* Admin-only Target & Weekly Date Range Configuration Modal */}
       {isAdmin && onSaveReportUpdates && (
-        <SummaryTargetConfigModal
-          open={targetConfigOpen}
-          reportData={reportData}
-          isSaving={isSavingReport}
-          onClose={() => setTargetConfigOpen(false)}
-          onSave={handleSaveTargetConfig}
-        />
+        <>
+          <SummaryTargetConfigModal
+            open={targetConfigOpen}
+            reportData={reportData}
+            isSaving={isSavingReport}
+            onClose={() => setTargetConfigOpen(false)}
+            onSave={handleSaveTargetConfig}
+          />
+          <KpiTargetConfigModal
+            open={kpiTargetModalOpen}
+            monthId={activeMonthId}
+            kpiChecklist={reportData.kpiChecklist}
+            staffCount={reportData.kpiShortNames.length || reportData.staff.length || 5}
+            isSaving={isSavingReport}
+            onClose={() => setKpiTargetModalOpen(false)}
+            onSave={handleSaveKpiTargets}
+          />
+        </>
       )}
 
       {/* Admin-only AI Executive Report Analysis Modal */}

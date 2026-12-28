@@ -23,6 +23,7 @@ import {
   Save,
   Search,
   Sparkles,
+  Target,
   Trash2,
   Users,
   X,
@@ -54,7 +55,6 @@ import {
   fetchVongKiengSheet,
   getCurrentBonusMonthIdVN,
   isAllowedBonusMonthId,
-  isValidGoogleSheetUrl,
   MIN_BONUS_MONTH_ID,
   postBonusRowToSheet,
   replaceKpiTiktokColumnA,
@@ -65,7 +65,12 @@ import {
   type LiveBonusData,
   type TiktokDriveFolderEntry,
 } from '../services/bonusApi';
-import { formatMonthLabelVN } from '../services/reportApi';
+import {
+  formatMonthLabelVN,
+  resolveBonusTabKpiTargets,
+  type BonusKpiLinkTab,
+  type LiveKpiChecklistRow,
+} from '../services/reportApi';
 import { publishActivityNotification } from '../services/activityNotificationApi';
 import { isExcludedFromReportsStaff, matchesStaffDisplayName } from '../types/auth';
 import {
@@ -86,6 +91,7 @@ import {
   DrivePdfCopyModal,
   type DrivePdfModalState,
 } from './DrivePdfCopyModal';
+import { KpiTargetConfigModal } from './KpiTargetConfigModal';
 
 interface BonusReportViewProps {
   activeSubTab: BonusSubTab;
@@ -94,10 +100,10 @@ interface BonusReportViewProps {
   availableMonths: string[];
   onChangeMonth: (monthId: string) => void;
   isLoadingMonth?: boolean;
-  linkedGoogleSheetUrl?: string;
-  onSaveLinkedGoogleSheetUrl?: (
-    url: string
-  ) => Promise<{ synced: boolean; url?: string; errorMessage?: string }>;
+  kpiChecklist?: LiveKpiChecklistRow[];
+  kpiMonthId?: string;
+  isSavingKpiTargets?: boolean;
+  onSaveKpiChecklist?: (nextChecklist: LiveKpiChecklistRow[]) => Promise<void> | void;
   isAdmin: boolean;
   canSelectAllStaff?: boolean;
   currentUserName?: string;
@@ -142,8 +148,10 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   availableMonths,
   onChangeMonth,
   isLoadingMonth = false,
-  linkedGoogleSheetUrl = '',
-  onSaveLinkedGoogleSheetUrl,
+  kpiChecklist = [],
+  kpiMonthId,
+  isSavingKpiTargets = false,
+  onSaveKpiChecklist,
   isAdmin: rawIsAdmin,
   canSelectAllStaff,
   currentUserName,
@@ -234,45 +242,19 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [isSubmittingInline, setIsSubmittingInline] = useState(false);
   const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
 
-  // Admin-only linked Google Sheet URL configuration modal
-  const [sheetLinkModalOpen, setSheetLinkModalOpen] = useState(false);
-  const [sheetLinkDraft, setSheetLinkDraft] = useState('');
-  const [sheetLinkError, setSheetLinkError] = useState<string | null>(null);
-  const [isSavingSheetLink, setIsSavingSheetLink] = useState(false);
+  // Admin-only KPI Target Configuration modal (synced with SummaryReportView kpiChecklist)
+  const [kpiTargetModalOpen, setKpiTargetModalOpen] = useState(false);
+  const [kpiModalHighlightTab, setKpiModalHighlightTab] = useState<BonusKpiLinkTab | null>(null);
 
-  const validLinkedSheetUrl = isValidGoogleSheetUrl(linkedGoogleSheetUrl)
-    ? linkedGoogleSheetUrl.trim()
-    : '';
+  const bonusKpiTargets = useMemo(
+    () => resolveBonusTabKpiTargets(kpiChecklist),
+    [kpiChecklist]
+  );
 
-  const handleOpenSheetLinkModal = () => {
-    if (!rawIsAdmin) return;
-    setSheetLinkDraft(validLinkedSheetUrl);
-    setSheetLinkError(null);
-    setSheetLinkModalOpen(true);
-  };
-
-  const handleSaveSheetLinkSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rawIsAdmin || !onSaveLinkedGoogleSheetUrl || isSavingSheetLink) return;
-    const trimmed = sheetLinkDraft.trim();
-    if (trimmed && !isValidGoogleSheetUrl(trimmed)) {
-      setSheetLinkError(
-        'Vui lòng dán đúng link Google Sheet (bắt đầu bằng https://docs.google.com/spreadsheets/...).'
-      );
-      return;
-    }
-    setSheetLinkError(null);
-    setIsSavingSheetLink(true);
-    try {
-      const res = await onSaveLinkedGoogleSheetUrl(trimmed);
-      if (res.synced || res.url || trimmed === '') {
-        setSheetLinkModalOpen(false);
-      } else if (res.errorMessage) {
-        setSheetLinkError(res.errorMessage);
-      }
-    } finally {
-      setIsSavingSheetLink(false);
-    }
+  const openKpiTargetModal = (tab?: BonusKpiLinkTab | null) => {
+    if (!rawIsAdmin || !onSaveKpiChecklist) return;
+    setKpiModalHighlightTab(tab ?? (activeSubTab as BonusKpiLinkTab));
+    setKpiTargetModalOpen(true);
   };
 
   // KPI Tiktok (inside Báo cáo thưởng Combo) state
@@ -2190,6 +2172,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   // ==================== AGGREGATIONS FOR TAB 3 (VNTT) ====================
   const vnttSummary = useMemo(() => {
     const map = new Map<string, { orders: number; revenue: number }>();
+    for (const s of mergedStaffList) map.set(s, { orders: 0, revenue: 0 });
     for (const r of bonusData.vntt) {
       if (isExcludedFromReportsStaff(undefined, r.nhanVien)) continue;
       const cur = map.get(r.nhanVien) || { orders: 0, revenue: 0 };
@@ -2199,7 +2182,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
     const rows = Array.from(map.entries())
       .map(([name, val]) => ({ name, ...val }))
-      .sort((a, b) => b.revenue - a.revenue || b.orders - a.orders)
+      .sort((a, b) => b.orders - a.orders || b.revenue - a.revenue)
       .map((row, idx) => ({
         ...row,
         dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
@@ -2209,7 +2192,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     const totalRevenue = rows.reduce((s, r) => s + r.revenue, 0);
     const maxRevenue = Math.max(1, ...rows.map((r) => r.revenue));
     return { rows, totalOrders, totalRevenue, maxRevenue };
-  }, [bonusData.vntt]);
+  }, [bonusData.vntt, mergedStaffList]);
 
   const filteredVntt = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2284,6 +2267,219 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
     }));
   }, [mergedStaffList, bonusData.thuCuStaffOptions, bonusData.thuCuMoi]);
+
+  const voucherSummary = useMemo(() => {
+    const map = new Map<string, { count: number; totalValue: number }>();
+    for (const s of mergedStaffList) map.set(s, { count: 0, totalValue: 0 });
+    for (const r of bonusData.voucherSn) {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) continue;
+      const key = (r.nhanVien || '').trim();
+      if (!key) continue;
+      const matchedKey =
+        Array.from(map.keys()).find((k) => matchesStaffDisplayName(k, key)) || key;
+      const cur = map.get(matchedKey) || { count: 0, totalValue: 0 };
+      cur.count += 1;
+      cur.totalValue += r.thanhTien || 0;
+      map.set(matchedKey, cur);
+    }
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.count - a.count || b.totalValue - a.totalValue)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalCount = rows.reduce((s, r) => s + r.count, 0);
+    const totalValue = rows.reduce((s, r) => s + r.totalValue, 0);
+    return { rows, totalCount, totalValue };
+  }, [bonusData.voucherSn, mergedStaffList]);
+
+  const thuCuSummary = useMemo(() => {
+    const map = new Map<string, { count: number; totalValue: number }>();
+    for (const s of mergedStaffList) map.set(s, { count: 0, totalValue: 0 });
+    for (const r of bonusData.thuCuMoi) {
+      if (isExcludedFromReportsStaff(undefined, r.nhanVien)) continue;
+      const key = (r.nhanVien || '').trim();
+      if (!key) continue;
+      const matchedKey =
+        Array.from(map.keys()).find((k) => matchesStaffDisplayName(k, key)) || key;
+      const cur = map.get(matchedKey) || { count: 0, totalValue: 0 };
+      cur.count += 1;
+      cur.totalValue += r.thanhTien || 0;
+      map.set(matchedKey, cur);
+    }
+    const rows = Array.from(map.entries())
+      .map(([name, val]) => ({ name, ...val }))
+      .sort((a, b) => b.count - a.count || b.totalValue - a.totalValue)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalCount = rows.reduce((s, r) => s + r.count, 0);
+    const totalValue = rows.reduce((s, r) => s + r.totalValue, 0);
+    return { rows, totalCount, totalValue };
+  }, [bonusData.thuCuMoi, mergedStaffList]);
+
+  const kpiVideoSummary = useMemo(() => {
+    const rows = kpiStaffNames
+      .map((shortName, staffIdx) => {
+        let count = 0;
+        for (const r of kpiSelectableRows) {
+          const val = (r.values[staffIdx] || '').trim();
+          if (val.length > 0) count += 1;
+        }
+        const fullName =
+          mergedStaffList.find((st) => matchesStaffDisplayName(st, shortName)) || shortName;
+        return {
+          staffIdx,
+          shortName,
+          name: fullName,
+          count,
+        };
+      })
+      .sort((a, b) => b.count - a.count)
+      .map((row, idx) => ({
+        ...row,
+        dot: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].dot,
+        bar: BONUS_STAFF_STYLE_BY_RANK[idx % BONUS_STAFF_STYLE_BY_RANK.length].bar,
+      }));
+    const totalVideos = rows.reduce((s, r) => s + r.count, 0);
+    return { rows, totalVideos };
+  }, [kpiStaffNames, kpiSelectableRows, mergedStaffList]);
+
+  // Reusable KPI Target Chip + 5-Card Progress Grid (matching KPI Tiktok design across all tabs)
+  const renderKpiTargetChip = (tab: BonusKpiLinkTab) => {
+    const cfg = bonusKpiTargets[tab];
+    const hasTarget = cfg.target !== null && cfg.target > 0;
+    const label = hasTarget
+      ? `Target KPI: ${cfg.target} ${cfg.unit}/NV`
+      : 'Chưa đặt Target KPI';
+
+    if (rawIsAdmin && onSaveKpiChecklist) {
+      return (
+        <button
+          type="button"
+          onClick={() => openKpiTargetModal(tab)}
+          title="Nhấn để chỉnh sửa Target KPI cho mục này"
+          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-bold transition-colors cursor-pointer ${
+            hasTarget
+              ? 'bg-[#eff6ff] hover:bg-[#dbeafe] border-[#bfdbfe] text-[#1d4ed8]'
+              : 'bg-[#fffbeb] hover:bg-[#fef3c7] border-[#fde68a] text-[#b45309]'
+          }`}
+        >
+          <Target className="w-3 h-3 shrink-0" />
+          <span>{label}</span>
+          <Pencil className="w-2.5 h-2.5 shrink-0 opacity-75" />
+        </button>
+      );
+    }
+
+    if (!hasTarget) return null;
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-[#bfdbfe] bg-[#eff6ff] px-2 py-0.5 text-[10.5px] font-bold text-[#1d4ed8]">
+        <Target className="w-3 h-3 shrink-0" />
+        <span>{label}</span>
+      </span>
+    );
+  };
+
+  const renderStaffKpiProgressGrid = (
+    tab: BonusKpiLinkTab,
+    items: Array<{
+      name: string;
+      count: number;
+      bar: string;
+      secondaryText?: string;
+      subMetaText?: string;
+      isSelected?: boolean;
+      onClick?: () => void;
+    }>
+  ) => {
+    const cfg = bonusKpiTargets[tab];
+    const target = cfg.target !== null && cfg.target > 0 ? cfg.target : null;
+    const maxCount = Math.max(1, ...items.map((it) => it.count));
+
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-1.5 sm:gap-2">
+        {items.map((item) => {
+          const isMet = target !== null && item.count >= target;
+          const pct = target
+            ? Math.min(100, Math.round((item.count / target) * 100))
+            : Math.min(100, Math.round((item.count / maxCount) * 100));
+
+          return (
+            <button
+              key={item.name}
+              type="button"
+              onClick={item.onClick}
+              className={`text-left rounded-xl border px-3 py-2 sm:py-2.5 transition-all cursor-pointer space-y-1 sm:space-y-1.5 ${
+                item.isSelected
+                  ? 'bg-[#eff6ff]/80 border-[#2563eb] ring-1 ring-[#2563eb]/15'
+                  : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] sm:text-[13px] font-bold text-[#0f172a] truncate">
+                  {item.name}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                  {item.secondaryText && (
+                    <span className="sm:hidden text-[11px] font-bold text-[#2563eb]">
+                      {item.secondaryText}
+                    </span>
+                  )}
+                  <span
+                    className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-extrabold shrink-0 ${
+                      isMet
+                        ? 'bg-[#dcfce7] text-[#15803d]'
+                        : 'bg-[#f1f5f9] text-[#334155]'
+                    }`}
+                  >
+                    {target !== null
+                      ? `${item.count}/${target} ${cfg.unit}`
+                      : `${item.count} ${cfg.unit}`}
+                  </span>
+                </div>
+              </div>
+
+              <div className="h-[6px] rounded-full bg-[#f1f5f9] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${item.count > 0 ? Math.max(8, pct) : 0}%`,
+                    backgroundColor: isMet ? '#16a34a' : item.bar,
+                  }}
+                />
+              </div>
+
+              {(item.secondaryText || item.subMetaText || target !== null) && (
+                <div className="hidden sm:flex items-center justify-between gap-1.5 text-[11px] font-semibold text-[#64748b] tabular-nums">
+                  <span className="truncate">
+                    {item.subMetaText ? (
+                      item.subMetaText
+                    ) : target !== null ? (
+                      <span className={isMet ? 'text-[#15803d] font-bold' : 'text-[#64748b]'}>
+                        {isMet ? '✓ Đạt KPI' : `${pct}% KPI`}
+                      </span>
+                    ) : (
+                      ''
+                    )}
+                  </span>
+                  {item.secondaryText && (
+                    <span className="shrink-0 text-right font-bold text-[#334155]">
+                      {item.secondaryText}
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   // Reusable Search + Staff Pills Bar
   const renderFilterBar = (
@@ -2377,40 +2573,16 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         </div>
 
         <div className="flex flex-row flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-2 w-full lg:w-auto lg:shrink-0">
-          {rawIsAdmin && (
-            validLinkedSheetUrl ? (
-              <div className="flex items-center shrink-0">
-                <a
-                  href={validLinkedSheetUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Mở Google Sheet đang liên kết với Báo cáo thưởng"
-                  className="h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-l-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-1.5 sm:px-2.5 text-[10px] sm:text-[12px] font-bold text-[#047857] whitespace-nowrap transition-colors"
-                >
-                  <ExternalLink className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span>Mở Google Sheet</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={handleOpenSheetLinkModal}
-                  title="Cập nhật link Google Sheet đang liên kết"
-                  aria-label="Cập nhật link Google Sheet"
-                  className="h-7 sm:h-8 w-5.5 sm:w-7 inline-flex items-center justify-center rounded-r-lg border border-l-0 border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] cursor-pointer transition-colors shrink-0"
-                >
-                  <Pencil className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={handleOpenSheetLinkModal}
-                title="Gắn và mở link Google Sheet đang liên kết với Báo cáo thưởng"
-                className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-1.5 sm:px-2.5 text-[10px] sm:text-[12px] font-bold text-[#047857] cursor-pointer whitespace-nowrap transition-colors"
-              >
-                <ExternalLink className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>Mở Google Sheet</span>
-              </button>
-            )
+          {rawIsAdmin && onSaveKpiChecklist && (
+            <button
+              type="button"
+              onClick={() => openKpiTargetModal()}
+              title="Cài đặt Target KPI cho các mục Báo cáo thưởng & Bảng KPI"
+              className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-2 sm:px-2.5 text-[10.5px] sm:text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <Target className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span>Sửa Target KPI</span>
+            </button>
           )}
 
           <div className="flex items-center gap-0.5 sm:gap-1.5 flex-1 sm:flex-initial min-w-0">
@@ -2489,10 +2661,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef2fb] text-[#2563eb] flex items-center justify-center shrink-0">
                   <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
-                <div>
-                  <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
-                    Thưởng Combo theo nhân viên
-                  </h2>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
+                      Thưởng Combo theo nhân viên
+                    </h2>
+                    {renderKpiTargetChip('combo')}
+                  </div>
                   <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
                     Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
                   </p>
@@ -2515,55 +2690,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5 sm:space-y-2">
-              {comboSummary.rows.map((row) => {
-                const widthPct =
-                  row.reward > 0 ? Math.max(5, (row.reward / comboSummary.maxReward) * 100) : 3.5;
-                const isSelected = selectedStaff === row.name;
-                return (
-                  <button
-                    key={row.name}
-                    type="button"
-                    onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-3.5 sm:py-2 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 ${
-                      isSelected
-                        ? 'bg-[#eff6ff]/70 border-[#2563eb] ring-1 ring-[#2563eb]/15'
-                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 sm:w-[215px] shrink-0">
-                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: row.dot }}
-                        />
-                        <span className="text-[12.5px] sm:text-[13.5px] md:text-[14px] font-bold text-[#0f172a] truncate">
-                          {row.name}
-                        </span>
-                      </div>
-                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
-                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">{row.combos} cb ·</span>
-                        {formatVND(row.reward)}
-                      </span>
-                    </div>
-
-                    <div className="flex-1 h-[7px] sm:h-[9px] rounded-full bg-[#f1f5f9] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
-                      />
-                    </div>
-
-                    <div className="hidden sm:flex items-center justify-end gap-3 w-[195px] shrink-0 tabular-nums">
-                      <span className="text-[12px] md:text-[13px] text-[#64748b]">{row.combos} combo</span>
-                      <span className="text-[13.5px] md:text-[14.5px] font-extrabold text-[#0f172a] w-[100px] text-right">
-                        {formatVND(row.reward)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {renderStaffKpiProgressGrid(
+              'combo',
+              comboSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.combos,
+                bar: row.bar,
+                secondaryText: formatVND(row.reward),
+                isSelected: selectedStaff === row.name,
+                onClick: () => toggleStaffFilter(row.name),
+              }))
+            )}
 
           </section>
 
@@ -2700,6 +2837,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     <h2 className="text-[13px] sm:text-[14.5px] md:text-[16.5px] font-bold text-[#0f172a]">
                       KPI Tiktok
                     </h2>
+                    {renderKpiTargetChip('kpi_tiktok')}
                     <span className="inline-flex items-center rounded-md bg-[#f0fdf4] border border-[#bbf7d0] px-2 py-0.5 text-[10.5px] font-bold text-[#15803d]">
                       Tự động quét Drive hàng ngày
                     </span>
@@ -2840,58 +2978,18 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
             {/* Per-staff TikTok KPI summary */}
             <div className="p-2.5 sm:p-3.5 space-y-2 sm:space-y-2.5 border-b border-[#eef2f6]">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-1.5 sm:gap-2">
-                {kpiTiktokSummary.rows.map((row) => {
-                  const isSelected = tiktokSelectedStaff === row.name;
-                  const pct = Math.min(100, Math.round((row.count / 5) * 100));
-                  return (
-                    <button
-                      key={row.name}
-                      type="button"
-                      onClick={() =>
-                        setTiktokSelectedStaff((prev) => (prev === row.name ? null : row.name))
-                      }
-                      className={`text-left rounded-xl border px-3 py-2 sm:py-2.5 transition-all cursor-pointer space-y-1 sm:space-y-1.5 ${
-                        isSelected
-                          ? 'bg-[#eff6ff]/80 border-[#2563eb] ring-1 ring-[#2563eb]/15'
-                          : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12px] sm:text-[13px] font-bold text-[#0f172a] truncate">
-                          {row.name}
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <span className="sm:hidden text-[11px] font-bold text-[#2563eb]">
-                            {formatVND(row.revenue)}
-                          </span>
-                          <span
-                            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-extrabold shrink-0 ${
-                              row.count >= 5
-                                ? 'bg-[#dcfce7] text-[#15803d]'
-                                : 'bg-[#f1f5f9] text-[#334155]'
-                            }`}
-                          >
-                            {row.count}/5 bill
-                          </span>
-                        </div>
-                      </div>
-                      <div className="h-[6px] rounded-full bg-[#f1f5f9] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${row.count > 0 ? Math.max(8, pct) : 0}%`,
-                            backgroundColor: row.bar,
-                          }}
-                        />
-                      </div>
-                      <div className="hidden sm:block text-[11px] font-semibold text-[#64748b] tabular-nums text-right">
-                        {formatVND(row.revenue)}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {renderStaffKpiProgressGrid(
+                'kpi_tiktok',
+                kpiTiktokSummary.rows.map((row) => ({
+                  name: row.name,
+                  count: row.count,
+                  bar: row.bar,
+                  secondaryText: formatVND(row.revenue),
+                  isSelected: tiktokSelectedStaff === row.name,
+                  onClick: () =>
+                    setTiktokSelectedStaff((prev) => (prev === row.name ? null : row.name)),
+                }))
+              )}
 
               {/* Independent search & staff filter for KPI Tiktok */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
@@ -3098,66 +3196,21 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     {formatVND(vongKiengSummary.totalValue)}
                   </strong>
                 </span>
+                {renderKpiTargetChip('vong_kieng')}
               </div>
             </div>
 
-            <div className="space-y-1.5 sm:space-y-2.5">
-              {vongKiengSummary.rows.map((row) => {
-                const isSelected = selectedStaff === row.name;
-                const pct = Math.max(
-                  row.totalValue > 0 ? 6 : 0,
-                  Math.round((row.totalValue / vongKiengSummary.maxValue) * 100)
-                );
-                return (
-                  <button
-                    key={row.name}
-                    type="button"
-                    onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-3.5 sm:py-2.5 transition-all cursor-pointer flex flex-col sm:grid sm:grid-cols-12 sm:items-center gap-1.5 sm:gap-3 ${
-                      isSelected
-                        ? 'bg-[#eff6ff]/80 border-[#2563eb] ring-1 ring-[#2563eb]/15'
-                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 sm:col-span-3">
-                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                        <span
-                          className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: row.dot }}
-                        />
-                        <span className="text-[12px] sm:text-[12.5px] md:text-[14.5px] font-bold sm:font-semibold text-[#0f172a] leading-snug">
-                          {row.name}
-                        </span>
-                      </div>
-                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
-                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">
-                          {row.bills} bill ·
-                        </span>
-                        {formatVND(row.totalValue)}
-                      </span>
-                    </div>
-
-                    <div className="sm:col-span-5">
-                      <div className="h-[7px] sm:h-[6px] rounded-full bg-[#f1f5f9] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{ width: `${pct}%`, backgroundColor: row.bar }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="hidden sm:flex sm:col-span-4 items-center justify-end gap-4 text-[12px] md:text-[14px] tabular-nums">
-                      <span className="text-[#475569] font-medium shrink-0">
-                        {row.bills} bill
-                      </span>
-                      <span className="font-bold text-[#0f172a] min-w-[92px] text-right">
-                        {formatVND(row.totalValue)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {renderStaffKpiProgressGrid(
+              'vong_kieng',
+              vongKiengSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.bills,
+                bar: row.bar,
+                secondaryText: formatVND(row.totalValue),
+                isSelected: selectedStaff === row.name,
+                onClick: () => toggleStaffFilter(row.name),
+              }))
+            )}
 
           </section>
 
@@ -3288,7 +3341,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
                   Tổng:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
@@ -3301,70 +3354,22 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     {formatVND(billSummary.totalReward)}
                   </strong>
                 </span>
+                {renderKpiTargetChip('bill')}
               </div>
             </div>
 
-            <div className="space-y-1.5 sm:space-y-2.5">
-              {billSummary.rows.map((row) => {
-                const widthPct =
-                  row.reward > 0 ? Math.max(5, (row.reward / billSummary.maxReward) * 100) : 3.5;
-                const isSelected = selectedStaff === row.name;
-                return (
-                  <button
-                    key={row.name}
-                    type="button"
-                    onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-4 sm:py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 ${
-                      isSelected
-                        ? 'bg-[#eff6ff]/70 border-[#2563eb] ring-1 ring-[#2563eb]/15'
-                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 sm:w-[195px] shrink-0">
-                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: row.dot }}
-                        />
-                        <span className="text-[12px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
-                          {row.name}
-                        </span>
-                      </div>
-                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
-                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">
-                          {row.total} bill ·
-                        </span>
-                        {formatVND(row.reward)}
-                      </span>
-                    </div>
-
-                    <div className="flex-1 h-[7px] sm:h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
-                      />
-                    </div>
-
-                    <div className="hidden sm:flex items-center justify-end gap-2.5 w-[265px] shrink-0 tabular-nums text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                      <span>
-                        15-25: <strong className="text-[#0f172a]">{row.c15to25}</strong>
-                      </span>
-                      <span>·</span>
-                      <span>
-                        ≥25: <strong className="text-[#0f172a]">{row.cGe25}</strong>
-                      </span>
-                      <span>·</span>
-                      <span>
-                        Tổng: <strong className="text-[#0f172a]">{row.total}</strong>
-                      </span>
-                      <span className="text-[13px] md:text-[15px] font-extrabold text-[#0f172a] w-[82px] text-right">
-                        {formatVND(row.reward)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {renderStaffKpiProgressGrid(
+              'bill',
+              billSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.total,
+                bar: row.bar,
+                subMetaText: `15-25: ${row.c15to25} · ≥25: ${row.cGe25}`,
+                secondaryText: formatVND(row.reward),
+                isSelected: selectedStaff === row.name,
+                onClick: () => toggleStaffFilter(row.name),
+              }))
+            )}
 
           </section>
 
@@ -3507,7 +3512,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 text-[11.5px] sm:text-[12.5px] md:text-[14.5px] tabular-nums">
                 <span className="text-[#64748b]">
                   Đơn:{' '}
                   <strong className="font-extrabold text-[#0f172a]">
@@ -3520,57 +3525,21 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     {formatVND(vnttSummary.totalRevenue)}
                   </strong>
                 </span>
+                {renderKpiTargetChip('vntt')}
               </div>
             </div>
 
-            <div className="space-y-1.5 sm:space-y-2.5">
-              {vnttSummary.rows.map((row) => {
-                const widthPct = Math.max(4, (row.revenue / vnttSummary.maxRevenue) * 100);
-                const isSelected = selectedStaff === row.name;
-                return (
-                  <button
-                    key={row.name}
-                    type="button"
-                    onClick={() => toggleStaffFilter(row.name)}
-                    className={`w-full text-left rounded-xl border px-2.5 py-2 sm:px-4 sm:py-3 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 ${
-                      isSelected
-                        ? 'bg-[#eff6ff]/70 border-[#2563eb] ring-1 ring-[#2563eb]/15'
-                        : 'bg-[#fcfdff] border-[#edf1f7] hover:border-[#cbd5e1] hover:bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 sm:w-[195px] shrink-0">
-                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: row.dot }}
-                        />
-                        <span className="text-[12px] sm:text-[13px] md:text-[15px] font-bold text-[#0f172a] truncate">
-                          {row.name}
-                        </span>
-                      </div>
-                      <span className="sm:hidden text-[11.5px] font-extrabold text-[#0f172a] tabular-nums shrink-0">
-                        <span className="text-[10.5px] font-medium text-[#64748b] mr-1.5">{row.orders} đơn ·</span>
-                        {formatVND(row.revenue)}
-                      </span>
-                    </div>
-
-                    <div className="flex-1 h-[7px] sm:h-[10px] rounded-full bg-[#f1f5f9] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${widthPct}%`, backgroundColor: row.bar }}
-                      />
-                    </div>
-
-                    <div className="hidden sm:flex items-center justify-end gap-3 w-[180px] shrink-0 tabular-nums">
-                      <span className="text-[11.5px] md:text-[13.5px] text-[#64748b]">{row.orders} đơn</span>
-                      <span className="text-[13px] md:text-[15px] font-extrabold text-[#0f172a] w-[108px] text-right">
-                        {formatVND(row.revenue)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {renderStaffKpiProgressGrid(
+              'vntt',
+              vnttSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.orders,
+                bar: row.bar,
+                secondaryText: formatVND(row.revenue),
+                isSelected: selectedStaff === row.name,
+                onClick: () => toggleStaffFilter(row.name),
+              }))
+            )}
 
           </section>
 
@@ -3787,6 +3756,43 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
             </form>
           </section>
           )}
+
+          {/* Per-staff Video TikTok KPI progress cards */}
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h3 className="text-[13px] sm:text-[14px] md:text-[15.5px] font-bold text-[#0f172a]">
+                  Tiến độ Video TikTok theo nhân viên
+                </h3>
+                {renderKpiTargetChip('kpi')}
+              </div>
+              <span className="text-[11.5px] sm:text-[12.5px] font-semibold text-[#64748b] tabular-nums">
+                Tổng đã nộp:{' '}
+                <strong className="font-extrabold text-[#0f172a]">
+                  {kpiVideoSummary.totalVideos}
+                </strong>{' '}
+                video
+              </span>
+            </div>
+
+            {renderStaffKpiProgressGrid(
+              'kpi',
+              kpiVideoSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.count,
+                bar: row.bar,
+                isSelected: mobileKpiStaffFilter === row.staffIdx,
+                onClick: () => {
+                  setMobileKpiStaffFilter((prev) =>
+                    prev === row.staffIdx ? 'all' : row.staffIdx
+                  );
+                  if (allowedKpiStaffIndices.includes(row.staffIdx)) {
+                    setKpiSelectedStaffIdx(row.staffIdx);
+                  }
+                },
+              }))
+            )}
+          </section>
 
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="px-3 sm:px-5 py-2.5 sm:py-4 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2.5">
@@ -4530,6 +4536,43 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 5: VOUCHER SN ==================== */}
       {activeSubTab === 'voucher_sn' && (
         <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="text-[13px] sm:text-[14px] md:text-[16px] font-bold text-[#0f172a]">
+                  Tiến độ Voucher Sinh Nhật theo nhân viên
+                </h2>
+                {renderKpiTargetChip('voucher_sn')}
+              </div>
+              <div className="flex items-center gap-3 text-[11.5px] sm:text-[12.5px] md:text-[14px] tabular-nums">
+                <span className="text-[#64748b]">
+                  Tổng phiếu:{' '}
+                  <strong className="font-extrabold text-[#0f172a]">
+                    {voucherSummary.totalCount}
+                  </strong>
+                </span>
+                <span className="text-[#64748b]">
+                  Giá trị:{' '}
+                  <strong className="font-extrabold text-[#2563eb]">
+                    {formatVND(voucherSummary.totalValue)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            {renderStaffKpiProgressGrid(
+              'voucher_sn',
+              voucherSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.count,
+                bar: row.bar,
+                secondaryText: formatVND(row.totalValue),
+                isSelected: selectedStaff === row.name,
+                onClick: () => toggleStaffFilter(row.name),
+              }))
+            )}
+          </section>
+
           {!isArchivedMonth && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
@@ -4904,6 +4947,43 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
       {/* ==================== TAB 6: THU CŨ MỚI ==================== */}
       {activeSubTab === 'thu_cu_moi' && (
         <>
+          <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="text-[13px] sm:text-[14px] md:text-[16px] font-bold text-[#0f172a]">
+                  Tiến độ Thu Cũ Đổi Mới theo nhân viên
+                </h2>
+                {renderKpiTargetChip('thu_cu_moi')}
+              </div>
+              <div className="flex items-center gap-3 text-[11.5px] sm:text-[12.5px] md:text-[14px] tabular-nums">
+                <span className="text-[#64748b]">
+                  Tổng phiếu:{' '}
+                  <strong className="font-extrabold text-[#0f172a]">
+                    {thuCuSummary.totalCount}
+                  </strong>
+                </span>
+                <span className="text-[#64748b]">
+                  Giá trị:{' '}
+                  <strong className="font-extrabold text-[#2563eb]">
+                    {formatVND(thuCuSummary.totalValue)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            {renderStaffKpiProgressGrid(
+              'thu_cu_moi',
+              thuCuSummary.rows.map((row) => ({
+                name: row.name,
+                count: row.count,
+                bar: row.bar,
+                secondaryText: formatVND(row.totalValue),
+                isSelected: selectedStaff === row.name,
+                onClick: () => toggleStaffFilter(row.name),
+              }))
+            )}
+          </section>
+
           {!isArchivedMonth && (
           <section className="bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
@@ -5729,103 +5809,20 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         />
       )}
 
-      {rawIsAdmin && sheetLinkModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0f172a]/50 backdrop-blur-[2px] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Link Google Sheet liên kết Báo cáo thưởng"
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-white border border-[#e2e8f0] shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#eef2f6]">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] shrink-0">
-                  <ExternalLink className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-[14.5px] font-extrabold text-[#0f172a] truncate">
-                    Link Google Sheet Báo cáo thưởng
-                  </h3>
-                  <p className="text-[11.5px] text-[#64748b] truncate">
-                    Chỉ hiển thị với tài khoản Admin · Tự đồng bộ giữa các thiết bị
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSheetLinkModalOpen(false)}
-                aria-label="Đóng"
-                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={(e) => void handleSaveSheetLinkSubmit(e)} className="p-5 space-y-3.5">
-              <div>
-                <label
-                  htmlFor="bonus-google-sheet-url-input"
-                  className="block text-[12.5px] font-bold text-[#334155] mb-1.5"
-                >
-                  Đường dẫn Google Sheet đang liên kết
-                </label>
-                <input
-                  id="bonus-google-sheet-url-input"
-                  type="url"
-                  value={sheetLinkDraft}
-                  onChange={(e) => {
-                    setSheetLinkDraft(e.target.value);
-                    if (sheetLinkError) setSheetLinkError(null);
-                  }}
-                  placeholder="https://docs.google.com/spreadsheets/d/..."
-                  autoFocus
-                  className="w-full h-10 rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-3 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#047857] focus:bg-white focus:outline-none"
-                />
-                <p className="mt-1.5 text-[11.5px] text-[#64748b]">
-                  Dán link file Google Sheet <strong>BÁO CÁO TỔNG HỢP HT23</strong> một lần duy nhất; từ lần sau bấm nút <strong>Mở Google Sheet</strong> sẽ mở thẳng bảng tính.
-                </p>
-                {sheetLinkError && (
-                  <p className="mt-1.5 text-[12px] font-semibold text-[#dc2626]">
-                    {sheetLinkError}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                {isValidGoogleSheetUrl(sheetLinkDraft) && (
-                  <a
-                    href={sheetLinkDraft.trim()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mr-auto min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3.5 text-[12.5px] font-bold text-[#047857]"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Mở thử link</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSheetLinkModalOpen(false)}
-                  className="min-h-[38px] rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-4 text-[12.5px] font-semibold text-[#475569] cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingSheetLink}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#047857] hover:bg-[#065f46] disabled:opacity-60 px-4 text-[12.5px] font-bold text-white cursor-pointer"
-                >
-                  {isSavingSheetLink ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isSavingSheetLink ? 'Đang lưu...' : 'Lưu link'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {rawIsAdmin && onSaveKpiChecklist && (
+        <KpiTargetConfigModal
+          open={kpiTargetModalOpen}
+          monthId={kpiMonthId || activeMonthId}
+          kpiChecklist={kpiChecklist}
+          staffCount={mergedStaffList.length || 5}
+          isSaving={isSavingKpiTargets}
+          highlightTab={kpiModalHighlightTab}
+          onClose={() => setKpiTargetModalOpen(false)}
+          onSave={async (nextChecklist) => {
+            await onSaveKpiChecklist(nextChecklist);
+            setKpiTargetModalOpen(false);
+          }}
+        />
       )}
 
       {/* Admin-only confirmation warning modal before clearing all Video TikTok links in BC KPI */}

@@ -593,6 +593,7 @@ export function getPermissionsForRole(
     canAccessModule: (moduleId: AppModule) => {
       if (moduleId === 'home') return true;
       if (moduleId === 'permissions') return mergedFlags.canManageAccounts || isAdmin;
+      if (moduleId === 'google_sheet') return mergedFlags.canManageAccounts || mergedFlags.canManageBonusReport || isAdmin;
       return allowedModulesSet.has(moduleId);
     },
     canAddOrder: mergedFlags.canAddOrder,

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ClipboardList,
   Contact,
+  FileSpreadsheet,
   FolderArchive,
   Gift,
   KeyRound,
@@ -207,6 +208,32 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </div>
           <button
             type="button"
+            onClick={() => handleNavClick('google_sheet')}
+            onMouseEnter={() => handlePrefetch('google_sheet')}
+            onPointerDown={() => handlePrefetch('google_sheet')}
+            onFocus={() => handlePrefetch('google_sheet')}
+            title="Xem và chỉnh sửa trang tính Google Sheet trực tiếp trên ứng dụng"
+            className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
+              activeModule === 'google_sheet'
+                ? 'bg-[#ecfdf5] text-[#047857] font-semibold'
+                : 'text-[#334155] hover:bg-[#f4f7fb] hover:text-[#0f172a] font-medium'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <FileSpreadsheet
+                className={`w-[16px] h-[16px] shrink-0 transition-colors ${
+                  activeModule === 'google_sheet'
+                    ? 'text-[#059669]'
+                    : 'text-[#64748b] group-hover:text-[#059669]'
+                }`}
+              />
+              <span className="text-[13px] leading-[1.35] whitespace-normal">
+                Google Sheet
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => handleNavClick('permissions')}
             onMouseEnter={() => handlePrefetch('permissions')}
             onPointerDown={() => handlePrefetch('permissions')}
@@ -272,30 +299,15 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         {/* Right: Clean Utility Actions (Account/Password move into mobile drawer on < sm so icons never overlap) */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {canAdminManage && (
-            <>
-              <button
-                type="button"
-                onClick={() => handleNavClick('permissions')}
-                title="Phân quyền chi tiết cho tất cả tài khoản"
-                className={`hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeModule === 'permissions'
-                    ? 'bg-[#2563eb] text-white shadow-xs'
-                    : 'bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb]'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Phân quyền</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenAccountManager}
-                title="Quản lý tài khoản & thêm nhân viên"
-                className="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                <span>Tài khoản</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={onOpenAccountManager}
+              title="Quản lý tài khoản & thêm nhân viên"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>Tài khoản</span>
+            </button>
           )}
 
           <button
@@ -407,30 +419,17 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               {/* Mobile-accessible Account & Password Controls */}
               <div className="p-2.5 border-t border-[#eef2f7] flex flex-col gap-1.5 bg-[#fafcff]">
                 {canAdminManage && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        handleNavClick('permissions');
-                      }}
-                      className="w-full h-9 px-3 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>Phân quyền tài khoản</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onOpenAccountManager();
-                      }}
-                      className="w-full h-9 px-3 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      <Users className="w-4 h-4 shrink-0" />
-                      <span>Quản lý tài khoản</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenAccountManager();
+                    }}
+                    className="w-full h-9 px-3 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Users className="w-4 h-4 shrink-0" />
+                    <span>Quản lý tài khoản</span>
+                  </button>
                 )}
                 <button
                   type="button"

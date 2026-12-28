@@ -69,7 +69,7 @@ const revokedTokenIds = new Map<string, number>();
 const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 const driveRateLimits = new Map<string, { count: number; resetAt: number }>();
 
-type DriveCountMode = 'images' | 'subfolders_with_images';
+type DriveCountMode = 'images' | 'subfolders_with_images' | 'has_any_image';
 interface DriveCountResult {
   ok: boolean;
   count: number | null;
@@ -515,6 +515,14 @@ async function countDriveFolderKpiUncached(
   mode: DriveCountMode
 ): Promise<DriveCountResult> {
   try {
+    if (mode === 'has_any_image') {
+      const check = await subfolderHasAnyImage(folderId, 0);
+      if (check === 'error') {
+        return { ok: false, count: null };
+      }
+      return { ok: true, count: check === 'has_image' ? 1 : 0 };
+    }
+
     const html = await fetchPublicDriveFolderHtml(folderId);
     if (!html) {
       return { ok: false, count: null };
@@ -1121,7 +1129,7 @@ async function startServer(): Promise<void> {
       const mode = (item as Record<string, unknown>).mode;
       if (
         !DRIVE_FOLDER_ID_REGEX.test(folderId) ||
-        (mode !== 'images' && mode !== 'subfolders_with_images')
+        (mode !== 'images' && mode !== 'subfolders_with_images' && mode !== 'has_any_image')
       ) {
         continue;
       }
@@ -1325,7 +1333,10 @@ async function startServer(): Promise<void> {
         const isTiktokOrderRow = /đơn\s*bán\s*tiktok/i.test(label);
         const isSubfolderRow = isTiktokOrderRow || /feedback/i.test(label);
         const isImageRow = /google\s*maps?|đánh\s*giá|check\s*-?\s*in/i.test(label);
-        const mode: DriveCountMode | null = isSubfolderRow
+        const isLiveRow = /phi[eê]n\s*live|livestream|live\s*tiktok/i.test(label);
+        const mode: DriveCountMode | null = isLiveRow
+          ? 'has_any_image'
+          : isSubfolderRow
           ? 'subfolders_with_images'
           : isImageRow
           ? 'images'
@@ -1346,7 +1357,13 @@ async function startServer(): Promise<void> {
         }
       }
 
-      // 1. Warm all KPI Drive folder counts (Google Maps 5 sao, Check-in, Đơn bán TikTok, Feedback)
+      // Always include the shared TikTok Livestream Drive folder check
+      const liveFolderId = '1mjzlyX62qoYCIiSsk5Z7v2jLc583DEoO';
+      if (!allKpiFolderTasks.some((t) => t.folderId === liveFolderId && t.mode === 'has_any_image')) {
+        allKpiFolderTasks.push({ folderId: liveFolderId, mode: 'has_any_image' });
+      }
+
+      // 1. Warm all KPI Drive folder counts (Google Maps 5 sao, Check-in, Đơn bán TikTok, Feedback, Phiên live TikTok)
       if (allKpiFolderTasks.length > 0) {
         await runWithConcurrency(allKpiFolderTasks, 4, async (task) => {
           await countDriveFolderKpi(task.folderId, task.mode, true);

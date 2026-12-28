@@ -31,7 +31,8 @@ const DAILY_DRIVE_KPI_SCAN_DATE_KEY = 'ht23_daily_drive_kpi_scan_date_v1';
 const TOTAL_DATA_COL_R_CACHE_KEY = 'ht23_total_data_col_r_cache_v1';
 const TOTAL_DATA_COL_R_INDEX = 17; // Column R (0-based: A=0 .. Q=16, R=17)
 
-export type DriveKpiCountMode = 'images' | 'subfolders_with_images';
+export const TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID = '1mjzlyX62qoYCIiSsk5Z7v2jLc583DEoO';
+export type DriveKpiCountMode = 'images' | 'subfolders_with_images' | 'has_any_image';
 export type DriveKpiCountsMap = Record<string, number>;
 
 const STAFF_PALETTE = [
@@ -912,8 +913,8 @@ export function buildDefaultKpiChecklist(staffCount: number): LiveKpiChecklistRo
       targetDesc: '5 phiên/ nv',
       counts: zeros(),
       total: 0,
-      driveFolders: nulls(),
-      driveCountMode: null,
+      driveFolders: Array.from({ length: staffCount }, () => TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID),
+      driveCountMode: 'has_any_image',
     },
     {
       id: 'kpi-tiktok-post',
@@ -1027,12 +1028,231 @@ export function normalizeKpiChecklistRow(
     }
   }
 
+  const resolvedDriveMode =
+    row.driveCountMode ?? getKpiDriveCountMode({ title, targetDesc });
+
+  let driveFolders = Array.isArray(row.driveFolders) ? row.driveFolders : [];
+  if (resolvedDriveMode === 'has_any_image') {
+    const targetLen = Math.max(row.counts?.length || 0, driveFolders.length, 5);
+    const sharedFolder = driveFolders.find(Boolean) || TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
+    driveFolders = Array.from({ length: targetLen }, (_, idx) => driveFolders[idx] || sharedFolder);
+  }
+
   return {
     ...row,
     title,
     targetDesc,
-    driveCountMode: row.driveCountMode ?? getKpiDriveCountMode({ title, targetDesc }),
+    driveFolders,
+    driveCountMode: resolvedDriveMode,
   };
+}
+
+export type BonusKpiLinkTab =
+  | 'combo'
+  | 'bill'
+  | 'vntt'
+  | 'kpi'
+  | 'kpi_tiktok'
+  | 'vong_kieng'
+  | 'voucher_sn'
+  | 'thu_cu_moi';
+
+export const BONUS_KPI_LINK_META: Record<
+  BonusKpiLinkTab,
+  {
+    tabLabel: string;
+    defaultTitle: string;
+    defaultUnit: string;
+    defaultRowId: string;
+  }
+> = {
+  combo: {
+    tabLabel: 'BC Thưởng Combo',
+    defaultTitle: 'Combo từ 2 sản phẩm',
+    defaultUnit: 'combo',
+    defaultRowId: 'kpi-combo',
+  },
+  bill: {
+    tabLabel: 'BC Thưởng Bill',
+    defaultTitle: 'Giá trị Bill',
+    defaultUnit: 'bill',
+    defaultRowId: 'kpi-bill-value',
+  },
+  vntt: {
+    tabLabel: 'BC VNTT',
+    defaultTitle: 'Doanh số VNTT & TTP',
+    defaultUnit: 'đơn',
+    defaultRowId: 'kpi-vntt',
+  },
+  kpi: {
+    tabLabel: 'BC KPI (Video TikTok)',
+    defaultTitle: 'Bài đăng tiktok',
+    defaultUnit: 'video',
+    defaultRowId: 'kpi-tiktok-post',
+  },
+  kpi_tiktok: {
+    tabLabel: 'KPI Tiktok',
+    defaultTitle: 'Đơn bán tiktok',
+    defaultUnit: 'bill',
+    defaultRowId: 'kpi-tiktok-order',
+  },
+  vong_kieng: {
+    tabLabel: 'Vòng/Kiềng',
+    defaultTitle: 'Vòng/Kiềng 24K',
+    defaultUnit: 'sp',
+    defaultRowId: 'kpi-vong-kieng',
+  },
+  voucher_sn: {
+    tabLabel: 'Voucher SN',
+    defaultTitle: 'Voucher sinh nhật',
+    defaultUnit: 'bill',
+    defaultRowId: 'kpi-voucher-sn',
+  },
+  thu_cu_moi: {
+    tabLabel: 'Thu cũ mới',
+    defaultTitle: 'Thu cũ đổi mới',
+    defaultUnit: 'phiếu',
+    defaultRowId: 'kpi-thu-cu-moi',
+  },
+};
+
+const PER_STAFF_TARGET_REGEX =
+  /(\d+(?:[.,]\d+)?)(\s*[^\n/]*?\/\s*(?:1\s*)?(?:nv|nhân\s*viên)\b)/i;
+
+/**
+ * Extracts numeric per-staff target from KPI target description (e.g. "20 đánh giá/nv" -> 20,
+ * "Min 5 bill / nv" -> 5, "1sp/nv" -> 1, "15 KH/nv" -> 15).
+ */
+export function extractPerStaffTarget(targetDesc: string): number | null {
+  if (!targetDesc) return null;
+  const match = targetDesc.match(PER_STAFF_TARGET_REGEX);
+  if (!match) return null;
+  const val = Number(match[1].replace(',', '.'));
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+/**
+ * Updates the numeric per-staff target inside `targetDesc` while preserving unit & explanatory notes.
+ */
+export function applyPerStaffTargetToDesc(
+  targetDesc: string,
+  nextTarget: number | null,
+  fallbackUnit = 'mục'
+): string {
+  const cleanDesc = (targetDesc || '').trim();
+  if (nextTarget === null || !Number.isFinite(nextTarget) || nextTarget <= 0) {
+    if (!cleanDesc) return '';
+    if (PER_STAFF_TARGET_REGEX.test(cleanDesc)) {
+      return 'Không áp dụng chỉ tiêu cố định';
+    }
+    return cleanDesc;
+  }
+
+  const formattedNum = Number.isInteger(nextTarget)
+    ? String(nextTarget)
+    : String(Math.round(nextTarget * 10) / 10).replace('.', ',');
+
+  if (PER_STAFF_TARGET_REGEX.test(cleanDesc)) {
+    return cleanDesc.replace(PER_STAFF_TARGET_REGEX, `${formattedNum}$2`);
+  }
+
+  if (
+    !cleanDesc ||
+    /^nhập\s*định\s*mức/i.test(cleanDesc) ||
+    /^không\s*áp\s*dụng/i.test(cleanDesc)
+  ) {
+    return `${formattedNum} ${fallbackUnit}/nv`;
+  }
+
+  return `${formattedNum} ${fallbackUnit}/nv · ${cleanDesc}`;
+}
+
+export function matchKpiRowToBonusTab(
+  row: Pick<LiveKpiChecklistRow, 'id' | 'title' | 'targetDesc'>
+): BonusKpiLinkTab | null {
+  const id = (row.id || '').toLowerCase();
+  const title = (row.title || '').trim();
+  const targetDesc = (row.targetDesc || '').trim();
+
+  if (id === 'kpi-combo' || /combo/i.test(title)) return 'combo';
+  if (
+    id === 'kpi-tiktok-order' ||
+    /đơn\s*bán\s*tiktok|kpi\s*tiktok/i.test(title)
+  ) {
+    return 'kpi_tiktok';
+  }
+  if (id === 'kpi-vong-kieng' || /vòng|kiềng/i.test(title)) return 'vong_kieng';
+  if (
+    id === 'kpi-bill-value' ||
+    /giá\s*trị\s*bill|bill\s*(?:từ\s*)?15/i.test(title) ||
+    /15\s*triệu/i.test(targetDesc)
+  ) {
+    return 'bill';
+  }
+  if (id === 'kpi-vntt' || /\bvntt\b|vàng\s*nhẫn|\bttp\b/i.test(title)) return 'vntt';
+  if (
+    id === 'kpi-tiktok-post' ||
+    /bài\s*đăng\s*tiktok|video\s*tiktok/i.test(title)
+  ) {
+    return 'kpi';
+  }
+  if (id === 'kpi-voucher-sn' || /voucher\s*sinh\s*nhật/i.test(title)) return 'voucher_sn';
+  if (id === 'kpi-thu-cu-moi' || /thu\s*cũ|đổi\s*mới/i.test(title)) return 'thu_cu_moi';
+  return null;
+}
+
+export interface ResolvedBonusTabKpiTarget {
+  tab: BonusKpiLinkTab;
+  target: number | null;
+  unit: string;
+  rowTitle: string;
+  targetDesc: string;
+  rowId: string | null;
+}
+
+export function resolveBonusTabKpiTargets(
+  kpiChecklist: LiveKpiChecklistRow[] | undefined
+): Record<BonusKpiLinkTab, ResolvedBonusTabKpiTarget> {
+  const tabs: BonusKpiLinkTab[] = [
+    'combo',
+    'bill',
+    'vntt',
+    'kpi',
+    'kpi_tiktok',
+    'vong_kieng',
+    'voucher_sn',
+    'thu_cu_moi',
+  ];
+
+  const result = {} as Record<BonusKpiLinkTab, ResolvedBonusTabKpiTarget>;
+  for (const tab of tabs) {
+    const meta = BONUS_KPI_LINK_META[tab];
+    result[tab] = {
+      tab,
+      target: null,
+      unit: meta.defaultUnit,
+      rowTitle: meta.defaultTitle,
+      targetDesc: '',
+      rowId: null,
+    };
+  }
+
+  for (const rawRow of kpiChecklist || []) {
+    const row = normalizeKpiChecklistRow(rawRow);
+    const tab = matchKpiRowToBonusTab(row);
+    if (!tab) continue;
+    const meta = BONUS_KPI_LINK_META[tab];
+    result[tab] = {
+      tab,
+      target: extractPerStaffTarget(row.targetDesc),
+      unit: meta.defaultUnit,
+      rowTitle: row.title,
+      targetDesc: row.targetDesc,
+      rowId: row.id,
+    };
+  }
+
+  return result;
 }
 
 // ==================== NORMALIZATION & RECALCULATION ENGINE ====================
@@ -4429,6 +4649,9 @@ export function getKpiDriveCountMode(
   row: Pick<LiveKpiChecklistRow, 'title' | 'targetDesc'>
 ): DriveKpiCountMode | null {
   const combined = `${row.title || ''} ${row.targetDesc || ''}`.normalize('NFC');
+  if (/phi[eê]n\s*live|livestream|live\s*tiktok/i.test(combined)) {
+    return 'has_any_image';
+  }
   if (/google\s*maps?|đánh\s*giá\s*[56]\s*sao/i.test(combined)) {
     return 'images';
   }
@@ -4491,7 +4714,11 @@ export function shouldRunDailyDriveKpiScan(todayIso = getTodayVN()): boolean {
   const lastDate = loadLastDriveKpiScanDate();
   if (lastDate !== todayIso) return true;
   const cached = loadCachedDriveKpiCounts();
-  return Object.keys(cached).length === 0;
+  if (Object.keys(cached).length === 0) return true;
+  if (typeof cached[`${TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID}:has_any_image`] !== 'number') {
+    return true;
+  }
+  return false;
 }
 
 export function applyDriveKpiCountsToReport(
@@ -4507,6 +4734,32 @@ export function applyDriveKpiCountsToReport(
     const row = normalizeKpiChecklistRow(rawRow);
     const mode = getKpiDriveCountMode(row);
     if (!mode) {
+      return row;
+    }
+
+    if (mode === 'has_any_image') {
+      const sharedFolderId =
+        row.driveFolders.find((f): f is string => Boolean(f)) || TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
+      const key = `${sharedFolderId}:has_any_image`;
+      const hasImageFlag = countsMap[key];
+      if (typeof hasImageFlag === 'number' && Number.isFinite(hasImageFlag)) {
+        const targetPerStaff = extractPerStaffTarget(row.targetDesc) ?? 5;
+        const resolvedCount = hasImageFlag > 0 ? targetPerStaff : 0;
+        const nextCounts = row.counts.map((existingCount) => {
+          if (resolvedCount !== existingCount) changed = true;
+          return resolvedCount;
+        });
+        const nextTotal = nextCounts.reduce((sum, n) => sum + n, 0);
+        if (nextTotal !== row.total || row.driveCountMode !== mode) {
+          changed = true;
+        }
+        return {
+          ...row,
+          counts: nextCounts,
+          total: nextTotal,
+          driveCountMode: mode,
+        };
+      }
       return row;
     }
 
@@ -4558,6 +4811,16 @@ export async function fetchDriveKpiCounts(
     const row = normalizeKpiChecklistRow(rawRow);
     const mode = getKpiDriveCountMode(row);
     if (!mode) continue;
+    if (mode === 'has_any_image') {
+      const folderId =
+        row.driveFolders.find((f): f is string => Boolean(f)) || TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
+      const key = `${folderId}:has_any_image`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        requests.push({ folderId, mode });
+      }
+      continue;
+    }
     for (const folderId of row.driveFolders) {
       if (!folderId) continue;
       const key = `${folderId}:${mode}`;
