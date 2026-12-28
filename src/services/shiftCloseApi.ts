@@ -443,8 +443,8 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
     )
   ); // M53
   const tienLech = round3(parseSafeNumber(data.tienLech));
-  const tonTienMat = round3(tongKiemDemTienMat - tienLech);
-  const tienMatThucTe = round3(tonTienMat + tongQuyLe); // C36 = M53 - tienLech + J44
+  const tonTienMat = tongKiemDemTienMat;
+  const tienMatThucTe = round3(tongKiemDemTienMat + tongQuyLe); // C36 = M53 + J44
   const ckCaNhan = round3(data.ckCaNhan); // C37
 
   // Tiền hàng chưa nộp về: tự cộng dồn tất cả ngày có Thực nộp + DT 24K > 0 mà chưa bấm "Đã nộp"
@@ -457,14 +457,14 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
   const tienHangChuaNopVe = tienHangChuaNopAuto;
 
   // Đối chiếu Sổ Quỹ (C38, C39, C40)
-  const tongSoQuy = round3(tonCuoiKy + tienHangChuaNopVe); // C38 = G50 + tiền hàng chưa nộp về
+  const tongSoQuy = round3(tonCuoiKy + tienHangChuaNopVe - tienLech); // C38 = G50 + chưa nộp - tiền lệch
   const phanMem = round3(data.phanMem); // C39 & B10
   const chenhLechSoQuy = round3(tienMatThucTe + ckCaNhan - tongSoQuy); // C40 = C36 + C37 - C38
 
   // BC CUỐI NGÀY (B7..B11)
   const bcQuy = tonCuoiKy; // B7 = 'SỔ QUỸ'!G50
   const bcTienHangChuaNopVe = tienHangChuaNopVe; // B8
-  const bcTongThucTe = round3(bcQuy + bcTienHangChuaNopVe); // B9 = B7 + B8
+  const bcTongThucTe = round3(bcQuy + bcTienHangChuaNopVe - tienLech); // B9 = B7 + B8 - tiền lệch
   const bcPhanMem = phanMem; // B10
   const bcChenhLech = round3(bcPhanMem - bcTongThucTe); // B11 = B10 - B9
 
@@ -2126,7 +2126,9 @@ export async function exportShiftCloseReportImage(
     {
       label: 'TỔNG THỰC TẾ',
       value: formatShiftAmount(computed.bcTongThucTe),
-      sub: `≈ ${formatShiftVndHint(computed.bcTongThucTe)}`,
+      sub: hasTienLech
+        ? `Đã trừ lệch ${formatShiftAmount(computed.tienLech)} · ≈ ${formatShiftVndHint(computed.bcTongThucTe)}`
+        : `≈ ${formatShiftVndHint(computed.bcTongThucTe)}`,
       bg: '#eff6ff',
       border: '#bfdbfe',
       valColor: '#1d4ed8',
@@ -2185,7 +2187,12 @@ export async function exportShiftCloseReportImage(
       valueColor: computed.bcTienHangChuaNopVe > 0 ? '#b45309' : '#047857',
     },
     {
-      label: 'TỔNG THỰC TẾ (Quỹ + Chưa nộp)',
+      label: hasTienLech
+        ? 'TỔNG THỰC TẾ (Quỹ + Chưa nộp - Tiền lệch)'
+        : 'TỔNG THỰC TẾ (Quỹ + Chưa nộp)',
+      sub: hasTienLech
+        ? `Đã trừ tiền lệch: ${formatShiftAmount(computed.tienLech)}`
+        : undefined,
       value: formatShiftAmount(computed.bcTongThucTe),
       vnd: formatShiftVndHint(computed.bcTongThucTe),
       highlight: true,

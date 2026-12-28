@@ -1988,22 +1988,22 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-2.5 sm:p-3 grid grid-cols-2 sm:grid-cols-12 gap-2 sm:gap-2.5 items-stretch">
+                  <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-2.5 sm:p-3 grid grid-cols-2 gap-2 sm:gap-2.5 items-stretch">
                     {/* Hàng 1 - Trái: Tiền mặt (PM) */}
-                    <div className="col-span-1 sm:col-span-6 rounded-lg bg-white border border-[#dbeafe] px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col justify-center">
-                      <span className="block text-[11px] sm:text-[11.5px] font-semibold text-[#64748b]">
+                    <div className="rounded-lg bg-white border border-[#dbeafe] px-2.5 py-2 sm:px-3 sm:py-2.5 flex flex-col justify-center min-w-0">
+                      <span className="block text-[11px] sm:text-[12px] font-semibold text-[#64748b]">
                         Tiền mặt (PM)
                       </span>
-                      <span className="block mt-0.5 text-[16px] sm:text-[18px] font-extrabold text-[#1d4ed8] tabular-nums leading-tight">
+                      <span className="block mt-0.5 text-[17px] sm:text-[19px] font-extrabold text-[#1d4ed8] tabular-nums leading-tight">
                         {formatShiftAmount(selectedDayComputed.tienMatPm)}
                       </span>
-                      <span className="block text-[10px] sm:text-[10.5px] text-[#64748b] tabular-nums truncate">
+                      <span className="block mt-0.5 text-[10px] sm:text-[10.5px] text-[#64748b] tabular-nums truncate">
                         ≈ {formatShiftVndHint(selectedDayComputed.tienMatPm)}
                       </span>
                     </div>
 
                     {/* Hàng 1 - Phải: Tiếp quỹ (rút từ tiền mặt) */}
-                    <div className="col-span-1 sm:col-span-6 flex flex-col justify-end">
+                    <div className="rounded-lg bg-white border border-[#dbeafe] px-2.5 py-2 sm:px-3 sm:py-2.5 flex flex-col justify-center min-w-0">
                       <NumberInputField
                         label="Tiếp quỹ (TM)"
                         disabled={isReadOnly}
@@ -2044,17 +2044,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     </div>
 
                     {/* Hàng 2 - Trái: Thực nộp (còn lại) + Nút Đã nộp */}
-                    <div className="col-span-1 sm:col-span-7 rounded-lg bg-white border border-[#dbeafe] px-2.5 sm:px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div className="rounded-lg bg-white border border-[#dbeafe] px-2.5 py-2 sm:px-3 sm:py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
                       <div className="min-w-0">
-                        <span className="block text-[11px] sm:text-[11.5px] font-semibold text-[#64748b]">
+                        <span className="block text-[11px] sm:text-[12px] font-semibold text-[#64748b]">
                           Thực nộp (còn lại)
                         </span>
                         {selectedDayEntry.submitted ? (
                           <>
-                            <span className="block mt-0.5 text-[16px] sm:text-[18px] font-extrabold text-[#047857] tabular-nums leading-tight">
+                            <span className="block mt-0.5 text-[17px] sm:text-[19px] font-extrabold text-[#047857] tabular-nums leading-tight">
                               0
                             </span>
-                            <span className="block text-[10px] sm:text-[10.5px] font-semibold text-[#059669] truncate">
+                            <span className="block mt-0.5 text-[10px] sm:text-[10.5px] font-semibold text-[#059669] truncate">
                               Đã nộp{' '}
                               {formatShiftAmount(
                                 selectedDayEntry.submittedAmount ||
@@ -2068,7 +2068,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         ) : (
                           <>
                             <span
-                              className={`block mt-0.5 text-[16px] sm:text-[18px] font-extrabold tabular-nums leading-tight ${
+                              className={`block mt-0.5 text-[17px] sm:text-[19px] font-extrabold tabular-nums leading-tight ${
                                 selectedDayComputed.pendingAmount > 0
                                   ? 'text-[#b45309]'
                                   : selectedDayComputed.stThucNop < 0
@@ -2078,7 +2078,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                             >
                               {formatShiftAmount(selectedDayComputed.stThucNop)}
                             </span>
-                            <span className="block text-[10px] sm:text-[10.5px] text-[#64748b] tabular-nums truncate">
+                            <span className="block mt-0.5 text-[10px] sm:text-[10.5px] text-[#64748b] tabular-nums truncate">
                               {(selectedDayEntry.nopThem || 0) !== 0
                                 ? `Gồm nộp thêm ${formatShiftAmount(selectedDayEntry.nopThem || 0)}${
                                     selectedDayComputed.dt24k > 0
@@ -2121,7 +2121,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     </div>
 
                     {/* Hàng 2 - Phải: Nộp thêm (bên cạnh Thực nộp) */}
-                    <div className="col-span-1 sm:col-span-5 flex flex-col justify-end">
+                    <div className="rounded-lg bg-white border border-[#dbeafe] px-2.5 py-2 sm:px-3 sm:py-2.5 flex flex-col justify-center min-w-0">
                       <NumberInputField
                         label="Nộp thêm"
                         disabled={isReadOnly}
@@ -2463,9 +2463,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <span className="block text-[10.5px] text-[#64748b]">
                       Két {formatShiftAmount(computed.tongKiemDemTienMat)} + Quỹ lẻ{' '}
                       {formatShiftAmount(computed.tongQuyLe)}
-                      {computed.tienLech !== 0 && (
-                        <> · Trừ lệch {formatShiftAmount(computed.tienLech)}</>
-                      )}
                     </span>
                   </div>
                 </div>
@@ -2488,8 +2485,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       {formatShiftAmount(computed.bcTienHangChuaNopVe)}
                     </strong>
                   </div>
+                  {computed.tienLech !== 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#92400e] font-semibold">Trừ tiền lệch</span>
+                      <strong className="text-[#be123c]">
+                        -{formatShiftAmount(computed.tienLech)}
+                      </strong>
+                    </div>
+                  )}
                   <div className="flex justify-between">
-                    <span className="text-[#475569]">Tổng thực tế (Quỹ + Chưa nộp)</span>
+                    <span className="text-[#475569]">
+                      Tổng thực tế (Quỹ + Chưa nộp{computed.tienLech !== 0 ? ' - Lệch' : ''})
+                    </span>
                     <strong className="text-[#0f172a]">
                       {formatShiftAmount(computed.bcTongThucTe)}
                     </strong>
@@ -2603,35 +2610,35 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   />
                 </div>
 
-                {/* TIỀN LỆCH (TỰ TRỪ KHỎI TỒN TIỀN MẶT) + LÝ DO LỆCH */}
-                <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb]/60 p-2.5 space-y-2">
-                  <div className="grid grid-cols-12 gap-2 items-end">
-                    <div className="col-span-5">
-                      <NumberInputField
-                        label="Tiền lệch"
-                        disabled={isReadOnly}
-                        labelAction={
-                          (monthData.tienLech || 0) !== 0 ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                updateMonth((p) => ({ ...p, tienLech: 0 }));
-                              }}
-                              className="text-[10.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
-                            >
-                              0
-                            </button>
-                          ) : undefined
-                        }
-                        value={monthData.tienLech || 0}
-                        onChange={(v) => updateMonth((p) => ({ ...p, tienLech: v }))}
-                      />
-                    </div>
-                    <label className="col-span-7 block">
-                      <span className="block text-[11px] sm:text-[11.5px] font-semibold text-[#334155] mb-1">
-                        Lý do lệch
-                      </span>
+                {/* TIỀN LỆCH (TỰ TRỪ KHỎI TỔNG THỰC TẾ) + LÝ DO LỆCH */}
+                <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb]/60 p-2.5 sm:p-3 space-y-2">
+                  <div className="grid grid-cols-2 gap-2.5 items-end">
+                    <NumberInputField
+                      label="Tiền lệch"
+                      disabled={isReadOnly}
+                      labelAction={
+                        (monthData.tienLech || 0) !== 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              updateMonth((p) => ({ ...p, tienLech: 0 }));
+                            }}
+                            className="text-[10.5px] sm:text-[11px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                          >
+                            0
+                          </button>
+                        ) : undefined
+                      }
+                      value={monthData.tienLech || 0}
+                      onChange={(v) => updateMonth((p) => ({ ...p, tienLech: v }))}
+                    />
+                    <label className="block min-w-0">
+                      <div className="flex items-center justify-between gap-1 mb-0.5 sm:mb-1">
+                        <span className="text-[11px] sm:text-[12px] font-semibold text-[#334155] truncate">
+                          Lý do lệch
+                        </span>
+                      </div>
                       <input
                         type="text"
                         disabled={isReadOnly}
@@ -2643,7 +2650,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                           }))
                         }
                         placeholder={isReadOnly ? '—' : 'Nhập lý do lệch...'}
-                        className={`w-full h-9 sm:h-10 rounded-lg border px-2.5 text-[13px] outline-none ${
+                        className={`w-full h-9 sm:h-10 rounded-lg border px-2 sm:px-2.5 text-[13px] sm:text-[13.5px] outline-none transition-colors ${
                           isReadOnly
                             ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
                             : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
@@ -2653,14 +2660,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   </div>
                   <p className="text-[11px] text-[#92400e]">
                     {computed.tienLech !== 0
-                      ? `Đã trừ ${formatShiftAmount(computed.tienLech)} khỏi tồn tiền mặt (${formatShiftAmount(computed.tongKiemDemTienMat)} → ${formatShiftAmount(computed.tonTienMat)}).`
-                      : 'Nhập số tiền lệch sẽ tự động trừ trực tiếp khỏi tồn tiền mặt.'}
+                      ? `Đã trừ ${formatShiftAmount(computed.tienLech)} khỏi Tổng thực tế (${formatShiftAmount(computed.bcQuy + computed.bcTienHangChuaNopVe)} → ${formatShiftAmount(computed.bcTongThucTe)}).`
+                      : 'Nhập số tiền lệch sẽ tự động trừ trực tiếp khỏi Tổng thực tế (Quỹ + Chưa nộp).'}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <label className="block">
-                    <span className="block text-[11.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block min-w-0">
+                    <span className="block text-[11px] sm:text-[12px] font-semibold text-[#334155] mb-0.5 sm:mb-1">
                       Ngày báo cáo
                     </span>
                     <input
@@ -2668,15 +2675,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       disabled={isReadOnly}
                       value={monthData.reportDate}
                       onChange={(e) => updateMonth((p) => ({ ...p, reportDate: e.target.value }))}
-                      className={`w-full h-9 rounded-lg border px-2 text-[13px] font-semibold outline-none ${
+                      className={`w-full h-9 sm:h-10 rounded-lg border px-2 sm:px-2.5 text-[13px] sm:text-[13.5px] font-semibold outline-none transition-colors ${
                         isReadOnly
                           ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
                           : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
                       }`}
                     />
                   </label>
-                  <label className="block">
-                    <span className="block text-[11.5px] font-semibold text-[#334155] mb-1">
+                  <label className="block min-w-0">
+                    <span className="block text-[11px] sm:text-[12px] font-semibold text-[#334155] mb-0.5 sm:mb-1">
                       Người lập
                     </span>
                     <input
@@ -2685,7 +2692,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       value={monthData.nguoiLap}
                       onChange={(e) => updateMonth((p) => ({ ...p, nguoiLap: e.target.value }))}
                       placeholder={currentUser.name}
-                      className={`w-full h-9 rounded-lg border px-2.5 text-[13px] outline-none ${
+                      className={`w-full h-9 sm:h-10 rounded-lg border px-2 sm:px-2.5 text-[13px] sm:text-[13.5px] outline-none transition-colors ${
                         isReadOnly
                           ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
                           : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
@@ -2939,23 +2946,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       })}
                     </div>
 
-                    {/* Dòng trừ tiền lệch (nếu có) */}
-                    {computed.tienLech !== 0 && (
-                      <div className="rounded-lg bg-[#fffbeb] border border-[#fde68a] px-3 py-1.5 flex items-center justify-between gap-2 text-[12px] tabular-nums">
-                        <div className="min-w-0">
-                          <span className="font-bold text-[#92400e]">Trừ tiền lệch</span>
-                          {monthData.lyDoLech?.trim() && (
-                            <span className="block text-[11px] text-[#b45309] truncate">
-                              {monthData.lyDoLech.trim()}
-                            </span>
-                          )}
-                        </div>
-                        <span className="font-extrabold text-[#be123c] shrink-0">
-                          -{formatShiftAmount(computed.tienLech)}
-                        </span>
-                      </div>
-                    )}
-
                     {/* TỔNG TIỀN MẶT RÕ RÀNG */}
                     <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-3 py-2 flex items-center justify-between gap-2 tabular-nums">
                       <div>
@@ -2963,13 +2953,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                           TỔNG TIỀN MẶT
                         </span>
                         <span className="text-[11px] text-[#1d4ed8]">
-                          {computed.tienLech !== 0
-                            ? `Két ${formatShiftAmount(computed.tongKiemDemTienMat)} - Lệch ${formatShiftAmount(computed.tienLech)} · ≈ ${formatShiftVndHint(computed.tonTienMat)}`
-                            : `≈ ${formatShiftVndHint(computed.tonTienMat)}`}
+                          ≈ {formatShiftVndHint(computed.tongKiemDemTienMat)}
                         </span>
                       </div>
                       <span className="text-[17px] font-extrabold text-[#1d4ed8]">
-                        {formatShiftAmount(computed.tonTienMat)}
+                        {formatShiftAmount(computed.tongKiemDemTienMat)}
                       </span>
                     </div>
                   </div>
@@ -3360,6 +3348,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
                 Quỹ + Chưa nộp ({formatShiftAmount(computed.bcTienHangChuaNopVe)})
+                {computed.tienLech !== 0 && <> - Lệch ({formatShiftAmount(computed.tienLech)})</>}
               </p>
             </div>
 
@@ -3442,6 +3431,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       {formatShiftAmount(computed.bcTienHangChuaNopVe)}
                     </dd>
                   </div>
+                  {computed.tienLech !== 0 && (
+                    <div className="py-2.5 flex items-center justify-between gap-2">
+                      <dt className="font-semibold text-[#92400e]">TIỀN LỆCH (Trừ tổng thực tế)</dt>
+                      <dd className="font-bold text-[#be123c] tabular-nums">
+                        -{formatShiftAmount(computed.tienLech)}
+                      </dd>
+                    </div>
+                  )}
                   <div className="py-2.5 flex items-center justify-between gap-2 bg-[#f8fafc] -mx-4 px-4">
                     <dt className="font-extrabold text-[#0f172a]">TỔNG THỰC TẾ</dt>
                     <dd className="text-[15px] font-extrabold text-[#1d4ed8] tabular-nums">
@@ -3585,12 +3582,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <dt>Khoản quỹ lẻ</dt>
                       <dd className="tabular-nums">{formatShiftAmount(computed.tongQuyLe)}</dd>
                     </div>
-                    {computed.tienLech !== 0 && (
-                      <div className="flex justify-between pl-3 text-[12px] text-[#b45309] font-semibold">
-                        <dt>Trừ tiền lệch</dt>
-                        <dd className="tabular-nums">-{formatShiftAmount(computed.tienLech)}</dd>
-                      </div>
-                    )}
                     <div className="flex justify-between pt-1 border-t border-[#e2e8f0]">
                       <dt className="font-semibold text-[#334155]">CK CÁ NHÂN</dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
@@ -3598,7 +3589,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="font-semibold text-[#334155]">TỔNG SỔ QUỸ</dt>
+                      <dt className="font-semibold text-[#334155]">
+                        TỔNG SỔ QUỸ
+                        {computed.tienLech !== 0 && (
+                          <span className="block text-[11px] font-normal text-[#b45309]">
+                            Đã trừ tiền lệch: -{formatShiftAmount(computed.tienLech)}
+                          </span>
+                        )}
+                      </dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
                         {formatShiftAmount(computed.tongSoQuy)}
                       </dd>

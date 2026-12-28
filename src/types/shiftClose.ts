@@ -56,7 +56,7 @@ export interface ShiftCloseMonthData {
   thuKhac: number; // G46: 2. Thu khác
   ckCaNhan: number; // C37: CK CÁ NHÂN
   phanMem: number; // C39 & B10: PHẦN MỀM
-  tienLech?: number; // Tiền lệch (tự trừ khỏi tồn tiền mặt)
+  tienLech?: number; // Tiền lệch (tự trừ khỏi Tổng thực tế = Quỹ + Chưa nộp)
   lyDoLech?: string; // Lý do chênh lệch trong BC cuối ngày
   unsubmittedMode: 'auto' | 'manual'; // auto = cộng dồn các ngày chưa bấm "Đã nộp"; manual = nhập tay
   tienHangChuaNopManual: number; // Giá trị nhập tay cho B8 khi unsubmittedMode === 'manual'
@@ -122,21 +122,21 @@ export interface ShiftCloseComputedSummary {
   // Kiểm đếm & đối chiếu Sổ Quỹ (C36..C40, J44, M53)
   tongQuyLe: number; // J44 = SUM(J36:J43)
   tongKiemDemTienMat: number; // M53 = SUM(M43:M52)
-  tienLech: number; // Tiền lệch tự trừ khỏi tồn tiền mặt
-  tonTienMat: number; // Tồn tiền mặt sau khi trừ tiền lệch = M53 - tienLech
-  tienMatThucTe: number; // C36 = M53 - tienLech + J44
+  tienLech: number; // Tiền lệch tự trừ khỏi Tổng thực tế (Quỹ + Chưa nộp)
+  tonTienMat: number; // Tổng tiền mặt kiểm đếm = M53
+  tienMatThucTe: number; // C36 = M53 + J44
   ckCaNhan: number; // C37
   unsubmittedDays: number[]; // Các ngày đang còn tiền hàng chưa nộp về
   submittedDays: number[]; // Các ngày đã xác nhận nộp tiền
   tienHangChuaNopAuto: number; // Tổng tiền hàng chưa nộp cộng dồn qua các ngày chưa bấm "Đã nộp"
-  tienHangChuaNopVe: number; // B8 thực tế dùng trong công thức (auto hoặc manual)
-  tongSoQuy: number; // C38 = G50 + tienHangChuaNopVe
+  tienHangChuaNopVe: number; // B8 thực tế dùng trong công thức (auto)
+  tongSoQuy: number; // C38 = G50 + tienHangChuaNopVe - tienLech
   phanMem: number; // C39 & B10
   chenhLechSoQuy: number; // C40 = C36 + C37 - C38
   // Báo cáo cuối ngày (BC CUỐI NGÀY: B7..B11)
   bcQuy: number; // B7 = G50
   bcTienHangChuaNopVe: number; // B8 = tienHangChuaNopVe
-  bcTongThucTe: number; // B9 = B7 + B8
+  bcTongThucTe: number; // B9 = B7 + B8 - tienLech
   bcPhanMem: number; // B10 = phanMem
   bcChenhLech: number; // B11 = B10 - B9
 }
