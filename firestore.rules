@@ -1670,6 +1670,46 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isStoreAdminActor(staffCode) {
+      return isAdmin() || (
+        isValidStaffCode(staffCode) &&
+        exists(/databases/$(database)/documents/store_auth_accounts/$(staffCode)) &&
+        get(/databases/$(database)/documents/store_auth_accounts/$(staffCode)).data.role == 'admin'
+      );
+    }
+
+    function isValidStoreAccountPermissions(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'revision',
+          'overrides',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'revision',
+          'overrides',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.overrides is map &&
+        data.overrides.size() <= 60 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -2139,6 +2179,22 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']);
       allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
+    }
+
+    match /store_account_permissions/{storeId} {
+      // HT23 per-account custom module access and granular feature permissions configured by Admin
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreAccountPermissions(incoming(), storeId) &&
+        incoming().createdAt == request.time &&
+        isStoreAdminActor(incoming().updatedByCode);
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidStoreAccountPermissions(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'overrides', 'updatedByCode', 'updatedByUid', 'updatedAt']) &&
+        isStoreAdminActor(incoming().updatedByCode);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
     }
   }
 }

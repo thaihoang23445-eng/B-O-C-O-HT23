@@ -9,6 +9,7 @@
 4. **Bounded Arrays & Strict Schemas**: All arrays are strictly bounded (`items <= 250`, `months <= 120`, `staff <= 60`, `accounts <= 60`, `store_activity_feed.items <= 60`, `store_push_subscriptions.items <= 80`), validated with item helpers on index `[0]`, and every string enforces explicit `.size()` bounds.
 5. **Atomic Parent-Chunk Guarantee**: Creating any `store_orders_chunks`, `store_customer_care_chunks`, `store_inventory_checks`, `store_inventory_extras`, `store_inventory_dataset`, or `store_auth_accounts` document enforces `existsAfter(...)` on its parent state/meta/directory document to prevent orphaned records.
 6. **Immutable & Server-Timestamped Fields**: `createdAt == request.time` on create and immutable on update; `updatedAt == request.time` on every write; `storeId`, `chunkId`, `chunkIndex`, `monthId`, `year`, `month`, `uid`, `code` are immutable after creation.
+7. **Admin-Only Permission Matrix Governance**: `/store_account_permissions/ht23` enforces bounded map sizing (`overrides.size() <= 60`), strict allowlisted keys, and requires either verified Firebase `isAdmin()` or a verified `admin` role record in `/store_auth_accounts/{updatedByCode}` on create and update.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Unverified Admin Email Spoof**: Token with `email_verified: false` attempting to read/write `/admins/{uid}` or write any store document while `request.auth != null`.

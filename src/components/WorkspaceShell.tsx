@@ -18,17 +18,20 @@ import {
   RefreshCw,
   Scale,
   Shield,
+  ShieldCheck,
   Tag,
   Users,
   X,
 } from 'lucide-react';
 import type { AppModule } from '../types/order';
-import type { AuthUser } from '../types/auth';
+import type { AuthUser, ControllableModuleId } from '../types/auth';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface WorkspaceShellProps {
   activeModule: AppModule;
   currentUser: AuthUser;
+  canManageAccounts?: boolean;
+  allowedModules?: ControllableModuleId[];
   unreturnedOrderCount: number;
   activeReminderCount?: number;
   isSyncing: boolean;
@@ -43,7 +46,7 @@ interface WorkspaceShellProps {
 }
 
 export const SIDEBAR_MODULES: Array<{
-  id: Exclude<AppModule, 'home'>;
+  id: ControllableModuleId;
   label: string;
   icon: React.FC<{ className?: string }>;
 }> = [
@@ -71,6 +74,8 @@ function getInitials(name: string): string {
 export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   activeModule,
   currentUser,
+  canManageAccounts,
+  allowedModules,
   unreturnedOrderCount,
   activeReminderCount = 0,
   isSyncing,
@@ -84,6 +89,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const canAdminManage = canManageAccounts ?? currentUser.role === 'admin';
+  const visibleSidebarModules = allowedModules
+    ? SIDEBAR_MODULES.filter((mod) => allowedModules.includes(mod.id))
+    : SIDEBAR_MODULES;
 
   const handleNavClick = (mod: AppModule) => {
     onSelectModule(mod);
@@ -128,9 +137,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       {/* Subtle Divider */}
       <div className="my-1 border-t border-[#eef2f7]" />
 
-      {/* 8 Main Modules List (always expanded & visible) */}
+      {/* Main Modules List (filtered by account's allowedModules) */}
       <div className="flex flex-col gap-2 pl-1.5 border-l border-[#edf2f7] ml-1.5">
-        {SIDEBAR_MODULES.map((mod) => {
+        {visibleSidebarModules.map((mod) => {
           const Icon = mod.icon;
           const isActive = activeModule === mod.id;
           return (
@@ -186,6 +195,44 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           );
         })}
       </div>
+
+      {/* Admin-only Permissions Management Section */}
+      {canAdminManage && (
+        <>
+          <div className="my-1.5 border-t border-[#eef2f7]" />
+          <div className="px-2 pt-0.5 pb-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#94a3b8]">
+              Quản trị
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleNavClick('permissions')}
+            onMouseEnter={() => handlePrefetch('permissions')}
+            onPointerDown={() => handlePrefetch('permissions')}
+            onFocus={() => handlePrefetch('permissions')}
+            title="Phân quyền chi tiết cho tất cả tài khoản"
+            className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
+              activeModule === 'permissions'
+                ? 'bg-[#eff6ff] text-[#2563eb] font-semibold'
+                : 'text-[#334155] hover:bg-[#f4f7fb] hover:text-[#0f172a] font-medium'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck
+                className={`w-[16px] h-[16px] shrink-0 transition-colors ${
+                  activeModule === 'permissions'
+                    ? 'text-[#2563eb]'
+                    : 'text-[#64748b] group-hover:text-[#2563eb]'
+                }`}
+              />
+              <span className="text-[13px] leading-[1.35] whitespace-normal">
+                Phân quyền
+              </span>
+            </span>
+          </button>
+        </>
+      )}
     </nav>
   );
 
@@ -224,16 +271,31 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
         {/* Right: Clean Utility Actions (Account/Password move into mobile drawer on < sm so icons never overlap) */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {currentUser.role === 'admin' && (
-            <button
-              type="button"
-              onClick={onOpenAccountManager}
-              title="Quản lý tài khoản & phân quyền"
-              className="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>Tài khoản</span>
-            </button>
+          {canAdminManage && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNavClick('permissions')}
+                title="Phân quyền chi tiết cho tất cả tài khoản"
+                className={`hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeModule === 'permissions'
+                    ? 'bg-[#2563eb] text-white shadow-xs'
+                    : 'bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb]'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Phân quyền</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenAccountManager}
+                title="Quản lý tài khoản & thêm nhân viên"
+                className="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>Tài khoản</span>
+              </button>
+            </>
           )}
 
           <button
@@ -344,18 +406,31 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
               {/* Mobile-accessible Account & Password Controls */}
               <div className="p-2.5 border-t border-[#eef2f7] flex flex-col gap-1.5 bg-[#fafcff]">
-                {currentUser.role === 'admin' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onOpenAccountManager();
-                    }}
-                    className="w-full h-9 px-3 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Users className="w-4 h-4 shrink-0" />
-                    <span>Quản lý tài khoản</span>
-                  </button>
+                {canAdminManage && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        handleNavClick('permissions');
+                      }}
+                      className="w-full h-9 px-3 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>Phân quyền tài khoản</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAccountManager();
+                      }}
+                      className="w-full h-9 px-3 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Users className="w-4 h-4 shrink-0" />
+                      <span>Quản lý tài khoản</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"

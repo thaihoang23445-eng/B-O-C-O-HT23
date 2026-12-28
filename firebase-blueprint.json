@@ -2005,6 +2005,60 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreAccountPermissions": {
+      "title": "StoreAccountPermissions",
+      "description": "Cloud-synced per-account custom module access and granular feature permissions configured by Admin for store ht23.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing revision counter."
+        },
+        "overrides": {
+          "type": "object",
+          "description": "Bounded map (max 60 accounts) keyed by uppercase staff code containing custom allowedModules and boolean permission overrides."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the Admin who last updated permissions.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the permissions document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest permissions update."
+        }
+      },
+      "required": [
+        "storeId",
+        "revision",
+        "overrides",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2187,6 +2241,12 @@
         "$ref": "#/entities/ShiftCloseMonth"
       },
       "description": "Per-month HT23 Shift Close (Kết ca) ledger document keyed by YYYY-MM."
+    },
+    "/store_account_permissions/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreAccountPermissions"
+      },
+      "description": "Per-account custom module visibility and feature permissions managed by Admin for store ht23."
     }
   }
 }

@@ -158,6 +158,8 @@ import {
   getPermissionsForRole,
   isExcludedFromReportsStaff,
   matchesStaffDisplayName,
+  normalizeStaffCode,
+  type AccountPermissionsMap,
   type AuthUser,
   type ManagedAccount,
   type UserRole,
@@ -170,6 +172,12 @@ import {
   subscribeManagedAccountsFromCloud,
   syncLocalAccountsToCloudIfNeeded,
 } from './services/authApi';
+import {
+  fetchAccountPermissionsFromCloud,
+  readCachedAccountPermissionsSync,
+  removeDeletedAccountPermissionFromCloud,
+  subscribeAccountPermissionsFromCloud,
+} from './services/permissionsApi';
 import { NotificationCenter } from './components/NotificationCenter';
 import { StaffReminderBell } from './components/StaffReminderBell';
 import {
@@ -224,6 +232,10 @@ const loadRemindersView = () =>
   import('./components/RemindersView').then((m) => ({ default: m.RemindersView }));
 const loadShiftCloseView = () =>
   import('./components/ShiftCloseView').then((m) => ({ default: m.ShiftCloseView }));
+const loadPermissionsManagementView = () =>
+  import('./components/PermissionsManagementView').then((m) => ({
+    default: m.PermissionsManagementView,
+  }));
 
 const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>>> = {
   orders: [loadOrderEntryView, loadOrderTrackingView],
@@ -238,6 +250,7 @@ const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>
   file_archive: [loadFileArchiveView],
   reminders: [loadRemindersView],
   shift_close: [loadShiftCloseView],
+  permissions: [loadPermissionsManagementView],
 };
 
 const IDLE_PRELOAD_ORDER: AppModule[] = [
@@ -291,6 +304,7 @@ const ContactsView = lazy(loadContactsView);
 const FileArchiveView = lazy(loadFileArchiveView);
 const RemindersView = lazy(loadRemindersView);
 const ShiftCloseView = lazy(loadShiftCloseView);
+const PermissionsManagementView = lazy(loadPermissionsManagementView);
 const AccountManagementModal = lazy(() =>
   import('./components/AccountManagementModal').then((m) => ({
     default: m.AccountManagementModal,
@@ -417,17 +431,32 @@ export default function App() {
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [pdfExportModalOpen, setPdfExportModalOpen] = useState(false);
+  const [accountPermissionsMap, setAccountPermissionsMap] = useState<AccountPermissionsMap>(() =>
+    readCachedAccountPermissionsSync()
+  );
+  const [permissionsFocusCode, setPermissionsFocusCode] = useState<string | null>(null);
 
   const cloudReconnectEpoch = useCloudReconnectEpoch();
+
+  const currentUserPermissionOverride = useMemo(() => {
+    if (!currentUser?.code) return null;
+    return accountPermissionsMap[normalizeStaffCode(currentUser.code)] || null;
+  }, [accountPermissionsMap, currentUser?.code]);
 
   const permissions = useMemo(
     () =>
       getPermissionsForRole(
         currentUser?.role || 'staff',
         currentUser?.code,
-        currentUser?.name
+        currentUser?.name,
+        currentUserPermissionOverride
       ),
-    [currentUser?.role, currentUser?.code, currentUser?.name]
+    [
+      currentUser?.role,
+      currentUser?.code,
+      currentUser?.name,
+      currentUserPermissionOverride,
+    ]
   );
 
   useEffect(() => {
@@ -504,6 +533,14 @@ export default function App() {
   useEffect(() => {
     setVisitedModules((prev) => (prev.includes(activeModule) ? prev : [...prev, activeModule]));
   }, [activeModule]);
+
+  // Immediately bounce user to Home if Admin revokes access to their currently open module
+  useEffect(() => {
+    if (!currentUser) return;
+    if (activeModule !== 'home' && !permissions.canAccessModule(activeModule)) {
+      setActiveModule('home');
+    }
+  }, [currentUser, activeModule, permissions]);
 
   useEffect(() => {
     setVisitedOrderTabs((prev) => (prev.includes(activeTab) ? prev : [...prev, activeTab]));
@@ -720,19 +757,33 @@ export default function App() {
     dynamicScheduleStaffMembersRef.current = dynamicScheduleStaffMembers;
   }, [dynamicScheduleStaffMembers]);
 
-  // Automatically flush any queued/created accounts up to Cloud Firestore & subscribe to live account directory changes
+  // Automatically flush any queued/created accounts up to Cloud Firestore & subscribe to live account directory and custom permissions changes
   useEffect(() => {
     if (!currentUser) return;
     void syncLocalAccountsToCloudIfNeeded(currentUser);
     const unsubAccounts = subscribeManagedAccountsFromCloud((accounts) => {
       setManagedAccounts(accounts);
+      const myCode = normalizeStaffCode(currentUser.code);
+      const matched = accounts.find((a) => normalizeStaffCode(a.code) === myCode);
+      if (matched && (matched.role !== currentUser.role || matched.name !== currentUser.name)) {
+        setCurrentUser((prev) =>
+          prev && normalizeStaffCode(prev.code) === myCode
+            ? { ...prev, role: matched.role, name: matched.name }
+            : prev
+        );
+      }
+    });
+    const unsubPermissions = subscribeAccountPermissionsFromCloud((nextMap) => {
+      setAccountPermissionsMap(nextMap);
     });
     const onOnline = () => {
       void syncLocalAccountsToCloudIfNeeded(currentUser);
+      void fetchAccountPermissionsFromCloud().then(setAccountPermissionsMap).catch(() => {});
     };
     window.addEventListener('online', onOnline);
     return () => {
       unsubAccounts();
+      unsubPermissions();
       window.removeEventListener('online', onOnline);
     };
   }, [currentUser, cloudReconnectEpoch]);
@@ -2853,7 +2904,7 @@ export default function App() {
     if (isSavingSchedule || isScheduleLocked) return;
     saveWorkScheduleStore(scheduleStore, scheduleYear, scheduleMonth);
 
-    const canLockOnCloud = permissions.isAdmin;
+    const canLockOnCloud = permissions.canSaveOfficialSchedule;
 
     setIsSavingSchedule(true);
     const result = await saveWorkScheduleToCloud({
@@ -2905,7 +2956,7 @@ export default function App() {
     scheduleStore,
     scheduleYear,
     scheduleMonth,
-    permissions.isAdmin,
+    permissions.canSaveOfficialSchedule,
     currentUser?.code,
     currentUser?.name,
     updateScheduleLocked,
@@ -2915,7 +2966,7 @@ export default function App() {
   const handleUnlockSchedule = useCallback(async () => {
     if (!isScheduleLocked || isSavingSchedule) return;
 
-    if (!permissions.isAdmin) return;
+    if (!permissions.canSaveOfficialSchedule) return;
 
     // Capture clean pre-edit snapshot so clicking "Hủy" reverts all unsaved changes
     scheduleEditSnapshotRef.current = {
@@ -2955,7 +3006,7 @@ export default function App() {
   }, [
     isScheduleLocked,
     isSavingSchedule,
-    permissions.isAdmin,
+    permissions.canSaveOfficialSchedule,
     scheduleStore,
     scheduleYear,
     scheduleMonth,
@@ -3250,6 +3301,9 @@ export default function App() {
           detail: `Vai trò: ${changedAccount.role === 'admin' ? 'Quản lý' : 'Nhân viên'}`,
           actor: currentUser,
         });
+        if (changedAccount.action === 'deleted' && currentUser) {
+          void removeDeletedAccountPermissionFromCloud(currentUser, changedAccount.code);
+        }
       }
 
       if (
@@ -3368,6 +3422,10 @@ export default function App() {
   );
 
   const handleSaveOrder = async (values: OrderFormValues): Promise<boolean> => {
+    if (!permissions.canAddOrder) {
+      showToast('error', 'Tài khoản của bạn chưa được cấp quyền nhập đơn đặt hàng mới.');
+      return false;
+    }
     setIsSavingOrder(true);
     try {
       const newOrder = buildNewOrderRecord(values, ordersRef.current);
@@ -3401,8 +3459,8 @@ export default function App() {
     nextOrders: OrderRecord[],
     summary: { insertedCount: number; updatedCount: number }
   ): Promise<void> => {
-    if (!permissions.isAdmin) {
-      showToast('error', 'Chỉ quản trị viên mới được nhập đơn đặt hàng từ file.');
+    if (!permissions.canImportOrdersExcel) {
+      showToast('error', 'Tài khoản của bạn chưa được cấp quyền nhập đơn đặt hàng từ file.');
       return;
     }
     const parts: string[] = [];
@@ -3983,6 +4041,10 @@ export default function App() {
     );
 
   const handleSelectModuleFromShell = (targetModule: AppModule) => {
+    if (!permissions.canAccessModule(targetModule)) {
+      showToast('error', 'Tài khoản của bạn chưa được cấp quyền truy cập mục này.');
+      return;
+    }
     if (activeModule === 'orders' && targetModule !== 'orders') {
       void flushPendingTrackingEdits();
     }
@@ -4014,6 +4076,10 @@ export default function App() {
     }
     if (activeModule === 'orders') {
       void loadOrders({ notifyIfOffline: true });
+      return;
+    }
+    if (activeModule === 'permissions') {
+      void fetchAccountPermissionsFromCloud().then(setAccountPermissionsMap).catch(() => {});
       return;
     }
     void loadOrders();
@@ -4154,6 +4220,10 @@ export default function App() {
       eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'Kết ca · Sổ quỹ & Báo cáo cuối ngày',
     },
+    permissions: {
+      eyebrow: 'HUY THANH · HT23 · QUẢN TRỊ HỆ THỐNG',
+      title: 'Phân quyền tài khoản',
+    },
   };
 
   const activeHeaderMeta =
@@ -4165,6 +4235,8 @@ export default function App() {
     <WorkspaceShell
       activeModule={activeModule}
       currentUser={currentUser}
+      canManageAccounts={permissions.canManageAccounts}
+      allowedModules={permissions.allowedModules}
       unreturnedOrderCount={unreturnedCount}
       activeReminderCount={activeReminderCountForUser}
       isSyncing={isGlobalSyncing}
@@ -4191,7 +4263,7 @@ export default function App() {
           staffOptions={reminderStaffOptions}
           onRemindersUpdated={setReminders}
           currentUser={currentUser}
-          isAdmin={currentUser.role === 'admin'}
+          isAdmin={permissions.canManageReminders}
           onNotify={showToast}
           onSelectModule={handleSelectModuleFromShell}
           onPrefetchModule={preloadModuleChunk}
@@ -4796,12 +4868,14 @@ export default function App() {
                       }
                     }}
                     onDeleteOrder={(order) => {
-                      if (canModifyOrderRecord(order)) {
+                      if (permissions.canDeleteOrder && canModifyOrderRecord(order)) {
                         setDeleteTarget(order);
                       }
                     }}
                     onOpenImportModal={
-                      permissions.isAdmin ? () => setOrderImportModalOpen(true) : undefined
+                      permissions.canImportOrdersExcel
+                        ? () => setOrderImportModalOpen(true)
+                        : undefined
                     }
                   />
                 </div>
@@ -4844,7 +4918,11 @@ export default function App() {
                       }
                     }}
                     onDeleteOrder={(order) => {
-                      if (isTrackingEditMode && canModifyOrderRecord(order)) {
+                      if (
+                        permissions.canDeleteOrder &&
+                        isTrackingEditMode &&
+                        canModifyOrderRecord(order)
+                      ) {
                         setDeleteTarget(order);
                       }
                     }}
@@ -4905,7 +4983,7 @@ export default function App() {
                 isLoadingMonth={isLoadingBonusMonth}
                 linkedGoogleSheetUrl={bonusGoogleSheetUrl}
                 onSaveLinkedGoogleSheetUrl={handleSaveBonusGoogleSheetUrl}
-                isAdmin={permissions.isAdmin}
+                isAdmin={permissions.canManageBonusReport}
                 canSelectAllStaff={permissions.canSelectAllStaff}
                 currentUserName={currentUser.name}
                 currentUserCode={currentUser.code}
@@ -4925,7 +5003,7 @@ export default function App() {
                 selectedYear={scheduleYear}
                 selectedMonth={scheduleMonth}
                 onChangeMonthYear={handleChangeScheduleMonthYear}
-                isAdmin={permissions.isAdmin}
+                isAdmin={permissions.canEditOfficialShift}
                 canSelectAllStaff={permissions.canSelectAllStaff}
                 isScheduleLocked={isScheduleLocked}
                 currentUserCode={currentUser.code}
@@ -4955,7 +5033,7 @@ export default function App() {
             <div className={activeModule === 'promotions' ? 'ht23-view-enter' : 'hidden'}>
               <PromotionsView
                 currentUser={currentUser}
-                isAdmin={permissions.isAdmin}
+                isAdmin={permissions.canManagePromotions}
                 onNotify={showToast}
               />
             </div>
@@ -4981,7 +5059,7 @@ export default function App() {
             <div className={activeModule === 'file_archive' ? 'ht23-view-enter' : 'hidden'}>
               <FileArchiveView
                 currentUser={currentUser}
-                canManageAll={permissions.isAdmin}
+                canManageAll={permissions.canManageFileArchive}
                 onNotify={showToast}
               />
             </div>
@@ -4992,7 +5070,7 @@ export default function App() {
               <RemindersView
                 reminders={reminders}
                 currentUser={currentUser}
-                isAdmin={permissions.isAdmin}
+                isAdmin={permissions.canManageReminders}
                 staffOptions={reminderStaffOptions}
                 scheduleStore={scheduleStore}
                 scheduleYear={scheduleYear}
@@ -5009,6 +5087,22 @@ export default function App() {
                 currentUser={currentUser}
                 canExportFunds={permissions.canExportShiftCloseFunds}
                 canEditPastMonths={permissions.canEditPastShiftCloseMonths}
+                onNotify={showToast}
+              />
+            </div>
+          )}
+
+          {permissions.canManageAccounts && visitedModules.includes('permissions') && (
+            <div className={activeModule === 'permissions' ? 'ht23-view-enter' : 'hidden'}>
+              <PermissionsManagementView
+                currentUser={currentUser}
+                accounts={managedAccounts}
+                permissionsMap={accountPermissionsMap}
+                initialSelectedCode={permissionsFocusCode}
+                onClearInitialSelectedCode={() => setPermissionsFocusCode(null)}
+                onPermissionsMapChanged={setAccountPermissionsMap}
+                onAccountsChanged={setManagedAccounts}
+                onOpenAccountManager={() => setAccountManagerOpen(true)}
                 onNotify={showToast}
               />
             </div>
@@ -5081,6 +5175,10 @@ export default function App() {
             storeStaff={scheduleStore.staff}
             onClose={() => setAccountManagerOpen(false)}
             onNotify={showToast}
+            onOpenPermissionsForAccount={(code) => {
+              setPermissionsFocusCode(code);
+              handleSelectModuleFromShell('permissions');
+            }}
             onDirectoryChanged={handleAccountDirectoryChanged}
           />
         )}
@@ -5094,7 +5192,7 @@ export default function App() {
         )}
 
         {/* Order & Report Modals */}
-        {permissions.isAdmin && orderImportModalOpen && (
+        {permissions.canImportOrdersExcel && orderImportModalOpen && (
           <OrderDataImportModal
             isOpen={orderImportModalOpen}
             existingOrders={orders}

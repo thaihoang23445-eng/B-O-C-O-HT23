@@ -6,6 +6,7 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Trash2,
   User,
   Users,
@@ -30,6 +31,7 @@ interface AccountManagementModalProps {
   storeStaff: ScheduleStaffMember[];
   onClose: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  onOpenPermissionsForAccount?: (code: string) => void;
   onDirectoryChanged?: (
     accounts: ManagedAccount[],
     changedAccount?: { code: string; name: string; role: UserRole; action: 'created' | 'updated' | 'deleted' }
@@ -42,6 +44,7 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
   storeStaff,
   onClose,
   onNotify,
+  onOpenPermissionsForAccount,
   onDirectoryChanged,
 }) => {
   const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
@@ -505,6 +508,20 @@ export const AccountManagementModal: React.FC<AccountManagementModalProps> = ({
 
                       {!acc.isEnvManaged && (
                         <div className="inline-flex items-center gap-1 shrink-0">
+                          {onOpenPermissionsForAccount && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onOpenPermissionsForAccount(acc.code);
+                              }}
+                              title="Phân quyền chi tiết cho tài khoản này"
+                              className="h-8 px-2 rounded-lg text-[#2563eb] bg-[#eff6ff] hover:bg-[#dbeafe] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                              <span className="hidden sm:inline">Phân quyền</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleStartEdit(acc)}
