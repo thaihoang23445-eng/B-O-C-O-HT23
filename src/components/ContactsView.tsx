@@ -34,11 +34,13 @@ import {
   subscribeStoreContacts,
 } from '../services/contactsApi';
 import { formatCloudSyncError } from '../firebase';
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
 
 interface ContactsViewProps {
   currentUser: AuthUser;
   canManageContacts: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  focusRequest?: NotificationFocusRequest | null;
 }
 
 type RegionFilter = 'all' | 'MIỀN NAM' | 'MIỀN TRUNG' | 'MIỀN BẮC';
@@ -238,6 +240,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   currentUser,
   canManageContacts,
   onNotify,
+  focusRequest,
 }) => {
   const [contactsData, setContactsData] = useState<StoreContactsData>(() =>
     readCachedStoreContacts()
@@ -245,6 +248,14 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('all');
   const [mobileSection, setMobileSection] = useState<MobileSectionView>('shipping');
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'contacts') return;
+    setRegionFilter('all');
+    if (focusRequest.target.searchQuery) {
+      setSearchQuery(focusRequest.target.searchQuery);
+    }
+  }, [focusRequest?.token]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 

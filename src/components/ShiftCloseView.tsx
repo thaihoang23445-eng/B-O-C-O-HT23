@@ -64,10 +64,18 @@ import { formatMonthLabelVN, getCurrentMonthIdVN } from '../services/reportApi';
 import { getTodayVN } from '../services/sheetsApi';
 import { formatCloudSyncError } from '../firebase';
 
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
+import {
+  FOCUS_ROW_HIGHLIGHT_CLASS,
+  useNotificationRowHighlight,
+  useTimedHighlightState,
+} from '../utils/notificationFocus';
+
 interface ShiftCloseViewProps {
   currentUser: AuthUser;
   canExportFunds?: boolean;
   canEditPastMonths?: boolean;
+  focusRequest?: NotificationFocusRequest | null;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -250,6 +258,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   currentUser,
   canExportFunds,
   canEditPastMonths,
+  focusRequest,
   onNotify,
 }) => {
   const userShiftPerms = useMemo(
@@ -303,6 +312,34 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [showOnlyActiveDays, setShowOnlyActiveDays] = useState(true);
   const [dayPickerOpen, setDayPickerOpen] = useState(false);
+  const [highlightedDay, setHighlightedDay, highlightPulse, triggerDayHighlight] =
+    useTimedHighlightState();
+
+  useNotificationRowHighlight(
+    highlightedDay ? `shift-day:${highlightedDay}` : null,
+    highlightPulse,
+    () => setHighlightedDay(null)
+  );
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'shift_close') return;
+    const { subTab, monthId: targetMonth, dateIso } = focusRequest.target;
+    if (targetMonth && isAllowedShiftCloseMonthId(targetMonth) && targetMonth !== monthId) {
+      setMonthId(targetMonth);
+    }
+    setActiveSubTab(subTab === 'entry' ? 'entry' : 'report');
+    setMobileReportSection('days');
+
+    let dayNum = 0;
+    if (dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+      dayNum = Number(dateIso.slice(8, 10));
+    }
+    if (dayNum >= 1 && dayNum <= 31) {
+      setSelectedDay(dayNum);
+      setShowOnlyActiveDays(false);
+      triggerDayHighlight(String(dayNum));
+    }
+  }, [focusRequest]);
 
   // Tồn đầu kỳ edit/cancel/delete state (Hình 5)
   const [editingTonDauKy, setEditingTonDauKy] = useState(false);
@@ -1773,11 +1810,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       </h2>
                       <Sparkles className="w-3.5 h-3.5 text-[#2563eb] shrink-0" />
                     </div>
-                    <p className="hidden sm:block mt-0.5 text-[12.5px] text-[#475569] leading-relaxed">
-                      Kéo thả hoặc chọn file <strong>Bảng kê bán hàng</strong> (.csv, .xlsx) của{' '}
-                      <strong>1 ngày duy nhất</strong> để tự động cộng & điền số liệu. Không cho
-                      phép nhập file nhiều ngày.
-                    </p>
                   </div>
                 </div>
                 <button
@@ -2290,9 +2322,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <h3 className="text-[11.5px] sm:text-[12px] font-extrabold uppercase tracking-[0.06em] text-[#1d4ed8]">
                       4. Tiền mặt (PM) · Tiếp quỹ · Thực nộp · Nộp thêm
                     </h3>
-                    <span className="hidden sm:inline text-[11.5px] text-[#64748b]">
-                      Tiếp quỹ trích từ tiền mặt, phần còn lại là thực nộp
-                    </span>
                   </div>
 
                   <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-2.5 sm:p-3 grid grid-cols-2 gap-2 sm:gap-2.5 items-stretch">
@@ -2965,11 +2994,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       />
                     </label>
                   </div>
-                  <p className="text-[11px] text-[#92400e]">
-                    {computed.tienLech !== 0
-                      ? `Đã trừ ${formatShiftAmount(computed.tienLech)} khỏi Tổng thực tế (${formatShiftAmount(computed.bcQuy + computed.bcTienHangChuaNopVe)} → ${formatShiftAmount(computed.bcTongThucTe)}).`
-                      : 'Nhập số tiền lệch sẽ tự động trừ trực tiếp khỏi Tổng thực tế (Quỹ + Chưa nộp).'}
-                  </p>
+                  {computed.tienLech !== 0 && (
+                    <p className="text-[11px] text-[#92400e]">
+                      Đã trừ {formatShiftAmount(computed.tienLech)} khỏi Tổng thực tế ({formatShiftAmount(computed.bcQuy + computed.bcTienHangChuaNopVe)} → {formatShiftAmount(computed.bcTongThucTe)}).
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -3604,55 +3633,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     ? `Bản lưu chính thức · ${formatMonthLabelVN(monthId)}`
                     : `Chưa có dữ liệu kết ca đã lưu (${formatMonthLabelVN(monthId)})`}
                 </p>
-                <p className="text-[11.5px] sm:text-[12px] text-[#64748b] leading-snug">
-                  {isReportEditing
-                    ? 'Có thể sửa, xóa ngày, chi phí, tiền mặt hoặc hoàn tác nộp tiền trực tiếp rồi bấm "Lưu chỉnh sửa".'
-                    : canEditFullReport
-                    ? 'Dữ liệu đã lưu được bảo vệ độc lập (xóa ở Nhập dữ liệu sẽ không làm mất số liệu tại đây). Bấm "Sửa" để điều chỉnh nếu cần.'
-                    : 'Dữ liệu đã lưu được bảo vệ độc lập. Chỉ Admin, Võ Hồng Thu và Lâm Đạo Thắng mới có quyền chỉnh sửa mục này.'}
-                </p>
               </div>
             </div>
-
-            {canEditFullReport && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                {!isReportEditing ? (
-                  <button
-                    type="button"
-                    onClick={handleStartReportEdit}
-                    className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Sửa</span>
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveReportEdit()}
-                      disabled={isSaving}
-                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
-                    >
-                      {isSaving ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Save className="w-3.5 h-3.5" />
-                      )}
-                      <span>{isSaving ? 'Đang lưu...' : 'Lưu chỉnh sửa'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCancelReportEdit}
-                      disabled={isSaving}
-                      className="h-9 px-3 inline-flex items-center gap-1 rounded-xl border border-[#bfdbfe] bg-white hover:bg-[#f8fafc] text-[#334155] text-[12.5px] font-semibold transition-colors cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Hủy</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
           </div>
 
           {/* INLINE SUMMARY & FUND EDITOR PANEL (ONLY WHEN MANAGER ENTERS EDIT MODE) */}
@@ -3973,16 +3955,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     Tổng hợp Sổ Quỹ {formatMonthLabelVN(monthId)} & Đối chiếu thực tế
                   </h2>
                 </div>
-                {canEditFullReport && !isReportEditing && (
-                  <button
-                    type="button"
-                    onClick={handleStartReportEdit}
-                    className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Sửa</span>
-                  </button>
-                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -4109,9 +4081,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 <h2 className="text-[15px] font-extrabold text-[#0f172a]">
                   Lịch sử đã nộp tiền hàng ({formatMonthLabelVN(monthId)})
                 </h2>
-                <p className="text-[12px] text-[#64748b]">
-                  Tự động ghi nhận ngày nộp và số tiền khi bấm "Đã nộp" tại mục Thực nộp và lưu kết ca.
-                </p>
               </div>
               <div className="text-right tabular-nums">
                 <span className="text-[11px] font-semibold text-[#64748b] block">
@@ -4278,11 +4247,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 <h2 className="text-[14.5px] sm:text-[15px] font-extrabold text-[#0f172a]">
                   Chi tiết Sổ Quỹ theo ngày ({formatMonthLabelVN(monthId)})
                 </h2>
-                <p className="text-[11.5px] sm:text-[12px] text-[#64748b]">
-                  {isReportEditing
-                    ? 'Chọn ngày bất kỳ hoặc bấm "Sửa" / "Xóa" trên từng dòng để chỉnh sửa trực tiếp.'
-                    : 'Dữ liệu các ngày đã lưu kết ca trong tháng.'}
-                </p>
               </div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 {isReportEditing && (
@@ -4451,11 +4415,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               {reportDisplayedDailyRows.map((d) => {
                 const totalTransfer = d.caThe + d.ckQrMb + d.cod;
                 const totalBuyback = d.muaLaiTm + d.haoVang;
+                const isNotifFocused = highlightedDay === String(d.day);
                 return (
                   <div
                     key={d.day}
+                    data-notif-focus-id={`shift-day:${d.day}`}
                     className={`w-full text-left rounded-xl border p-2.5 space-y-2 transition-colors ${
-                      reportEditingDay === d.day && isReportEditing
+                      isNotifFocused
+                        ? FOCUS_ROW_HIGHLIGHT_CLASS
+                        : reportEditingDay === d.day && isReportEditing
                         ? 'border-[#2563eb] bg-[#eff6ff]/40'
                         : d.isPendingSubmission
                         ? 'border-[#fcd34d] bg-[#fffbeb]/50'
@@ -4588,16 +4556,21 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9]">
-                  {reportDisplayedDailyRows.map((d) => (
+                  {reportDisplayedDailyRows.map((d) => {
+                    const isNotifFocused = highlightedDay === String(d.day);
+                    return (
                     <tr
                       key={d.day}
+                      data-notif-focus-id={`shift-day:${d.day}`}
                       onClick={() => {
                         if (isReportEditing) setReportEditingDay(d.day);
                       }}
                       className={`transition-colors ${
                         isReportEditing ? 'hover:bg-[#eff6ff]/60 cursor-pointer' : 'hover:bg-[#f8fafc]'
                       } ${
-                        isReportEditing && reportEditingDay === d.day
+                        isNotifFocused
+                          ? FOCUS_ROW_HIGHLIGHT_CLASS
+                          : isReportEditing && reportEditingDay === d.day
                           ? 'bg-[#eff6ff]'
                           : d.isPendingSubmission
                           ? 'bg-[#fffbeb]/60'
@@ -4699,7 +4672,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         </td>
                       )}
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="bg-[#f1f5f9] border-t-2 border-[#cbd5e1] font-extrabold text-[#0f172a]">

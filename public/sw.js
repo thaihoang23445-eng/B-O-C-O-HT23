@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v108-sheet-kpi-targets';
+const CACHE_NAME = 'ql-don-dat-hang-v109-deep-link-clean-ui';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

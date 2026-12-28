@@ -1101,9 +1101,6 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                       <h2 className="tracking-[-0.015em] text-[14px] sm:text-[15.5px] md:text-[17px] font-bold text-[#14532d] truncate">
                         Khách đã chăm sóc hôm nay
                       </h2>
-                      <p className="hidden sm:block text-[11px] md:text-[12px] text-[#3f7a56]">
-                        Danh sách ngày {todayInfo.formatted} · Tự động ẩn khi sang ngày hôm sau
-                      </p>
                     </div>
                   </div>
 

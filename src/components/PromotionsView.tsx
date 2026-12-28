@@ -49,11 +49,13 @@ import {
 } from '../services/promotionsApi';
 import { formatCloudSyncError } from '../firebase';
 import { ExcelPromotionList } from './ExcelPromotionList';
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
 
 interface PromotionsViewProps {
   currentUser: AuthUser;
   isAdmin: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  focusRequest?: NotificationFocusRequest | null;
 }
 
 type PromoTab =
@@ -534,6 +536,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   currentUser,
   isAdmin,
   onNotify,
+  focusRequest,
 }) => {
   const initialCacheRef = useRef<ReturnType<typeof readCachedPromotionsSnapshot> | null>(null);
   if (initialCacheRef.current === null) {
@@ -572,6 +575,35 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [zoomFullSize, setZoomFullSize] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [loadingPayloadIds, setLoadingPayloadIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'promotions') return;
+    const validTabs: PromoTab[] = [
+      'image',
+      'file',
+      'after_sales',
+      'regulations',
+      'procedures',
+      'store_rules',
+      'price_lists',
+    ];
+    const sub = focusRequest.target.subTab as PromoTab | undefined;
+    if (sub && validTabs.includes(sub)) {
+      setActiveTab(sub);
+      setHasAutoPickedTab(true);
+    }
+    if (focusRequest.target.recordId) {
+      if (sub === 'file') {
+        setSelectedFileId(focusRequest.target.recordId);
+      } else if (sub === 'procedures') {
+        setSelectedProcedureGroupId(focusRequest.target.recordId);
+      } else if (sub === 'store_rules') {
+        setSelectedStoreRuleGroupId(focusRequest.target.recordId);
+      } else if (sub === 'price_lists') {
+        setSelectedPriceListGroupId(focusRequest.target.recordId);
+      }
+    }
+  }, [focusRequest?.token]);
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

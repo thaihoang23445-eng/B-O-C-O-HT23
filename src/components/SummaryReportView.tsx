@@ -35,7 +35,6 @@ import {
   formatMonthLabelVN,
   formatWeekRangeLabel,
   getCurrentMonthIdVN,
-  getKpiDriveCountMode,
   getMondayToSundayWeekIsoRanges,
   getWeek1MondayIso,
   isAllowedReportMonthId,
@@ -63,6 +62,14 @@ import {
 } from '../services/summaryAiApi';
 import { SummaryAiAnalysisModal } from './SummaryAiAnalysisModal';
 
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
+import {
+  FOCUS_ROW_HIGHLIGHT_CLASS,
+  matchesFocusQuery,
+  useNotificationRowHighlight,
+  useTimedHighlightState,
+} from '../utils/notificationFocus';
+
 interface SummaryReportViewProps {
   reportData: HT23ReportData;
   orders: OrderRecord[];
@@ -79,6 +86,7 @@ interface SummaryReportViewProps {
   ) => Promise<void> | void;
   isSavingReport?: boolean;
   isSyncingDriveKpi?: boolean;
+  focusRequest?: NotificationFocusRequest | null;
   onRefreshDriveKpi?: () => void;
 }
 
@@ -137,6 +145,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   onSaveReportUpdates,
   isSavingReport = false,
   isSyncingDriveKpi = false,
+  focusRequest,
   onRefreshDriveKpi,
 }) => {
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
@@ -144,6 +153,30 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [selectedRankWeekIdx, setSelectedRankWeekIdx] = useState<number | null>(null);
   const [selectedRankDayIdx, setSelectedRankDayIdx] = useState<number | null>(null);
   const [showFullMonth, setShowFullMonth] = useState(false);
+  const [highlightedKpiRowId, setHighlightedKpiRowId, highlightPulse, triggerKpiHighlight] =
+    useTimedHighlightState();
+
+  useNotificationRowHighlight(
+    highlightedKpiRowId ? `summary-kpi:${highlightedKpiRowId}` : null,
+    highlightPulse,
+    () => setHighlightedKpiRowId(null)
+  );
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'summary') return;
+    const { recordId, searchQuery: focusQ, monthId } = focusRequest.target;
+    if (monthId && isAllowedReportMonthId(monthId) && monthId !== activeMonthId) {
+      onChangeMonth(monthId);
+    }
+    const matchedRow =
+      (recordId ? reportData.kpiChecklist.find((r) => r.id === recordId) : undefined) ||
+      (focusQ
+        ? reportData.kpiChecklist.find((r) => matchesFocusQuery([r.title, r.targetDesc], focusQ))
+        : undefined);
+    if (matchedRow) {
+      triggerKpiHighlight(matchedRow.id);
+    }
+  }, [focusRequest, reportData.kpiChecklist]);
   const [activeChartDayIso, setActiveChartDayIso] = useState<string | null>(null);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
   const [mobileOverviewPanel, setMobileOverviewPanel] = useState<
@@ -2042,9 +2075,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                   Tổng giá trị hàng đặt
                   <span className="hidden sm:inline"> (Tất cả đơn chưa trả)</span>
                 </h2>
-                <p className="hidden sm:block text-[11.5px] md:text-[12.5px] text-[#64748b] mt-0.5">
-                  Liên kết trực tiếp từ mục Theo dõi đặt hàng (tự cập nhật khi đơn thay đổi)
-                </p>
               </div>
 
               <div className="rounded-lg sm:rounded-xl bg-[#f1f5fb] border border-[#dce5f4] px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-right shrink-0">
@@ -2725,9 +2755,6 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                     <h2 className="text-[13.5px] sm:text-[15px] md:text-[17.5px] font-bold text-[#0f172a]">
                       Bán chạy 3 tháng ({visibleTopSkus3M.length} mã · {visibleTopGroups3M.length} nhóm)
                     </h2>
-                    <p className="text-[10.5px] sm:text-[11.5px] text-[#64748b] mt-0.5">
-                      Đếm theo SL món bán được · Nhóm = Nhóm hàng - Loại vàng - Màu · Không tính 24K &amp; 0K
-                    </p>
                   </div>
 
                   {/* Mobile 2-tab switcher inside Bán chạy 3 tháng so Top mã & Top nhóm don't stack endlessly */}
@@ -3689,24 +3716,17 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
                               }
                             : baseRow;
                           const targetPerStaff = extractPerStaffTarget(row.targetDesc);
-                          const driveMode = getKpiDriveCountMode(row);
-                          const driveHint =
-                            driveMode === 'has_any_image'
-                              ? 'Có hình trong thư mục Drive sẽ tự đạt số theo target'
-                              : driveMode === 'images'
-                              ? 'Tự đếm số hình ảnh trong thư mục Drive'
-                              : driveMode === 'subfolders_with_images'
-                              ? 'Tự đếm số thư mục con có hình ảnh trong Drive'
-                              : null;
+                          const isNotifFocused = highlightedKpiRowId === row.id;
                           return (
-                            <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                            <tr
+                              key={row.id}
+                              data-notif-focus-id={`summary-kpi:${row.id}`}
+                              className={
+                                isNotifFocused ? FOCUS_ROW_HIGHLIGHT_CLASS : 'hover:bg-[#f8fafc]/80'
+                              }
+                            >
                               <td className="py-4 pl-6 pr-3 text-[16px] font-bold text-[#0f172a] leading-snug align-middle">
                                 <div>{row.title}</div>
-                                {driveHint && (
-                                  <div className="mt-0.5 text-[11.5px] font-semibold text-[#2563eb]">
-                                    {driveHint}
-                                  </div>
-                                )}
                               </td>
                               <td className="py-4 px-3 text-[15px] font-medium text-[#475569] leading-snug whitespace-pre-line align-middle">
                                 {row.targetDesc}

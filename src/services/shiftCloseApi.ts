@@ -1228,6 +1228,11 @@ export async function saveShiftCloseMonthToCloud(
       detail:
         activitySummary ||
         `Sổ quỹ tháng ${String(normalized.month).padStart(2, '0')}/${normalized.year}`,
+      target: {
+        subTab: 'report',
+        monthId: normalized.monthId,
+        dateIso: normalized.reportDate,
+      },
       actor: { code: actorCode, name: actor.name },
     });
 

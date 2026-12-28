@@ -1767,13 +1767,19 @@ async function startServer(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
 
+    const rawPushUrl = typeof req.body?.url === 'string' ? req.body.url.trim().slice(0, 500) : '';
+    const safePushUrl =
+      rawPushUrl.startsWith('/?') && !rawPushUrl.includes('\n') && !rawPushUrl.includes('\r')
+        ? rawPushUrl
+        : `/?module=${encodeURIComponent(moduleKey)}`;
+
     const payload = JSON.stringify({
       id,
       title,
       body,
       tag: id,
       module: moduleKey,
-      url: `/?module=${encodeURIComponent(moduleKey)}`,
+      url: safePushUrl,
       timestamp: Date.now(),
     });
 

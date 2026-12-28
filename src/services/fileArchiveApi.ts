@@ -931,6 +931,11 @@ export async function uploadArchiveFiles(
     module: 'file_archive',
     actionText: `đã tải lên ${createdItems.length} file vào mục "${resolvedFolder.name}"`,
     detail: createdItems.map((i) => i.fileName).slice(0, 3).join(', '),
+    target: {
+      subTab: resolvedFolder.folderId,
+      recordId: createdItems[0]?.itemId,
+      searchQuery: createdItems[0]?.title || createdItems[0]?.fileName,
+    },
   });
 
   return { items: createdItems, resolvedFolder };

@@ -30,6 +30,15 @@ import {
   sortReturnedOrdersNewestFirst,
 } from '../services/sheetsApi';
 
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
+import {
+  FOCUS_ROW_HIGHLIGHT_CLASS,
+  matchesFocusQuery,
+  normalizeFocusMatchText,
+  useNotificationRowHighlight,
+  useTimedHighlightState,
+} from '../utils/notificationFocus';
+
 interface OrderTrackingViewProps {
   orders: OrderRecord[];
   staffList: string[];
@@ -41,6 +50,7 @@ interface OrderTrackingViewProps {
   currentUserName?: string;
   isEditMode: boolean;
   isSavingTracking?: boolean;
+  focusRequest?: NotificationFocusRequest | null;
   onStartEditTracking: () => void;
   onSaveTracking: () => void;
   onCancelEditTracking: () => void;
@@ -62,6 +72,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   currentUserName = '',
   isEditMode,
   isSavingTracking = false,
+  focusRequest,
   onStartEditTracking,
   onSaveTracking,
   onCancelEditTracking,
@@ -82,6 +93,42 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<TrackingStatusFilter>('all');
   const [mobileDetailOrderId, setMobileDetailOrderId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [highlightedOrderId, setHighlightedOrderId, highlightPulse, triggerOrderHighlight] =
+    useTimedHighlightState();
+
+  useNotificationRowHighlight(
+    highlightedOrderId ? `order:${highlightedOrderId}` : null,
+    highlightPulse,
+    () => setHighlightedOrderId(null)
+  );
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'orders') return;
+    const { recordId, searchQuery: focusQ } = focusRequest.target;
+
+    let matched: OrderRecord | undefined;
+    if (recordId) {
+      matched = orders.find((o) => o.id === recordId);
+    }
+    if (!matched && focusQ) {
+      const qNorm = normalizeFocusMatchText(focusQ);
+      matched =
+        orders.find((o) => normalizeFocusMatchText(o.maDon) === qNorm) ||
+        orders.find((o) => matchesFocusQuery([o.maDon, o.khachHang, o.maHang], focusQ));
+    }
+
+    setStaffFilter('all');
+    setStatusFilter('all');
+
+    if (matched) {
+      setActiveTab(matched.traHang ? 'returned' : 'active');
+      setSearchQuery('');
+      triggerOrderHighlight(matched.id);
+    } else if (focusQ) {
+      setActiveTab('active');
+      setSearchQuery(focusQ);
+    }
+  }, [focusRequest, orders]);
 
   const mobileDetailOrder = useMemo(
     () => (mobileDetailOrderId ? orders.find((o) => o.id === mobileDetailOrderId) ?? null : null),
@@ -670,8 +717,14 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                   ? 'bg-white border-l-[3px] border-l-[#10b981]'
                   : 'bg-white';
 
+                const isNotifFocused = highlightedOrderId === order.id;
+
                 return (
-                  <div key={order.id} className={`${rowTint} transition-colors`}>
+                  <div
+                    key={order.id}
+                    data-notif-focus-id={`order:${order.id}`}
+                    className={`${isNotifFocused ? FOCUS_ROW_HIGHLIGHT_CLASS : rowTint} transition-colors`}
+                  >
                     <button
                       type="button"
                       onClick={() => setMobileDetailOrderId(order.id)}
@@ -911,8 +964,14 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                     ? 'bg-white hover:bg-[#f0fdf4]/60'
                     : 'bg-white hover:bg-[#f8fafc]';
 
+                  const isNotifFocused = highlightedOrderId === order.id;
+
                   return (
-                    <tr key={order.id} className={`${rowBgClass} transition-colors`}>
+                    <tr
+                      key={order.id}
+                      data-notif-focus-id={`order:${order.id}`}
+                      className={`${isNotifFocused ? FOCUS_ROW_HIGHLIGHT_CLASS : rowBgClass} transition-colors`}
+                    >
                       <td className="py-2.5 pl-2.5 xl:pl-3.5 pr-1 text-[#475569] tabular-nums whitespace-nowrap">
                         <div>{formatDateVN(order.ngayLap)}</div>
                         {elapsedLabel && (

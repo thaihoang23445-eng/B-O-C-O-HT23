@@ -293,6 +293,9 @@ export async function saveStoreContacts(
         module: 'contacts',
         actionText: activity.actionText,
         detail: activity.detail || '',
+        target: {
+          searchQuery: (activity.detail || '').split(/[·,]/)[0].trim().slice(0, 80) || undefined,
+        },
       });
     }
 

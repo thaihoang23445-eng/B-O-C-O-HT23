@@ -567,13 +567,10 @@ export const PermissionsManagementView: React.FC<PermissionsManagementViewProps>
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#eff6ff] border border-[#dbeafe] text-[#2563eb] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex items-center">
               <h2 className="text-[14.5px] sm:text-[16.5px] font-extrabold text-[#0f172a] leading-snug">
                 Phân quyền theo từng tài khoản
               </h2>
-              <p className="text-[11.5px] sm:text-[13px] text-[#64748b] mt-0.5 leading-snug sm:leading-relaxed">
-                Chọn tài khoản để bật/tắt mục menu và quyền thao tác chi tiết. Đồng bộ ngay lập tức trên mọi thiết bị.
-              </p>
             </div>
           </div>
 

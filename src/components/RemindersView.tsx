@@ -43,6 +43,7 @@ import {
   type StoreReminderItem,
 } from '../services/remindersApi';
 import { formatCloudSyncError } from '../firebase';
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
 
 export interface ReminderStaffOption {
   code: string;
@@ -59,6 +60,7 @@ interface RemindersViewProps {
   scheduleMonth: number;
   onRemindersUpdated: (items: StoreReminderItem[]) => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  focusRequest?: NotificationFocusRequest | null;
 }
 
 const PRIORITY_META: Record<
@@ -128,6 +130,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
   scheduleMonth,
   onRemindersUpdated,
   onNotify,
+  focusRequest,
 }) => {
   const [clockTick, setClockTick] = useState(0);
   useEffect(() => {
@@ -161,6 +164,17 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
   const [scopeFilter, setScopeFilter] = useState<'all' | 'store' | 'personal'>('all');
   const [staffFilterCode, setStaffFilterCode] = useState<string>('ALL');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'reminders') return;
+    setStatusFilter('all');
+    setPriorityFilter('all');
+    setScopeFilter('all');
+    setStaffFilterCode('ALL');
+    if (focusRequest.target.searchQuery) {
+      setSearchQuery(focusRequest.target.searchQuery);
+    }
+  }, [focusRequest?.token]);
 
   // Admin Create / Edit Form
   const [formOpen, setFormOpen] = useState(false);
@@ -502,9 +516,6 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             <h2 className="text-[14px] sm:text-[15px] font-bold text-[#0f172a] leading-snug">
               Giao việc &amp; quản lý nhắc nhở
             </h2>
-            <p className="mt-0.5 text-[12px] text-[#64748b] leading-relaxed">
-              Thông báo chỉ gửi đến nhân viên đang trong ca làm việc (Sáng 08:30–16:00 · Chiều 14:30–21:30), 5 lần/ca cho đến khi tích Hoàn thành.
-            </p>
           </div>
           <button
             type="button"

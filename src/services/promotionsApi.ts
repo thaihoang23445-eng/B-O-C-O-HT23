@@ -951,11 +951,26 @@ export async function uploadPromotionItems(
       ? 'bảng giá'
       : 'khuyến mãi';
   const label = `${requestedKind === 'image' ? 'hình ảnh' : 'tài liệu'} ${sectionLabel}`;
+  const promoSubTab =
+    section === 'after_sales' ||
+    section === 'regulations' ||
+    section === 'procedures' ||
+    section === 'store_rules' ||
+    section === 'price_lists'
+      ? section
+      : requestedKind === 'image'
+      ? 'image'
+      : 'file';
   void publishActivityNotification({
     actor: { code: actorCode, name: actorName },
     module: 'promotions',
     actionText: `đã tải lên ${createdItems.length} ${label}`,
     detail: createdItems.map((i) => i.title).slice(0, 3).join(', '),
+    target: {
+      subTab: promoSubTab,
+      recordId: createdItems[0]?.itemId,
+      searchQuery: createdItems[0]?.title,
+    },
   });
 
   return createdItems;

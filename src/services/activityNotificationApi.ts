@@ -38,6 +38,23 @@ export type ActivityModuleKey =
   | 'accounts'
   | 'home';
 
+export interface ActivityNotificationTarget {
+  subTab?: string;
+  recordId?: string;
+  searchQuery?: string;
+  dateIso?: string;
+  monthId?: string;
+  staffName?: string;
+  label?: string;
+}
+
+export interface NotificationFocusRequest {
+  token: number;
+  module: ActivityModuleKey;
+  target: ActivityNotificationTarget;
+  summaryText?: string;
+}
+
 export interface ActivityNotificationItem {
   id: string;
   actorCode: string;
@@ -47,6 +64,7 @@ export interface ActivityNotificationItem {
   actionText: string;
   detail: string;
   createdAtIso: string;
+  target?: ActivityNotificationTarget;
 }
 
 export interface CloudPushSubscriptionItem {
@@ -134,6 +152,269 @@ function getActorIdentity(actorOverride?: { code?: string; name?: string } | nul
   };
 }
 
+const DETAIL_TARGET_DELIMITER = '§#';
+
+function sanitizeTarget(raw?: ActivityNotificationTarget | null): ActivityNotificationTarget | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const cleaned: ActivityNotificationTarget = {};
+  if (typeof raw.subTab === 'string' && raw.subTab.trim()) {
+    cleaned.subTab = raw.subTab.trim().slice(0, 32);
+  }
+  if (typeof raw.recordId === 'string' && raw.recordId.trim()) {
+    cleaned.recordId = raw.recordId.trim().slice(0, 80);
+  }
+  if (typeof raw.searchQuery === 'string' && raw.searchQuery.trim()) {
+    cleaned.searchQuery = raw.searchQuery.trim().slice(0, 80);
+  }
+  if (typeof raw.dateIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.dateIso.trim())) {
+    cleaned.dateIso = raw.dateIso.trim();
+  }
+  if (typeof raw.monthId === 'string' && /^\d{4}-\d{2}$/.test(raw.monthId.trim())) {
+    cleaned.monthId = raw.monthId.trim();
+  }
+  if (typeof raw.staffName === 'string' && raw.staffName.trim()) {
+    cleaned.staffName = raw.staffName.trim().slice(0, 60);
+  }
+  if (typeof raw.label === 'string' && raw.label.trim()) {
+    cleaned.label = raw.label.trim().slice(0, 80);
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+function encodeDetailWithTarget(
+  cleanDetail: string,
+  target?: ActivityNotificationTarget
+): string {
+  const safeDetail = cleanDetail.replace(/§#/g, '').trim();
+  const normalizedTarget = sanitizeTarget(target);
+  if (!normalizedTarget) return safeDetail.slice(0, 260);
+
+  const params = new URLSearchParams();
+  if (normalizedTarget.subTab) params.set('t', normalizedTarget.subTab);
+  if (normalizedTarget.recordId) params.set('id', normalizedTarget.recordId);
+  if (normalizedTarget.searchQuery) params.set('q', normalizedTarget.searchQuery);
+  if (normalizedTarget.dateIso) params.set('d', normalizedTarget.dateIso);
+  if (normalizedTarget.monthId) params.set('m', normalizedTarget.monthId);
+  if (normalizedTarget.staffName) params.set('s', normalizedTarget.staffName);
+
+  const encoded = params.toString();
+  if (!encoded) return safeDetail.slice(0, 260);
+
+  const suffix = `${DETAIL_TARGET_DELIMITER}${encoded}`;
+  if (suffix.length >= 260) {
+    // Fallback to most essential routing keys if target is unusually long
+    const minimal = new URLSearchParams();
+    if (normalizedTarget.subTab) minimal.set('t', normalizedTarget.subTab);
+    if (normalizedTarget.searchQuery) minimal.set('q', normalizedTarget.searchQuery.slice(0, 48));
+    else if (normalizedTarget.recordId) minimal.set('id', normalizedTarget.recordId.slice(0, 48));
+    if (normalizedTarget.dateIso) minimal.set('d', normalizedTarget.dateIso);
+    if (normalizedTarget.monthId) minimal.set('m', normalizedTarget.monthId);
+    const minSuffix = `${DETAIL_TARGET_DELIMITER}${minimal.toString()}`;
+    const maxDetailLen = Math.max(0, 260 - minSuffix.length);
+    return `${safeDetail.slice(0, maxDetailLen)}${minSuffix}`.slice(0, 260);
+  }
+
+  const maxDetailLen = Math.max(0, 260 - suffix.length);
+  return `${safeDetail.slice(0, maxDetailLen)}${suffix}`;
+}
+
+function decodeDetailAndTarget(rawDetail: string): {
+  detail: string;
+  target?: ActivityNotificationTarget;
+} {
+  const idx = rawDetail.lastIndexOf(DETAIL_TARGET_DELIMITER);
+  if (idx === -1) {
+    return { detail: rawDetail.trim().slice(0, 260) };
+  }
+  const detail = rawDetail.slice(0, idx).trim();
+  const encoded = rawDetail.slice(idx + DETAIL_TARGET_DELIMITER.length).trim();
+  if (!encoded) return { detail };
+
+  try {
+    const params = new URLSearchParams(encoded);
+    const target = sanitizeTarget({
+      subTab: params.get('t') || undefined,
+      recordId: params.get('id') || undefined,
+      searchQuery: params.get('q') || undefined,
+      dateIso: params.get('d') || undefined,
+      monthId: params.get('m') || undefined,
+      staffName: params.get('s') || undefined,
+    });
+    return { detail, target };
+  } catch {
+    return { detail };
+  }
+}
+
+function serializeActivityItemForFirestore(item: ActivityNotificationItem): {
+  id: string;
+  actorCode: string;
+  actorName: string;
+  module: ActivityModuleKey;
+  moduleLabel: string;
+  actionText: string;
+  detail: string;
+  createdAtIso: string;
+} {
+  return {
+    id: item.id,
+    actorCode: item.actorCode,
+    actorName: item.actorName,
+    module: item.module,
+    moduleLabel: item.moduleLabel,
+    actionText: item.actionText,
+    detail: encodeDetailWithTarget(item.detail, item.target),
+    createdAtIso: item.createdAtIso,
+  };
+}
+
+export function buildNotificationDeepLinkUrl(
+  module: ActivityModuleKey,
+  target?: ActivityNotificationTarget
+): string {
+  const params = new URLSearchParams();
+  params.set('module', module);
+  const t = sanitizeTarget(target);
+  if (t?.subTab) params.set('subTab', t.subTab);
+  if (t?.recordId) params.set('recordId', t.recordId);
+  if (t?.searchQuery) params.set('q', t.searchQuery);
+  if (t?.dateIso) params.set('dateIso', t.dateIso);
+  if (t?.monthId) params.set('monthId', t.monthId);
+  if (t?.staffName) params.set('staffName', t.staffName);
+  return `/?${params.toString()}`;
+}
+
+export function parseNotificationDeepLinkUrl(urlStr: string): {
+  module?: ActivityModuleKey;
+  target?: ActivityNotificationTarget;
+} {
+  try {
+    const parsed = new URL(urlStr, 'https://ht23.local');
+    const rawMod = (parsed.searchParams.get('module') || '').trim() as ActivityModuleKey;
+    const module = VALID_MODULES.has(rawMod) ? rawMod : undefined;
+    const target = sanitizeTarget({
+      subTab: parsed.searchParams.get('subTab') || undefined,
+      recordId: parsed.searchParams.get('recordId') || undefined,
+      searchQuery: parsed.searchParams.get('q') || undefined,
+      dateIso: parsed.searchParams.get('dateIso') || undefined,
+      monthId: parsed.searchParams.get('monthId') || undefined,
+      staffName: parsed.searchParams.get('staffName') || undefined,
+    });
+    return { module, target };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Resolves exact deep-link target for BOTH new notifications (explicit target)
+ * and existing notifications already saved in Firestore (smart text extraction).
+ */
+export function resolveNotificationTarget(
+  item: ActivityNotificationItem
+): ActivityNotificationTarget {
+  const merged: ActivityNotificationTarget = { ...(item.target || {}) };
+  const action = item.actionText || '';
+  const detail = item.detail || '';
+  const combined = `${action} ${detail}`;
+
+  if (!merged.monthId) {
+    const mMatch = combined.match(/[Tt]háng\s*(\d{1,2})\s*\/\s*(\d{4})/);
+    if (mMatch) {
+      merged.monthId = `${mMatch[2]}-${mMatch[1].padStart(2, '0')}`;
+    }
+  }
+  if (!merged.dateIso) {
+    const dMatch = combined.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (dMatch) {
+      merged.dateIso = `${dMatch[3]}-${dMatch[2].padStart(2, '0')}-${dMatch[1].padStart(2, '0')}`;
+      if (!merged.monthId) {
+        merged.monthId = `${dMatch[3]}-${dMatch[2].padStart(2, '0')}`;
+      }
+    }
+  }
+
+  if (item.module === 'orders') {
+    if (!merged.subTab) merged.subTab = 'tracking';
+    if (!merged.searchQuery) {
+      const codeMatch = action.match(/:\s*([^·\n]+)$/);
+      if (codeMatch?.[1]) {
+        merged.searchQuery = codeMatch[1].trim().slice(0, 80);
+      } else {
+        const khMatch = detail.match(/KH:\s*([^·]+)/);
+        if (khMatch?.[1]) merged.searchQuery = khMatch[1].trim().slice(0, 80);
+      }
+    }
+  } else if (item.module === 'bonus') {
+    if (!merged.subTab) {
+      if (/vòng\s*\/\s*kiềng/i.test(combined)) merged.subTab = 'vong_kieng';
+      else if (/voucher\s*sinh\s*nhật/i.test(combined)) merged.subTab = 'voucher_sn';
+      else if (/thu\s*cũ\s*đổi\s*mới/i.test(combined)) merged.subTab = 'thu_cu_moi';
+      else if (/kpi\s*tiktok/i.test(combined)) merged.subTab = 'kpi_tiktok';
+      else if (/báo\s*cáo\s*kpi|video\s*tiktok|bc\s*kpi/i.test(combined)) merged.subTab = 'kpi';
+      else if (/vntt|ttp/i.test(combined)) merged.subTab = 'vntt';
+      else if (/thưởng\s*bill/i.test(combined)) merged.subTab = 'bill';
+      else if (/combo/i.test(combined)) merged.subTab = 'combo';
+    }
+    if (!merged.searchQuery) {
+      const parenMatch = action.match(/\(([^)]+)\)/);
+      if (parenMatch?.[1] && !/tháng/i.test(parenMatch[1])) {
+        merged.searchQuery = parenMatch[1].trim().slice(0, 80);
+      } else if (merged.subTab === 'kpi') {
+        const kpiMatch = action.match(/Báo cáo KPI:\s*(.+)$/i);
+        if (kpiMatch?.[1]) merged.searchQuery = kpiMatch[1].trim().slice(0, 80);
+      }
+    }
+    if (!merged.staffName) {
+      const nvMatch = detail.match(/(?:NV|Nhân viên):\s*([^·]+)/i);
+      if (nvMatch?.[1]) merged.staffName = nvMatch[1].trim().slice(0, 60);
+    }
+  } else if (item.module === 'schedule') {
+    if (!merged.subTab) {
+      if (item.moduleLabel === 'Đăng kí ca' || /đăng\s*k[iíý]\s*ca/i.test(combined)) {
+        merged.subTab = 'register';
+      } else if (/thợ\s*kim\s*hoàn/i.test(combined)) {
+        merged.subTab = 'jeweler';
+      } else {
+        merged.subTab = 'schedule';
+      }
+    }
+    if (!merged.staffName) {
+      const personMatch = action.match(/:\s*([^(]+?)\s*\(/);
+      merged.staffName = (personMatch?.[1] || item.actorName || '').trim().slice(0, 60);
+    }
+  } else if (item.module === 'shift_close') {
+    if (!merged.subTab) {
+      merged.subTab = /nhập\s*dữ\s*liệu/i.test(combined) ? 'entry' : 'report';
+    }
+  } else if (item.module === 'summary') {
+    if (!merged.subTab) {
+      if (/kpi|target|chỉ tiêu/i.test(combined)) merged.subTab = 'kpi';
+      else if (/nhóm\s*hàng|bán\s*chạy/i.test(combined)) merged.subTab = 'groups';
+      else merged.subTab = 'overview';
+    }
+  } else if (
+    item.module === 'promotions' ||
+    item.module === 'contacts' ||
+    item.module === 'file_archive' ||
+    item.module === 'reminders'
+  ) {
+    if (!merged.searchQuery) {
+      const quoted = action.match(/"([^"]+)"/);
+      if (quoted?.[1]) {
+        merged.searchQuery = quoted[1].trim().slice(0, 80);
+      } else if (detail && detail !== 'Lưu trữ file') {
+        merged.searchQuery = detail.split(/[,·]/)[0].trim().slice(0, 80);
+      }
+    }
+  }
+
+  if (!merged.label) {
+    merged.label = merged.searchQuery || merged.staffName || action.slice(0, 60);
+  }
+  return merged;
+}
+
 function normalizeActivityItem(raw: unknown): ActivityNotificationItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<ActivityNotificationItem>;
@@ -148,7 +429,10 @@ function normalizeActivityItem(raw: unknown): ActivityNotificationItem | null {
       : ACTIVITY_MODULE_LABELS[module];
   const actionText =
     typeof obj.actionText === 'string' ? obj.actionText.trim().slice(0, 220) : '';
-  const detail = typeof obj.detail === 'string' ? obj.detail.trim().slice(0, 260) : '';
+  const rawDetail = typeof obj.detail === 'string' ? obj.detail.trim().slice(0, 260) : '';
+  const decoded = decodeDetailAndTarget(rawDetail);
+  const explicitTarget = sanitizeTarget(obj.target);
+  const target = explicitTarget || decoded.target;
   const createdAtIso =
     typeof obj.createdAtIso === 'string' && obj.createdAtIso.length >= 10
       ? obj.createdAtIso.slice(0, 64)
@@ -162,8 +446,9 @@ function normalizeActivityItem(raw: unknown): ActivityNotificationItem | null {
     module,
     moduleLabel,
     actionText,
-    detail,
+    detail: decoded.detail,
     createdAtIso,
+    ...(target ? { target } : {}),
   };
 }
 
@@ -354,7 +639,7 @@ export async function pruneExpiredActivityFeedInCloud(
         typeof data.revision === 'number' && data.revision >= 1 ? data.revision + 1 : 1;
       tx.update(feedRef, {
         revision: nextRevision,
-        items: freshItems,
+        items: freshItems.map(serializeActivityItemForFirestore),
         updatedByCode: actorCode,
         updatedByUid,
         updatedAt: serverTimestamp(),
@@ -940,6 +1225,9 @@ export async function showLocalNotificationForActivity(
     ? `[${item.moduleLabel}] ${item.actionText} — ${item.detail}`
     : `[${item.moduleLabel}] ${item.actionText}`;
 
+  const resolvedTarget = resolveNotificationTarget(item);
+  const deepLinkUrl = buildNotificationDeepLinkUrl(item.module, resolvedTarget);
+
   try {
     const reg = await getReadyServiceWorkerRegistration();
     if (reg && typeof reg.showNotification === 'function') {
@@ -950,7 +1238,7 @@ export async function showLocalNotificationForActivity(
         tag: item.id,
         silent: false,
         data: {
-          url: `/?module=${encodeURIComponent(item.module)}`,
+          url: deepLinkUrl,
           module: item.module,
         },
       });
@@ -1132,6 +1420,7 @@ export async function publishActivityNotification(input: {
   moduleLabel?: string;
   actionText: string;
   detail?: string;
+  target?: ActivityNotificationTarget;
   actor?: { code?: string; name?: string; role?: UserRole } | null;
 }): Promise<void> {
   const cleanAction = input.actionText.trim().slice(0, 220);
@@ -1157,7 +1446,8 @@ export async function publishActivityNotification(input: {
   const moduleLabel =
     (typeof input.moduleLabel === 'string' && input.moduleLabel.trim().slice(0, 60)) ||
     ACTIVITY_MODULE_LABELS[module];
-  const detail = (input.detail || '').trim().slice(0, 260);
+  const detail = (input.detail || '').replace(/§#/g, '').trim().slice(0, 220);
+  const target = sanitizeTarget(input.target);
   const id = createActivityId(actorCode);
   const createdAtIso = new Date().toISOString();
 
@@ -1170,7 +1460,13 @@ export async function publishActivityNotification(input: {
     actionText: cleanAction,
     detail,
     createdAtIso,
+    ...(target ? { target } : {}),
   };
+
+  const deepLinkUrl = buildNotificationDeepLinkUrl(
+    module,
+    resolveNotificationTarget(newItem)
+  );
 
   ownPublishedIds.add(id);
   if (ownPublishedIds.size > 100) {
@@ -1193,6 +1489,7 @@ export async function publishActivityNotification(input: {
           moduleLabel,
           actionText: cleanAction,
           detail,
+          url: deepLinkUrl,
           excludeEndpoint: cachedOwnPushEndpoint || '',
           subscriptions: cloudSubs.map((s) => ({
             endpoint: s.endpoint,
@@ -1217,13 +1514,14 @@ export async function publishActivityNotification(input: {
   // 2) Atomically prepend to Firestore `/store_activity_feed/ht23` (capped at 60 newest items, retry once on contention)
   const writeFeedOnce = async () => {
     const feedRef = doc(db, ACTIVITY_FEED_COLLECTION, STORE_ID);
+    const firestoreNewItem = serializeActivityItemForFirestore(newItem);
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(feedRef);
       if (!snap.exists()) {
         tx.set(feedRef, {
           storeId: STORE_ID,
           revision: 1,
-          items: [newItem],
+          items: [firestoreNewItem],
           updatedByCode: actorCode,
           updatedByUid,
           createdAt: serverTimestamp(),
@@ -1244,7 +1542,7 @@ export async function publishActivityNotification(input: {
       const nextItems = pruneExpiredActivityItems([
         newItem,
         ...existingItems.filter((x) => x.id !== id),
-      ]);
+      ]).map(serializeActivityItemForFirestore);
       const nextRevision =
         typeof data.revision === 'number' && data.revision >= 1 ? data.revision + 1 : 1;
 

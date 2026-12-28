@@ -41,11 +41,13 @@ import {
   uploadArchiveFiles,
 } from '../services/fileArchiveApi';
 import { formatCloudSyncError } from '../firebase';
+import type { NotificationFocusRequest } from '../services/activityNotificationApi';
 
 interface FileArchiveViewProps {
   currentUser: AuthUser;
   canManageAll: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  focusRequest?: NotificationFocusRequest | null;
 }
 
 type CategoryFilter = 'all' | ArchiveFileCategory;
@@ -106,6 +108,7 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   currentUser,
   canManageAll,
   onNotify,
+  focusRequest,
 }) => {
   const initialCacheRef = useRef<ReturnType<typeof readCachedFileArchiveSnapshot> | null>(null);
   if (initialCacheRef.current === null) {
@@ -119,6 +122,19 @@ export const FileArchiveView: React.FC<FileArchiveViewProps> = ({
   const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'file_archive') return;
+    setCategoryFilter('all');
+    if (focusRequest.target.subTab) {
+      setSelectedFolderId(focusRequest.target.subTab);
+    } else {
+      setSelectedFolderId('all');
+    }
+    if (focusRequest.target.searchQuery) {
+      setSearchQuery(focusRequest.target.searchQuery);
+    }
+  }, [focusRequest?.token]);
 
   const [isLoading, setIsLoading] = useState(() => !initialCache.hasCache);
   const [isSyncing, setIsSyncing] = useState(false);

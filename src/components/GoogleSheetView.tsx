@@ -22,45 +22,66 @@ interface GoogleSheetViewProps {
   ) => Promise<{ synced: boolean; url?: string; errorMessage?: string }>;
 }
 
-type EmbedMode = 'edit' | 'preview';
+type EmbedMode = 'preview' | 'edit';
 
-function parseGoogleSheetMeta(rawUrl: string): {
+interface ParsedSheetMeta {
   spreadsheetId: string | null;
+  publishedId: string | null;
   gid: string | null;
   cleanUrl: string;
-} {
+}
+
+function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
   const cleanUrl = (rawUrl || '').trim();
   if (!isValidGoogleSheetUrl(cleanUrl)) {
-    return { spreadsheetId: null, gid: null, cleanUrl: '' };
+    return { spreadsheetId: null, publishedId: null, gid: null, cleanUrl: '' };
   }
-  const idMatch = cleanUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+
   const gidMatch = cleanUrl.match(/[#?&]gid=(\d+)/);
+  const gid = gidMatch ? gidMatch[1] : null;
+
+  // Published-to-web URLs: https://docs.google.com/spreadsheets/d/e/2PACX-.../pubhtml
+  const pubMatch = cleanUrl.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/e\/([a-zA-Z0-9-_]+)/);
+  if (pubMatch) {
+    return {
+      spreadsheetId: null,
+      publishedId: pubMatch[1],
+      gid,
+      cleanUrl,
+    };
+  }
+
+  // Standard Google Sheets URLs (including /u/0/d/<id>)
+  const idMatch = cleanUrl.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9-_]{12,})/);
   return {
     spreadsheetId: idMatch ? idMatch[1] : null,
-    gid: gidMatch ? gidMatch[1] : null,
+    publishedId: null,
+    gid,
     cleanUrl,
   };
 }
 
-function buildEmbedUrl(
-  spreadsheetId: string | null,
-  gid: string | null,
-  fallbackUrl: string,
-  mode: EmbedMode
-): string {
-  if (!spreadsheetId) return fallbackUrl;
-  const gidParam = gid ? `&gid=${gid}` : '';
-  if (mode === 'preview') {
-    return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/preview${gid ? `?gid=${gid}` : ''}`;
+function buildEmbedUrl(meta: ParsedSheetMeta, mode: EmbedMode): string {
+  if (meta.publishedId) {
+    const gidParam = meta.gid ? `&gid=${meta.gid}` : '';
+    return `https://docs.google.com/spreadsheets/d/e/${meta.publishedId}/pubhtml?widget=true&headers=false${gidParam}`;
   }
-  return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit?rm=minimal${gidParam}`;
+  if (!meta.spreadsheetId) {
+    return meta.cleanUrl;
+  }
+  const gidHash = meta.gid ? `#gid=${meta.gid}` : '';
+  if (mode === 'preview') {
+    return `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}/htmlview${gidHash}`;
+  }
+  // Standard /edit URL without rm=minimal or &gid query param (avoids Google 400 Bad Request)
+  return `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}/edit?usp=sharing${gidHash}`;
 }
 
 export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
   sheetUrl,
   onSaveSheetUrl,
 }) => {
-  const [embedMode, setEmbedMode] = useState<EmbedMode>('edit');
+  const [embedMode, setEmbedMode] = useState<EmbedMode>('preview');
   const [isEditingLink, setIsEditingLink] = useState(false);
   const [linkDraft, setLinkDraft] = useState(sheetUrl || '');
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -74,8 +95,8 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
 
   const iframeSrc = useMemo(() => {
     if (!hasValidSheet) return '';
-    return buildEmbedUrl(meta.spreadsheetId, meta.gid, meta.cleanUrl, embedMode);
-  }, [hasValidSheet, meta.spreadsheetId, meta.gid, meta.cleanUrl, embedMode]);
+    return buildEmbedUrl(meta, embedMode);
+  }, [hasValidSheet, meta, embedMode]);
 
   const handleOpenLinkEditor = () => {
     setLinkDraft(meta.cleanUrl || '');
@@ -120,107 +141,96 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
 
   return (
     <div className={containerClass}>
-      {/* Compact Admin Sheet Control Toolbar */}
+      {/* Compact Toolbar */}
       <div className="px-3 sm:px-4 py-2.5 border-b border-[#e2e8f0] bg-[#f8fafc] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-[#ecfdf5] border border-[#a7f3d0] text-[#059669] flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-[13.5px] sm:text-[15px] font-extrabold text-[#0f172a] truncate">
-              Trang tính Google Sheet HT23
-            </h2>
-            <p className="hidden sm:block text-[11.5px] text-[#64748b] truncate">
-              {hasValidSheet
-                ? 'Hiển thị trực tiếp trên ứng dụng · Chỉ dành cho Admin'
-                : 'Dán link Google Sheet cửa hàng để xem và thao tác trực tiếp tại đây'}
-            </p>
-          </div>
+          <h2 className="text-[13.5px] sm:text-[14.5px] font-extrabold text-[#0f172a] truncate">
+            Trang tính Google Sheet HT23
+          </h2>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {hasValidSheet && (
-            <>
-              {/* View Mode Switcher: Edit vs Preview */}
-              <div className="inline-flex items-center rounded-xl bg-white border border-[#cbd5e1] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmbedMode('edit');
-                    setIsIframeLoading(true);
-                  }}
-                  className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                    embedMode === 'edit'
-                      ? 'bg-[#059669] text-white'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Chỉnh sửa</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+        <div className="flex flex-wrap items-center gap-1.5">
+          {hasValidSheet && !meta.publishedId && (
+            <div className="inline-flex items-center rounded-xl border border-[#e2e8f0] bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (embedMode !== 'preview') {
                     setEmbedMode('preview');
                     setIsIframeLoading(true);
-                  }}
-                  className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                    embedMode === 'preview'
-                      ? 'bg-[#2563eb] text-white'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  <Eye className="w-3 h-3" />
-                  <span>Xem gọn</span>
-                </button>
-              </div>
+                  }
+                }}
+                className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                  embedMode === 'preview'
+                    ? 'bg-[#059669] text-white'
+                    : 'text-[#475569] hover:text-[#0f172a]'
+                }`}
+              >
+                <Eye className="w-3 h-3" />
+                <span>Xem bảng tính</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (embedMode !== 'edit') {
+                    setEmbedMode('edit');
+                    setIsIframeLoading(true);
+                  }
+                }}
+                className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                  embedMode === 'edit'
+                    ? 'bg-[#059669] text-white'
+                    : 'text-[#475569] hover:text-[#0f172a]'
+                }`}
+              >
+                <Edit3 className="w-3 h-3" />
+                <span>Chỉnh sửa</span>
+              </button>
+            </div>
+          )}
 
+          {hasValidSheet && (
+            <>
               <button
                 type="button"
                 onClick={handleReload}
                 title="Tải lại trang tính"
-                className="h-8 px-2.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] text-[#334155] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-8 w-8 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] inline-flex items-center justify-center cursor-pointer transition-colors"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isIframeLoading ? 'animate-spin text-[#059669]' : ''}`} />
-                <span className="hidden sm:inline">Tải lại</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${isIframeLoading ? 'animate-spin' : ''}`} />
               </button>
-
               <button
                 type="button"
-                onClick={() => setIsFullscreen((v) => !v)}
-                title={isFullscreen ? 'Thu gọn' : 'Mở toàn màn hình'}
-                className="h-8 px-2.5 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] text-[#334155] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                title={isFullscreen ? 'Thu gọn' : 'Toàn màn hình'}
+                className="h-8 w-8 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] inline-flex items-center justify-center cursor-pointer transition-colors"
               >
                 {isFullscreen ? (
-                  <>
-                    <Minimize2 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Thu gọn</span>
-                  </>
+                  <Minimize2 className="w-3.5 h-3.5" />
                 ) : (
-                  <>
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Toàn màn hình</span>
-                  </>
+                  <Maximize2 className="w-3.5 h-3.5" />
                 )}
               </button>
-
               <a
                 href={meta.cleanUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Mở trang tính trong tab trình duyệt riêng"
-                className="h-8 px-2.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="Mở trên Google Sheets"
+                className="h-8 px-2.5 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Tab mới</span>
+                <span className="hidden sm:inline">Mở ngoài</span>
               </a>
             </>
           )}
 
           <button
             type="button"
-            onClick={() => (isEditingLink ? setIsEditingLink(false) : handleOpenLinkEditor())}
-            className="h-8 px-2.5 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={handleOpenLinkEditor}
+            className="h-8 px-2.5 rounded-xl border border-[#cbd7f0] bg-[#eef2fb] hover:bg-[#e1eaf9] text-[#1d4ed8] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>{hasValidSheet ? 'Đổi link' : 'Gắn link Sheet'}</span>
@@ -228,13 +238,13 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
         </div>
       </div>
 
-      {/* Inline URL Config Form */}
+      {/* Inline Link Editor Panel */}
       {isEditingLink && (
         <form
           onSubmit={handleSaveLink}
-          className="px-3 sm:px-4 py-3 bg-[#eff6ff]/70 border-b border-[#bfdbfe] space-y-2 shrink-0"
+          className="px-3 sm:px-4 py-3 border-b border-[#e2e8f0] bg-[#eff6ff]/60 space-y-2 shrink-0"
         >
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <input
               type="url"
               value={linkDraft}
@@ -243,8 +253,8 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                 if (linkError) setLinkError(null);
               }}
               placeholder="https://docs.google.com/spreadsheets/d/..."
-              className="flex-1 h-9 rounded-xl border border-[#93c5fd] bg-white px-3 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:outline-none"
               autoFocus
+              className="flex-1 h-9 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[13px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#059669] focus:outline-none"
             />
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -275,9 +285,6 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
               <span>{linkError}</span>
             </div>
           )}
-          <p className="text-[11.5px] text-[#475569]">
-            Lưu ý: Để hiển thị mượt trên ứng dụng, file Google Sheet nên bật chia sẻ &ldquo;Bất kỳ ai có đường liên kết&rdquo; hoặc trình duyệt đã đăng nhập tài khoản Google có quyền truy cập Sheet.
-          </p>
         </form>
       )}
 
@@ -287,14 +294,9 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
           <div className="w-14 h-14 rounded-2xl bg-[#ecfdf5] border border-[#a7f3d0] text-[#059669] flex items-center justify-center mx-auto">
             <FileSpreadsheet className="w-7 h-7" />
           </div>
-          <div className="space-y-1.5">
-            <h3 className="text-[16px] font-extrabold text-[#0f172a]">
-              Chưa gắn link Google Sheet cửa hàng
-            </h3>
-            <p className="text-[13px] text-[#64748b] leading-relaxed">
-              Dán đường link trang tính <strong>BÁO CÁO TỔNG HỢP HT23</strong> một lần duy nhất bên dưới. Trang tính sẽ hiển thị trực tiếp ngay trong ứng dụng cho Admin xem và chỉnh sửa.
-            </p>
-          </div>
+          <h3 className="text-[16px] font-extrabold text-[#0f172a]">
+            Chưa gắn link Google Sheet cửa hàng
+          </h3>
           <form onSubmit={handleSaveLink} className="space-y-2.5 text-left">
             <input
               type="url"
@@ -322,7 +324,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
               ) : (
                 <FileSpreadsheet className="w-4 h-4" />
               )}
-              <span>Lưu &amp; hiển thị Google Sheet trên ứng dụng</span>
+              <span>Lưu &amp; hiển thị Google Sheet</span>
             </button>
           </form>
         </div>
@@ -336,7 +338,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white/85 backdrop-blur-[1px] pointer-events-none">
               <Loader2 className="w-6 h-6 animate-spin text-[#059669]" />
               <span className="text-[12.5px] font-semibold text-[#475569]">
-                Đang tải trang tính Google Sheet...
+                Đang tải trang tính...
               </span>
             </div>
           )}

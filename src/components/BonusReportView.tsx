@@ -71,7 +71,17 @@ import {
   type BonusKpiLinkTab,
   type LiveKpiChecklistRow,
 } from '../services/reportApi';
-import { publishActivityNotification } from '../services/activityNotificationApi';
+import {
+  publishActivityNotification,
+  type NotificationFocusRequest,
+} from '../services/activityNotificationApi';
+import {
+  FOCUS_ROW_HIGHLIGHT_CLASS,
+  matchesFocusQuery,
+  normalizeFocusMatchText,
+  useNotificationRowHighlight,
+  useTimedHighlightState,
+} from '../utils/notificationFocus';
 import { isExcludedFromReportsStaff, matchesStaffDisplayName } from '../types/auth';
 import {
   clearDriveAccessToken,
@@ -112,6 +122,7 @@ interface BonusReportViewProps {
   onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
   onRefreshBonus: () => void;
   addModalTrigger: number;
+  focusRequest?: NotificationFocusRequest | null;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -160,6 +171,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   onUpdateBonusData,
   onRefreshBonus,
   addModalTrigger,
+  focusRequest,
   onNotify,
 }) => {
   const currentMonthIdVN = getCurrentBonusMonthIdVN();
@@ -241,6 +253,76 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [isSubmittingInline, setIsSubmittingInline] = useState(false);
   const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
+  const [highlightedBonusKey, setHighlightedBonusKey, highlightPulse, triggerBonusHighlight] =
+    useTimedHighlightState();
+
+  useNotificationRowHighlight(
+    highlightedBonusKey ? `bonus:${highlightedBonusKey}` : null,
+    highlightPulse,
+    () => setHighlightedBonusKey(null)
+  );
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'bonus') return;
+    const { subTab, recordId, searchQuery: focusQ, monthId } = focusRequest.target;
+    if (monthId && isAllowedBonusMonthId(monthId) && monthId !== activeMonthId) {
+      onChangeMonth(monthId);
+    }
+
+    setSelectedStaff(null);
+    const effectiveTab = (subTab || activeSubTab) as BonusSubTab;
+    const qNorm = normalizeFocusMatchText(focusQ);
+
+    if (effectiveTab === 'kpi') {
+      const idx = bonusData.kpiRows.findIndex((item) => {
+        if (recordId && String(item.rowIndex) === recordId) return true;
+        return Boolean(qNorm && matchesFocusQuery([item.label, item.stt], focusQ));
+      });
+      if (idx >= 0) {
+        triggerBonusHighlight(`kpi-${idx}`);
+      }
+      return;
+    }
+
+    const matchList = <T extends { id: string }>(
+      list: T[],
+      getFields: (r: T) => Array<string | number | undefined>
+    ): T | undefined => {
+      if (recordId) {
+        const byId = list.find((r) => r.id === recordId);
+        if (byId) return byId;
+      }
+      if (qNorm) {
+        return (
+          list.find((r) => getFields(r).some((f) => normalizeFocusMatchText(String(f || '')) === qNorm)) ||
+          list.find((r) => matchesFocusQuery(getFields(r), focusQ))
+        );
+      }
+      return undefined;
+    };
+
+    let matchedId: string | undefined;
+    if (effectiveTab === 'combo') {
+      matchedId = matchList(bonusData.combo, (r) => [r.hoaDon, r.khachHang, r.nhanVien])?.id;
+    } else if (effectiveTab === 'vong_kieng') {
+      matchedId = matchList(bonusData.vongKieng || [], (r) => [r.hoaDon, r.khachHang, r.nhanVien])?.id;
+    } else if (effectiveTab === 'bill') {
+      matchedId = matchList(bonusData.bill, (r) => [r.hoaDon, r.maHang, r.nhanVien])?.id;
+    } else if (effectiveTab === 'vntt') {
+      matchedId = matchList(bonusData.vntt, (r) => [r.hoaDon, r.khachHang, r.nhanVien])?.id;
+    } else if (effectiveTab === 'voucher_sn') {
+      matchedId = matchList(bonusData.voucherSn, (r) => [r.soHd, r.tenKh, r.nhanVien])?.id;
+    } else if (effectiveTab === 'thu_cu_moi') {
+      matchedId = matchList(bonusData.thuCuMoi, (r) => [r.hoaDonDoi, r.khachHang, r.nhanVien])?.id;
+    }
+
+    if (matchedId) {
+      setSearchQuery('');
+      triggerBonusHighlight(matchedId);
+    } else if (focusQ) {
+      setSearchQuery(focusQ);
+    }
+  }, [focusRequest, activeSubTab, bonusData]);
 
   // Admin-only KPI Target Configuration modal (synced with SummaryReportView kpiChecklist)
   const [kpiTargetModalOpen, setKpiTargetModalOpen] = useState(false);
@@ -700,6 +782,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
           module: 'bonus',
           actionText: `Vừa cập nhật Báo cáo KPI: ${selectedKpiRow.label}`,
           detail: `Nhân viên: ${staffName}${trimmed ? ` · Giá trị: ${trimmed}` : ' · Đã xóa link'}`,
+          target: {
+            subTab: 'kpi',
+            recordId: String(selectedKpiRow.rowIndex),
+            searchQuery: selectedKpiRow.label,
+            monthId: activeMonthId,
+            staffName,
+          },
           actor: { code: currentUserCode, name: currentUserName },
         });
       } else {
@@ -906,6 +995,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         module: 'bonus',
         actionText: `Vừa nhập phiếu Voucher Sinh Nhật (${payload.soHd})`,
         detail: `KH: ${payload.tenKh} · NV: ${payload.nhanVien}`,
+        target: {
+          subTab: 'voucher_sn',
+          recordId: payload.id,
+          searchQuery: payload.soHd || payload.tenKh,
+          monthId: activeMonthId,
+          staffName: payload.nhanVien,
+        },
         actor: { code: currentUserCode, name: currentUserName },
       });
     } else {
@@ -1216,6 +1312,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         module: 'bonus',
         actionText: `Vừa nhập phiếu Thu cũ đổi mới (${payload.hoaDonDoi})`,
         detail: `KH: ${payload.khachHang} · NV: ${payload.nhanVien}`,
+        target: {
+          subTab: 'thu_cu_moi',
+          recordId: payload.id,
+          searchQuery: payload.hoaDonDoi || payload.khachHang,
+          monthId: activeMonthId,
+          staffName: payload.nhanVien,
+        },
         actor: { code: currentUserCode, name: currentUserName },
       });
     } else {
@@ -2668,9 +2771,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </h2>
                     {renderKpiTargetChip('combo')}
                   </div>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
-                  </p>
                 </div>
               </div>
 
@@ -2732,9 +2832,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 filteredCombo.map((row) => (
                   <button
                     key={row.id}
+                    data-notif-focus-id={`bonus:${row.id}`}
                     type="button"
                     onClick={() => setMobileDetailModal({ type: 'combo', row })}
-                    className="w-full text-left px-3 py-2 flex items-center gap-2 active:bg-[#f1f5f9] transition-colors cursor-pointer"
+                    className={`w-full text-left px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer ${
+                      highlightedBonusKey === row.id
+                        ? FOCUS_ROW_HIGHLIGHT_CLASS
+                        : 'active:bg-[#f1f5f9]'
+                    }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-baseline justify-between gap-2">
@@ -2783,7 +2888,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </tr>
                   ) : (
                     filteredCombo.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                      <tr
+                        key={row.id}
+                        data-notif-focus-id={`bonus:${row.id}`}
+                        className={
+                          highlightedBonusKey === row.id
+                            ? FOCUS_ROW_HIGHLIGHT_CLASS
+                            : 'hover:bg-[#f8fafc]/80'
+                        }
+                      >
                         <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                           {row.hoaDon}
                         </td>
@@ -3241,9 +3354,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 filteredVongKieng.map((row) => (
                   <button
                     key={row.id}
+                    data-notif-focus-id={`bonus:${row.id}`}
                     type="button"
                     onClick={() => setMobileDetailModal({ type: 'vong_kieng', row })}
-                    className="w-full text-left px-3 py-2 flex items-center gap-2 active:bg-[#f1f5f9] transition-colors cursor-pointer"
+                    className={`w-full text-left px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer ${
+                      highlightedBonusKey === row.id
+                        ? FOCUS_ROW_HIGHLIGHT_CLASS
+                        : 'active:bg-[#f1f5f9]'
+                    }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-baseline justify-between gap-2">
@@ -3292,7 +3410,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </tr>
                   ) : (
                     filteredVongKieng.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                      <tr
+                        key={row.id}
+                        data-notif-focus-id={`bonus:${row.id}`}
+                        className={
+                          highlightedBonusKey === row.id
+                            ? FOCUS_ROW_HIGHLIGHT_CLASS
+                            : 'hover:bg-[#f8fafc]/80'
+                        }
+                      >
                         <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[13.5px] font-bold text-[#1e3a8a] whitespace-nowrap">
                           {row.hoaDon || <span className="text-[#94a3b8]">—</span>}
                         </td>
@@ -3335,9 +3461,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Thưởng Bill theo nhân viên
                   </h2>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
-                  </p>
                 </div>
               </div>
 
@@ -3403,9 +3526,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   return (
                     <button
                       key={row.id}
+                      data-notif-focus-id={`bonus:${row.id}`}
                       type="button"
                       onClick={() => setMobileDetailModal({ type: 'bill', row })}
-                      className="w-full text-left px-3 py-2 flex items-center gap-2 active:bg-[#f1f5f9] transition-colors cursor-pointer"
+                      className={`w-full text-left px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer ${
+                        highlightedBonusKey === row.id
+                          ? FOCUS_ROW_HIGHLIGHT_CLASS
+                          : 'active:bg-[#f1f5f9]'
+                      }`}
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-baseline justify-between gap-2">
@@ -3460,7 +3588,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     filteredBill.map((row) => {
                       const isOver25 = row.giaTriBill >= 25_000_000;
                       return (
-                        <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                        <tr
+                          key={row.id}
+                          data-notif-focus-id={`bonus:${row.id}`}
+                          className={
+                            highlightedBonusKey === row.id
+                              ? FOCUS_ROW_HIGHLIGHT_CLASS
+                              : 'hover:bg-[#f8fafc]/80'
+                          }
+                        >
                           <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                             {row.hoaDon}
                           </td>
@@ -3506,9 +3642,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   <h2 className="text-[13px] sm:text-[14px] md:text-[16.5px] font-bold text-[#0f172a]">
                     Doanh số VNTT & TTP theo nhân viên
                   </h2>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    Nhấn vào từng nhân viên để lọc nhanh danh sách hoá đơn bên dưới
-                  </p>
                 </div>
               </div>
 
@@ -3571,9 +3704,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 filteredVntt.map((row) => (
                   <button
                     key={row.id}
+                    data-notif-focus-id={`bonus:${row.id}`}
                     type="button"
                     onClick={() => setMobileDetailModal({ type: 'vntt', row })}
-                    className="w-full text-left px-3 py-2 flex items-center gap-2 active:bg-[#f1f5f9] transition-colors cursor-pointer"
+                    className={`w-full text-left px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer ${
+                      highlightedBonusKey === row.id
+                        ? FOCUS_ROW_HIGHLIGHT_CLASS
+                        : 'active:bg-[#f1f5f9]'
+                    }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-baseline justify-between gap-2">
@@ -3621,7 +3759,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     </tr>
                   ) : (
                     filteredVntt.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#f8fafc]/80">
+                      <tr
+                        key={row.id}
+                        data-notif-focus-id={`bonus:${row.id}`}
+                        className={
+                          highlightedBonusKey === row.id
+                            ? FOCUS_ROW_HIGHLIGHT_CLASS
+                            : 'hover:bg-[#f8fafc]/80'
+                        }
+                      >
                         <td className="py-3 pl-5 pr-3 font-mono-code text-[12px] md:text-[14px] text-[#334155] whitespace-nowrap">
                           {row.hoaDon}
                         </td>
@@ -3800,15 +3946,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 <h3 className="text-[13px] sm:text-[13.5px] md:text-[16px] font-bold text-[#0f172a]">
                   Bảng nhập liệu KPI theo nhân viên
                 </h3>
-                <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b] mt-0.5">
-                  {isAdmin ? (
-                    <>
-                      Lưu trực tiếp trên đám mây · Bấm nút sao chép bên cạnh từng ô để chép link · Riêng dòng <strong>1, 2, 6</strong> tự động gom ảnh trong Drive thành 1 file PDF lưu tại thư mục đó &amp; chép link PDF
-                    </>
-                  ) : (
-                    'Lưu trực tiếp trên đám mây (nhấp link để mở thư mục Drive hoặc xem video TikTok)'
-                  )}
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {isAdmin ? (
@@ -4459,7 +4596,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
                     // Read-only Link video cells (updated strictly via top "Cập nhật KPI" form)
                     return (
-                      <tr key={`inp-${rowIdx}`} className="hover:bg-[#f8fafc]/60">
+                      <tr
+                        key={`inp-${rowIdx}`}
+                        data-notif-focus-id={`bonus:kpi-${rowIdx}`}
+                        className={
+                          highlightedBonusKey === `kpi-${rowIdx}`
+                            ? FOCUS_ROW_HIGHLIGHT_CLASS
+                            : 'hover:bg-[#f8fafc]/60'
+                        }
+                      >
                         <td className="py-2 pl-5 pr-2 text-[#94a3b8]">{item.stt}</td>
                         <td className="py-2 px-3 font-semibold text-[#334155]">{item.label}</td>
                         {kpiStaffNames.map((shortName, sIdx) => {
@@ -4586,11 +4731,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       ? 'Đang chỉnh sửa phiếu Voucher Sinh Nhật'
                       : 'Nhập phiếu Voucher Sinh Nhật'}
                   </h2>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    {editingVoucherId
-                      ? 'Chỉnh thông tin phiếu rồi bấm Cập nhật tạm, sau đó bấm Lưu ở danh sách để chốt'
-                      : 'Điền thông tin bên dưới để ghi trực tiếp vào bảng tính'}
-                  </p>
                 </div>
               </div>
               {editingVoucherId && (
@@ -4823,10 +4963,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                     return (
                       <button
                         key={row.id}
+                        data-notif-focus-id={`bonus:${row.id}`}
                         type="button"
                         onClick={() => setMobileDetailModal({ type: 'voucher_sn', row })}
                         className={`w-full text-left px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer ${
-                          isRowBeingEdited ? 'bg-[#fffbeb]' : 'active:bg-[#f1f5f9]'
+                          highlightedBonusKey === row.id
+                            ? FOCUS_ROW_HIGHLIGHT_CLASS
+                            : isRowBeingEdited
+                            ? 'bg-[#fffbeb]'
+                            : 'active:bg-[#f1f5f9]'
                         }`}
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
@@ -4873,8 +5018,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                         return (
                           <tr
                             key={row.id}
+                            data-notif-focus-id={`bonus:${row.id}`}
                             className={`transition-colors ${
-                              isRowBeingEdited ? 'bg-[#fffbeb]' : 'hover:bg-[#f8fafc]/80'
+                              highlightedBonusKey === row.id
+                                ? FOCUS_ROW_HIGHLIGHT_CLASS
+                                : isRowBeingEdited
+                                ? 'bg-[#fffbeb]'
+                                : 'hover:bg-[#f8fafc]/80'
                             }`}
                           >
                             <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">
@@ -4997,11 +5147,6 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       ? 'Đang chỉnh sửa phiếu Thu Cũ Đổi Mới'
                       : 'Nhập phiếu Thu Cũ Đổi Mới'}
                   </h2>
-                  <p className="hidden sm:block text-[11.5px] md:text-[13.5px] text-[#64748b]">
-                    {editingThuCuId
-                      ? 'Chỉnh thông tin phiếu rồi bấm Cập nhật tạm, sau đó bấm Lưu ở danh sách để chốt'
-                      : 'Điền thông tin bên dưới để ghi trực tiếp vào bảng tính'}
-                  </p>
                 </div>
               </div>
               {editingThuCuId && (
@@ -5222,10 +5367,15 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                   return (
                     <button
                       key={row.id}
+                      data-notif-focus-id={`bonus:${row.id}`}
                       type="button"
                       onClick={() => setMobileDetailModal({ type: 'thu_cu_moi', row })}
                       className={`w-full text-left px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer ${
-                        isRowBeingEdited ? 'bg-[#fffbeb]' : 'active:bg-[#f1f5f9]'
+                        highlightedBonusKey === row.id
+                          ? FOCUS_ROW_HIGHLIGHT_CLASS
+                          : isRowBeingEdited
+                          ? 'bg-[#fffbeb]'
+                          : 'active:bg-[#f1f5f9]'
                       }`}
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
@@ -5279,8 +5429,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                       return (
                         <tr
                           key={row.id}
+                          data-notif-focus-id={`bonus:${row.id}`}
                           className={`transition-colors ${
-                            isRowBeingEdited ? 'bg-[#fffbeb]' : 'hover:bg-[#f8fafc]/80'
+                            highlightedBonusKey === row.id
+                              ? FOCUS_ROW_HIGHLIGHT_CLASS
+                              : isRowBeingEdited
+                              ? 'bg-[#fffbeb]'
+                              : 'hover:bg-[#f8fafc]/80'
                           }`}
                         >
                           <td className="py-3 pl-5 pr-3 font-medium text-[#334155]">

@@ -41,6 +41,7 @@ interface NotificationCenterProps {
   variant?: 'default' | 'warm';
   onMarkAllRead: () => void;
   onNavigateModule: (module: AppModule) => void;
+  onSelectNotification?: (item: ActivityNotificationItem) => void;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -150,6 +151,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   variant = 'default',
   onMarkAllRead,
   onNavigateModule,
+  onSelectNotification,
   onNotify,
 }) => {
   const [open, setOpen] = useState(false);
@@ -275,6 +277,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const handleItemClick = (item: ActivityNotificationItem) => {
     onMarkAllRead();
     setOpen(false);
+    if (onSelectNotification) {
+      onSelectNotification(item);
+      return;
+    }
     if (item.module !== 'accounts' && item.module !== 'home') {
       onNavigateModule(item.module);
     }

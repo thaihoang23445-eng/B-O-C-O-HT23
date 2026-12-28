@@ -369,12 +369,16 @@ const ModuleLoadingFallback = () => {
 };
 import {
   type ActivityNotificationItem,
+  type ActivityNotificationTarget,
+  type NotificationFocusRequest,
   disableWebPushNotifications,
   isOwnPublishedActivity,
+  parseNotificationDeepLinkUrl,
   playActivityNotificationChime,
   publishActivityNotification,
   readCachedActivityFeed,
   readLastReadNotificationIso,
+  resolveNotificationTarget,
   showLocalNotificationForActivity,
   subscribeActivityFeedFromCloud,
   syncPushSubscriptionOnSession,
@@ -530,10 +534,15 @@ export default function App() {
   );
   const [visitedOrderTabs, setVisitedOrderTabs] = useState<ActiveTab[]>(['entry']);
   const lastModuleBgSyncRef = useRef<Partial<Record<AppModule, number>>>({});
+  const lastSummaryDriveScanAtRef = useRef<number>(0);
   const [summarySubTab, setSummarySubTab] = useState<SummarySubTab>('overview');
   const [bonusSubTab, setBonusSubTab] = useState<BonusSubTab>('combo');
   const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
   const [orderImportModalOpen, setOrderImportModalOpen] = useState(false);
+  const [notificationFocus, setNotificationFocus] = useState<NotificationFocusRequest | null>(null);
+  const applyNotificationDeepLinkRef = useRef<
+    ((module: AppModule, target?: ActivityNotificationTarget | null, summaryText?: string) => void) | null
+  >(null);
 
   // Keep visited modules & order sub-tabs mounted for 0ms instant switching
   useEffect(() => {
@@ -1029,12 +1038,15 @@ export default function App() {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; module?: string } | null;
+      const data = event.data as { type?: string; module?: string; url?: string } | null;
       if (data?.type === 'HT23_PUSH_SUB_CHANGED' && currentUser?.role === 'admin') {
         void syncPushSubscriptionOnSession(currentUser);
         return;
       }
-      if (data?.type !== 'HT23_NOTIFICATION_CLICK' || !data.module) return;
+      if (data?.type !== 'HT23_NOTIFICATION_CLICK') return;
+      const parsedFromUrl = data.url ? parseNotificationDeepLinkUrl(data.url) : null;
+      const rawModule = parsedFromUrl?.module || data.module;
+      if (!rawModule) return;
       const allowed: AppModule[] = [
         'home',
         'orders',
@@ -1049,13 +1061,49 @@ export default function App() {
         'file_archive',
         'reminders',
         'shift_close',
+        'google_sheet',
+        'permissions',
       ];
-      if (allowed.includes(data.module as AppModule)) {
-        setActiveModule(data.module as AppModule);
+      if (allowed.includes(rawModule as AppModule)) {
+        if (applyNotificationDeepLinkRef.current) {
+          applyNotificationDeepLinkRef.current(
+            rawModule as AppModule,
+            parsedFromUrl?.target ?? null
+          );
+        } else {
+          setActiveModule(rawModule as AppModule);
+        }
       }
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, [currentUser]);
+
+  // Apply initial URL query deep-link (when opened fresh from an OS/Web Push notification)
+  useEffect(() => {
+    if (!currentUser) return;
+    try {
+      if (!window.location.search) return;
+      const parsed = parseNotificationDeepLinkUrl(window.location.href);
+      if (!parsed || !parsed.module) return;
+      const targetMod = parsed.module === 'accounts' ? 'permissions' : parsed.module;
+      const hasDeepParams = Boolean(
+        parsed.target &&
+          (parsed.target.subTab ||
+            parsed.target.recordId ||
+            parsed.target.searchQuery ||
+            parsed.target.monthId ||
+            parsed.target.dateIso ||
+            parsed.target.staffName)
+      );
+      if (hasDeepParams && applyNotificationDeepLinkRef.current) {
+        applyNotificationDeepLinkRef.current(targetMod as AppModule, parsed.target);
+      }
+      const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+      window.history.replaceState({}, '', cleanUrl);
+    } catch {
+      // ignore invalid URL
+    }
   }, [currentUser]);
 
   // Real-time Firestore subscription for Store Reminders + instant notification when a new task is added during shift
@@ -1465,20 +1513,29 @@ export default function App() {
           forceRefresh: options?.forceRefresh,
         });
         if (outcome.counts) {
+          const driveCounts = outcome.counts;
           const activeMonth = summaryMonthIdRef.current;
-          const prevReport = reportDataRef.current;
-          const enriched = applyDriveKpiCountsToReport(prevReport, outcome.counts);
-          reportDataRef.current = enriched;
-          setReportData(enriched);
-          saveCachedSummaryReportForMonth(activeMonth, enriched);
+          let changed = false;
+          let latestEnriched: HT23ReportData | null = null;
+          setReportData((prev) => {
+            const next = applyDriveKpiCountsToReport(prev, driveCounts);
+            changed = next !== prev;
+            latestEnriched = next;
+            reportDataRef.current = next;
+            return next;
+          });
+          if (latestEnriched) {
+            saveCachedSummaryReportForMonth(activeMonth, latestEnriched);
+          }
 
           if (
-            enriched !== prevReport &&
+            changed &&
+            latestEnriched &&
             permissions.isAdmin &&
             currentUser &&
             activeMonth === getCurrentMonthIdVN()
           ) {
-            void saveSummaryReportMonthToCloud(activeMonth, enriched, {
+            void saveSummaryReportMonthToCloud(activeMonth, latestEnriched, {
               code: currentUser.code,
               name: currentUser.name,
             });
@@ -1500,6 +1557,18 @@ export default function App() {
     },
     [permissions.isAdmin, currentUser, showToast]
   );
+
+  // Auto-scan Google Drive KPI folders (including TikTok Live) when opening Báo cáo tổng hợp
+  useEffect(() => {
+    if (!currentUser || activeModule !== 'summary') return;
+    if (summaryMonthId !== getCurrentMonthIdVN()) return;
+    const now = Date.now();
+    if (now - lastSummaryDriveScanAtRef.current < 45_000) return;
+    lastSummaryDriveScanAtRef.current = now;
+    void syncDriveKpiCounts(reportDataRef.current.kpiChecklist, {
+      forceRefresh: true,
+    });
+  }, [currentUser, activeModule, summaryMonthId, syncDriveKpiCounts]);
 
   const loadSummaryReport = useCallback(
     async (options?: { background?: boolean }) => {
@@ -3446,6 +3515,12 @@ export default function App() {
           actionText: `Vừa thêm đơn đặt hàng mới: ${values.maDon.trim() || values.khachHang.trim()}`,
           detail: `KH: ${values.khachHang.trim()} · NV: ${values.nhanVien.trim() || currentUser?.name || ''}`,
           actor: currentUser,
+          target: {
+            subTab: 'tracking',
+            recordId: newOrder.id,
+            searchQuery: newOrder.maDon || newOrder.khachHang,
+            staffName: newOrder.nhanVien,
+          },
         });
       }
       return true;
@@ -3485,6 +3560,11 @@ export default function App() {
         actionText: `Vừa nhập file Excel đơn đặt hàng`,
         detail: message,
         actor: currentUser,
+        target: {
+          subTab: 'tracking',
+          recordId: nextOrders[0]?.id,
+          searchQuery: nextOrders[0]?.maDon || nextOrders[0]?.khachHang,
+        },
       });
     }
   };
@@ -3522,6 +3602,7 @@ export default function App() {
         actionText: 'Vừa cập nhật trạng thái Theo dõi đặt hàng',
         detail: `Tổng ${ordersRef.current.length} đơn đang theo dõi`,
         actor: currentUser,
+        target: { subTab: 'tracking' },
       });
     }
   }, [currentUser]);
@@ -3590,6 +3671,7 @@ export default function App() {
           actionText: 'Vừa lưu thay đổi trạng thái Theo dõi đặt hàng',
           detail: `Tổng ${ordersRef.current.length} đơn hiện có`,
           actor: currentUser,
+          target: { subTab: 'tracking' },
         });
       } else {
         reportCloudConnectionError(
@@ -3859,6 +3941,11 @@ export default function App() {
         actionText: `Vừa sửa đơn đặt hàng: ${updates.maDon || order.maDon || order.khachHang}`,
         detail: `KH: ${updates.khachHang || order.khachHang}`,
         actor: currentUser,
+        target: {
+          subTab: 'tracking',
+          recordId: order.id,
+          searchQuery: updates.maDon || order.maDon || updates.khachHang || order.khachHang,
+        },
       });
     }
   };
@@ -3968,18 +4055,91 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
+  const applyNotificationDeepLink = (
+    mod: AppModule,
+    target?: ActivityNotificationTarget | null,
+    summaryText?: string
+  ) => {
+    if (mod === 'home') return;
+    if (!permissions.canAccessModule(mod)) {
+      showToast('error', 'Tài khoản của bạn chưa được cấp quyền truy cập mục này.');
+      return;
+    }
+
+    handleNavigateModuleFromNotification(mod);
+
+    if (mod === 'orders') {
+      const nextOrderTab: ActiveTab = target?.subTab === 'entry' ? 'entry' : 'tracking';
+      setActiveTab(nextOrderTab);
+      setVisitedOrderTabs((prev) => (prev.includes(nextOrderTab) ? prev : [...prev, nextOrderTab]));
+    } else if (mod === 'bonus') {
+      const validBonusTabs: BonusSubTab[] = [
+        'combo',
+        'bill',
+        'vntt',
+        'kpi',
+        'vong_kieng',
+        'voucher_sn',
+        'thu_cu_moi',
+      ];
+      if (target?.subTab && validBonusTabs.includes(target.subTab as BonusSubTab)) {
+        setBonusSubTab(target.subTab as BonusSubTab);
+      }
+      if (target?.monthId && target.monthId !== bonusMonthId) {
+        void handleChangeBonusMonth(target.monthId);
+      }
+    } else if (mod === 'summary') {
+      const validSummaryTabs: SummarySubTab[] = ['overview', 'staff_groups', 'kpi'];
+      if (target?.subTab && validSummaryTabs.includes(target.subTab as SummarySubTab)) {
+        setSummarySubTab(target.subTab as SummarySubTab);
+      }
+      if (target?.monthId && isAllowedReportMonthId(target.monthId)) {
+        handleChangeSummaryMonth(target.monthId);
+      }
+    } else if (mod === 'schedule') {
+      if (target?.monthId && /^\d{4}-\d{2}$/.test(target.monthId)) {
+        const [yrStr, moStr] = target.monthId.split('-');
+        const yr = Number(yrStr);
+        const mo = Number(moStr);
+        if (yr >= 2024 && mo >= 1 && mo <= 12) {
+          handleChangeScheduleMonthYear(yr, mo);
+        }
+      }
+    }
+
+    setNotificationFocus({
+      token: Date.now(),
+      module: mod as NotificationFocusRequest['module'],
+      target: target || {},
+      summaryText,
+    });
+  };
+  applyNotificationDeepLinkRef.current = applyNotificationDeepLink;
+
+  const handleSelectNotification = (item: ActivityNotificationItem) => {
+    const resolvedTarget = resolveNotificationTarget(item);
+    const targetMod: AppModule | null =
+      item.module === 'accounts'
+        ? permissions.canManageAccounts
+          ? 'permissions'
+          : null
+        : item.module === 'home'
+        ? null
+        : (item.module as AppModule);
+    if (!targetMod) return;
+    applyNotificationDeepLink(targetMod, resolvedTarget, item.actionText);
+  };
+
   const renderLiveActivityBanner = () =>
     currentUser.role === 'admin' && liveActivityBanner ? (
       <div className="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 z-50 sm:max-w-sm">
         <div
           role="status"
           onClick={() => {
-            const targetMod = liveActivityBanner.module;
+            const clickedItem = liveActivityBanner;
             setLiveActivityBanner(null);
             handleMarkAllNotificationsRead();
-            if (targetMod !== 'accounts' && targetMod !== 'home') {
-              handleNavigateModuleFromNotification(targetMod);
-            }
+            handleSelectNotification(clickedItem);
           }}
           className="rounded-2xl border border-[#bfdbfe] bg-white/95 backdrop-blur-md px-3.5 py-3 shadow-[0_14px_34px_rgba(15,23,42,0.18)] cursor-pointer hover:border-[#60a5fa] transition-colors"
         >
@@ -4029,6 +4189,7 @@ export default function App() {
         variant={variant}
         onMarkAllRead={handleMarkAllNotificationsRead}
         onNavigateModule={handleNavigateModuleFromNotification}
+        onSelectNotification={handleSelectNotification}
         onNotify={showToast}
       />
     ) : (
@@ -4936,6 +5097,7 @@ export default function App() {
                         setDeleteTarget(order);
                       }
                     }}
+                    focusRequest={notificationFocus}
                   />
                 </div>
               )}
@@ -4978,6 +5140,7 @@ export default function App() {
                     notify: true,
                   })
                 }
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5025,6 +5188,7 @@ export default function App() {
                 onRefreshBonus={() => loadBonusData({ background: true })}
                 addModalTrigger={bonusAddTrigger}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5047,6 +5211,7 @@ export default function App() {
                 scheduleSubMode={scheduleSubMode}
                 onChangeScheduleSubMode={setScheduleSubMode}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5068,6 +5233,7 @@ export default function App() {
                 currentUser={currentUser}
                 isAdmin={permissions.canManagePromotions}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5084,6 +5250,7 @@ export default function App() {
                 currentUser={currentUser}
                 canManageContacts={permissions.canManageContacts}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5094,6 +5261,7 @@ export default function App() {
                 currentUser={currentUser}
                 canManageAll={permissions.canManageFileArchive}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5110,6 +5278,7 @@ export default function App() {
                 scheduleMonth={scheduleMonth}
                 onRemindersUpdated={setReminders}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}
@@ -5121,6 +5290,7 @@ export default function App() {
                 canExportFunds={permissions.canExportShiftCloseFunds}
                 canEditPastMonths={permissions.canEditPastShiftCloseMonths}
                 onNotify={showToast}
+                focusRequest={notificationFocus}
               />
             </div>
           )}

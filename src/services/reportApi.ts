@@ -1028,14 +1028,16 @@ export function normalizeKpiChecklistRow(
     }
   }
 
+  const inferredDriveMode = getKpiDriveCountMode({ title, targetDesc });
   const resolvedDriveMode =
-    row.driveCountMode ?? getKpiDriveCountMode({ title, targetDesc });
+    inferredDriveMode === 'has_any_image'
+      ? 'has_any_image'
+      : (row.driveCountMode ?? inferredDriveMode);
 
   let driveFolders = Array.isArray(row.driveFolders) ? row.driveFolders : [];
   if (resolvedDriveMode === 'has_any_image') {
     const targetLen = Math.max(row.counts?.length || 0, driveFolders.length, 5);
-    const sharedFolder = driveFolders.find(Boolean) || TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
-    driveFolders = Array.from({ length: targetLen }, (_, idx) => driveFolders[idx] || sharedFolder);
+    driveFolders = Array.from({ length: targetLen }, () => TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID);
   }
 
   return {
@@ -4738,10 +4740,10 @@ export function applyDriveKpiCountsToReport(
     }
 
     if (mode === 'has_any_image') {
-      const sharedFolderId =
-        row.driveFolders.find((f): f is string => Boolean(f)) || TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
-      const key = `${sharedFolderId}:has_any_image`;
-      const hasImageFlag = countsMap[key];
+      const sharedFolderId = TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
+      const hasImageFlag =
+        countsMap[`${sharedFolderId}:has_any_image`] ??
+        countsMap[`${sharedFolderId}:images`];
       if (typeof hasImageFlag === 'number' && Number.isFinite(hasImageFlag)) {
         const targetPerStaff = extractPerStaffTarget(row.targetDesc) ?? 5;
         const resolvedCount = hasImageFlag > 0 ? targetPerStaff : 0;
@@ -4757,6 +4759,7 @@ export function applyDriveKpiCountsToReport(
           ...row,
           counts: nextCounts,
           total: nextTotal,
+          driveFolders: Array.from({ length: Math.max(row.counts.length, 5) }, () => sharedFolderId),
           driveCountMode: mode,
         };
       }
@@ -4812,8 +4815,7 @@ export async function fetchDriveKpiCounts(
     const mode = getKpiDriveCountMode(row);
     if (!mode) continue;
     if (mode === 'has_any_image') {
-      const folderId =
-        row.driveFolders.find((f): f is string => Boolean(f)) || TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
+      const folderId = TIKTOK_LIVE_KPI_DRIVE_FOLDER_ID;
       const key = `${folderId}:has_any_image`;
       if (!seen.has(key)) {
         seen.add(key);

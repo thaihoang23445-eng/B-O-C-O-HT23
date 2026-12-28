@@ -38,7 +38,15 @@ import {
   type WorkScheduleStore,
 } from '../data/workScheduleData';
 import { saveWorkScheduleToCloud } from '../services/scheduleApi';
-import { publishActivityNotification } from '../services/activityNotificationApi';
+import {
+  publishActivityNotification,
+  type NotificationFocusRequest,
+} from '../services/activityNotificationApi';
+import {
+  FOCUS_ROW_HIGHLIGHT_CLASS,
+  useNotificationRowHighlight,
+  useTimedHighlightState,
+} from '../utils/notificationFocus';
 import {
   exportMonthlyJewelerScheduleExcel,
   exportWeeklyStaffScheduleExcel,
@@ -66,6 +74,7 @@ interface WorkScheduleViewProps {
   openAddStaffTrigger: number;
   scheduleSubMode?: ScheduleSubMode;
   onChangeScheduleSubMode?: (mode: ScheduleSubMode) => void;
+  focusRequest?: NotificationFocusRequest | null;
   onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -115,9 +124,18 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   openAddStaffTrigger,
   scheduleSubMode,
   onChangeScheduleSubMode,
+  focusRequest,
   onNotify,
 }) => {
   const canEditShifts = isAdmin && !isScheduleLocked;
+  const [highlightedStaffId, setHighlightedStaffId, highlightPulse, triggerStaffHighlight] =
+    useTimedHighlightState();
+
+  useNotificationRowHighlight(
+    highlightedStaffId ? `schedule-staff:${highlightedStaffId}` : null,
+    highlightPulse,
+    () => setHighlightedStaffId(null)
+  );
   const allowAllStaffSelection = canSelectAllStaff;
   const [todayIso, setTodayIso] = useState<string>(() => getTodayVN());
   useEffect(() => {
@@ -191,6 +209,36 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   );
   const [regDraft, setRegDraft] = useState<Record<string, ShiftCode>>({});
   const [isSavingReg, setIsSavingReg] = useState(false);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.module !== 'schedule') return;
+    const { subTab, recordId, staffName, monthId } = focusRequest.target;
+    if (monthId && /^\d{4}-\d{2}$/.test(monthId)) {
+      const [yStr, mStr] = monthId.split('-');
+      const yr = Number(yStr);
+      const mo = Number(mStr);
+      if (yr >= 2024 && mo >= 1 && mo <= 12 && (yr !== selectedYear || mo !== selectedMonth)) {
+        onChangeMonthYear(yr, mo);
+      }
+    }
+    if (subTab === 'jeweler') {
+      handleSelectSubMode('jeweler');
+      return;
+    }
+    handleSelectSubMode('staff');
+    if (subTab && (subTab === 'all' || /^w[1-5]$/.test(subTab))) {
+      setActiveWeek(subTab as WeekTabId);
+    }
+    setSearchQuery('');
+    const matched =
+      (recordId ? store.staff.find((s) => s.id === recordId) : undefined) ||
+      (staffName
+        ? store.staff.find((s) => matchesStaffDisplayName(staffName, s.name) || s.code.toUpperCase() === staffName.toUpperCase())
+        : undefined);
+    if (matched) {
+      triggerStaffHighlight(matched.id);
+    }
+  }, [focusRequest, store.staff]);
 
   // Modal: Thêm / Sửa nhân viên
   const [staffModalOpen, setStaffModalOpen] = useState(false);
@@ -464,12 +512,19 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       );
 
       // Await dispatch (capped at 3.5s) so mobile PWA never aborts Firestore feed or Web Push broadcast
+      const targetMonthId = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
       await Promise.race([
         publishActivityNotification({
           module: 'schedule',
           moduleLabel: 'Đăng kí ca',
           actionText,
           detail: detailParts.join(' · '),
+          target: {
+            subTab: regWeekId || 'register',
+            recordId: staffMember?.id || regStaffId,
+            monthId: targetMonthId,
+            staffName: staffMember?.name || currentUserName,
+          },
           actor: { code: currentUserCode, name: currentUserName },
         }),
         new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
@@ -1320,10 +1375,15 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredStaff.map((member) => (
+                filteredStaff.map((member) => {
+                  const isNotifFocused = highlightedStaffId === member.id;
+                  return (
                   <tr
                     key={member.id}
-                    className="hover:bg-[#f8fafc]/60 transition-colors"
+                    data-notif-focus-id={`schedule-staff:${member.id}`}
+                    className={`transition-colors ${
+                      isNotifFocused ? FOCUS_ROW_HIGHLIGHT_CLASS : 'hover:bg-[#f8fafc]/60'
+                    }`}
                   >
                     <td
                       className={`py-1.5 md:py-2 pl-2 md:pl-3.5 pr-1 md:pr-2.5 align-middle sticky left-0 z-10 bg-white shadow-[1px_0_0_#eef2f6] ${
@@ -1465,7 +1525,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       </td>
                     )}
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
