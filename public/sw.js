@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v92-shift-close-v2';
+const CACHE_NAME = 'ql-don-dat-hang-v94-shift-close-png-clean';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',

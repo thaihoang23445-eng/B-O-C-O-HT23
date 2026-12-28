@@ -31,6 +31,7 @@
     "vite": "^8.3.0",
     "web-push": "^4.0.0",
     "xlsx": "^0.18.5",
+    "xlsx-js-style": "^1.2.0",
     "zxing-wasm": "^3.1.8"
   },
   "devDependencies": {

@@ -10,10 +10,10 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardEdit,
-  Copy,
   Download,
   FileSpreadsheet,
   FileUp,
+  ImageDown,
   Loader2,
   Pencil,
   Plus,
@@ -37,7 +37,9 @@ import {
   computeShiftCloseSummary,
   createEmptyShiftCloseMonth,
   evaluateCashExpression,
-  exportShiftCloseToExcel,
+  exportShiftCloseReportImage,
+  exportSoQuyFormExcel,
+  exportTiepQuyFormExcel,
   formatShiftAmount,
   formatShiftVndHint,
   parseSafeNumber,
@@ -86,6 +88,53 @@ function formatDateVNDisplay(isoDate: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
   const [y, m, d] = isoDate.split('-');
   return `${d}/${m}/${y}`;
+}
+
+function formatRemittanceDateDisplay(entry: {
+  submittedDate?: string;
+  submittedAtIso?: string;
+}): string {
+  if (entry.submittedDate && /^\d{4}-\d{2}-\d{2}$/.test(entry.submittedDate)) {
+    const base = formatDateVNDisplay(entry.submittedDate);
+    if (entry.submittedAtIso) {
+      const dt = new Date(entry.submittedAtIso);
+      if (!Number.isNaN(dt.getTime())) {
+        const hh = String(dt.getHours()).padStart(2, '0');
+        const mm = String(dt.getMinutes()).padStart(2, '0');
+        return `${base} · ${hh}:${mm}`;
+      }
+    }
+    return base;
+  }
+  if (entry.submittedAtIso) {
+    const dt = new Date(entry.submittedAtIso);
+    if (!Number.isNaN(dt.getTime())) {
+      const dd = String(dt.getDate()).padStart(2, '0');
+      const mo = String(dt.getMonth() + 1).padStart(2, '0');
+      const yr = dt.getFullYear();
+      const hh = String(dt.getHours()).padStart(2, '0');
+      const mm = String(dt.getMinutes()).padStart(2, '0');
+      return `${dd}/${mo}/${yr} · ${hh}:${mm}`;
+    }
+  }
+  return 'Đã xác nhận';
+}
+
+function formatRemittanceDateShort(entry: {
+  submittedDate?: string;
+  submittedAtIso?: string;
+}): string {
+  if (entry.submittedDate && /^\d{4}-\d{2}-\d{2}$/.test(entry.submittedDate)) {
+    const [, m, d] = entry.submittedDate.split('-');
+    return `${d}/${m}`;
+  }
+  if (entry.submittedAtIso) {
+    const dt = new Date(entry.submittedAtIso);
+    if (!Number.isNaN(dt.getTime())) {
+      return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    }
+  }
+  return '';
 }
 
 function makeLocalId(prefix: string): string {
@@ -201,11 +250,12 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [isExportingImage, setIsExportingImage] = useState(false);
+  const [isExportingSoQuy, setIsExportingSoQuy] = useState(false);
+  const [isExportingTiepQuy, setIsExportingTiepQuy] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const [copiedReport, setCopiedReport] = useState(false);
   const [showOnlyActiveDays, setShowOnlyActiveDays] = useState(true);
   const [dayPickerOpen, setDayPickerOpen] = useState(false);
-  const [showSubmittedHistory, setShowSubmittedHistory] = useState(false);
 
   // Tồn đầu kỳ edit/cancel/delete state (Hình 5)
   const [editingTonDauKy, setEditingTonDauKy] = useState(false);
@@ -352,6 +402,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
   const handleMarkDaySubmitted = (day: number, amount: number) => {
     if (amount <= 0) return;
     const nowIso = new Date().toISOString();
+    const todayVN = getTodayVN();
     updateMonth((prev) => {
       const nextEntries = prev.dailyEntries.map((row) =>
         row.day === day
@@ -359,6 +410,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
               ...row,
               submitted: true,
               unsubmitted: false,
+              submittedDate: todayVN,
               submittedAtIso: nowIso,
               submittedAmount: amount,
             }
@@ -375,13 +427,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
       };
       return {
         ...prev,
+        unsubmittedMode: 'auto',
         dailyEntries: nextEntries,
         cashCounts: [...filteredCash, deductionItem],
       };
     });
     onNotify(
       'success',
-      `Đã xác nhận nộp tiền hàng ngày ${day} (${formatShiftAmount(amount)}) và trừ khỏi quỹ tiền mặt.`
+      `Đã ghi nhận nộp ${formatShiftAmount(amount)} (ngày ${day}/${String(monthData.month).padStart(2, '0')}) vào lịch sử Thông tin đầy đủ và trừ khỏi quỹ tiền mặt.`
     );
   };
 
@@ -393,6 +446,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
           ? {
               ...row,
               submitted: false,
+              submittedDate: undefined,
               submittedAtIso: undefined,
               submittedAmount: undefined,
             }
@@ -401,28 +455,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
       cashCounts: prev.cashCounts.filter((c) => c.linkedSubmittedDay !== day),
     }));
     onNotify('success', `Đã hoàn tác trạng thái nộp tiền ngày ${day}.`);
-  };
-
-  const handleMarkManualSubmitted = () => {
-    const amount = monthData.tienHangChuaNopManual;
-    if (amount <= 0) return;
-    updateMonth((prev) => ({
-      ...prev,
-      tienHangChuaNopManual: 0,
-      cashCounts: [
-        ...prev.cashCounts,
-        {
-          id: makeLocalId('sub_manual'),
-          label: `Đã nộp tiền hàng (${formatDateVNDisplay(prev.reportDate)})`,
-          expression: `-${amount}`,
-          amount: -amount,
-        },
-      ],
-    }));
-    onNotify(
-      'success',
-      `Đã xác nhận nộp ${formatShiftAmount(amount)} và trừ khỏi quỹ tiền mặt.`
-    );
   };
 
   // ==================== SMART FILE IMPORT ====================
@@ -609,38 +641,42 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
     }
   };
 
-  const handleCopyDailyReport = async () => {
-    const lines = [
-      `BÁO CÁO TIỀN TỒN LẠI HT23`,
-      `Ngày: ${formatDateVNDisplay(monthData.reportDate)}`,
-      `--------------------------------`,
-      `• QUỸ (Tồn cuối kỳ): ${formatShiftAmount(computed.bcQuy)}`,
-      `• TIỀN HÀNG CHƯA NỘP VỀ: ${formatShiftAmount(computed.bcTienHangChuaNopVe)}`,
-      `• TỔNG THỰC TẾ: ${formatShiftAmount(computed.bcTongThucTe)}`,
-      `• PHẦN MỀM: ${formatShiftAmount(computed.bcPhanMem)}`,
-      `• CHÊNH LỆCH: ${formatShiftAmount(computed.bcChenhLech)}`,
-      `--------------------------------`,
-      `• Tiền mặt thực tế: ${formatShiftAmount(computed.tienMatThucTe)}`,
-      `• CK cá nhân: ${formatShiftAmount(computed.ckCaNhan)}`,
-      `• Chênh lệch sổ quỹ: ${formatShiftAmount(computed.chenhLechSoQuy)}`,
-      `Người lập: ${monthData.nguoiLap || currentUser.name}`,
-    ];
+  const handleExportReportImage = async () => {
+    if (isExportingImage) return;
+    setIsExportingImage(true);
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      setCopiedReport(true);
-      onNotify('success', 'Đã sao chép Báo cáo cuối ngày vào bộ nhớ tạm.');
-      window.setTimeout(() => setCopiedReport(false), 2200);
+      const fileName = await exportShiftCloseReportImage(monthData, computed, currentUser.name);
+      onNotify('success', `Đã xuất hình ảnh báo cáo "${fileName}".`);
     } catch {
-      onNotify('error', 'Không thể sao chép tự động trên trình duyệt này.');
+      onNotify('error', 'Không thể xuất hình ảnh báo cáo.');
+    } finally {
+      setIsExportingImage(false);
     }
   };
 
-  const handleExportExcel = async () => {
+  const handleExportSoQuy = async () => {
+    if (isExportingSoQuy) return;
+    setIsExportingSoQuy(true);
     try {
-      await exportShiftCloseToExcel(monthData, computed);
-      onNotify('success', `Đã xuất file Excel Ket_Ca_HT23_${monthData.monthId}.xlsx.`);
+      const fileName = await exportSoQuyFormExcel(monthData, computed);
+      onNotify('success', `Đã xuất file Sổ quỹ "${fileName}".`);
     } catch {
-      onNotify('error', 'Không thể xuất file Excel.');
+      onNotify('error', 'Không thể xuất file Sổ quỹ.');
+    } finally {
+      setIsExportingSoQuy(false);
+    }
+  };
+
+  const handleExportTiepQuy = async () => {
+    if (isExportingTiepQuy) return;
+    setIsExportingTiepQuy(true);
+    try {
+      const fileName = await exportTiepQuyFormExcel(monthData, computed);
+      onNotify('success', `Đã xuất file Sổ tiếp quỹ "${fileName}".`);
+    } catch {
+      onNotify('error', 'Không thể xuất file Sổ tiếp quỹ.');
+    } finally {
+      setIsExportingTiepQuy(false);
     }
   };
 
@@ -952,7 +988,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
           </button>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
           <div className="inline-flex items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] h-[38px] overflow-hidden">
             <button
               type="button"
@@ -988,6 +1024,36 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void handleExportSoQuy()}
+            disabled={isExportingSoQuy}
+            className="h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#bbf7d0] bg-[#ecfdf5] hover:bg-[#d1fae5] px-3 text-[12px] font-bold text-[#047857] transition-colors cursor-pointer whitespace-nowrap"
+            title="Xuất file Excel Sổ quỹ (Chi khác, Chi ship & Tổng hợp quỹ)"
+          >
+            {isExportingSoQuy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span>Xuất Sổ quỹ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExportTiepQuy()}
+            disabled={isExportingTiepQuy}
+            className="h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#fde68a] bg-[#fffbeb] hover:bg-[#fef3c7] px-3 text-[12px] font-bold text-[#b45309] transition-colors cursor-pointer whitespace-nowrap"
+            title="Xuất file Excel Sổ tiếp quỹ theo ngày"
+          >
+            {isExportingTiepQuy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span>Xuất Tiếp quỹ</span>
+          </button>
 
           <button
             type="button"
@@ -1323,6 +1389,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                                   maDonHaoVang: '',
                                   unsubmitted: false,
                                   submitted: false,
+                                  submittedDate: undefined,
                                   submittedAtIso: undefined,
                                   submittedAmount: undefined,
                                 }
@@ -1460,13 +1527,13 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                   </div>
                 </div>
 
-                {/* 2. ĐẶT CỌC & TRẢ CỌC (chia rõ Tiền mặt & Chuyển khoản) */}
+                {/* 2. ĐẶT CỌC & TRẢ CỌC (chia rõ Tiền mặt & Chuyển khoản — đã bỏ Trả cọc CK) */}
                 <div className="space-y-2.5 pt-3 border-t border-[#f1f5f9]">
                   <h3 className="text-[12px] font-extrabold uppercase tracking-[0.06em] text-[#0f172a]">
                     2. Đặt cọc & Trả cọc
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] p-2.5 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-7 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] p-2.5 space-y-2">
                       <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#1d4ed8]">
                         Tiền mặt
                       </p>
@@ -1485,22 +1552,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                       </div>
                     </div>
 
-                    <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] p-2.5 space-y-2">
+                    <div className="sm:col-span-5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] p-2.5 space-y-2">
                       <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#64748b]">
                         Chuyển khoản
                       </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        <NumberInputField
-                          label="Đặt cọc (CK)"
-                          value={selectedDayEntry.cocMoiCk || 0}
-                          onChange={(v) => updateDailyField(selectedDay, 'cocMoiCk', v)}
-                        />
-                        <NumberInputField
-                          label="Trả cọc (CK)"
-                          value={selectedDayEntry.traCocCk || 0}
-                          onChange={(v) => updateDailyField(selectedDay, 'traCocCk', v)}
-                        />
-                      </div>
+                      <NumberInputField
+                        label="Đặt cọc (CK)"
+                        value={selectedDayEntry.cocMoiCk || 0}
+                        onChange={(v) => updateDailyField(selectedDay, 'cocMoiCk', v)}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1558,9 +1618,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                   </label>
                 </div>
 
-                {/* 4. TIỀN MẶT (PM) · TIẾP QUỸ · THỰC NỘP (MỤC RIÊNG THEO YÊU CẦU) */}
+                {/* 4. TIỀN MẶT (PM) · TIẾP QUỸ · THỰC NỘP + NÚT ĐÃ NỘP */}
                 <div className="pt-3 border-t border-[#f1f5f9] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[12px] font-extrabold uppercase tracking-[0.06em] text-[#1d4ed8]">
                       4. Tiền mặt (PM) · Tiếp quỹ · Thực nộp
                     </h3>
@@ -1569,9 +1629,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                     </span>
                   </div>
 
-                  <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                  <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                     {/* Tiền mặt (PM) */}
-                    <div className="rounded-lg bg-white border border-[#dbeafe] px-3 py-2">
+                    <div className="sm:col-span-3 rounded-lg bg-white border border-[#dbeafe] px-3 py-2">
                       <span className="block text-[11.5px] font-semibold text-[#64748b]">
                         Tiền mặt (PM)
                       </span>
@@ -1584,66 +1644,149 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                     </div>
 
                     {/* Tiếp quỹ (rút từ tiền mặt) */}
-                    <NumberInputField
-                      label="Tiếp quỹ (Tiền mặt)"
-                      labelAction={
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              updateDailyField(
-                                selectedDay,
-                                'tiepQuy',
-                                Math.max(0, selectedDayComputed.tienMatPm)
-                              );
-                            }}
-                            className="text-[11px] font-bold text-[#2563eb] hover:underline cursor-pointer"
-                            title="Trích toàn bộ Tiền mặt (PM) vào Tiếp quỹ"
-                          >
-                            Tiếp hết
-                          </button>
-                          {selectedDayEntry.tiepQuy !== 0 && (
+                    <div className="sm:col-span-4">
+                      <NumberInputField
+                        label="Tiếp quỹ (Tiền mặt)"
+                        labelAction={
+                          <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.preventDefault();
-                                updateDailyField(selectedDay, 'tiepQuy', 0);
+                                updateDailyField(
+                                  selectedDay,
+                                  'tiepQuy',
+                                  Math.max(0, selectedDayComputed.tienMatPm)
+                                );
                               }}
-                              className="text-[11px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                              className="text-[11px] font-bold text-[#2563eb] hover:underline cursor-pointer"
+                              title="Trích toàn bộ Tiền mặt (PM) vào Tiếp quỹ"
                             >
-                              0
+                              Tiếp hết
                             </button>
-                          )}
-                        </div>
-                      }
-                      value={selectedDayEntry.tiepQuy}
-                      onChange={(v) => updateDailyField(selectedDay, 'tiepQuy', v)}
-                    />
+                            {selectedDayEntry.tiepQuy !== 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  updateDailyField(selectedDay, 'tiepQuy', 0);
+                                }}
+                                className="text-[11px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                              >
+                                0
+                              </button>
+                            )}
+                          </div>
+                        }
+                        value={selectedDayEntry.tiepQuy}
+                        onChange={(v) => updateDailyField(selectedDay, 'tiepQuy', v)}
+                      />
+                    </div>
 
-                    {/* Thực nộp (còn lại) */}
-                    <div className="rounded-lg bg-white border border-[#dbeafe] px-3 py-2">
-                      <span className="block text-[11.5px] font-semibold text-[#64748b]">
-                        Thực nộp (còn lại)
-                      </span>
-                      <span
-                        className={`block mt-0.5 text-[18px] font-extrabold tabular-nums leading-tight ${
-                          selectedDayComputed.stThucNop > 0
-                            ? 'text-[#b45309]'
-                            : selectedDayComputed.stThucNop < 0
-                            ? 'text-[#be123c]'
-                            : 'text-[#047857]'
-                        }`}
-                      >
-                        {formatShiftAmount(selectedDayComputed.stThucNop)}
-                      </span>
-                      <span className="block text-[10.5px] text-[#64748b] tabular-nums">
-                        {selectedDayComputed.dt24k > 0
-                          ? `+ TM 24K: ${formatShiftAmount(selectedDayComputed.dt24k)}`
-                          : `≈ ${formatShiftVndHint(selectedDayComputed.stThucNop)}`}
-                      </span>
+                    {/* Thực nộp (còn lại) + Nút Đã nộp ngay bên cạnh */}
+                    <div className="sm:col-span-5 rounded-lg bg-white border border-[#dbeafe] px-3 py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="block text-[11.5px] font-semibold text-[#64748b]">
+                          Thực nộp (còn lại)
+                        </span>
+                        {selectedDayEntry.submitted ? (
+                          <>
+                            <span className="block mt-0.5 text-[18px] font-extrabold text-[#047857] tabular-nums leading-tight">
+                              0
+                            </span>
+                            <span className="block text-[10.5px] font-semibold text-[#059669] truncate">
+                              Đã nộp{' '}
+                              {formatShiftAmount(
+                                selectedDayEntry.submittedAmount ||
+                                  selectedDayComputed.pendingAmount
+                              )}
+                              {formatRemittanceDateShort(selectedDayEntry)
+                                ? ` (${formatRemittanceDateShort(selectedDayEntry)})`
+                                : ''}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span
+                              className={`block mt-0.5 text-[18px] font-extrabold tabular-nums leading-tight ${
+                                selectedDayComputed.pendingAmount > 0
+                                  ? 'text-[#b45309]'
+                                  : selectedDayComputed.stThucNop < 0
+                                  ? 'text-[#be123c]'
+                                  : 'text-[#047857]'
+                              }`}
+                            >
+                              {formatShiftAmount(selectedDayComputed.stThucNop)}
+                            </span>
+                            <span className="block text-[10.5px] text-[#64748b] tabular-nums truncate">
+                              {selectedDayComputed.dt24k > 0
+                                ? `+ TM 24K: ${formatShiftAmount(selectedDayComputed.dt24k)}`
+                                : `≈ ${formatShiftVndHint(selectedDayComputed.stThucNop)}`}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {selectedDayEntry.submitted ? (
+                        <button
+                          type="button"
+                          onClick={() => handleUndoDaySubmitted(selectedDay)}
+                          className="h-9 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-white text-[11.5px] font-bold text-[#475569] hover:text-[#2563eb] cursor-pointer shrink-0"
+                          title="Hoàn tác trạng thái đã nộp ngày này"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                          <span>Hoàn tác</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleMarkDaySubmitted(selectedDay, selectedDayComputed.pendingAmount)
+                          }
+                          disabled={selectedDayComputed.pendingAmount <= 0}
+                          className="h-9 px-3 inline-flex items-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[12px] font-bold cursor-pointer shrink-0 shadow-xs transition-colors"
+                          title="Xác nhận đã nộp số tiền này về công ty/ngân hàng"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Đã nộp</span>
+                        </button>
+                      )}
                     </div>
                   </div>
+
+                  {/* Nhắc gọn các ngày trước vẫn còn chưa nộp (cộng dồn tự động qua ngày sau) */}
+                  {pendingSubmissionDays.some((d) => d.day !== selectedDay) && (
+                    <div className="rounded-lg bg-[#fffbeb] border border-[#fde68a] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <span className="font-semibold text-[#92400e]">
+                        Còn tồn chưa nộp từ ngày khác:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {pendingSubmissionDays
+                          .filter((d) => d.day !== selectedDay)
+                          .map((d) => (
+                            <span
+                              key={d.day}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] pl-2 pr-1 py-0.5 tabular-nums"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDay(d.day)}
+                                className="font-bold text-[#92400e] hover:underline cursor-pointer"
+                              >
+                                N{d.day}: {formatShiftAmount(d.pendingAmount)}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
+                                className="px-1.5 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[10.5px] font-bold cursor-pointer"
+                              >
+                                Đã nộp
+                              </button>
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -1894,6 +2037,23 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
 
                 <div className="rounded-xl bg-[#f8fafc] border border-[#e2e8f0] p-2.5 space-y-1.5 text-[12.5px] tabular-nums">
                   <div className="flex justify-between">
+                    <span className="text-[#475569]">
+                      Tiền hàng chưa nộp về
+                      {computed.unsubmittedDays.length > 0 && (
+                        <span className="ml-1 text-[11px] text-[#b45309] font-semibold">
+                          (N{computed.unsubmittedDays.join(', N')})
+                        </span>
+                      )}
+                    </span>
+                    <strong
+                      className={
+                        computed.bcTienHangChuaNopVe > 0 ? 'text-[#b45309]' : 'text-[#047857]'
+                      }
+                    >
+                      {formatShiftAmount(computed.bcTienHangChuaNopVe)}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
                     <span className="text-[#475569]">Tổng thực tế (Quỹ + Chưa nộp)</span>
                     <strong className="text-[#0f172a]">
                       {formatShiftAmount(computed.bcTongThucTe)}
@@ -1911,150 +2071,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                       {formatShiftAmount(computed.bcChenhLech)}
                     </strong>
                   </div>
-                </div>
-
-                {/* TIỀN HÀNG CHƯA NỘP VỀ (Tự cộng dồn các ngày sau + Nút "Đã nộp" trừ quỹ tiền mặt!) */}
-                <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb]/70 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[12.5px] font-extrabold text-[#92400e] block">
-                        Tiền hàng chưa nộp về
-                      </span>
-                      <span className="text-[11px] text-[#b45309]">
-                        Tự cộng dồn qua các ngày đến khi bấm "Đã nộp"
-                      </span>
-                    </div>
-                    <div className="inline-flex rounded-md bg-white border border-[#fcd34d] p-0.5 text-[11px] shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updateMonth((p) => ({ ...p, unsubmittedMode: 'auto' }))}
-                        className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                          monthData.unsubmittedMode === 'auto'
-                            ? 'bg-[#d97706] text-white'
-                            : 'text-[#92400e]'
-                        }`}
-                      >
-                        Theo ngày
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateMonth((p) => ({ ...p, unsubmittedMode: 'manual' }))}
-                        className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                          monthData.unsubmittedMode === 'manual'
-                            ? 'bg-[#d97706] text-white'
-                            : 'text-[#92400e]'
-                        }`}
-                      >
-                        Nhập tay
-                      </button>
-                    </div>
-                  </div>
-
-                  {monthData.unsubmittedMode === 'auto' ? (
-                    <div className="space-y-1.5">
-                      {pendingSubmissionDays.length === 0 ? (
-                        <p className="text-[12px] text-[#047857] font-semibold flex items-center gap-1.5 bg-white/80 rounded-lg px-2.5 py-2 border border-[#a7f3d0]">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>Không còn tiền hàng chưa nộp về.</span>
-                        </p>
-                      ) : (
-                        <>
-                          {pendingSubmissionDays.map((d) => (
-                            <div
-                              key={d.day}
-                              className="flex items-center justify-between gap-2 rounded-lg bg-white border border-[#fde68a] px-2.5 py-2"
-                            >
-                              <div className="min-w-0">
-                                <span className="text-[12.5px] font-bold text-[#0f172a]">
-                                  Ngày {String(d.day).padStart(2, '0')}/
-                                  {String(monthData.month).padStart(2, '0')}
-                                </span>
-                                <span className="ml-2 text-[13px] font-extrabold text-[#b45309] tabular-nums">
-                                  {formatShiftAmount(d.pendingAmount)}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
-                                className="h-7 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-[11.5px] font-bold cursor-pointer shrink-0 shadow-xs"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Đã nộp</span>
-                              </button>
-                            </div>
-                          ))}
-                          <div className="flex items-center justify-between pt-1 text-[12.5px] font-extrabold text-[#92400e] tabular-nums">
-                            <span>Tổng chưa nộp về ({pendingSubmissionDays.length} ngày):</span>
-                            <span>{formatShiftAmount(computed.tienHangChuaNopAuto)}</span>
-                          </div>
-                        </>
-                      )}
-
-                      {submittedHistoryDays.length > 0 && (
-                        <div className="pt-1 border-t border-[#fde68a]/80">
-                          <button
-                            type="button"
-                            onClick={() => setShowSubmittedHistory((v) => !v)}
-                            className="text-[11.5px] font-bold text-[#92400e] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <span>Đã nộp trong tháng ({submittedHistoryDays.length} ngày)</span>
-                            {showSubmittedHistory ? (
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          {showSubmittedHistory && (
-                            <div className="mt-1.5 space-y-1">
-                              {submittedHistoryDays.map((d) => (
-                                <div
-                                  key={d.day}
-                                  className="flex items-center justify-between text-[12px] bg-white/80 rounded-md px-2 py-1 border border-[#e2e8f0]"
-                                >
-                                  <span className="text-[#475569] tabular-nums">
-                                    Ngày {String(d.day).padStart(2, '0')}:{' '}
-                                    <strong>
-                                      {formatShiftAmount(d.submittedAmount || d.pendingAmount)}
-                                    </strong>{' '}
-                                    <span className="text-[#059669] font-semibold">· Đã nộp</span>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUndoDaySubmitted(d.day)}
-                                    className="text-[11px] font-bold text-[#2563eb] hover:underline cursor-pointer"
-                                  >
-                                    Hoàn tác
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-end gap-2">
-                      <div className="flex-1">
-                        <NumberInputField
-                          label="Số tiền hàng chưa nộp về"
-                          value={monthData.tienHangChuaNopManual}
-                          onChange={(v) =>
-                            updateMonth((p) => ({ ...p, tienHangChuaNopManual: v }))
-                          }
-                        />
-                      </div>
-                      {monthData.tienHangChuaNopManual > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleMarkManualSubmitted}
-                          className="h-10 px-3 inline-flex items-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-[12px] font-bold cursor-pointer shrink-0"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Đã nộp</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
 
                 {/* TỒN ĐẦU KỲ (HÌNH 5: CÓ SỬA / LƯU / HỦY / XÓA) + THU KHÁC / CK / PHẦN MỀM */}
@@ -2795,24 +2811,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => void handleCopyDailyReport()}
-                      className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] text-[#2563eb] hover:bg-[#dbeafe] text-[12px] font-bold cursor-pointer"
+                      onClick={() => void handleExportReportImage()}
+                      disabled={isExportingImage}
+                      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                      title="Xuất ảnh báo cáo cuối ngày trực quan (PNG)"
                     >
-                      {copiedReport ? (
-                        <Check className="w-3.5 h-3.5" />
+                      {isExportingImage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Copy className="w-3.5 h-3.5" />
+                        <ImageDown className="w-4 h-4" />
                       )}
-                      <span>{copiedReport ? 'Đã chép' : 'Sao chép'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleExportExcel()}
-                      className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[12px] font-semibold text-[#334155] cursor-pointer"
-                      title="Xuất file Excel"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Excel</span>
+                      <span>{isExportingImage ? 'Đang xuất...' : 'Xuất báo cáo'}</span>
                     </button>
                   </div>
                 </div>
@@ -2982,6 +2991,126 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
             </section>
           </div>
 
+          {/* Row 1.5: LỊCH SỬ ĐÃ NỘP TIỀN HÀNG (GHI RÕ NỘP NGÀY NÀO, BAO NHIÊU TIỀN) */}
+          <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f1f5f9] pb-2.5">
+              <div>
+                <h2 className="text-[15px] font-extrabold text-[#0f172a]">
+                  Lịch sử đã nộp tiền hàng ({formatMonthLabelVN(monthId)})
+                </h2>
+                <p className="text-[12px] text-[#64748b]">
+                  Tự động ghi nhận ngày nộp và số tiền khi bấm "Đã nộp" tại mục Thực nộp.
+                </p>
+              </div>
+              <div className="text-right tabular-nums">
+                <span className="text-[11px] font-semibold text-[#64748b] block">
+                  Tổng đã nộp ({submittedHistoryDays.length} ngày)
+                </span>
+                <span className="text-[15px] font-extrabold text-[#047857]">
+                  {formatShiftAmount(
+                    submittedHistoryDays.reduce(
+                      (acc, d) => acc + (d.submittedAmount || d.pendingAmount),
+                      0
+                    )
+                  )}{' '}
+                  <span className="text-[11.5px] font-semibold text-[#64748b]">
+                    (≈{' '}
+                    {formatShiftVndHint(
+                      submittedHistoryDays.reduce(
+                        (acc, d) => acc + (d.submittedAmount || d.pendingAmount),
+                        0
+                      )
+                    )}
+                    )
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            {submittedHistoryDays.length === 0 ? (
+              <p className="py-2 text-[12.5px] text-[#94a3b8]">
+                Chưa có khoản nộp tiền hàng nào trong tháng này. Khi nộp tiền, hãy bấm nút{' '}
+                <strong className="text-[#047857]">Đã nộp</strong> ngay bên cạnh ô{' '}
+                <strong className="text-[#334155]">Thực nộp (còn lại)</strong>.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-[13px] tabular-nums">
+                  <thead>
+                    <tr className="border-b border-[#e2e8f0] text-left text-[11.5px] font-bold uppercase text-[#64748b]">
+                      <th className="py-2 pr-3">Tiền hàng của ngày</th>
+                      <th className="py-2 px-3">Ngày giờ thực hiện nộp</th>
+                      <th className="py-2 px-3 text-right">Số tiền đã nộp</th>
+                      <th className="py-2 pl-3 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f1f5f9]">
+                    {submittedHistoryDays.map((d) => {
+                      const amt = d.submittedAmount || d.pendingAmount;
+                      return (
+                        <tr key={d.day} className="hover:bg-[#f8fafc]">
+                          <td className="py-2 pr-3 font-bold text-[#0f172a]">
+                            Ngày {String(d.day).padStart(2, '0')}/
+                            {String(monthData.month).padStart(2, '0')}/{monthData.year}
+                          </td>
+                          <td className="py-2 px-3 text-[#334155] font-medium">
+                            {formatRemittanceDateDisplay(d)}
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            <span className="font-extrabold text-[#047857]">
+                              {formatShiftAmount(amt)}
+                            </span>
+                            <span className="ml-1.5 text-[11.5px] text-[#64748b]">
+                              (≈ {formatShiftVndHint(amt)})
+                            </span>
+                          </td>
+                          <td className="py-2 pl-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleUndoDaySubmitted(d.day)}
+                              className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[11.5px] font-semibold text-[#475569] hover:text-[#2563eb] cursor-pointer"
+                            >
+                              <Undo2 className="w-3 h-3" />
+                              <span>Hoàn tác</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {pendingSubmissionDays.length > 0 && (
+              <div className="rounded-xl bg-[#fffbeb] border border-[#fde68a] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                <span className="font-bold text-[#92400e]">
+                  Chưa nộp về ({pendingSubmissionDays.length} ngày · Tổng:{' '}
+                  {formatShiftAmount(computed.tienHangChuaNopAuto)}):
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pendingSubmissionDays.map((d) => (
+                    <span
+                      key={d.day}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] pl-2 pr-1 py-0.5 text-[12px] tabular-nums"
+                    >
+                      <span className="font-bold text-[#92400e]">
+                        Ngày {d.day}: {formatShiftAmount(d.pendingAmount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
+                        className="px-2 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Đã nộp
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
           {/* Row 2: Full Daily SỔ QUỸ Table */}
           <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white overflow-hidden">
             <div className="px-4 py-3 border-b border-[#e2e8f0] flex flex-wrap items-center justify-between gap-2">
@@ -3081,7 +3210,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                         {formatShiftAmount(d.tiepQuy, false)}
                       </td>
                       <td className="px-2.5 py-2 text-right font-semibold bg-[#eff6ff]/30 text-[#0f172a]">
-                        {formatShiftAmount(d.stThucNop, false)}
+                        {d.submitted ? (
+                          <span className="text-[#047857]">0</span>
+                        ) : (
+                          formatShiftAmount(d.stThucNop, false)
+                        )}
                       </td>
                       <td className="px-2.5 py-2 text-right text-[#334155]">
                         {formatShiftAmount(d.dt24k, false)}
@@ -3090,7 +3223,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({ currentUser, onN
                         {d.pendingAmount <= 0 ? (
                           <span className="text-[#94a3b8]">—</span>
                         ) : d.submitted ? (
-                          <span className="text-[11px] font-bold text-[#047857]">Đã nộp</span>
+                          <span className="text-[11px] font-bold text-[#047857] block leading-tight">
+                            Đã nộp {formatShiftAmount(d.submittedAmount || d.pendingAmount)}
+                            {formatRemittanceDateShort(d) && (
+                              <span className="block text-[10px] font-medium text-[#64748b]">
+                                ({formatRemittanceDateShort(d)})
+                              </span>
+                            )}
+                          </span>
                         ) : (
                           <span className="text-[11px] font-bold text-[#b45309]">Chưa nộp</span>
                         )}

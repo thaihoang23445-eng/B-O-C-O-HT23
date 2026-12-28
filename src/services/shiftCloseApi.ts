@@ -186,6 +186,10 @@ export function normalizeShiftCloseMonth(
           maDonHaoVang: String(row?.maDonHaoVang ?? '').slice(0, 120),
           unsubmitted: Boolean(row?.unsubmitted),
           submitted: Boolean(row?.submitted),
+          submittedDate:
+            typeof row?.submittedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.submittedDate)
+              ? row.submittedDate
+              : undefined,
           submittedAtIso:
             typeof row?.submittedAtIso === 'string' ? row.submittedAtIso.slice(0, 48) : undefined,
           submittedAmount:
@@ -1381,3 +1385,853 @@ export async function exportShiftCloseToExcel(
 
   XLSX.writeFile(wb, `Ket_Ca_HT23_${data.monthId}.xlsx`);
 }
+
+function getDaysInShiftMonth(year: number, month: number): number {
+  if (!year || !month || month < 1 || month > 12) return 31;
+  return new Date(year, month, 0).getDate();
+}
+
+function sortExpensesByDay(items: ShiftCloseExpenseItem[]): ShiftCloseExpenseItem[] {
+  return [...items].sort((a, b) => {
+    const da = Number(String(a.day || '').trim());
+    const db = Number(String(b.day || '').trim());
+    const aValid = Number.isFinite(da) && da > 0;
+    const bValid = Number.isFinite(db) && db > 0;
+    if (aValid && bValid) return da - db;
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return 0;
+  });
+}
+
+async function loadStyledXlsx(): Promise<typeof import('xlsx-js-style')> {
+  const mod = await import('xlsx-js-style');
+  return (mod as unknown as { default?: typeof import('xlsx-js-style') }).default || mod;
+}
+
+const THIN_BLACK_BORDER = {
+  top: { style: 'thin', color: { rgb: '000000' } },
+  bottom: { style: 'thin', color: { rgb: '000000' } },
+  left: { style: 'thin', color: { rgb: '000000' } },
+  right: { style: 'thin', color: { rgb: '000000' } },
+} as const;
+
+/**
+ * Exports formatted "SỔ QUỸ" Excel workbook matching Hình 4:
+ * - CHI KHÁC table (STT, NỘI DUNG, NGÀY, LOẠI, ĐVT, THÀNH TIỀN in VND, Mã Đề Xuất 1O) + TỔNG
+ * - CHI SHIP table + TỔNG
+ * - Summary table (TỒN ĐẦU KÌ, NHẬP TRONG KỲ, XUẤT TRONG KỲ, TỒN CUỐI KÌ) with live Excel formulas
+ * - Signatures (GIÁM ĐỐC ĐIỀU HÀNH | KẾ TOÁN | CỬA HÀNG)
+ */
+export async function exportSoQuyFormExcel(
+  data: ShiftCloseMonthData,
+  computed: ShiftCloseComputedSummary
+): Promise<string> {
+  const XLSX = await loadStyledXlsx();
+  const mm = String(data.month).padStart(2, '0');
+  const yyyy = data.year;
+  const lastDay = getDaysInShiftMonth(yyyy, data.month);
+  const lastDayStr = String(lastDay).padStart(2, '0');
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ws: Record<string, any> = {};
+  const merges: Array<{ s: { r: number; c: number }; e: { r: number; c: number } }> = [];
+  const rowHeights: Array<{ hpt: number }> = [];
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const setCell = (r: number, c: number, cell: Record<string, any>) => {
+    const addr = XLSX.utils.encode_cell({ r, c });
+    ws[addr] = cell;
+  };
+
+  const setRowHeight = (r: number, hpt: number) => {
+    while (rowHeights.length <= r) rowHeights.push({ hpt: 20 });
+    rowHeights[r] = { hpt };
+  };
+
+  const styleTitleRed = {
+    font: { name: 'Times New Roman', sz: 13, bold: true, color: { rgb: 'FF0000' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+  };
+  const styleSubtitle = {
+    font: { name: 'Times New Roman', sz: 11, bold: true, color: { rgb: '000000' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+  };
+  const styleHeader = {
+    font: { name: 'Times New Roman', sz: 11, bold: true, color: { rgb: '000000' } },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+    border: THIN_BLACK_BORDER,
+  };
+  const styleCellCenter = (bold = false) => ({
+    font: { name: 'Times New Roman', sz: 11, bold, color: { rgb: '000000' } },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+    border: THIN_BLACK_BORDER,
+  });
+  const styleCellLeft = (bold = false) => ({
+    font: { name: 'Times New Roman', sz: 11, bold, color: { rgb: '000000' } },
+    alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
+    border: THIN_BLACK_BORDER,
+  });
+  const styleMoney = (bold = false) => ({
+    font: { name: 'Times New Roman', sz: 11, bold, color: { rgb: '000000' } },
+    alignment: { horizontal: 'right', vertical: 'center' },
+    numFmt: '#,##0',
+    border: THIN_BLACK_BORDER,
+  });
+
+  let r = 0;
+
+  // ==================== SECTION 1: CHI KHÁC ====================
+  setCell(r, 0, {
+    t: 's',
+    v: `SỔ QUỸ THÁNG ${mm}/${yyyy} HT23 - CHI KHÁC`,
+    s: styleTitleRed,
+  });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 6 } });
+  setRowHeight(r, 24);
+  r += 1;
+
+  setCell(r, 0, {
+    t: 's',
+    v: `(Từ ngày 01/${mm} - ${lastDayStr}/${mm})`,
+    s: styleSubtitle,
+  });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 6 } });
+  setRowHeight(r, 20);
+  r += 1;
+
+  setRowHeight(r, 10);
+  r += 1;
+
+  const otherHeaders = ['STT', 'NỘI DUNG', 'NGÀY', 'LOẠI', 'ĐVT', 'THÀNH TIỀN', 'Mã Đề\nXuất 1O'];
+  otherHeaders.forEach((h, c) => setCell(r, c, { t: 's', v: h, s: styleHeader }));
+  setRowHeight(r, 30);
+  r += 1;
+
+  const sortedOther = sortExpensesByDay(data.chiPhiKhac);
+  const otherStartRow = r; // 0-indexed
+  if (sortedOther.length === 0) {
+    for (let c = 0; c <= 6; c++) setCell(r, c, { t: 's', v: '', s: styleCellCenter(false) });
+    setRowHeight(r, 20);
+    r += 1;
+  } else {
+    sortedOther.forEach((item, idx) => {
+      const dayNum = Number(String(item.day || '').trim());
+      const vnd = Math.round(parseSafeNumber(item.amount) * 1000);
+      setCell(r, 0, { t: 'n', v: idx + 1, s: styleCellCenter(false) });
+      setCell(r, 1, { t: 's', v: item.content || '', s: styleCellLeft(false) });
+      setCell(
+        r,
+        2,
+        Number.isFinite(dayNum) && dayNum > 0
+          ? { t: 'n', v: dayNum, s: styleCellCenter(true) }
+          : { t: 's', v: item.day || '', s: styleCellCenter(true) }
+      );
+      setCell(r, 3, { t: 's', v: 'CHI', s: styleCellCenter(false) });
+      setCell(r, 4, { t: 's', v: 'VND', s: styleCellCenter(false) });
+      setCell(r, 5, { t: 'n', v: vnd, s: styleMoney(false) });
+      setCell(r, 6, { t: 's', v: '', s: styleCellCenter(false) });
+      setRowHeight(r, 20);
+      r += 1;
+    });
+  }
+  const otherEndRow = r - 1;
+  const otherTotalRow = r;
+  const otherTotalVnd = Math.round(computed.tongChiPhiKhac * 1000);
+  setCell(r, 0, { t: 's', v: 'TỔNG', s: styleCellCenter(true) });
+  setCell(r, 1, { t: 's', v: '', s: styleCellCenter(true) });
+  setCell(r, 2, { t: 's', v: '', s: styleCellCenter(true) });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 2 } });
+  setCell(r, 3, { t: 's', v: '', s: styleCellCenter(false) });
+  setCell(r, 4, { t: 's', v: '', s: styleCellCenter(false) });
+  setCell(r, 5, {
+    t: 'n',
+    f: `SUM(F${otherStartRow + 1}:F${otherEndRow + 1})`,
+    v: otherTotalVnd,
+    s: styleMoney(true),
+  });
+  setCell(r, 6, { t: 's', v: '', s: styleCellCenter(false) });
+  setRowHeight(r, 22);
+  r += 1;
+
+  // Spacer
+  setRowHeight(r, 12);
+  r += 1;
+
+  // ==================== SECTION 2: CHI SHIP ====================
+  setCell(r, 0, {
+    t: 's',
+    v: `SỔ QUỸ THÁNG ${mm}/${yyyy} HT23 - CHI SHIP`,
+    s: styleTitleRed,
+  });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 6 } });
+  setRowHeight(r, 24);
+  r += 1;
+
+  setCell(r, 0, {
+    t: 's',
+    v: `(Từ ngày 01/${mm} - ${lastDayStr}/${mm})`,
+    s: styleSubtitle,
+  });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 6 } });
+  setRowHeight(r, 20);
+  r += 1;
+
+  const shipHeaders = ['STT', 'Nội dung', 'Ngày', 'Loại', 'ĐVT', 'Thành tiền', 'Mã Đề\nXuất 1O'];
+  shipHeaders.forEach((h, c) => setCell(r, c, { t: 's', v: h, s: styleHeader }));
+  setRowHeight(r, 30);
+  r += 1;
+
+  const sortedShip = sortExpensesByDay(data.chiShip);
+  const shipStartRow = r;
+  if (sortedShip.length === 0) {
+    for (let c = 0; c <= 6; c++) setCell(r, c, { t: 's', v: '', s: styleCellCenter(false) });
+    setRowHeight(r, 20);
+    r += 1;
+  } else {
+    sortedShip.forEach((item, idx) => {
+      const dayNum = Number(String(item.day || '').trim());
+      const vnd = Math.round(parseSafeNumber(item.amount) * 1000);
+      setCell(r, 0, { t: 'n', v: idx + 1, s: styleCellCenter(true) });
+      setCell(r, 1, { t: 's', v: item.content || '', s: styleCellLeft(false) });
+      setCell(
+        r,
+        2,
+        Number.isFinite(dayNum) && dayNum > 0
+          ? { t: 'n', v: dayNum, s: styleCellCenter(true) }
+          : { t: 's', v: item.day || '', s: styleCellCenter(true) }
+      );
+      setCell(r, 3, { t: 's', v: 'CHI', s: styleCellCenter(false) });
+      setCell(r, 4, { t: 's', v: 'VND', s: styleCellCenter(false) });
+      setCell(r, 5, { t: 'n', v: vnd, s: styleMoney(true) });
+      setCell(r, 6, { t: 's', v: '', s: styleCellCenter(false) });
+      setRowHeight(r, 20);
+      r += 1;
+    });
+  }
+  const shipEndRow = r - 1;
+  const shipTotalRow = r;
+  const shipTotalVnd = Math.round(computed.tongChiShip * 1000);
+  setCell(r, 0, { t: 's', v: 'TỔNG', s: styleCellCenter(true) });
+  setCell(r, 1, { t: 's', v: '', s: styleCellCenter(true) });
+  setCell(r, 2, { t: 's', v: '', s: styleCellCenter(true) });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 2 } });
+  setCell(r, 3, { t: 's', v: '', s: styleCellCenter(false) });
+  setCell(r, 4, { t: 's', v: '', s: styleCellCenter(false) });
+  setCell(r, 5, {
+    t: 'n',
+    f: `SUM(F${shipStartRow + 1}:F${shipEndRow + 1})`,
+    v: shipTotalVnd,
+    s: styleMoney(true),
+  });
+  setCell(r, 6, { t: 's', v: '', s: styleCellCenter(false) });
+  setRowHeight(r, 22);
+  r += 1;
+
+  // Spacer
+  setRowHeight(r, 14);
+  r += 1;
+
+  // ==================== SECTION 3: SUMMARY TABLE (COL B & COL C) ====================
+  const tonDauKyVnd = Math.round(computed.tonDauKy * 1000);
+  const tiepQuyVnd = Math.round(computed.tiepQuyTrongKy * 1000);
+  const thuKhacVnd = Math.round(computed.thuKhac * 1000);
+  const nhapTrongKyVnd = Math.round(computed.nhapTrongKy * 1000);
+  const muaLaiTmVnd = Math.round(computed.totals.muaLaiTm * 1000);
+  const muaLaiKtCkVnd = Math.round(computed.totals.muaLaiKtCk * 1000);
+  const haoVangVnd = Math.round(computed.totals.haoVang * 1000);
+  const xuatTrongKyVnd = Math.round(computed.xuatTrongKy * 1000);
+  const tonCuoiKyVnd = Math.round(computed.tonCuoiKy * 1000);
+
+  const rTonDau = r;
+  const rNhap = r + 1;
+  const rTiepQuy = r + 2;
+  const rThuKhac = r + 3;
+  const rXuat = r + 4;
+  const rMuaLaiTm = r + 5;
+  const rMuaLaiCk = r + 6;
+  const rHaoVang = r + 7;
+  const rChiShip = r + 8;
+  const rChiKhac = r + 9;
+  const rTonCuoi = r + 10;
+
+  setCell(rTonDau, 1, { t: 's', v: 'TỒN ĐẦU KÌ', s: styleCellLeft(true) });
+  setCell(rTonDau, 2, { t: 'n', v: tonDauKyVnd, s: styleMoney(true) });
+  setRowHeight(rTonDau, 21);
+
+  setCell(rNhap, 1, { t: 's', v: 'NHẬP TRONG KỲ', s: styleCellLeft(true) });
+  setCell(rNhap, 2, {
+    t: 'n',
+    f: `SUM(C${rTiepQuy + 1}:C${rThuKhac + 1})`,
+    v: nhapTrongKyVnd,
+    s: styleMoney(true),
+  });
+  setRowHeight(rNhap, 21);
+
+  setCell(rTiepQuy, 1, { t: 's', v: '1. Tiếp quỹ', s: styleCellLeft(false) });
+  setCell(rTiepQuy, 2, { t: 'n', v: tiepQuyVnd, s: styleMoney(true) });
+  setRowHeight(rTiepQuy, 20);
+
+  setCell(rThuKhac, 1, { t: 's', v: '2. Thu khác', s: styleCellLeft(false) });
+  setCell(
+    rThuKhac,
+    2,
+    thuKhacVnd !== 0
+      ? { t: 'n', v: thuKhacVnd, s: styleMoney(true) }
+      : { t: 's', v: '', s: styleMoney(true) }
+  );
+  setRowHeight(rThuKhac, 20);
+
+  setCell(rXuat, 1, { t: 's', v: 'XUẤT TRONG KỲ', s: styleCellLeft(true) });
+  setCell(rXuat, 2, {
+    t: 'n',
+    f: `C${rMuaLaiTm + 1}+C${rHaoVang + 1}+C${rChiShip + 1}+C${rChiKhac + 1}`,
+    v: xuatTrongKyVnd,
+    s: styleMoney(true),
+  });
+  setRowHeight(rXuat, 21);
+
+  setCell(rMuaLaiTm, 1, { t: 's', v: '1. Mua lại (Tiền mặt Cửa hàng )', s: styleCellLeft(false) });
+  setCell(rMuaLaiTm, 2, { t: 'n', v: muaLaiTmVnd, s: styleMoney(true) });
+  setRowHeight(rMuaLaiTm, 20);
+
+  setCell(rMuaLaiCk, 1, {
+    t: 's',
+    v: '2. Mua lại\n(Kế Toán Chuyển Khoản )',
+    s: styleCellLeft(false),
+  });
+  setCell(rMuaLaiCk, 2, { t: 'n', v: muaLaiKtCkVnd, s: styleMoney(true) });
+  setRowHeight(rMuaLaiCk, 32);
+
+  setCell(rHaoVang, 1, { t: 's', v: '3. Hao vàng', s: styleCellLeft(false) });
+  setCell(rHaoVang, 2, { t: 'n', v: haoVangVnd, s: styleMoney(true) });
+  setRowHeight(rHaoVang, 20);
+
+  setCell(rChiShip, 1, { t: 's', v: '4. Chi ship', s: styleCellLeft(false) });
+  setCell(rChiShip, 2, {
+    t: 'n',
+    f: `F${shipTotalRow + 1}`,
+    v: shipTotalVnd,
+    s: styleMoney(true),
+  });
+  setRowHeight(rChiShip, 20);
+
+  setCell(rChiKhac, 1, { t: 's', v: '5. Chi khác', s: styleCellLeft(false) });
+  setCell(rChiKhac, 2, {
+    t: 'n',
+    f: `F${otherTotalRow + 1}`,
+    v: otherTotalVnd,
+    s: styleMoney(true),
+  });
+  setRowHeight(rChiKhac, 20);
+
+  setCell(rTonCuoi, 1, { t: 's', v: 'TỒN CUỐI KÌ', s: styleCellLeft(true) });
+  setCell(rTonCuoi, 2, {
+    t: 'n',
+    f: `C${rTonDau + 1}+C${rNhap + 1}-C${rXuat + 1}`,
+    v: tonCuoiKyVnd,
+    s: styleMoney(true),
+  });
+  setRowHeight(rTonCuoi, 22);
+
+  r = rTonCuoi + 2;
+
+  // ==================== SECTION 4: SIGNATURES ====================
+  const styleSig = {
+    font: { name: 'Times New Roman', sz: 11, bold: true, color: { rgb: '000000' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+  };
+  setCell(r, 0, { t: 's', v: 'GIÁM ĐỐC ĐIỀU HÀNH', s: styleSig });
+  merges.push({ s: { r, c: 0 }, e: { r, c: 1 } });
+
+  setCell(r, 2, { t: 's', v: 'KẾ TOÁN', s: styleSig });
+  merges.push({ s: { r, c: 2 }, e: { r, c: 4 } });
+
+  setCell(r, 5, { t: 's', v: 'CỬA HÀNG', s: styleSig });
+  merges.push({ s: { r, c: 5 }, e: { r, c: 6 } });
+  setRowHeight(r, 22);
+
+  if (data.nguoiLap.trim()) {
+    const rName = r + 4;
+    setCell(rName, 5, {
+      t: 's',
+      v: data.nguoiLap.trim(),
+      s: {
+        font: { name: 'Times New Roman', sz: 11, italic: true, color: { rgb: '000000' } },
+        alignment: { horizontal: 'center', vertical: 'center' },
+      },
+    });
+    merges.push({ s: { r: rName, c: 5 }, e: { r: rName, c: 6 } });
+    setRowHeight(rName, 20);
+    r = rName;
+  }
+
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r + 1, c: 6 } });
+  ws['!merges'] = merges;
+  ws['!rows'] = rowHeights;
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 36 },
+    { wch: 18 },
+    { wch: 9 },
+    { wch: 9 },
+    { wch: 17 },
+    { wch: 13 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `SO QUY T${mm}`);
+  const fileName = `So_Quy_HT23_T${mm}_${yyyy}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  return fileName;
+}
+
+/**
+ * Exports formatted "SỔ TIẾP QUỸ" Excel workbook matching Hình 5:
+ * - Row 1 merged A1:B1: "SỔ TIẾP QUỸ HT23 - T{M}"
+ * - Row 2 yellow header: "Ngày" | "Tiếp quỹ"
+ * - Rows 3..daysInMonth+2: Day 1..lastDay (Black Bold) | Tiếp quỹ (Red Bold #,##0, blank if 0)
+ */
+export async function exportTiepQuyFormExcel(
+  data: ShiftCloseMonthData,
+  computed: ShiftCloseComputedSummary
+): Promise<string> {
+  const XLSX = await loadStyledXlsx();
+  const mm = String(data.month).padStart(2, '0');
+  const yyyy = data.year;
+  const lastDay = getDaysInShiftMonth(yyyy, data.month);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ws: Record<string, any> = {};
+  const rowHeights: Array<{ hpt: number }> = [];
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const setCell = (r: number, c: number, cell: Record<string, any>) => {
+    ws[XLSX.utils.encode_cell({ r, c })] = cell;
+  };
+
+  // Row 0: Title merged A1:B1
+  const styleTitle = {
+    font: { name: 'Times New Roman', sz: 15, bold: true, color: { rgb: '000000' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: THIN_BLACK_BORDER,
+  };
+  setCell(0, 0, { t: 's', v: `SỔ TIẾP QUỸ HT23 - T${data.month}`, s: styleTitle });
+  setCell(0, 1, { t: 's', v: '', s: styleTitle });
+  rowHeights.push({ hpt: 28 });
+
+  // Row 1: Yellow Header
+  const styleYellowLeft = {
+    font: { name: 'Times New Roman', sz: 14, bold: true, color: { rgb: '000000' } },
+    fill: { fgColor: { rgb: 'FFFF00' } },
+    alignment: { horizontal: 'left', vertical: 'center' },
+    border: THIN_BLACK_BORDER,
+  };
+  const styleYellowCenter = {
+    font: { name: 'Times New Roman', sz: 14, bold: true, color: { rgb: '000000' } },
+    fill: { fgColor: { rgb: 'FFFF00' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: THIN_BLACK_BORDER,
+  };
+  setCell(1, 0, { t: 's', v: 'Ngày', s: styleYellowLeft });
+  setCell(1, 1, { t: 's', v: 'Tiếp quỹ', s: styleYellowCenter });
+  rowHeights.push({ hpt: 24 });
+
+  // Rows 2..lastDay+1: Days 1..lastDay
+  const styleDay = {
+    font: { name: 'Times New Roman', sz: 12, bold: true, color: { rgb: '000000' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: THIN_BLACK_BORDER,
+  };
+  const styleTiepQuyRed = {
+    font: { name: 'Times New Roman', sz: 12, bold: true, color: { rgb: 'FF0000' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    numFmt: '#,##0',
+    border: THIN_BLACK_BORDER,
+  };
+
+  for (let day = 1; day <= lastDay; day++) {
+    const r = day + 1;
+    const entry = computed.daily[day - 1];
+    const val = entry ? parseSafeNumber(entry.tiepQuy) : 0;
+    setCell(r, 0, { t: 'n', v: day, s: styleDay });
+    setCell(
+      r,
+      1,
+      val !== 0
+        ? { t: 'n', v: val, s: styleTiepQuyRed }
+        : { t: 's', v: '', s: styleTiepQuyRed }
+    );
+    rowHeights.push({ hpt: 21 });
+  }
+
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastDay + 1, c: 1 } });
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+  ws['!rows'] = rowHeights;
+  ws['!cols'] = [{ wch: 14 }, { wch: 24 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `SO TIEP QUY T${data.month}`);
+  const fileName = `So_Tiep_Quy_HT23_T${mm}_${yyyy}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  return fileName;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function formatDateSlashVN(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/**
+ * Renders a crisp high-DPI visual PNG infographic of "BÁO CÁO TIỀN TỒN LẠI HT23"
+ * using native Canvas 2D and triggers immediate download.
+ */
+export async function exportShiftCloseReportImage(
+  data: ShiftCloseMonthData,
+  computed: ShiftCloseComputedSummary,
+  fallbackAuthor?: string
+): Promise<string> {
+  const scale = 2;
+  const width = 920;
+  const padX = 44;
+  const contentW = width - padX * 2;
+
+  const isBcMatched = Math.abs(computed.bcChenhLech) < 0.001;
+
+  const submittedList = computed.daily.filter(
+    (d) => d.submitted && (d.submittedAmount || d.pendingAmount) > 0
+  );
+  const totalSubmitted = round3(
+    submittedList.reduce((acc, d) => acc + (d.submittedAmount || d.pendingAmount), 0)
+  );
+  const hasSubmittedRow = submittedList.length > 0;
+
+  // Dynamic height so there's zero clipping or dead whitespace
+  const height = hasSubmittedRow ? 840 : 775;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Trình duyệt không hỗ trợ tạo hình ảnh báo cáo.');
+  }
+  ctx.scale(scale, scale);
+
+  const fontSans =
+    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+  // Outer soft canvas backdrop
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 0, width, height);
+
+  // Main white card container
+  const cardX = 24;
+  const cardY = 24;
+  const cardW = width - 48;
+  const cardH = height - 48;
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle card border
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Top Header Banner (Deep Navy -> Royal Blue gradient, flush with top card corners)
+  const headerH = 148;
+  ctx.save();
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+  ctx.clip();
+  const grad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + headerH);
+  grad.addColorStop(0, '#0f172a');
+  grad.addColorStop(0.55, '#1e3a8a');
+  grad.addColorStop(1, '#2563eb');
+  ctx.fillStyle = grad;
+  ctx.fillRect(cardX, cardY, cardW, headerH);
+
+  // Decorative subtle geometric circle accent
+  ctx.beginPath();
+  ctx.arc(cardX + cardW - 60, cardY + 20, 120, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cardX + cardW - 140, cardY + 130, 75, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.fill();
+  ctx.restore();
+
+  // Header text
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#93c5fd';
+  ctx.font = `700 13px ${fontSans}`;
+  ctx.fillText('BÁO CÁO CUỐI NGÀY · SỔ QUỸ CỬA HÀNG HT23', padX + 12, cardY + 26);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `800 30px ${fontSans}`;
+  ctx.fillText('BÁO CÁO TIỀN TỒN LẠI HT23', padX + 12, cardY + 50);
+
+  ctx.fillStyle = '#dbeafe';
+  ctx.font = `600 15px ${fontSans}`;
+  ctx.fillText(
+    `Ngày: ${formatDateSlashVN(data.reportDate)}   ·   Tháng ${String(data.month).padStart(2, '0')}/${data.year}   ·   ĐVT: nghìn đồng`,
+    padX + 12,
+    cardY + 96
+  );
+
+  // ==================== 3 KPI CARDS ====================
+  let y = cardY + headerH + 26;
+  const kpiGap = 16;
+  const kpiW = (contentW - kpiGap * 2) / 3;
+  const kpiH = 114;
+
+  const kpiCards = [
+    {
+      label: 'QUỸ (TỒN CUỐI KỲ)',
+      value: formatShiftAmount(computed.bcQuy),
+      sub: `≈ ${formatShiftVndHint(computed.bcQuy)}`,
+      bg: '#f8fafc',
+      border: '#e2e8f0',
+      valColor: '#0f172a',
+      labelColor: '#64748b',
+    },
+    {
+      label: 'CHƯA NỘP VỀ',
+      value: formatShiftAmount(computed.bcTienHangChuaNopVe),
+      sub:
+        computed.unsubmittedDays.length > 0
+          ? `Ngày ${computed.unsubmittedDays.join(', ')}`
+          : 'Đã nộp đủ tiền hàng',
+      bg: computed.bcTienHangChuaNopVe > 0 ? '#fffbeb' : '#ecfdf5',
+      border: computed.bcTienHangChuaNopVe > 0 ? '#fde68a' : '#a7f3d0',
+      valColor: computed.bcTienHangChuaNopVe > 0 ? '#b45309' : '#047857',
+      labelColor: computed.bcTienHangChuaNopVe > 0 ? '#92400e' : '#065f46',
+    },
+    {
+      label: 'TỔNG THỰC TẾ',
+      value: formatShiftAmount(computed.bcTongThucTe),
+      sub: `≈ ${formatShiftVndHint(computed.bcTongThucTe)}`,
+      bg: '#eff6ff',
+      border: '#bfdbfe',
+      valColor: '#1d4ed8',
+      labelColor: '#1e40af',
+    },
+  ];
+
+  kpiCards.forEach((k, idx) => {
+    const x = padX + idx * (kpiW + kpiGap);
+    drawRoundedRect(ctx, x, y, kpiW, kpiH, 16);
+    ctx.fillStyle = k.bg;
+    ctx.fill();
+    ctx.strokeStyle = k.border;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = k.labelColor;
+    ctx.font = `700 12px ${fontSans}`;
+    ctx.fillText(k.label, x + 18, y + 18);
+
+    ctx.fillStyle = k.valColor;
+    ctx.font = `800 30px ${fontSans}`;
+    ctx.fillText(k.value, x + 18, y + 44);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = `600 12.5px ${fontSans}`;
+    ctx.fillText(k.sub, x + 18, y + 84);
+  });
+
+  // ==================== DETAILED REPORT TABLE ====================
+  y += kpiH + 24;
+
+  const tableRows: Array<{
+    label: string;
+    sub?: string;
+    value: string;
+    vnd: string;
+    highlight?: boolean;
+    valueColor?: string;
+  }> = [
+    {
+      label: 'QUỸ (Tồn cuối kỳ)',
+      sub: `Tồn đầu ${formatShiftAmount(computed.tonDauKy)} + Nhập ${formatShiftAmount(computed.nhapTrongKy)} - Xuất ${formatShiftAmount(computed.xuatTrongKy)}`,
+      value: formatShiftAmount(computed.bcQuy),
+      vnd: formatShiftVndHint(computed.bcQuy),
+      valueColor: '#0f172a',
+    },
+    {
+      label: 'TIỀN HÀNG CHƯA NỘP VỀ',
+      sub:
+        computed.unsubmittedDays.length > 0
+          ? `Cộng dồn ngày ${computed.unsubmittedDays.join(', ')}`
+          : 'Không còn tiền hàng tồn chưa nộp',
+      value: formatShiftAmount(computed.bcTienHangChuaNopVe),
+      vnd: formatShiftVndHint(computed.bcTienHangChuaNopVe),
+      valueColor: computed.bcTienHangChuaNopVe > 0 ? '#b45309' : '#047857',
+    },
+    {
+      label: 'TỔNG THỰC TẾ (Quỹ + Chưa nộp)',
+      value: formatShiftAmount(computed.bcTongThucTe),
+      vnd: formatShiftVndHint(computed.bcTongThucTe),
+      highlight: true,
+      valueColor: '#1d4ed8',
+    },
+    {
+      label: 'PHẦN MỀM',
+      value: formatShiftAmount(computed.bcPhanMem),
+      vnd: formatShiftVndHint(computed.bcPhanMem),
+      valueColor: '#0f172a',
+    },
+    {
+      label: 'CHÊNH LỆCH (Phần mềm - Thực tế)',
+      sub: isBcMatched ? 'Số liệu khớp tuyệt đối' : 'Kiểm tra lại đối chiếu cuối ngày',
+      value: formatShiftAmount(computed.bcChenhLech),
+      vnd: formatShiftVndHint(computed.bcChenhLech),
+      valueColor: isBcMatched ? '#047857' : '#b45309',
+    },
+  ];
+
+  const rowH = 64;
+  const tableH = tableRows.length * rowH;
+  drawRoundedRect(ctx, padX, y, contentW, tableH, 16);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  tableRows.forEach((row, idx) => {
+    const ry = y + idx * rowH;
+    if (row.highlight) {
+      ctx.fillStyle = '#eff6ff';
+      ctx.fillRect(padX + 1, ry + 1, contentW - 2, rowH - 2);
+    }
+    if (idx > 0) {
+      ctx.beginPath();
+      ctx.moveTo(padX + 16, ry);
+      ctx.lineTo(padX + contentW - 16, ry);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = row.highlight ? '#1e3a8a' : '#0f172a';
+    ctx.font = `${row.highlight || idx === 4 ? '800' : '700'} 16px ${fontSans}`;
+    ctx.fillText(row.label, padX + 20, row.sub ? ry + 13 : ry + 22);
+
+    if (row.sub) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = `500 12.5px ${fontSans}`;
+      ctx.fillText(row.sub, padX + 20, ry + 37);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = row.valueColor || '#0f172a';
+    ctx.font = `800 ${row.highlight || idx === 4 ? '22px' : '20px'} ${fontSans}`;
+    ctx.fillText(row.value, padX + contentW - 20, ry + 11);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = `500 12px ${fontSans}`;
+    ctx.fillText(`≈ ${row.vnd}`, padX + contentW - 20, ry + 39);
+    ctx.textAlign = 'left';
+  });
+
+  // ==================== OPTIONAL SUBMITTED SUMMARY BAR ====================
+  y += tableH;
+  if (hasSubmittedRow) {
+    y += 18;
+    const subH = 48;
+    drawRoundedRect(ctx, padX, y, contentW, subH, 12);
+    ctx.fillStyle = '#ecfdf5';
+    ctx.fill();
+    ctx.strokeStyle = '#a7f3d0';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#065f46';
+    ctx.font = `700 13.5px ${fontSans}`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      `✓ Đã nộp tiền hàng trong tháng (${submittedList.length} ngày): Ngày ${submittedList.map((d) => d.day).join(', ')}`,
+      padX + 16,
+      y + subH / 2
+    );
+    ctx.textAlign = 'right';
+    ctx.font = `800 15px ${fontSans}`;
+    ctx.fillText(
+      `${formatShiftAmount(totalSubmitted)} (≈ ${formatShiftVndHint(totalSubmitted)})`,
+      padX + contentW - 16,
+      y + subH / 2
+    );
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    y += subH;
+  }
+
+  // ==================== FOOTER ====================
+  const footerY = cardY + cardH - 58;
+  ctx.beginPath();
+  ctx.moveTo(padX, footerY - 12);
+  ctx.lineTo(padX + contentW, footerY - 12);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  const author = (data.nguoiLap || fallbackAuthor || 'Nhân viên HT23').trim();
+  ctx.fillStyle = '#64748b';
+  ctx.font = `600 13px ${fontSans}`;
+  ctx.fillText('NGƯỜI LẬP BÁO CÁO:', padX, footerY + 4);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `800 16px ${fontSans}`;
+  ctx.fillText(author, padX + 154, footerY + 2);
+
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mo = String(now.getMonth() + 1).padStart(2, '0');
+  const yr = now.getFullYear();
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `600 12.5px ${fontSans}`;
+  ctx.fillText(`Xuất lúc ${hh}:${min} · ${dd}/${mo}/${yr}`, padX + contentW, footerY + 5);
+
+  // Trigger download
+  const fileName = `Bao_Cao_Ket_Ca_HT23_${data.reportDate || data.monthId}.png`;
+  const dataUrl = canvas.toDataURL('image/png');
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  return fileName;
+}
+
+

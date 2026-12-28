@@ -17,6 +17,7 @@ export interface ShiftCloseDailyEntry {
   maDonHaoVang: string; // R: MÃ ĐƠN HAO VÀNG
   unsubmitted?: boolean; // Legacy flag (kept for backward compatibility)
   submitted?: boolean; // true = Đã nộp tiền hàng ngày này về công ty/ngân hàng
+  submittedDate?: string; // Ngày thực hiện nộp tiền (YYYY-MM-DD theo giờ VN)
   submittedAtIso?: string; // Thời điểm bấm "Đã nộp"
   submittedAmount?: number; // Số tiền đã nộp tại thời điểm xác nhận
 }
