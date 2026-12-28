@@ -15,6 +15,7 @@ import {
   FileUp,
   ImageDown,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Unlock,
   Wallet,
   X,
 } from 'lucide-react';
@@ -42,6 +44,9 @@ import {
   exportTiepQuyFormExcel,
   formatShiftAmount,
   formatShiftVndHint,
+  isAllowedShiftCloseMonthId,
+  listShiftCloseMonthsFromFloor,
+  MIN_SHIFT_CLOSE_MONTH_ID,
   parseSafeNumber,
   parseSmartShiftCloseFile,
   readCachedShiftCloseMonth,
@@ -58,6 +63,7 @@ import { formatCloudSyncError } from '../firebase';
 interface ShiftCloseViewProps {
   currentUser: AuthUser;
   canExportFunds?: boolean;
+  canEditPastMonths?: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -152,6 +158,7 @@ interface NumberInputFieldProps {
   placeholder?: string;
   accent?: boolean;
   autoFilled?: boolean;
+  disabled?: boolean;
 }
 
 const NumberInputField: React.FC<NumberInputFieldProps> = ({
@@ -162,6 +169,7 @@ const NumberInputField: React.FC<NumberInputFieldProps> = ({
   placeholder = '0',
   accent = false,
   autoFilled = false,
+  disabled = false,
 }) => {
   const [raw, setRaw] = useState<string>(() => (value !== 0 ? String(value) : ''));
   const [focused, setFocused] = useState(false);
@@ -177,28 +185,31 @@ const NumberInputField: React.FC<NumberInputFieldProps> = ({
       <div className="flex items-center justify-between gap-1 mb-0.5 sm:mb-1">
         <span className="text-[11px] sm:text-[12px] font-semibold text-[#334155] truncate flex items-center gap-1">
           <span className="truncate">{label}</span>
-          {autoFilled && (
+          {autoFilled && !disabled && (
             <span
               className="inline-block w-1.5 h-1.5 rounded-full bg-[#2563eb] shrink-0"
               title="Tự điền từ file"
             />
           )}
         </span>
-        {labelAction || null}
+        {!disabled ? labelAction || null : null}
       </div>
       <input
         type="text"
         inputMode="decimal"
+        disabled={disabled}
         value={raw}
         placeholder={placeholder}
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false);
+          if (disabled) return;
           const parsed = parseSafeNumber(raw);
           onChange(parsed);
           setRaw(parsed !== 0 ? String(parsed) : '');
         }}
         onChange={(e) => {
+          if (disabled) return;
           const text = e.target.value;
           setRaw(text);
           if (text.trim() === '' || text === '-' || text.endsWith('.')) {
@@ -209,7 +220,9 @@ const NumberInputField: React.FC<NumberInputFieldProps> = ({
           onChange(parsed);
         }}
         className={`w-full h-9 sm:h-10 rounded-lg border px-2 sm:px-2.5 text-[13px] sm:text-[14px] font-semibold tabular-nums text-right outline-none transition-colors ${
-          autoFilled
+          disabled
+            ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
+            : autoFilled
             ? 'border-[#93c5fd] bg-[#eff6ff]/70 text-[#1e3a8a] focus:border-[#2563eb] focus:bg-white'
             : accent
             ? 'border-[#bfdbfe] bg-[#f8fafc] text-[#0f172a] focus:border-[#2563eb] focus:bg-white'
@@ -232,30 +245,41 @@ interface LastImportedStatement {
 export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   currentUser,
   canExportFunds,
+  canEditPastMonths,
   onNotify,
 }) => {
-  const canExportFundFiles = useMemo(
-    () =>
-      canExportFunds ??
-      getPermissionsForRole(currentUser.role, currentUser.code, currentUser.name)
-        .canExportShiftCloseFunds,
-    [canExportFunds, currentUser.role, currentUser.code, currentUser.name]
+  const userShiftPerms = useMemo(
+    () => getPermissionsForRole(currentUser.role, currentUser.code, currentUser.name),
+    [currentUser.role, currentUser.code, currentUser.name]
   );
+
+  const canExportFundFiles = canExportFunds ?? userShiftPerms.canExportShiftCloseFunds;
+  const canEditPast = canEditPastMonths ?? userShiftPerms.canEditPastShiftCloseMonths;
 
   const actor = useMemo(
     () => ({ code: currentUser.code, name: currentUser.name }),
     [currentUser.code, currentUser.name]
   );
 
+  const [currentMonthId, setCurrentMonthId] = useState<string>(() => {
+    const nowM = getCurrentMonthIdVN();
+    return isAllowedShiftCloseMonthId(nowM) ? nowM : MIN_SHIFT_CLOSE_MONTH_ID;
+  });
   const [activeSubTab, setActiveSubTab] = useState<ShiftCloseSubTab>('entry');
   const [mobileEntrySection, setMobileEntrySection] = useState<MobileEntrySection>('daily');
   const [mobileReportSection, setMobileReportSection] = useState<MobileReportSection>('summary');
-  const [monthId, setMonthId] = useState<string>(() => getCurrentMonthIdVN());
+  const [monthId, setMonthId] = useState<string>(() => {
+    const nowM = getCurrentMonthIdVN();
+    return isAllowedShiftCloseMonthId(nowM) ? nowM : MIN_SHIFT_CLOSE_MONTH_ID;
+  });
+  const [isPastMonthEditUnlocked, setIsPastMonthEditUnlocked] = useState(false);
+  const pastMonthEditSnapshotRef = useRef<ShiftCloseMonthData | null>(null);
   const [availableMonths, setAvailableMonths] = useState<string[]>(() =>
     readCachedShiftCloseMonthsIndex()
   );
   const [monthData, setMonthData] = useState<ShiftCloseMonthData>(() => {
-    const initialMonth = getCurrentMonthIdVN();
+    const nowM = getCurrentMonthIdVN();
+    const initialMonth = isAllowedShiftCloseMonthId(nowM) ? nowM : MIN_SHIFT_CLOSE_MONTH_ID;
     return (
       readCachedShiftCloseMonth(initialMonth, { code: currentUser.code, name: currentUser.name }) ||
       createEmptyShiftCloseMonth(initialMonth, { code: currentUser.code, name: currentUser.name })
@@ -338,18 +362,87 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     }
   }, [monthData.cashCounts, billTargetId]);
 
-  // Subscribe to available months index
+  // Track VN calendar month rollover live so past months automatically become read-only
+  useEffect(() => {
+    const syncCurrentMonth = () => {
+      const nowM = getCurrentMonthIdVN();
+      const safeNow = isAllowedShiftCloseMonthId(nowM) ? nowM : MIN_SHIFT_CLOSE_MONTH_ID;
+      setCurrentMonthId((prev) => (prev === safeNow ? prev : safeNow));
+    };
+    const timer = window.setInterval(syncCurrentMonth, 60000);
+    window.addEventListener('focus', syncCurrentMonth);
+    document.addEventListener('visibilitychange', syncCurrentMonth);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncCurrentMonth);
+      document.removeEventListener('visibilitychange', syncCurrentMonth);
+    };
+  }, []);
+
+  const isPastMonth = monthId < currentMonthId;
+  const isReadOnly = isPastMonth && (!canEditPast || !isPastMonthEditUnlocked);
+
+  const monthOptions = useMemo(
+    () => listShiftCloseMonthsFromFloor(currentMonthId, [monthId, ...availableMonths]),
+    [currentMonthId, monthId, availableMonths]
+  );
+
+  const prevMonthId = useMemo(() => shiftMonthId(monthId, -1), [monthId]);
+  const nextMonthId = useMemo(() => shiftMonthId(monthId, 1), [monthId]);
+  const canGoPrevMonth = prevMonthId >= MIN_SHIFT_CLOSE_MONTH_ID;
+  const canGoNextMonth = nextMonthId <= currentMonthId;
+
+  const handleSelectMonth = (targetMonth: string) => {
+    if (!isAllowedShiftCloseMonthId(targetMonth) || targetMonth > currentMonthId) return;
+    setIsPastMonthEditUnlocked(false);
+    pastMonthEditSnapshotRef.current = null;
+    setMonthId(targetMonth);
+  };
+
+  const handleUnlockPastMonthEdit = () => {
+    if (!isPastMonth || !canEditPast) return;
+    pastMonthEditSnapshotRef.current = monthData;
+    setIsPastMonthEditUnlocked(true);
+    if (activeSubTab === 'report') {
+      setActiveSubTab('entry');
+    }
+  };
+
+  const handleCancelPastMonthEdit = () => {
+    if (isDirty && pastMonthEditSnapshotRef.current) {
+      setMonthData(pastMonthEditSnapshotRef.current);
+      setIsDirty(false);
+    }
+    setEditingTonDauKy(false);
+    setEditingExpId(null);
+    setEditingCashId(null);
+    setEditingAdjId(null);
+    setAddingCash(false);
+    setAddingAdj(false);
+    setIsPastMonthEditUnlocked(false);
+    pastMonthEditSnapshotRef.current = null;
+  };
+
+  useEffect(() => {
+    if (isReadOnly && cashToolTab === 'bills') {
+      setCashToolTab('cash');
+    }
+  }, [isReadOnly, cashToolTab]);
+
+  // Subscribe to available months index (filtered >= 2026-12)
   useEffect(() => {
     const unsub = subscribeShiftCloseIndex((months) => {
       setAvailableMonths((prev) =>
-        Array.from(new Set([...months, ...prev, monthId])).sort((a, b) => b.localeCompare(a))
+        listShiftCloseMonthsFromFloor(currentMonthId, [...months, ...prev, monthId])
       );
     });
     return () => unsub();
-  }, [monthId]);
+  }, [monthId, currentMonthId]);
 
   // Hydrate immediately from cache + subscribe to live Firestore updates for selected month
   useEffect(() => {
+    setIsPastMonthEditUnlocked(false);
+    pastMonthEditSnapshotRef.current = null;
     if (skipHydrateMonthRef.current === monthId) {
       skipHydrateMonthRef.current = null;
     } else {
@@ -398,6 +491,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   );
 
   const updateMonth = (updater: (prev: ShiftCloseMonthData) => ShiftCloseMonthData) => {
+    if (isReadOnly) return;
     setMonthData((prev) => updater(prev));
     setIsDirty(true);
   };
@@ -407,6 +501,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     field: K,
     value: ShiftCloseDailyEntry[K]
   ) => {
+    if (isReadOnly) return;
     updateMonth((prev) => ({
       ...prev,
       dailyEntries: prev.dailyEntries.map((row) =>
@@ -417,7 +512,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
 
   // ==================== REMITTANCE ("ĐÃ NỘP") WORKFLOW ====================
   const handleMarkDaySubmitted = (day: number, amount: number) => {
-    if (amount <= 0) return;
+    if (isReadOnly || amount <= 0) return;
     const nowIso = new Date().toISOString();
     const todayVN = getTodayVN();
     updateMonth((prev) => {
@@ -456,6 +551,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   };
 
   const handleUndoDaySubmitted = (day: number) => {
+    if (isReadOnly) return;
     updateMonth((prev) => ({
       ...prev,
       dailyEntries: prev.dailyEntries.map((row) =>
@@ -524,6 +620,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   };
 
   const processUploadedFile = async (file: File) => {
+    if (isReadOnly) {
+      onNotify(
+        'error',
+        canEditPast
+          ? 'Tháng trước đang ở chế độ chỉ xem. Vui lòng nhấn nút "Chỉnh sửa" trước khi nhập file.'
+          : 'Tháng trước đang ở chế độ chỉ xem, bạn không có quyền chỉnh sửa.'
+      );
+      return;
+    }
     setIsImporting(true);
     try {
       const result = await parseSmartShiftCloseFile(file, monthId, selectedDay, actor);
@@ -546,6 +651,22 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       }
 
       const targetMonthId = result.primaryMonthId;
+      if (!isAllowedShiftCloseMonthId(targetMonthId)) {
+        onNotify(
+          'error',
+          `File bảng kê thuộc ${formatMonthLabelVN(targetMonthId)} (trước Tháng 12/2026) nên không được lưu trữ.`
+        );
+        return;
+      }
+      if (targetMonthId < currentMonthId && (!canEditPast || (targetMonthId !== monthId))) {
+        onNotify(
+          'error',
+          canEditPast
+            ? `File bảng kê thuộc ${formatMonthLabelVN(targetMonthId)}. Vui lòng chọn đúng tháng đó và nhấn "Chỉnh sửa" trước khi nhập file.`
+            : `File bảng kê thuộc tháng trước (${formatMonthLabelVN(targetMonthId)}) đang ở chế độ chỉ xem.`
+        );
+        return;
+      }
       const baseMonth =
         targetMonthId === monthId
           ? monthData
@@ -633,7 +754,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
 
   // ==================== SAVE / COPY / EXPORT ====================
   const handleSave = async (switchToReportAfter = false) => {
-    if (isSaving) return;
+    if (isSaving || isReadOnly) return;
     setIsSaving(true);
     try {
       const saved = await saveShiftCloseMonthToCloud(
@@ -643,6 +764,10 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       );
       setMonthData(saved);
       setIsDirty(false);
+      if (isPastMonth) {
+        pastMonthEditSnapshotRef.current = saved;
+        setIsPastMonthEditUnlocked(false);
+      }
       onNotify(
         'success',
         `Đã lưu dữ liệu Kết ca tháng ${String(saved.month).padStart(2, '0')}/${saved.year}.`
@@ -1006,33 +1131,50 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
             </button>
           </div>
 
-          {/* Mobile quick Save right next to tabs */}
-          <button
-            type="button"
-            onClick={() => void handleSave(false)}
-            disabled={isSaving}
-            className={`lg:hidden h-[36px] inline-flex items-center gap-1 rounded-xl px-3 text-[12px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-              isDirty
-                ? 'bg-[#2563eb] hover:bg-[#1d4ed8]'
-                : 'bg-[#0f172a] hover:bg-[#1e293b]'
-            }`}
-          >
-            {isSaving ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5" />
-            )}
-            <span>{isSaving ? '...' : isDirty ? 'Lưu *' : 'Đã lưu'}</span>
-          </button>
+          {/* Mobile quick Save or Unlock Edit right next to tabs */}
+          {!isReadOnly ? (
+            <button
+              type="button"
+              onClick={() => void handleSave(false)}
+              disabled={isSaving}
+              className={`lg:hidden h-[36px] inline-flex items-center gap-1 rounded-xl px-3 text-[12px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                isDirty
+                  ? 'bg-[#2563eb] hover:bg-[#1d4ed8]'
+                  : 'bg-[#0f172a] hover:bg-[#1e293b]'
+              }`}
+            >
+              {isSaving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>{isSaving ? '...' : isDirty ? 'Lưu *' : 'Đã lưu'}</span>
+            </button>
+          ) : canEditPast ? (
+            <button
+              type="button"
+              onClick={handleUnlockPastMonthEdit}
+              className="lg:hidden h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-3 text-[12px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Chỉnh sửa</span>
+            </button>
+          ) : (
+            <span className="lg:hidden h-[36px] inline-flex items-center gap-1 rounded-xl border border-[#fde68a] bg-[#fffbeb] px-2.5 text-[11.5px] font-bold text-[#92400e] whitespace-nowrap shrink-0">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Chỉ xem</span>
+            </span>
+          )}
         </div>
 
         <div className="flex items-center justify-between lg:justify-end gap-1.5 sm:gap-2">
           <div className="inline-flex items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] h-[34px] sm:h-[38px] overflow-hidden shrink-0">
             <button
               type="button"
-              onClick={() => setMonthId((prev) => shiftMonthId(prev, -1))}
-              title="Tháng trước"
-              className="h-full px-1.5 sm:px-2 text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a] transition-colors cursor-pointer"
+              disabled={!canGoPrevMonth}
+              onClick={() => handleSelectMonth(prevMonthId)}
+              title={canGoPrevMonth ? 'Tháng trước' : 'Lưu trữ từ Tháng 12/2026 trở đi'}
+              className="h-full px-1.5 sm:px-2 text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -1041,23 +1183,23 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               <select
                 aria-label="Chọn tháng sổ quỹ"
                 value={monthId}
-                onChange={(e) => setMonthId(e.target.value)}
+                onChange={(e) => handleSelectMonth(e.target.value)}
                 className="bg-transparent text-[12.5px] sm:text-[13px] font-bold text-[#0f172a] pr-0.5 sm:pr-1 outline-none cursor-pointer tabular-nums"
               >
-                {Array.from(new Set([monthId, ...availableMonths]))
-                  .sort((a, b) => b.localeCompare(a))
-                  .map((m) => (
-                    <option key={m} value={m}>
-                      {formatMonthLabelVN(m)}
-                    </option>
-                  ))}
+                {monthOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthLabelVN(m)}
+                    {m < currentMonthId ? ' (Chỉ xem)' : ''}
+                  </option>
+                ))}
               </select>
             </div>
             <button
               type="button"
-              onClick={() => setMonthId((prev) => shiftMonthId(prev, 1))}
-              title="Tháng sau"
-              className="h-full px-1.5 sm:px-2 text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a] transition-colors cursor-pointer"
+              disabled={!canGoNextMonth}
+              onClick={() => handleSelectMonth(nextMonthId)}
+              title={canGoNextMonth ? 'Tháng sau' : 'Đang ở tháng hiện tại'}
+              className="h-full px-1.5 sm:px-2 text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -1100,26 +1242,112 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() => void handleSave(false)}
-              disabled={isSaving}
-              className={`hidden lg:inline-flex h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap ${
-                isDirty
-                  ? 'bg-[#2563eb] hover:bg-[#1d4ed8]'
-                  : 'bg-[#0f172a] hover:bg-[#1e293b]'
-              }`}
-            >
-              {isSaving ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Save className="w-3.5 h-3.5" />
-              )}
-              <span>{isSaving ? 'Đang lưu...' : isDirty ? 'Lưu kết ca *' : 'Đã lưu'}</span>
-            </button>
+            {!isReadOnly ? (
+              <button
+                type="button"
+                onClick={() => void handleSave(false)}
+                disabled={isSaving}
+                className={`hidden lg:inline-flex h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap ${
+                  isDirty
+                    ? 'bg-[#2563eb] hover:bg-[#1d4ed8]'
+                    : 'bg-[#0f172a] hover:bg-[#1e293b]'
+                }`}
+              >
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>{isSaving ? 'Đang lưu...' : isDirty ? 'Lưu kết ca *' : 'Đã lưu'}</span>
+              </button>
+            ) : canEditPast ? (
+              <button
+                type="button"
+                onClick={handleUnlockPastMonthEdit}
+                className="hidden lg:inline-flex h-[38px] items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-3.5 text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Chỉnh sửa</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
+
+      {/* PAST-MONTH ARCHIVE READ-ONLY / EDIT UNLOCK BANNER */}
+      {isPastMonth && (
+        <div
+          className={`rounded-xl sm:rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 ${
+            isReadOnly
+              ? 'border-[#fde68a] bg-[#fffbeb] text-[#92400e]'
+              : 'border-[#93c5fd] bg-[#eff6ff] text-[#1e3a8a]'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                isReadOnly ? 'bg-[#fef3c7] text-[#b45309]' : 'bg-[#dbeafe] text-[#1d4ed8]'
+              }`}
+            >
+              {isReadOnly ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12.5px] sm:text-[13.5px] font-extrabold leading-snug">
+                {isReadOnly
+                  ? `${formatMonthLabelVN(monthId)} — Chế độ chỉ xem`
+                  : `Đang chỉnh sửa ${formatMonthLabelVN(monthId)}`}
+              </p>
+              <p className="text-[11.5px] sm:text-[12px] opacity-90 leading-snug">
+                {isReadOnly
+                  ? canEditPast
+                    ? 'Dữ liệu tháng trước đã khóa để bảo toàn sổ quỹ. Bấm "Chỉnh sửa" nếu cần điều chỉnh.'
+                    : 'Dữ liệu tháng trước chỉ xem lại. Chỉ Admin, Lâm Đạo Thắng và Võ Hồng Thu được chỉnh sửa.'
+                  : 'Sau khi chỉnh sửa xong, bấm "Lưu thay đổi" để cập nhật và khóa lại chế độ chỉ xem.'}
+              </p>
+            </div>
+          </div>
+
+          {canEditPast && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isReadOnly ? (
+                <button
+                  type="button"
+                  onClick={handleUnlockPastMonthEdit}
+                  className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Chỉnh sửa</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(false)}
+                    disabled={isSaving}
+                    className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSaving ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelPastMonthEdit}
+                    disabled={isSaving}
+                    className="h-9 px-3 inline-flex items-center gap-1 rounded-xl border border-[#bfdbfe] bg-white hover:bg-[#f8fafc] text-[#334155] text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Hủy</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ==================== TAB 1: NHẬP DỮ LIỆU ==================== */}
       {activeSubTab === 'entry' && (
@@ -1203,7 +1431,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
             </div>
           </div>
 
-          {/* SMART FILE DROPZONE (Visible on PC always, and on mobile inside Bán hàng) */}
+          {/* SMART FILE DROPZONE (Visible when editable: on PC always, on mobile inside Bán hàng) */}
+          {!isReadOnly && (
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -1437,6 +1666,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* 2-COLUMN WORKSPACE */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
@@ -1496,49 +1726,52 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <div className="flex items-center gap-2 text-[11px] sm:text-[11.5px] text-[#64748b]">
                     <span className="hidden sm:inline">ĐVT: nghìn đ (500 = 500.000đ)</span>
                     <span className="sm:hidden">ĐVT: nghìn đ</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateMonth((prev) => ({
-                          ...prev,
-                          dailyEntries: prev.dailyEntries.map((row) =>
-                            row.day === selectedDay
-                              ? {
-                                  ...row,
-                                  doanhThu: 0,
-                                  caThe: 0,
-                                  ckQrMb: 0,
-                                  cod: 0,
-                                  tm24k: 0,
-                                  traCoc: 0,
-                                  traCocCk: 0,
-                                  cocMoi: 0,
-                                  cocMoiCk: 0,
-                                  bHanh: 0,
-                                  tiepQuy: 0,
-                                  muaLaiTm: 0,
-                                  muaLaiKtCk: 0,
-                                  haoVang: 0,
-                                  maDonHaoVang: '',
-                                  unsubmitted: false,
-                                  submitted: false,
-                                  submittedDate: undefined,
-                                  submittedAtIso: undefined,
-                                  submittedAmount: undefined,
-                                }
-                              : row
-                          ),
-                          cashCounts: prev.cashCounts.filter(
-                            (c) => c.linkedSubmittedDay !== selectedDay
-                          ),
-                        }))
-                      }
-                      className="inline-flex items-center gap-1 text-[#64748b] hover:text-[#be123c] font-semibold cursor-pointer"
-                      title={`Xóa trắng ngày ${selectedDay}`}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Xóa ngày</span>
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateMonth((prev) => ({
+                            ...prev,
+                            dailyEntries: prev.dailyEntries.map((row) =>
+                              row.day === selectedDay
+                                ? {
+                                    ...row,
+                                    doanhThu: 0,
+                                    caThe: 0,
+                                    ckQrMb: 0,
+                                    cod: 0,
+                                    tm24k: 0,
+                                    traCoc: 0,
+                                    traCocCk: 0,
+                                    cocMoi: 0,
+                                    cocMoiCk: 0,
+                                    bHanh: 0,
+                                    tiepQuy: 0,
+                                    nopThem: 0,
+                                    muaLaiTm: 0,
+                                    muaLaiKtCk: 0,
+                                    haoVang: 0,
+                                    maDonHaoVang: '',
+                                    unsubmitted: false,
+                                    submitted: false,
+                                    submittedDate: undefined,
+                                    submittedAtIso: undefined,
+                                    submittedAmount: undefined,
+                                  }
+                                : row
+                            ),
+                            cashCounts: prev.cashCounts.filter(
+                              (c) => c.linkedSubmittedDay !== selectedDay
+                            ),
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-[#64748b] hover:text-[#be123c] font-semibold cursor-pointer"
+                        title={`Xóa trắng ngày ${selectedDay}`}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Xóa ngày</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1613,18 +1846,21 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <NumberInputField
                       label="Tổng DT"
                       accent
+                      disabled={isReadOnly}
                       autoFilled={Boolean(activeAutoFilledFields?.has('doanhThu'))}
                       value={selectedDayEntry.doanhThu}
                       onChange={(v) => updateDailyField(selectedDay, 'doanhThu', v)}
                     />
                     <NumberInputField
                       label="TM 24K"
+                      disabled={isReadOnly}
                       autoFilled={Boolean(activeAutoFilledFields?.has('tm24k'))}
                       value={selectedDayEntry.tm24k}
                       onChange={(v) => updateDailyField(selectedDay, 'tm24k', v)}
                     />
                     <NumberInputField
                       label="Bảo hành (TM)"
+                      disabled={isReadOnly}
                       value={selectedDayEntry.bHanh}
                       onChange={(v) => updateDailyField(selectedDay, 'bHanh', v)}
                     />
@@ -1637,18 +1873,21 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
                       <NumberInputField
                         label="Cà thẻ"
+                        disabled={isReadOnly}
                         autoFilled={Boolean(activeAutoFilledFields?.has('caThe'))}
                         value={selectedDayEntry.caThe}
                         onChange={(v) => updateDailyField(selectedDay, 'caThe', v)}
                       />
                       <NumberInputField
                         label="CK QR MB"
+                        disabled={isReadOnly}
                         autoFilled={Boolean(activeAutoFilledFields?.has('ckQrMb'))}
                         value={selectedDayEntry.ckQrMb}
                         onChange={(v) => updateDailyField(selectedDay, 'ckQrMb', v)}
                       />
                       <NumberInputField
                         label="COD"
+                        disabled={isReadOnly}
                         value={selectedDayEntry.cod}
                         onChange={(v) => updateDailyField(selectedDay, 'cod', v)}
                       />
@@ -1669,11 +1908,13 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                         <NumberInputField
                           label="Đặt cọc (TM)"
+                          disabled={isReadOnly}
                           value={selectedDayEntry.cocMoi}
                           onChange={(v) => updateDailyField(selectedDay, 'cocMoi', v)}
                         />
                         <NumberInputField
                           label="Trả cọc (TM)"
+                          disabled={isReadOnly}
                           autoFilled={Boolean(activeAutoFilledFields?.has('traCoc'))}
                           value={selectedDayEntry.traCoc}
                           onChange={(v) => updateDailyField(selectedDay, 'traCoc', v)}
@@ -1687,6 +1928,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       </p>
                       <NumberInputField
                         label="Đặt cọc (CK)"
+                        disabled={isReadOnly}
                         value={selectedDayEntry.cocMoiCk || 0}
                         onChange={(v) => updateDailyField(selectedDay, 'cocMoiCk', v)}
                       />
@@ -1707,12 +1949,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                         <NumberInputField
                           label="Mua lại (TM)"
+                          disabled={isReadOnly}
                           autoFilled={Boolean(activeAutoFilledFields?.has('muaLaiTm'))}
                           value={selectedDayEntry.muaLaiTm}
                           onChange={(v) => updateDailyField(selectedDay, 'muaLaiTm', v)}
                         />
                         <NumberInputField
                           label="Hao vàng"
+                          disabled={isReadOnly}
                           value={selectedDayEntry.haoVang}
                           onChange={(v) => updateDailyField(selectedDay, 'haoVang', v)}
                         />
@@ -1725,42 +1969,28 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       </p>
                       <NumberInputField
                         label="Mua lại CK"
+                        disabled={isReadOnly}
                         value={selectedDayEntry.muaLaiKtCk}
                         onChange={(v) => updateDailyField(selectedDay, 'muaLaiKtCk', v)}
                       />
                     </div>
                   </div>
-
-                  <label className="block">
-                    <span className="block text-[11px] sm:text-[12px] font-semibold text-[#334155] mb-0.5 sm:mb-1">
-                      Mã đơn hao vàng
-                    </span>
-                    <input
-                      type="text"
-                      value={selectedDayEntry.maDonHaoVang}
-                      onChange={(e) =>
-                        updateDailyField(selectedDay, 'maDonHaoVang', e.target.value)
-                      }
-                      placeholder="VD: 42999, 42854, 43073"
-                      className="w-full h-9 sm:h-10 rounded-lg border border-[#cbd5e1] bg-white px-2.5 sm:px-3 text-[13px] sm:text-[13.5px] text-[#0f172a] outline-none focus:border-[#2563eb]"
-                    />
-                  </label>
                 </div>
 
-                {/* 4. TIỀN MẶT (PM) · TIẾP QUỸ · THỰC NỘP + NÚT ĐÃ NỘP */}
+                {/* 4. TIỀN MẶT (PM) · TIẾP QUỸ · THỰC NỘP · NỘP THÊM + NÚT ĐÃ NỘP */}
                 <div className="pt-2.5 sm:pt-3 border-t border-[#f1f5f9] space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <h3 className="text-[11.5px] sm:text-[12px] font-extrabold uppercase tracking-[0.06em] text-[#1d4ed8]">
-                      4. Tiền mặt (PM) · Tiếp quỹ · Thực nộp
+                      4. Tiền mặt (PM) · Tiếp quỹ · Thực nộp · Nộp thêm
                     </h3>
                     <span className="hidden sm:inline text-[11.5px] text-[#64748b]">
                       Tiếp quỹ trích từ tiền mặt, phần còn lại là thực nộp
                     </span>
                   </div>
 
-                  <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-2.5 sm:p-3 grid grid-cols-2 sm:grid-cols-12 gap-2 sm:gap-2.5 items-end">
-                    {/* Tiền mặt (PM) */}
-                    <div className="col-span-1 sm:col-span-3 rounded-lg bg-white border border-[#dbeafe] px-2.5 py-1.5 sm:px-3 sm:py-2">
+                  <div className="rounded-xl bg-[#eff6ff]/60 border border-[#bfdbfe] p-2.5 sm:p-3 grid grid-cols-2 sm:grid-cols-12 gap-2 sm:gap-2.5 items-stretch">
+                    {/* Hàng 1 - Trái: Tiền mặt (PM) */}
+                    <div className="col-span-1 sm:col-span-6 rounded-lg bg-white border border-[#dbeafe] px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col justify-center">
                       <span className="block text-[11px] sm:text-[11.5px] font-semibold text-[#64748b]">
                         Tiền mặt (PM)
                       </span>
@@ -1772,10 +2002,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       </span>
                     </div>
 
-                    {/* Tiếp quỹ (rút từ tiền mặt) */}
-                    <div className="col-span-1 sm:col-span-4">
+                    {/* Hàng 1 - Phải: Tiếp quỹ (rút từ tiền mặt) */}
+                    <div className="col-span-1 sm:col-span-6 flex flex-col justify-end">
                       <NumberInputField
                         label="Tiếp quỹ (TM)"
+                        disabled={isReadOnly}
                         labelAction={
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -1812,18 +2043,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       />
                     </div>
 
-                    {/* Thực nộp (còn lại) + Nút Đã nộp ngay bên cạnh */}
-                    <div className="col-span-2 sm:col-span-5 rounded-lg bg-white border border-[#dbeafe] px-2.5 sm:px-3 py-2 flex items-center justify-between gap-2">
+                    {/* Hàng 2 - Trái: Thực nộp (còn lại) + Nút Đã nộp */}
+                    <div className="col-span-1 sm:col-span-7 rounded-lg bg-white border border-[#dbeafe] px-2.5 sm:px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="block text-[11.5px] font-semibold text-[#64748b]">
+                        <span className="block text-[11px] sm:text-[11.5px] font-semibold text-[#64748b]">
                           Thực nộp (còn lại)
                         </span>
                         {selectedDayEntry.submitted ? (
                           <>
-                            <span className="block mt-0.5 text-[18px] font-extrabold text-[#047857] tabular-nums leading-tight">
+                            <span className="block mt-0.5 text-[16px] sm:text-[18px] font-extrabold text-[#047857] tabular-nums leading-tight">
                               0
                             </span>
-                            <span className="block text-[10.5px] font-semibold text-[#059669] truncate">
+                            <span className="block text-[10px] sm:text-[10.5px] font-semibold text-[#059669] truncate">
                               Đã nộp{' '}
                               {formatShiftAmount(
                                 selectedDayEntry.submittedAmount ||
@@ -1837,7 +2068,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         ) : (
                           <>
                             <span
-                              className={`block mt-0.5 text-[18px] font-extrabold tabular-nums leading-tight ${
+                              className={`block mt-0.5 text-[16px] sm:text-[18px] font-extrabold tabular-nums leading-tight ${
                                 selectedDayComputed.pendingAmount > 0
                                   ? 'text-[#b45309]'
                                   : selectedDayComputed.stThucNop < 0
@@ -1847,8 +2078,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                             >
                               {formatShiftAmount(selectedDayComputed.stThucNop)}
                             </span>
-                            <span className="block text-[10.5px] text-[#64748b] tabular-nums truncate">
-                              {selectedDayComputed.dt24k > 0
+                            <span className="block text-[10px] sm:text-[10.5px] text-[#64748b] tabular-nums truncate">
+                              {(selectedDayEntry.nopThem || 0) !== 0
+                                ? `Gồm nộp thêm ${formatShiftAmount(selectedDayEntry.nopThem || 0)}${
+                                    selectedDayComputed.dt24k > 0
+                                      ? ` · + 24K: ${formatShiftAmount(selectedDayComputed.dt24k)}`
+                                      : ` · ≈ ${formatShiftVndHint(selectedDayComputed.stThucNop)}`
+                                  }`
+                                : selectedDayComputed.dt24k > 0
                                 ? `+ TM 24K: ${formatShiftAmount(selectedDayComputed.dt24k)}`
                                 : `≈ ${formatShiftVndHint(selectedDayComputed.stThucNop)}`}
                             </span>
@@ -1856,30 +2093,55 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         )}
                       </div>
 
-                      {selectedDayEntry.submitted ? (
-                        <button
-                          type="button"
-                          onClick={() => handleUndoDaySubmitted(selectedDay)}
-                          className="h-9 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-white text-[11.5px] font-bold text-[#475569] hover:text-[#2563eb] cursor-pointer shrink-0"
-                          title="Hoàn tác trạng thái đã nộp ngày này"
-                        >
-                          <Undo2 className="w-3.5 h-3.5" />
-                          <span>Hoàn tác</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleMarkDaySubmitted(selectedDay, selectedDayComputed.pendingAmount)
-                          }
-                          disabled={selectedDayComputed.pendingAmount <= 0}
-                          className="h-9 px-3 inline-flex items-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[12px] font-bold cursor-pointer shrink-0 shadow-xs transition-colors"
-                          title="Xác nhận đã nộp số tiền này về công ty/ngân hàng"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Đã nộp</span>
-                        </button>
-                      )}
+                      {!isReadOnly &&
+                        (selectedDayEntry.submitted ? (
+                          <button
+                            type="button"
+                            onClick={() => handleUndoDaySubmitted(selectedDay)}
+                            className="h-8 sm:h-9 px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-white text-[11px] sm:text-[11.5px] font-bold text-[#475569] hover:text-[#2563eb] cursor-pointer shrink-0"
+                            title="Hoàn tác trạng thái đã nộp ngày này"
+                          >
+                            <Undo2 className="w-3.5 h-3.5" />
+                            <span>Hoàn tác</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleMarkDaySubmitted(selectedDay, selectedDayComputed.pendingAmount)
+                            }
+                            disabled={selectedDayComputed.pendingAmount <= 0}
+                            className="h-8 sm:h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11.5px] sm:text-[12px] font-bold cursor-pointer shrink-0 shadow-xs transition-colors"
+                            title="Xác nhận đã nộp số tiền này về công ty/ngân hàng"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Đã nộp</span>
+                          </button>
+                        ))}
+                    </div>
+
+                    {/* Hàng 2 - Phải: Nộp thêm (bên cạnh Thực nộp) */}
+                    <div className="col-span-1 sm:col-span-5 flex flex-col justify-end">
+                      <NumberInputField
+                        label="Nộp thêm"
+                        disabled={isReadOnly}
+                        labelAction={
+                          (selectedDayEntry.nopThem || 0) !== 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                updateDailyField(selectedDay, 'nopThem', 0);
+                              }}
+                              className="text-[10.5px] sm:text-[11px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                            >
+                              0
+                            </button>
+                          ) : undefined
+                        }
+                        value={selectedDayEntry.nopThem || 0}
+                        onChange={(v) => updateDailyField(selectedDay, 'nopThem', v)}
+                      />
                     </div>
                   </div>
 
@@ -1895,7 +2157,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                           .map((d) => (
                             <span
                               key={d.day}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] pl-2 pr-1 py-0.5 tabular-nums"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] px-2 py-0.5 tabular-nums"
                             >
                               <button
                                 type="button"
@@ -1904,13 +2166,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                               >
                                 N{d.day}: {formatShiftAmount(d.pendingAmount)}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
-                                className="px-1.5 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[10.5px] font-bold cursor-pointer"
-                              >
-                                Đã nộp
-                              </button>
+                              {!isReadOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
+                                  className="px-1.5 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[10.5px] font-bold cursor-pointer"
+                                >
+                                  Đã nộp
+                                </button>
+                              )}
                             </span>
                           ))}
                       </div>
@@ -1987,6 +2251,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 </div>
 
                 {/* Inline Add Form with Thêm & Hủy */}
+                {!isReadOnly && (
                 <form
                   onSubmit={handleQuickAddExpense}
                   className="grid grid-cols-[44px_1fr_72px_auto] sm:grid-cols-[52px_1fr_88px_auto] gap-1.5 items-center"
@@ -2040,6 +2305,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     )}
                   </div>
                 </form>
+                )}
 
                 {/* Expense List (NO checkbox! Explicit Sửa / Lưu / Hủy / Xóa) */}
                 {currentExpenses.length === 0 ? (
@@ -2121,24 +2387,28 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                             <span className="font-bold text-[#0f172a] tabular-nums mr-1">
                               {formatShiftAmount(item.amount)}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => startEditExpense(item)}
-                              className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] hover:border-[#bfdbfe] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
-                              title="Sửa"
-                            >
-                              <Pencil className="w-3 h-3" />
-                              <span className="hidden sm:inline">Sửa</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeExpense(expenseTab, item.id)}
-                              className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] hover:border-[#fecdd3] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
-                              title="Xóa"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span className="hidden sm:inline">Xóa</span>
-                            </button>
+                            {!isReadOnly && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditExpense(item)}
+                                  className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] hover:border-[#bfdbfe] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
+                                  title="Sửa"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Sửa</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeExpense(expenseTab, item.id)}
+                                  className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] hover:border-[#fecdd3] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                  title="Xóa"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Xóa</span>
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -2193,6 +2463,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <span className="block text-[10.5px] text-[#64748b]">
                       Két {formatShiftAmount(computed.tongKiemDemTienMat)} + Quỹ lẻ{' '}
                       {formatShiftAmount(computed.tongQuyLe)}
+                      {computed.tienLech !== 0 && (
+                        <> · Trừ lệch {formatShiftAmount(computed.tienLech)}</>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -2239,34 +2512,38 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] font-semibold text-[#334155]">Tồn đầu kỳ</span>
-                    {!editingTonDauKy ? (
+                    {!editingTonDauKy || isReadOnly ? (
                       <div className="flex items-center gap-1.5">
                         <span className="text-[15px] font-extrabold text-[#0f172a] tabular-nums mr-1">
                           {formatShiftAmount(monthData.tonDauKy)}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTonDauKyDraft(
-                              monthData.tonDauKy !== 0 ? String(monthData.tonDauKy) : ''
-                            );
-                            setEditingTonDauKy(true);
-                          }}
-                          className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#eff6ff] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Sửa</span>
-                        </button>
-                        {monthData.tonDauKy !== 0 && (
-                          <button
-                            type="button"
-                            onClick={() => updateMonth((p) => ({ ...p, tonDauKy: 0 }))}
-                            className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
-                            title="Xóa về 0"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Xóa</span>
-                          </button>
+                        {!isReadOnly && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTonDauKyDraft(
+                                  monthData.tonDauKy !== 0 ? String(monthData.tonDauKy) : ''
+                                );
+                                setEditingTonDauKy(true);
+                              }}
+                              className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#eff6ff] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Sửa</span>
+                            </button>
+                            {monthData.tonDauKy !== 0 && (
+                              <button
+                                type="button"
+                                onClick={() => updateMonth((p) => ({ ...p, tonDauKy: 0 }))}
+                                className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                title="Xóa về 0"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Xóa</span>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     ) : (
@@ -2307,20 +2584,78 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <NumberInputField
                     label="Thu khác"
+                    disabled={isReadOnly}
                     value={monthData.thuKhac}
                     onChange={(v) => updateMonth((p) => ({ ...p, thuKhac: v }))}
                   />
                   <NumberInputField
                     label="CK cá nhân"
+                    disabled={isReadOnly}
                     value={monthData.ckCaNhan}
                     onChange={(v) => updateMonth((p) => ({ ...p, ckCaNhan: v }))}
                   />
                   <NumberInputField
                     label="Phần mềm"
                     accent
+                    disabled={isReadOnly}
                     value={monthData.phanMem}
                     onChange={(v) => updateMonth((p) => ({ ...p, phanMem: v }))}
                   />
+                </div>
+
+                {/* TIỀN LỆCH (TỰ TRỪ KHỎI TỒN TIỀN MẶT) + LÝ DO LỆCH */}
+                <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb]/60 p-2.5 space-y-2">
+                  <div className="grid grid-cols-12 gap-2 items-end">
+                    <div className="col-span-5">
+                      <NumberInputField
+                        label="Tiền lệch"
+                        disabled={isReadOnly}
+                        labelAction={
+                          (monthData.tienLech || 0) !== 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                updateMonth((p) => ({ ...p, tienLech: 0 }));
+                              }}
+                              className="text-[10.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                            >
+                              0
+                            </button>
+                          ) : undefined
+                        }
+                        value={monthData.tienLech || 0}
+                        onChange={(v) => updateMonth((p) => ({ ...p, tienLech: v }))}
+                      />
+                    </div>
+                    <label className="col-span-7 block">
+                      <span className="block text-[11px] sm:text-[11.5px] font-semibold text-[#334155] mb-1">
+                        Lý do lệch
+                      </span>
+                      <input
+                        type="text"
+                        disabled={isReadOnly}
+                        value={monthData.lyDoLech || ''}
+                        onChange={(e) =>
+                          updateMonth((prev) => ({
+                            ...prev,
+                            lyDoLech: e.target.value.slice(0, 300),
+                          }))
+                        }
+                        placeholder={isReadOnly ? '—' : 'Nhập lý do lệch...'}
+                        className={`w-full h-9 sm:h-10 rounded-lg border px-2.5 text-[13px] outline-none ${
+                          isReadOnly
+                            ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
+                            : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
+                        }`}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-[#92400e]">
+                    {computed.tienLech !== 0
+                      ? `Đã trừ ${formatShiftAmount(computed.tienLech)} khỏi tồn tiền mặt (${formatShiftAmount(computed.tongKiemDemTienMat)} → ${formatShiftAmount(computed.tonTienMat)}).`
+                      : 'Nhập số tiền lệch sẽ tự động trừ trực tiếp khỏi tồn tiền mặt.'}
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -2330,9 +2665,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     </span>
                     <input
                       type="date"
+                      disabled={isReadOnly}
                       value={monthData.reportDate}
                       onChange={(e) => updateMonth((p) => ({ ...p, reportDate: e.target.value }))}
-                      className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[13px] font-semibold text-[#0f172a] outline-none focus:border-[#2563eb]"
+                      className={`w-full h-9 rounded-lg border px-2 text-[13px] font-semibold outline-none ${
+                        isReadOnly
+                          ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
+                          : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
+                      }`}
                     />
                   </label>
                   <label className="block">
@@ -2341,10 +2681,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     </span>
                     <input
                       type="text"
+                      disabled={isReadOnly}
                       value={monthData.nguoiLap}
                       onChange={(e) => updateMonth((p) => ({ ...p, nguoiLap: e.target.value }))}
                       placeholder={currentUser.name}
-                      className="w-full h-9 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb]"
+                      className={`w-full h-9 rounded-lg border px-2.5 text-[13px] outline-none ${
+                        isReadOnly
+                          ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
+                          : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
+                      }`}
                     />
                   </label>
                 </div>
@@ -2363,7 +2708,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                           : 'text-[#64748b]'
                       }`}
                     >
-                      Tiền mặt ({formatShiftAmount(computed.tongKiemDemTienMat)})
+                      Tiền mặt ({formatShiftAmount(computed.tonTienMat)})
                     </button>
                     <button
                       type="button"
@@ -2376,18 +2721,20 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     >
                       Quỹ lẻ ({formatShiftAmount(computed.tongQuyLe)})
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setCashToolTab('bills')}
-                      className={`px-2.5 py-1 rounded-md font-bold cursor-pointer inline-flex items-center gap-1 ${
-                        cashToolTab === 'bills'
-                          ? 'bg-white text-[#2563eb] shadow-xs'
-                          : 'text-[#64748b]'
-                      }`}
-                    >
-                      <Banknote className="w-3.5 h-3.5" />
-                      <span>Đếm tờ</span>
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setCashToolTab('bills')}
+                        className={`px-2.5 py-1 rounded-md font-bold cursor-pointer inline-flex items-center gap-1 ${
+                          cashToolTab === 'bills'
+                            ? 'bg-white text-[#2563eb] shadow-xs'
+                            : 'text-[#64748b]'
+                        }`}
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>Đếm tờ</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2395,8 +2742,12 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 {cashToolTab === 'cash' && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-[11.5px] text-[#64748b]">
-                      <span>Hỗ trợ nhập số hoặc cộng trừ (VD: 5000+2000)</span>
-                      {!addingCash && (
+                      <span>
+                        {isReadOnly
+                          ? 'Chi tiết kiểm đếm tiền mặt trong kỳ'
+                          : 'Hỗ trợ nhập số hoặc cộng trừ (VD: 5000+2000)'}
+                      </span>
+                      {!isReadOnly && !addingCash && (
                         <button
                           type="button"
                           onClick={() => {
@@ -2551,54 +2902,74 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                               >
                                 {formatShiftAmount(val)}
                               </span>
-                              {!isSubmittedDeduction ? (
-                                <>
+                              {!isReadOnly &&
+                                (!isSubmittedDeduction ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditCash(item)}
+                                      className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      <span>Sửa</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeCashCount(item.id)}
+                                      className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Xóa</span>
+                                    </button>
+                                  </>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => startEditCash(item)}
-                                    className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
+                                    onClick={() =>
+                                      handleUndoDaySubmitted(item.linkedSubmittedDay as number)
+                                    }
+                                    className="h-7 px-2 rounded-md border border-[#cbd5e1] bg-white text-[11px] font-semibold text-[#475569] hover:text-[#2563eb] cursor-pointer"
                                   >
-                                    <Pencil className="w-3 h-3" />
-                                    <span>Sửa</span>
+                                    Hoàn tác
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => removeCashCount(item.id)}
-                                    className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                    <span>Xóa</span>
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUndoDaySubmitted(item.linkedSubmittedDay as number)
-                                  }
-                                  className="h-7 px-2 rounded-md border border-[#cbd5e1] bg-white text-[11px] font-semibold text-[#475569] hover:text-[#2563eb] cursor-pointer"
-                                >
-                                  Hoàn tác
-                                </button>
-                              )}
+                                ))}
                             </div>
                           </div>
                         );
                       })}
                     </div>
 
-                    {/* TỔNG TIỀN MẶT RÕ RÀNG (FIX HÌNH 5 KHÔNG CÓ TỔNG TIỀN) */}
+                    {/* Dòng trừ tiền lệch (nếu có) */}
+                    {computed.tienLech !== 0 && (
+                      <div className="rounded-lg bg-[#fffbeb] border border-[#fde68a] px-3 py-1.5 flex items-center justify-between gap-2 text-[12px] tabular-nums">
+                        <div className="min-w-0">
+                          <span className="font-bold text-[#92400e]">Trừ tiền lệch</span>
+                          {monthData.lyDoLech?.trim() && (
+                            <span className="block text-[11px] text-[#b45309] truncate">
+                              {monthData.lyDoLech.trim()}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-extrabold text-[#be123c] shrink-0">
+                          -{formatShiftAmount(computed.tienLech)}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* TỔNG TIỀN MẶT RÕ RÀNG */}
                     <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-3 py-2 flex items-center justify-between gap-2 tabular-nums">
                       <div>
                         <span className="text-[12px] font-extrabold text-[#1e3a8a] block">
                           TỔNG TIỀN MẶT
                         </span>
                         <span className="text-[11px] text-[#1d4ed8]">
-                          ≈ {formatShiftVndHint(computed.tongKiemDemTienMat)}
+                          {computed.tienLech !== 0
+                            ? `Két ${formatShiftAmount(computed.tongKiemDemTienMat)} - Lệch ${formatShiftAmount(computed.tienLech)} · ≈ ${formatShiftVndHint(computed.tonTienMat)}`
+                            : `≈ ${formatShiftVndHint(computed.tonTienMat)}`}
                         </span>
                       </div>
                       <span className="text-[17px] font-extrabold text-[#1d4ed8]">
-                        {formatShiftAmount(computed.tongKiemDemTienMat)}
+                        {formatShiftAmount(computed.tonTienMat)}
                       </span>
                     </div>
                   </div>
@@ -2609,7 +2980,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-[11.5px] text-[#64748b]">
                       <span>VD: Tiền ông địa (-357+42+40), MKT...</span>
-                      {!addingAdj && (
+                      {!isReadOnly && !addingAdj && (
                         <button
                           type="button"
                           onClick={() => {
@@ -2746,22 +3117,26 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                               <span className="font-extrabold text-[#0f172a] tabular-nums mr-1">
                                 {formatShiftAmount(val)}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => startEditAdj(item)}
-                                className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                <span>Sửa</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeAdjustment(item.id)}
-                                className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Xóa</span>
-                              </button>
+                              {!isReadOnly && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditAdj(item)}
+                                    className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#eff6ff] text-[11.5px] font-semibold text-[#334155] hover:text-[#2563eb] cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Sửa</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeAdjustment(item.id)}
+                                    className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white hover:bg-[#fff1f2] text-[11.5px] font-semibold text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Xóa</span>
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
                         );
@@ -2870,21 +3245,35 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 )}
 
                 {/* Primary Save & View Full Report Button */}
-                <button
-                  type="button"
-                  onClick={() => void handleSave(true)}
-                  disabled={isSaving}
-                  className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13.5px] font-bold shadow-xs transition-colors cursor-pointer"
-                >
-                  {isSaving ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      <span>Lưu & Xem thông tin đầy đủ</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
+                {!isReadOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(true)}
+                    disabled={isSaving}
+                    className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[13.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <span>Lưu & Xem thông tin đầy đủ</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('report');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[13.5px] font-bold transition-colors cursor-pointer"
+                  >
+                    <span>Xem thông tin đầy đủ</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                )}
               </section>
             </aside>
           </div>
@@ -3043,12 +3432,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <div className="py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">
                       TIỀN HÀNG CHƯA NỘP VỀ
-                      {monthData.unsubmittedMode === 'auto' &&
-                        computed.unsubmittedDays.length > 0 && (
-                          <span className="block text-[11px] font-normal text-[#64748b]">
-                            Ngày {computed.unsubmittedDays.join(', ')}
-                          </span>
-                        )}
+                      {computed.unsubmittedDays.length > 0 && (
+                        <span className="block text-[11px] font-normal text-[#64748b]">
+                          Ngày {computed.unsubmittedDays.join(', ')}
+                        </span>
+                      )}
                     </dt>
                     <dd className="font-bold text-[#0f172a] tabular-nums">
                       {formatShiftAmount(computed.bcTienHangChuaNopVe)}
@@ -3070,6 +3458,35 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <dt className="font-extrabold text-[#0f172a]">CHÊNH LỆCH</dt>
                     <dd className={`text-[15px] font-extrabold tabular-nums ${diffBcTone}`}>
                       {formatShiftAmount(computed.bcChenhLech)}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 space-y-1.5">
+                    <dt className="flex items-center justify-between gap-2 font-semibold text-[#334155]">
+                      <span>LÝ DO LỆCH</span>
+                      {computed.tienLech !== 0 && (
+                        <span className="text-[12px] font-bold text-[#b45309] tabular-nums">
+                          Tiền lệch: {formatShiftAmount(computed.tienLech)}
+                        </span>
+                      )}
+                    </dt>
+                    <dd>
+                      <input
+                        type="text"
+                        disabled={isReadOnly}
+                        value={monthData.lyDoLech || ''}
+                        onChange={(e) =>
+                          updateMonth((prev) => ({
+                            ...prev,
+                            lyDoLech: e.target.value.slice(0, 300),
+                          }))
+                        }
+                        placeholder={isReadOnly ? 'Không có ghi chú' : 'Nhập lý do chênh lệch...'}
+                        className={`w-full h-9 rounded-lg border px-2.5 text-[13px] outline-none ${
+                          isReadOnly
+                            ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
+                            : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
+                        }`}
+                      />
                     </dd>
                   </div>
                 </dl>
@@ -3096,7 +3513,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   onClick={() => setActiveSubTab('entry')}
                   className="text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer"
                 >
-                  Chỉnh sửa dữ liệu
+                  {isReadOnly ? 'Xem chi tiết ngày' : 'Chỉnh sửa dữ liệu'}
                 </button>
               </div>
 
@@ -3168,6 +3585,12 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <dt>Khoản quỹ lẻ</dt>
                       <dd className="tabular-nums">{formatShiftAmount(computed.tongQuyLe)}</dd>
                     </div>
+                    {computed.tienLech !== 0 && (
+                      <div className="flex justify-between pl-3 text-[12px] text-[#b45309] font-semibold">
+                        <dt>Trừ tiền lệch</dt>
+                        <dd className="tabular-nums">-{formatShiftAmount(computed.tienLech)}</dd>
+                      </div>
+                    )}
                     <div className="flex justify-between pt-1 border-t border-[#e2e8f0]">
                       <dt className="font-semibold text-[#334155]">CK CÁ NHÂN</dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
@@ -3270,13 +3693,15 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                               ≈ {formatShiftVndHint(amt)}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleUndoDaySubmitted(d.day)}
-                            className="h-7 px-2 rounded-md border border-[#cbd5e1] bg-white text-[11px] font-semibold text-[#475569] cursor-pointer"
-                          >
-                            Hoàn tác
-                          </button>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() => handleUndoDaySubmitted(d.day)}
+                              className="h-7 px-2 rounded-md border border-[#cbd5e1] bg-white text-[11px] font-semibold text-[#475569] cursor-pointer"
+                            >
+                              Hoàn tác
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -3291,7 +3716,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         <th className="py-2 pr-3">Tiền hàng của ngày</th>
                         <th className="py-2 px-3">Ngày giờ thực hiện nộp</th>
                         <th className="py-2 px-3 text-right">Số tiền đã nộp</th>
-                        <th className="py-2 pl-3 text-right">Thao tác</th>
+                        {!isReadOnly && <th className="py-2 pl-3 text-right">Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#f1f5f9]">
@@ -3314,16 +3739,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                                 (≈ {formatShiftVndHint(amt)})
                               </span>
                             </td>
-                            <td className="py-2 pl-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleUndoDaySubmitted(d.day)}
-                                className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[11.5px] font-semibold text-[#475569] hover:text-[#2563eb] cursor-pointer"
-                              >
-                                <Undo2 className="w-3 h-3" />
-                                <span>Hoàn tác</span>
-                              </button>
-                            </td>
+                            {!isReadOnly && (
+                              <td className="py-2 pl-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUndoDaySubmitted(d.day)}
+                                  className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[11.5px] font-semibold text-[#475569] hover:text-[#2563eb] cursor-pointer"
+                                >
+                                  <Undo2 className="w-3 h-3" />
+                                  <span>Hoàn tác</span>
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -3343,18 +3770,20 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   {pendingSubmissionDays.map((d) => (
                     <span
                       key={d.day}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] pl-2 pr-1 py-0.5 text-[12px] tabular-nums"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] px-2 py-0.5 text-[12px] tabular-nums"
                     >
                       <span className="font-bold text-[#92400e]">
                         Ngày {d.day}: {formatShiftAmount(d.pendingAmount)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
-                        className="px-2 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer"
-                      >
-                        Đã nộp
-                      </button>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
+                          className="px-2 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Đã nộp
+                        </button>
+                      )}
                     </span>
                   ))}
                 </div>
@@ -3374,7 +3803,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   Chi tiết Sổ Quỹ theo ngày ({formatMonthLabelVN(monthId)})
                 </h2>
                 <p className="text-[11.5px] sm:text-[12px] text-[#64748b]">
-                  Chạm vào ngày bất kỳ để quay lại chỉnh sửa trực tiếp.
+                  {isReadOnly
+                    ? 'Chạm vào ngày bất kỳ để xem chi tiết số liệu.'
+                    : 'Chạm vào ngày bất kỳ để quay lại chỉnh sửa trực tiếp.'}
                 </p>
               </div>
               <label className="inline-flex items-center gap-2 text-[12px] sm:text-[12.5px] font-semibold text-[#334155] cursor-pointer select-none">
@@ -3444,7 +3875,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       </span>
                       {d.pendingAmount <= 0 ? (
                         <span className="text-[11px] font-semibold text-[#64748b]">
-                          Chạm để sửa
+                          {isReadOnly ? 'Xem chi tiết' : 'Chạm để sửa'}
                         </span>
                       ) : d.submitted ? (
                         <span className="text-[11px] font-bold text-[#047857]">
@@ -3486,7 +3917,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         </strong>
                       </div>
                       <div>
-                        <span className="text-[#64748b] block text-[10px]">Thực nộp</span>
+                        <span className="text-[#64748b] block text-[10px]">
+                          {(d.nopThem || 0) !== 0 ? 'Thực nộp (gồm thêm)' : 'Thực nộp'}
+                        </span>
                         <strong
                           className={
                             d.submitted
@@ -3533,12 +3966,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <th className="px-2.5 py-2.5 text-right bg-[#eff6ff]/60 text-[#1d4ed8]">
                       Thực nộp
                     </th>
+                    <th className="px-2.5 py-2.5 text-right bg-[#eff6ff]/60 text-[#1d4ed8]">
+                      Nộp thêm
+                    </th>
                     <th className="px-2.5 py-2.5 text-right">DT 24K</th>
                     <th className="px-2.5 py-2.5 text-center">Trạng thái nộp</th>
                     <th className="px-2.5 py-2.5 text-right">Mua lại TM</th>
                     <th className="px-2.5 py-2.5 text-right">Mua lại CK</th>
                     <th className="px-2.5 py-2.5 text-right">Hao vàng</th>
-                    <th className="px-2.5 py-2.5 text-left">Mã đơn hao vàng</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9]">
@@ -3594,6 +4029,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                           formatShiftAmount(d.stThucNop, false)
                         )}
                       </td>
+                      <td className="px-2.5 py-2 text-right font-semibold bg-[#eff6ff]/30 text-[#0f172a]">
+                        {formatShiftAmount(d.nopThem || 0, false)}
+                      </td>
                       <td className="px-2.5 py-2 text-right text-[#334155]">
                         {formatShiftAmount(d.dt24k, false)}
                       </td>
@@ -3622,9 +4060,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <td className="px-2.5 py-2 text-right text-[#334155]">
                         {formatShiftAmount(d.haoVang, false)}
                       </td>
-                      <td className="px-2.5 py-2 text-left text-[#475569] max-w-[180px] truncate">
-                        {d.maDonHaoVang || '—'}
-                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -3646,6 +4081,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.bHanh)}</td>
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.tiepQuy)}</td>
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.stThucNop)}</td>
+                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.nopThem)}</td>
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.dt24k)}</td>
                     <td className="px-2.5 py-2.5 text-center text-[#b45309]">
                       {computed.tienHangChuaNopVe > 0
@@ -3655,9 +4091,6 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.muaLaiTm)}</td>
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.muaLaiKtCk)}</td>
                     <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.haoVang)}</td>
-                    <td className="px-2.5 py-2.5 text-left text-[#1d4ed8]">
-                      Tổng mua lại: {formatShiftAmount(computed.totals.tongMuaLai)}
-                    </td>
                   </tr>
                 </tfoot>
               </table>

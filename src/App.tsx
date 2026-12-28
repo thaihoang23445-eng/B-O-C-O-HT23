@@ -5008,6 +5008,7 @@ export default function App() {
               <ShiftCloseView
                 currentUser={currentUser}
                 canExportFunds={permissions.canExportShiftCloseFunds}
+                canEditPastMonths={permissions.canEditPastShiftCloseMonths}
                 onNotify={showToast}
               />
             </div>

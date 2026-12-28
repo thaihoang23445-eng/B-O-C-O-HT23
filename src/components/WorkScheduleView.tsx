@@ -1229,19 +1229,17 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
         <div className="overflow-x-auto">
           <table
-            className={`w-full text-left border-collapse ${
+            className={`text-left border-collapse ${
               isFullMonth
-                ? 'min-w-[1480px] md:min-w-[2650px]'
-                : 'table-fixed md:min-w-[980px]'
+                ? 'w-max min-w-full'
+                : 'w-full table-fixed md:min-w-[980px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#e2e8f0] bg-[#fcfdff]">
                 <th
-                  className={`py-2 md:py-2.5 pl-2 md:pl-3.5 pr-1 md:pr-2.5 text-[9.5px] md:text-[13.5px] xl:text-[15px] font-bold uppercase tracking-[0.03em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
-                    isFullMonth
-                      ? 'w-[116px] min-w-[116px] md:w-[235px] md:min-w-[235px]'
-                      : 'w-[112px] sm:w-[140px] md:w-[245px] md:min-w-[215px] md:shadow-none'
+                  className={`py-2 md:py-2.5 pl-2 md:pl-3.5 pr-1 md:pr-2.5 text-[9.5px] md:text-[13.5px] xl:text-[15px] font-bold uppercase tracking-[0.03em] text-[#64748b] align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] w-[112px] min-w-[112px] sm:w-[140px] sm:min-w-[140px] md:w-[235px] md:min-w-[235px] ${
+                    isFullMonth ? '' : 'md:shadow-none'
                   }`}
                 >
                   <span className="md:hidden">NHÂN VIÊN</span>
@@ -1259,13 +1257,17 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                   return (
                     <th
                       key={day.key}
-                      className={`py-1.5 md:py-2 px-0.5 md:px-1 text-center align-middle transition-colors ${
+                      className={`py-1.5 md:py-2 px-[2px] sm:px-1 md:px-1 text-center align-middle transition-colors ${
                         isToday
                           ? 'bg-[#dbeafe] border-x border-[#93c5fd] shadow-[inset_0_3px_0_0_#2563eb]'
                           : day.isWeekend
                           ? 'bg-[#fefce8]/70'
                           : ''
-                      } ${isFullMonth ? 'w-[44px] min-w-[44px] md:w-[70px] md:min-w-[66px]' : ''}`}
+                      } ${
+                        isFullMonth
+                          ? 'w-[40px] min-w-[40px] sm:w-[46px] sm:min-w-[46px] md:w-[116px] md:min-w-[116px] xl:w-[124px] xl:min-w-[124px]'
+                          : ''
+                      }`}
                     >
                       <div
                         className={`text-[10.5px] md:text-[13px] xl:text-[14px] font-extrabold tabular-nums leading-tight flex items-center justify-center gap-1 ${
@@ -1410,9 +1412,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                       return (
                         <td
                           key={day.key}
-                          className={`py-1.5 md:py-1.5 ${
-                            isFullMonth ? 'px-0.5 md:px-1' : 'px-[2px] sm:px-1 md:px-1'
-                          } text-center align-top ${
+                          className={`py-1.5 md:py-1.5 px-[2px] sm:px-1 md:px-1 text-center align-top ${
                             isToday
                               ? 'bg-[#eff6ff] border-x border-[#bfdbfe]'
                               : day.isWeekend
@@ -1428,11 +1428,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                               title={`${member.name} · ${day.key} (${day.weekdayLabel})${
                                 regCode ? ` · ĐK: ${regCode}` : ''
                               }${isScheduleLocked && isAdmin ? ' · Đã lưu (bấm Sửa ca để chỉnh)' : ''}`}
-                              className={`w-full ${
-                                isFullMonth
-                                  ? 'h-[28px] md:h-[34px] px-0.5 md:px-1.5 rounded-[6px] md:rounded-[8px]'
-                                  : 'max-w-[40px] md:max-w-none aspect-square md:aspect-auto md:h-[45px] mx-auto px-0.5 sm:px-1 md:px-2 rounded-[8px]'
-                              } border text-[10px] sm:text-[11.5px] md:text-[13px] xl:text-[13.5px] font-extrabold transition-all flex items-center justify-center leading-none ${
+                              className={`w-full max-w-[42px] md:max-w-none h-[36px] sm:h-[38px] md:h-[45px] mx-auto px-0.5 sm:px-1 md:px-2 rounded-[8px] border text-[10px] sm:text-[11.5px] md:text-[13px] xl:text-[13.5px] font-extrabold transition-all flex items-center justify-center leading-none ${
                                 canEditShifts
                                   ? 'active:scale-[0.95] cursor-pointer'
                                   : 'cursor-default opacity-95'
@@ -1486,25 +1482,23 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             </h2>
           </div>
           <span className="text-[11px] sm:text-[12px] md:text-[14px] font-medium text-[#64748b]">
-            Theo tuần đang chọn
+            {isFullMonth ? `Cả tháng ${selectedMonth}/${selectedYear}` : 'Theo tuần đang chọn'}
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table
-            className={`w-full text-left border-collapse ${
+            className={`text-left border-collapse ${
               isFullMonth
-                ? 'min-w-[1550px] md:min-w-[3450px]'
-                : 'table-fixed md:min-w-[1040px]'
+                ? 'w-max min-w-full'
+                : 'w-full table-fixed md:min-w-[1040px]'
             }`}
           >
             <thead>
               <tr className="border-b border-[#eef2f6] bg-[#fcfdff]">
                 <th
-                  className={`py-1.5 md:py-3 pl-1.5 md:pl-5 pr-1 md:pr-3 text-[9.5px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] text-center md:text-left align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] ${
-                    isFullMonth
-                      ? 'w-[36px] min-w-[36px] md:w-[160px] md:min-w-[160px]'
-                      : 'w-[34px] min-w-[34px] md:w-[185px] md:min-w-[160px] md:shadow-none'
+                  className={`py-1.5 md:py-3 pl-1.5 md:pl-5 pr-1 md:pr-3 text-[9.5px] md:text-[13px] font-bold uppercase tracking-[0.04em] text-[#64748b] text-center md:text-left align-middle sticky left-0 z-20 bg-[#fcfdff] shadow-[1px_0_0_#e2e8f0] w-[34px] min-w-[34px] md:w-[175px] md:min-w-[175px] ${
+                    isFullMonth ? '' : 'md:shadow-none'
                   }`}
                 >
                   <span className="md:hidden">CA</span>
@@ -1527,7 +1521,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                           : day.isWeekend
                           ? 'bg-[#fefce8]/60'
                           : ''
-                      } ${isFullMonth ? 'w-[54px] min-w-[54px] md:w-[138px] md:min-w-[132px]' : ''}`}
+                      } ${
+                        isFullMonth
+                          ? 'w-[46px] min-w-[46px] sm:w-[52px] sm:min-w-[52px] md:w-[132px] md:min-w-[132px] xl:w-[140px] xl:min-w-[140px]'
+                          : ''
+                      }`}
                     >
                       <div
                         className={`text-[10px] md:text-[14px] font-extrabold tabular-nums leading-tight ${

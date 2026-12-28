@@ -11,6 +11,7 @@ export interface ShiftCloseDailyEntry {
   cocMoiCk?: number; // CỌC MỚI (Chuyển khoản - theo dõi)
   bHanh: number; // K: BHANH (Tiền mặt)
   tiepQuy: number; // L: TIẾP QUỸ (rút từ Tiền mặt PM vào Quỹ)
+  nopThem?: number; // NỘP THÊM (bên cạnh Thực nộp)
   muaLaiTm: number; // O: MUA LẠI - Tiền mặt
   muaLaiKtCk: number; // P: MUA LẠI - KT Chuyển khoản
   haoVang: number; // Q: HAO VÀNG (Tiền mặt)
@@ -55,6 +56,8 @@ export interface ShiftCloseMonthData {
   thuKhac: number; // G46: 2. Thu khác
   ckCaNhan: number; // C37: CK CÁ NHÂN
   phanMem: number; // C39 & B10: PHẦN MỀM
+  tienLech?: number; // Tiền lệch (tự trừ khỏi tồn tiền mặt)
+  lyDoLech?: string; // Lý do chênh lệch trong BC cuối ngày
   unsubmittedMode: 'auto' | 'manual'; // auto = cộng dồn các ngày chưa bấm "Đã nộp"; manual = nhập tay
   tienHangChuaNopManual: number; // Giá trị nhập tay cho B8 khi unsubmittedMode === 'manual'
   dailyEntries: ShiftCloseDailyEntry[]; // 31 ngày (1..31)
@@ -71,7 +74,7 @@ export interface ShiftCloseDailyComputed extends ShiftCloseDailyEntry {
   dtNop: number; // J = B - C - D - E - H + I - F
   tienMat: number; // G = J
   tienMatPm: number; // Tiền mặt (PM) trước khi tiếp quỹ = J + K
-  stThucNop: number; // M = (J + K) - L (còn lại sau khi tiếp quỹ)
+  stThucNop: number; // M = (J + K) - L + nopThem (còn lại sau khi tiếp quỹ + nộp thêm)
   dt24k: number; // N = F
   pendingAmount: number; // Tiền hàng cần nộp ngày này = max(0, M) + max(0, N)
   isPendingSubmission: boolean; // true nếu pendingAmount > 0 && !submitted
@@ -93,6 +96,7 @@ export interface ShiftCloseComputedTotals {
   bHanh: number; // K34
   tiepQuy: number; // L34
   stThucNop: number; // M34
+  nopThem: number; // Tổng Nộp thêm
   dt24k: number; // N34
   muaLaiTm: number; // O34
   muaLaiKtCk: number; // P34
@@ -118,7 +122,9 @@ export interface ShiftCloseComputedSummary {
   // Kiểm đếm & đối chiếu Sổ Quỹ (C36..C40, J44, M53)
   tongQuyLe: number; // J44 = SUM(J36:J43)
   tongKiemDemTienMat: number; // M53 = SUM(M43:M52)
-  tienMatThucTe: number; // C36 = M53 + J44
+  tienLech: number; // Tiền lệch tự trừ khỏi tồn tiền mặt
+  tonTienMat: number; // Tồn tiền mặt sau khi trừ tiền lệch = M53 - tienLech
+  tienMatThucTe: number; // C36 = M53 - tienLech + J44
   ckCaNhan: number; // C37
   unsubmittedDays: number[]; // Các ngày đang còn tiền hàng chưa nộp về
   submittedDays: number[]; // Các ngày đã xác nhận nộp tiền

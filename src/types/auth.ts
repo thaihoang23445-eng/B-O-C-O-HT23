@@ -49,6 +49,8 @@ export interface RolePermissions {
   canManageContacts: boolean;
   // Kết ca: Xuất Sổ quỹ & Xuất Tiếp quỹ (Admin + Võ Hồng Thu + Lâm Đạo Thắng)
   canExportShiftCloseFunds: boolean;
+  // Kết ca: Chỉnh sửa dữ liệu các tháng trước tháng hiện tại (Admin + Lâm Đạo Thắng + Võ Hồng Thu)
+  canEditPastShiftCloseMonths: boolean;
   // Quản trị tài khoản
   canManageAccounts: boolean;
 }
@@ -190,6 +192,8 @@ export function getPermissionsForRole(
     canManageContacts,
     // Kết ca: Xuất Sổ quỹ & Xuất Tiếp quỹ chỉ dành cho Admin, Võ Hồng Thu và Lâm Đạo Thắng
     canExportShiftCloseFunds: canManageContacts,
+    // Kết ca: Chỉnh sửa dữ liệu tháng trước chỉ dành cho Admin, Lâm Đạo Thắng và Võ Hồng Thu
+    canEditPastShiftCloseMonths: canManageContacts,
     // Quản lý tài khoản: chỉ Admin
     canManageAccounts: isAdmin,
   };

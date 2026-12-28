@@ -85,8 +85,44 @@ export function formatShiftVndHint(thousandValue: number): string {
   return `${vnd.toLocaleString('vi-VN')} đ`;
 }
 
+export const MIN_SHIFT_CLOSE_MONTH_ID = '2026-12';
+
 export function isValidShiftMonthId(monthId: string): boolean {
   return /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(monthId);
+}
+
+export function isAllowedShiftCloseMonthId(monthId: string): boolean {
+  return isValidShiftMonthId(monthId) && monthId >= MIN_SHIFT_CLOSE_MONTH_ID;
+}
+
+export function listShiftCloseMonthsFromFloor(
+  currentMonthId: string = getCurrentMonthIdVN(),
+  extraMonths: string[] = []
+): string[] {
+  const set = new Set<string>();
+  const upperMonth = isAllowedShiftCloseMonthId(currentMonthId)
+    ? currentMonthId
+    : MIN_SHIFT_CLOSE_MONTH_ID;
+  const [startY, startM] = MIN_SHIFT_CLOSE_MONTH_ID.split('-').map(Number);
+  const [endY, endM] = upperMonth.split('-').map(Number);
+  let y = startY;
+  let m = startM;
+  let guard = 0;
+  while ((y < endY || (y === endY && m <= endM)) && guard < 120) {
+    set.add(`${y}-${String(m).padStart(2, '0')}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  for (const item of extraMonths) {
+    if (isAllowedShiftCloseMonthId(item)) {
+      set.add(item);
+    }
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
 }
 
 export function createEmptyDailyEntry(day: number): ShiftCloseDailyEntry {
@@ -103,6 +139,7 @@ export function createEmptyDailyEntry(day: number): ShiftCloseDailyEntry {
     cocMoiCk: 0,
     bHanh: 0,
     tiepQuy: 0,
+    nopThem: 0,
     muaLaiTm: 0,
     muaLaiKtCk: 0,
     haoVang: 0,
@@ -135,6 +172,8 @@ export function createEmptyShiftCloseMonth(
     thuKhac: 0,
     ckCaNhan: 0,
     phanMem: 0,
+    tienLech: 0,
+    lyDoLech: '',
     unsubmittedMode: 'auto',
     tienHangChuaNopManual: 0,
     dailyEntries: Array.from({ length: 31 }, (_, idx) => createEmptyDailyEntry(idx + 1)),
@@ -180,6 +219,7 @@ export function normalizeShiftCloseMonth(
           cocMoiCk: parseSafeNumber(row?.cocMoiCk),
           bHanh: parseSafeNumber(row?.bHanh),
           tiepQuy: parseSafeNumber(row?.tiepQuy),
+          nopThem: parseSafeNumber(row?.nopThem),
           muaLaiTm: parseSafeNumber(row?.muaLaiTm),
           muaLaiKtCk: parseSafeNumber(row?.muaLaiKtCk),
           haoVang: parseSafeNumber(row?.haoVang),
@@ -265,8 +305,10 @@ export function normalizeShiftCloseMonth(
     thuKhac: parseSafeNumber(raw.thuKhac),
     ckCaNhan: parseSafeNumber(raw.ckCaNhan),
     phanMem: parseSafeNumber(raw.phanMem),
-    unsubmittedMode: raw.unsubmittedMode === 'manual' ? 'manual' : 'auto',
-    tienHangChuaNopManual: parseSafeNumber(raw.tienHangChuaNopManual),
+    tienLech: parseSafeNumber(raw.tienLech),
+    lyDoLech: typeof raw.lyDoLech === 'string' ? raw.lyDoLech.slice(0, 300) : '',
+    unsubmittedMode: 'auto',
+    tienHangChuaNopManual: 0,
     dailyEntries,
     chiPhiKhac: normalizeExpenses(raw.chiPhiKhac),
     chiShip: normalizeExpenses(raw.chiShip),
@@ -297,11 +339,13 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
     const tienMat = dtNop;
     // Tiền mặt (PM) = DT nộp + Bảo hành (trước khi tiếp quỹ)
     const tienMatPm = round3(dtNop + row.bHanh);
-    // M = Tiền mặt (PM) - Tiếp quỹ = J + K - L
-    const stThucNop = round3(tienMatPm - row.tiepQuy);
+    // Nộp thêm (cộng trực tiếp vào Thực nộp)
+    const nopThem = round3(parseSafeNumber(row.nopThem));
+    // M = Tiền mặt (PM) - Tiếp quỹ + Nộp thêm = J + K - L + nopThem
+    const stThucNop = round3(tienMatPm - row.tiepQuy + nopThem);
     // N = F
     const dt24k = round3(row.tm24k);
-    // Tiền hàng cần nộp về của ngày = Thực nộp (>0) + DT 24K (>0)
+    // Tiền hàng cần nộp về của ngày = Thực nộp (>0, đã bao gồm Nộp thêm) + DT 24K (>0)
     const pendingAmount = round3(Math.max(0, stThucNop) + Math.max(0, dt24k));
     const isPendingSubmission = pendingAmount > 0 && !row.submitted;
 
@@ -317,6 +361,7 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
       (row.cocMoiCk || 0) !== 0 ||
       row.bHanh !== 0 ||
       row.tiepQuy !== 0 ||
+      nopThem !== 0 ||
       row.muaLaiTm !== 0 ||
       row.muaLaiKtCk !== 0 ||
       row.haoVang !== 0 ||
@@ -325,6 +370,7 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
 
     return {
       ...row,
+      nopThem,
       dtNop,
       tienMat,
       tienMatPm,
@@ -354,6 +400,7 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
     bHanh: sumBy((d) => d.bHanh), // K34
     tiepQuy: sumBy((d) => d.tiepQuy), // L34
     stThucNop: sumBy((d) => d.stThucNop), // M34
+    nopThem: sumBy((d) => d.nopThem || 0),
     dt24k: sumBy((d) => d.dt24k), // N34
     muaLaiTm: sumBy((d) => d.muaLaiTm), // O34
     muaLaiKtCk: sumBy((d) => d.muaLaiKtCk), // P34
@@ -395,7 +442,9 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
       0
     )
   ); // M53
-  const tienMatThucTe = round3(tongKiemDemTienMat + tongQuyLe); // C36 = M53 + J44
+  const tienLech = round3(parseSafeNumber(data.tienLech));
+  const tonTienMat = round3(tongKiemDemTienMat - tienLech);
+  const tienMatThucTe = round3(tonTienMat + tongQuyLe); // C36 = M53 - tienLech + J44
   const ckCaNhan = round3(data.ckCaNhan); // C37
 
   // Tiền hàng chưa nộp về: tự cộng dồn tất cả ngày có Thực nộp + DT 24K > 0 mà chưa bấm "Đã nộp"
@@ -405,10 +454,7 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
   const tienHangChuaNopAuto = round3(
     pendingRows.reduce((acc, d) => acc + d.pendingAmount, 0)
   );
-  const tienHangChuaNopVe =
-    data.unsubmittedMode === 'manual'
-      ? round3(data.tienHangChuaNopManual)
-      : tienHangChuaNopAuto;
+  const tienHangChuaNopVe = tienHangChuaNopAuto;
 
   // Đối chiếu Sổ Quỹ (C38, C39, C40)
   const tongSoQuy = round3(tonCuoiKy + tienHangChuaNopVe); // C38 = G50 + tiền hàng chưa nộp về
@@ -437,6 +483,8 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
     tonCuoiKy,
     tongQuyLe,
     tongKiemDemTienMat,
+    tienLech,
+    tonTienMat,
     tienMatThucTe,
     ckCaNhan,
     unsubmittedDays,
@@ -459,22 +507,22 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
 export function readCachedShiftCloseMonthsIndex(): string[] {
   try {
     const raw = localStorage.getItem(LOCAL_INDEX_KEY);
-    if (!raw) return [getCurrentMonthIdVN()];
+    if (!raw) return listShiftCloseMonthsFromFloor(getCurrentMonthIdVN());
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [getCurrentMonthIdVN()];
-    const valid = parsed.filter((m): m is string => typeof m === 'string' && isValidShiftMonthId(m));
-    return Array.from(new Set([getCurrentMonthIdVN(), ...valid])).sort((a, b) =>
-      b.localeCompare(a)
+    if (!Array.isArray(parsed)) return listShiftCloseMonthsFromFloor(getCurrentMonthIdVN());
+    const valid = parsed.filter(
+      (m): m is string => typeof m === 'string' && isAllowedShiftCloseMonthId(m)
     );
+    return listShiftCloseMonthsFromFloor(getCurrentMonthIdVN(), valid);
   } catch {
-    return [getCurrentMonthIdVN()];
+    return listShiftCloseMonthsFromFloor(getCurrentMonthIdVN());
   }
 }
 
 export function writeCachedShiftCloseMonthsIndex(months: string[]): void {
   try {
     const unique = Array.from(
-      new Set(months.filter((m) => isValidShiftMonthId(m)))
+      new Set(months.filter((m) => isAllowedShiftCloseMonthId(m)))
     ).sort((a, b) => b.localeCompare(a));
     localStorage.setItem(LOCAL_INDEX_KEY, JSON.stringify(unique));
   } catch {
@@ -486,6 +534,7 @@ export function readCachedShiftCloseMonth(
   monthId: string,
   actor?: { name?: string; code?: string }
 ): ShiftCloseMonthData | null {
+  if (!isAllowedShiftCloseMonthId(monthId)) return null;
   try {
     const raw = localStorage.getItem(`${LOCAL_MONTH_PREFIX}${monthId}`);
     if (!raw) return null;
@@ -497,6 +546,7 @@ export function readCachedShiftCloseMonth(
 }
 
 export function writeCachedShiftCloseMonth(data: ShiftCloseMonthData): void {
+  if (!isAllowedShiftCloseMonthId(data.monthId)) return;
   try {
     localStorage.setItem(`${LOCAL_MONTH_PREFIX}${data.monthId}`, JSON.stringify(data));
     const currentIndex = readCachedShiftCloseMonthsIndex();
@@ -538,11 +588,9 @@ export function subscribeShiftCloseIndex(
       const data = snap.data();
       const rawMonths = Array.isArray(data?.months) ? data.months : [];
       const valid = rawMonths.filter(
-        (m: unknown): m is string => typeof m === 'string' && isValidShiftMonthId(m)
+        (m: unknown): m is string => typeof m === 'string' && isAllowedShiftCloseMonthId(m)
       );
-      const merged = Array.from(new Set([getCurrentMonthIdVN(), ...valid])).sort((a, b) =>
-        b.localeCompare(a)
-      );
+      const merged = listShiftCloseMonthsFromFloor(getCurrentMonthIdVN(), valid);
       writeCachedShiftCloseMonthsIndex(merged);
       onUpdate(merged);
     },
@@ -615,6 +663,9 @@ export async function saveShiftCloseMonthToCloud(
   actor: { code: string; name: string },
   activitySummary?: string
 ): Promise<ShiftCloseMonthData> {
+  if (!isAllowedShiftCloseMonthId(data.monthId)) {
+    throw new Error('Chỉ lưu trữ dữ liệu Kết ca từ Tháng 12/2026 trở đi.');
+  }
   const actorCode = sanitizeActorCode(actor.code);
   const actorUid = resolveActorUid(actorCode);
   const nowIso = new Date().toISOString();
@@ -670,10 +721,12 @@ export async function saveShiftCloseMonthToCloud(
           ? indexSnap
               .data()
               .months.filter(
-                (m: unknown): m is string => typeof m === 'string' && isValidShiftMonthId(m)
+                (m: unknown): m is string =>
+                  typeof m === 'string' && isAllowedShiftCloseMonthId(m)
               )
           : [];
       const mergedMonths = Array.from(new Set([normalized.monthId, ...existingMonths]))
+        .filter(isAllowedShiftCloseMonthId)
         .sort((a, b) => b.localeCompare(a))
         .slice(0, 120);
       const latestMonth = mergedMonths[0] || normalized.monthId;
@@ -1290,11 +1343,11 @@ export async function exportShiftCloseToExcel(
       'BHANH',
       'TIẾP QUỸ',
       'ST THỰC NỘP',
+      'NỘP THÊM',
       'DT24K',
       'MUA LẠI (TM)',
       'MUA LẠI (KT CK)',
       'HAO VÀNG',
-      'MÃ ĐƠN HAO VÀNG',
     ],
   ];
 
@@ -1313,11 +1366,11 @@ export async function exportShiftCloseToExcel(
       d.bHanh || '',
       d.tiepQuy || '',
       d.stThucNop,
+      d.nopThem || '',
       d.dt24k || '',
       d.muaLaiTm || '',
       d.muaLaiKtCk || '',
       d.haoVang || '',
-      d.maDonHaoVang || '',
     ]);
   }
 
@@ -1335,11 +1388,11 @@ export async function exportShiftCloseToExcel(
     computed.totals.bHanh,
     computed.totals.tiepQuy,
     computed.totals.stThucNop,
+    computed.totals.nopThem,
     computed.totals.dt24k,
     computed.totals.muaLaiTm,
     computed.totals.muaLaiKtCk,
     computed.totals.haoVang,
-    `Tổng mua lại (TM + Hao vàng): ${computed.totals.tongMuaLai}`,
   ]);
 
   ledgerRows.push([]);
@@ -1374,6 +1427,8 @@ export async function exportShiftCloseToExcel(
     ['TỔNG THỰC TẾ', computed.bcTongThucTe],
     ['PHẦN MỀM', computed.bcPhanMem],
     ['CHÊNH LỆCH (Phần mềm - Thực tế)', computed.bcChenhLech],
+    ['TIỀN LỆCH', computed.tienLech],
+    ['LÝ DO LỆCH', (data.lyDoLech || '').trim()],
     [],
     ['NGƯỜI LẬP', data.nguoiLap || ''],
   ];
@@ -1924,9 +1979,47 @@ export async function exportShiftCloseReportImage(
     submittedList.reduce((acc, d) => acc + (d.submittedAmount || d.pendingAmount), 0)
   );
   const hasSubmittedRow = submittedList.length > 0;
+  const lyDoLechText = (data.lyDoLech || '').trim();
+  const hasTienLech = Math.abs(computed.tienLech) >= 0.001;
+
+  const fontSans =
+    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+  // Measure wrapped lines for Lý do lệch before computing final canvas height
+  const measureCanvas = document.createElement('canvas');
+  const measureCtx = measureCanvas.getContext('2d');
+  const reasonLines: string[] = [];
+  if (lyDoLechText && measureCtx) {
+    measureCtx.font = `600 14px ${fontSans}`;
+    const maxLineW = contentW - 40;
+    const paragraphs = lyDoLechText.split(/\r?\n/);
+    for (const para of paragraphs) {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) continue;
+      let current = words[0];
+      for (let i = 1; i < words.length; i++) {
+        const candidate = `${current} ${words[i]}`;
+        if (measureCtx.measureText(candidate).width <= maxLineW) {
+          current = candidate;
+        } else {
+          reasonLines.push(current);
+          current = words[i];
+        }
+      }
+      reasonLines.push(current);
+    }
+  } else if (lyDoLechText) {
+    reasonLines.push(lyDoLechText);
+  }
+  const hasReasonBox = reasonLines.length > 0 || hasTienLech;
+  const reasonBoxH = hasReasonBox
+    ? reasonLines.length > 0
+      ? 44 + reasonLines.length * 22
+      : 46
+    : 0;
 
   // Dynamic height so there's zero clipping or dead whitespace
-  const height = hasSubmittedRow ? 840 : 775;
+  const height = 775 + (hasReasonBox ? reasonBoxH + 16 : 0) + (hasSubmittedRow ? 66 : 0);
 
   const canvas = document.createElement('canvas');
   canvas.width = width * scale;
@@ -1936,9 +2029,6 @@ export async function exportShiftCloseReportImage(
     throw new Error('Trình duyệt không hỗ trợ tạo hình ảnh báo cáo.');
   }
   ctx.scale(scale, scale);
-
-  const fontSans =
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
   // Outer soft canvas backdrop
   ctx.fillStyle = '#f1f5f9';
@@ -2162,8 +2252,46 @@ export async function exportShiftCloseReportImage(
     ctx.textAlign = 'left';
   });
 
-  // ==================== OPTIONAL SUBMITTED SUMMARY BAR ====================
+  // ==================== OPTIONAL REASON FOR DIFFERENCE ("LÝ DO LỆCH") ====================
   y += tableH;
+  if (hasReasonBox) {
+    y += 16;
+    drawRoundedRect(ctx, padX, y, contentW, reasonBoxH, 14);
+    ctx.fillStyle = '#fffbeb';
+    ctx.fill();
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#92400e';
+    ctx.font = `800 12.5px ${fontSans}`;
+    ctx.fillText(hasTienLech ? 'TIỀN LỆCH & LÝ DO LỆCH' : 'LÝ DO LỆCH', padX + 20, y + 14);
+
+    if (hasTienLech) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#b45309';
+      ctx.font = `800 14px ${fontSans}`;
+      ctx.fillText(
+        `Tiền lệch: ${formatShiftAmount(computed.tienLech)} (≈ ${formatShiftVndHint(computed.tienLech)})`,
+        padX + contentW - 20,
+        y + 13
+      );
+      ctx.textAlign = 'left';
+    }
+
+    if (reasonLines.length > 0) {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `600 14px ${fontSans}`;
+      reasonLines.forEach((line, idx) => {
+        ctx.fillText(line, padX + 20, y + 36 + idx * 22);
+      });
+    }
+    y += reasonBoxH;
+  }
+
+  // ==================== OPTIONAL SUBMITTED SUMMARY BAR ====================
   if (hasSubmittedRow) {
     y += 18;
     const subH = 48;
