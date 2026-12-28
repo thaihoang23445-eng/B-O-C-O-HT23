@@ -15,6 +15,7 @@ import type {
   ShiftCloseDailyEntry,
   ShiftCloseExpenseItem,
   ShiftCloseMonthData,
+  ShiftCloseReportSnapshot,
 } from '../types/shiftClose';
 import { getTodayVN } from './sheetsApi';
 import { getCurrentMonthIdVN } from './reportApi';
@@ -201,48 +202,52 @@ export function normalizeShiftCloseMonth(
   const base = createEmptyShiftCloseMonth(monthId, actor);
   if (!raw || typeof raw !== 'object') return base;
 
-  const byDay = new Map<number, ShiftCloseDailyEntry>();
-  if (Array.isArray(raw.dailyEntries)) {
-    for (const row of raw.dailyEntries) {
-      const d = Math.trunc(Number(row?.day));
-      if (d >= 1 && d <= 31) {
-        byDay.set(d, {
-          day: d,
-          doanhThu: parseSafeNumber(row?.doanhThu),
-          caThe: parseSafeNumber(row?.caThe),
-          ckQrMb: parseSafeNumber(row?.ckQrMb),
-          cod: parseSafeNumber(row?.cod),
-          tm24k: parseSafeNumber(row?.tm24k),
-          traCoc: parseSafeNumber(row?.traCoc),
-          traCocCk: parseSafeNumber(row?.traCocCk),
-          cocMoi: parseSafeNumber(row?.cocMoi),
-          cocMoiCk: parseSafeNumber(row?.cocMoiCk),
-          bHanh: parseSafeNumber(row?.bHanh),
-          tiepQuy: parseSafeNumber(row?.tiepQuy),
-          nopThem: parseSafeNumber(row?.nopThem),
-          muaLaiTm: parseSafeNumber(row?.muaLaiTm),
-          muaLaiKtCk: parseSafeNumber(row?.muaLaiKtCk),
-          haoVang: parseSafeNumber(row?.haoVang),
-          maDonHaoVang: String(row?.maDonHaoVang ?? '').slice(0, 120),
-          unsubmitted: Boolean(row?.unsubmitted),
-          submitted: Boolean(row?.submitted),
-          submittedDate:
-            typeof row?.submittedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.submittedDate)
-              ? row.submittedDate
-              : undefined,
-          submittedAtIso:
-            typeof row?.submittedAtIso === 'string' ? row.submittedAtIso.slice(0, 48) : undefined,
-          submittedAmount:
-            row?.submittedAmount !== undefined ? parseSafeNumber(row.submittedAmount) : undefined,
-        });
+  const normalizeDailyList = (list: unknown): ShiftCloseDailyEntry[] => {
+    const map = new Map<number, ShiftCloseDailyEntry>();
+    if (Array.isArray(list)) {
+      for (const row of list) {
+        const d = Math.trunc(Number((row as Partial<ShiftCloseDailyEntry>)?.day));
+        if (d >= 1 && d <= 31) {
+          const r = row as Partial<ShiftCloseDailyEntry>;
+          map.set(d, {
+            day: d,
+            doanhThu: parseSafeNumber(r?.doanhThu),
+            caThe: parseSafeNumber(r?.caThe),
+            ckQrMb: parseSafeNumber(r?.ckQrMb),
+            cod: parseSafeNumber(r?.cod),
+            tm24k: parseSafeNumber(r?.tm24k),
+            traCoc: parseSafeNumber(r?.traCoc),
+            traCocCk: parseSafeNumber(r?.traCocCk),
+            cocMoi: parseSafeNumber(r?.cocMoi),
+            cocMoiCk: parseSafeNumber(r?.cocMoiCk),
+            bHanh: parseSafeNumber(r?.bHanh),
+            tiepQuy: parseSafeNumber(r?.tiepQuy),
+            nopThem: parseSafeNumber(r?.nopThem),
+            muaLaiTm: parseSafeNumber(r?.muaLaiTm),
+            muaLaiKtCk: parseSafeNumber(r?.muaLaiKtCk),
+            haoVang: parseSafeNumber(r?.haoVang),
+            maDonHaoVang: String(r?.maDonHaoVang ?? '').slice(0, 120),
+            unsubmitted: Boolean(r?.unsubmitted),
+            submitted: Boolean(r?.submitted),
+            submittedDate:
+              typeof r?.submittedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.submittedDate)
+                ? r.submittedDate
+                : undefined,
+            submittedAtIso:
+              typeof r?.submittedAtIso === 'string' ? r.submittedAtIso.slice(0, 48) : undefined,
+            submittedAmount:
+              r?.submittedAmount !== undefined ? parseSafeNumber(r.submittedAmount) : undefined,
+          });
+        }
       }
     }
-  }
+    return Array.from({ length: 31 }, (_, idx) => {
+      const day = idx + 1;
+      return map.get(day) || createEmptyDailyEntry(day);
+    });
+  };
 
-  const dailyEntries: ShiftCloseDailyEntry[] = Array.from({ length: 31 }, (_, idx) => {
-    const day = idx + 1;
-    return byDay.get(day) || createEmptyDailyEntry(day);
-  });
+  const dailyEntries: ShiftCloseDailyEntry[] = normalizeDailyList(raw.dailyEntries);
 
   const normalizeExpenses = (list: unknown): ShiftCloseExpenseItem[] => {
     if (!Array.isArray(list)) return [];
@@ -258,8 +263,11 @@ export function normalizeShiftCloseMonth(
     });
   };
 
-  const normalizeAdjustments = (list: unknown): ShiftCloseAdjustmentItem[] => {
-    if (!Array.isArray(list)) return base.adjustments;
+  const normalizeAdjustments = (
+    list: unknown,
+    fallback: ShiftCloseAdjustmentItem[] = base.adjustments
+  ): ShiftCloseAdjustmentItem[] => {
+    if (!Array.isArray(list)) return fallback;
     return list.slice(0, 30).map((item, idx) => {
       const rec = (item || {}) as Partial<ShiftCloseAdjustmentItem>;
       const expr = String(rec.expression ?? (rec.amount ? String(rec.amount) : '')).slice(0, 120);
@@ -272,8 +280,11 @@ export function normalizeShiftCloseMonth(
     });
   };
 
-  const normalizeCashCounts = (list: unknown): ShiftCloseCashCountItem[] => {
-    if (!Array.isArray(list)) return base.cashCounts;
+  const normalizeCashCounts = (
+    list: unknown,
+    fallback: ShiftCloseCashCountItem[] = base.cashCounts
+  ): ShiftCloseCashCountItem[] => {
+    if (!Array.isArray(list)) return fallback;
     return list.slice(0, 30).map((item, idx) => {
       const rec = (item || {}) as Partial<ShiftCloseCashCountItem>;
       const expr = String(rec.expression ?? (rec.amount ? String(rec.amount) : '')).slice(0, 120);
@@ -292,36 +303,495 @@ export function normalizeShiftCloseMonth(
     });
   };
 
+  const normalizedReportDate =
+    typeof raw.reportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.reportDate)
+      ? raw.reportDate
+      : base.reportDate;
+  const normalizedNguoiLap =
+    typeof raw.nguoiLap === 'string' ? raw.nguoiLap.slice(0, 100) : base.nguoiLap;
+  const normalizedTonDauKy = parseSafeNumber(raw.tonDauKy);
+  const normalizedThuKhac = parseSafeNumber(raw.thuKhac);
+  const normalizedCkCaNhan = parseSafeNumber(raw.ckCaNhan);
+  const normalizedPhanMem = parseSafeNumber(raw.phanMem);
+  const normalizedTienLech = parseSafeNumber(raw.tienLech);
+  const normalizedLyDoLech = typeof raw.lyDoLech === 'string' ? raw.lyDoLech.slice(0, 300) : '';
+  const normalizedChiPhiKhac = normalizeExpenses(raw.chiPhiKhac);
+  const normalizedChiShip = normalizeExpenses(raw.chiShip);
+  const normalizedAdjustments = normalizeAdjustments(raw.adjustments);
+  const normalizedCashCounts = normalizeCashCounts(raw.cashCounts);
+  const normalizedUpdatedAtIso =
+    typeof raw.updatedAtIso === 'string' && raw.updatedAtIso
+      ? raw.updatedAtIso
+      : base.updatedAtIso;
+  const normalizedUpdatedByName =
+    typeof raw.updatedByName === 'string' ? raw.updatedByName : base.updatedByName;
+  const normalizedUpdatedByCode =
+    typeof raw.updatedByCode === 'string' ? raw.updatedByCode : base.updatedByCode;
+
+  let savedReport: ShiftCloseReportSnapshot | undefined;
+  if (raw.savedReport && typeof raw.savedReport === 'object') {
+    const sr = raw.savedReport;
+    savedReport = {
+      reportDate:
+        typeof sr.reportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sr.reportDate)
+          ? sr.reportDate
+          : normalizedReportDate,
+      nguoiLap: typeof sr.nguoiLap === 'string' ? sr.nguoiLap.slice(0, 100) : normalizedNguoiLap,
+      tonDauKy: parseSafeNumber(sr.tonDauKy),
+      thuKhac: parseSafeNumber(sr.thuKhac),
+      ckCaNhan: parseSafeNumber(sr.ckCaNhan),
+      phanMem: parseSafeNumber(sr.phanMem),
+      tienLech: parseSafeNumber(sr.tienLech),
+      lyDoLech: typeof sr.lyDoLech === 'string' ? sr.lyDoLech.slice(0, 300) : '',
+      dailyEntries: normalizeDailyList(sr.dailyEntries),
+      chiPhiKhac: normalizeExpenses(sr.chiPhiKhac),
+      chiShip: normalizeExpenses(sr.chiShip),
+      adjustments: normalizeAdjustments(sr.adjustments, []),
+      cashCounts: normalizeCashCounts(sr.cashCounts, []),
+      savedAtIso:
+        typeof sr.savedAtIso === 'string' && sr.savedAtIso
+          ? sr.savedAtIso
+          : normalizedUpdatedAtIso,
+      savedByName:
+        typeof sr.savedByName === 'string' ? sr.savedByName.slice(0, 100) : normalizedUpdatedByName,
+      savedByCode:
+        typeof sr.savedByCode === 'string' ? sr.savedByCode.slice(0, 32) : normalizedUpdatedByCode,
+    };
+  } else {
+    // Legacy cloud/local records saved before savedReport existed: preserve their existing saved data
+    const hasLegacyData =
+      dailyEntries.some((d) => hasDailyEntryAnyValue(d)) ||
+      normalizedTonDauKy !== 0 ||
+      normalizedThuKhac !== 0 ||
+      normalizedCkCaNhan !== 0 ||
+      normalizedPhanMem !== 0 ||
+      normalizedTienLech !== 0 ||
+      normalizedLyDoLech.trim() !== '' ||
+      normalizedChiPhiKhac.length > 0 ||
+      normalizedChiShip.length > 0 ||
+      normalizedAdjustments.some((a) => a.amount !== 0) ||
+      normalizedCashCounts.some((c) => c.amount !== 0);
+
+    if (hasLegacyData) {
+      savedReport = {
+        reportDate: normalizedReportDate,
+        nguoiLap: normalizedNguoiLap,
+        tonDauKy: normalizedTonDauKy,
+        thuKhac: normalizedThuKhac,
+        ckCaNhan: normalizedCkCaNhan,
+        phanMem: normalizedPhanMem,
+        tienLech: normalizedTienLech,
+        lyDoLech: normalizedLyDoLech,
+        dailyEntries: dailyEntries.map((d) => ({ ...d })),
+        chiPhiKhac: normalizedChiPhiKhac.map((i) => ({ ...i })),
+        chiShip: normalizedChiShip.map((i) => ({ ...i })),
+        adjustments: normalizedAdjustments.map((i) => ({ ...i })),
+        cashCounts: normalizedCashCounts.map((i) => ({ ...i })),
+        savedAtIso: normalizedUpdatedAtIso,
+        savedByName: normalizedUpdatedByName,
+        savedByCode: normalizedUpdatedByCode,
+      };
+    }
+  }
+
   return {
     monthId: base.monthId,
     year: base.year,
     month: base.month,
-    reportDate:
-      typeof raw.reportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.reportDate)
-        ? raw.reportDate
-        : base.reportDate,
-    nguoiLap: typeof raw.nguoiLap === 'string' ? raw.nguoiLap.slice(0, 100) : base.nguoiLap,
-    tonDauKy: parseSafeNumber(raw.tonDauKy),
-    thuKhac: parseSafeNumber(raw.thuKhac),
-    ckCaNhan: parseSafeNumber(raw.ckCaNhan),
-    phanMem: parseSafeNumber(raw.phanMem),
-    tienLech: parseSafeNumber(raw.tienLech),
-    lyDoLech: typeof raw.lyDoLech === 'string' ? raw.lyDoLech.slice(0, 300) : '',
+    reportDate: normalizedReportDate,
+    nguoiLap: normalizedNguoiLap,
+    tonDauKy: normalizedTonDauKy,
+    thuKhac: normalizedThuKhac,
+    ckCaNhan: normalizedCkCaNhan,
+    phanMem: normalizedPhanMem,
+    tienLech: normalizedTienLech,
+    lyDoLech: normalizedLyDoLech,
     unsubmittedMode: 'auto',
     tienHangChuaNopManual: 0,
     dailyEntries,
-    chiPhiKhac: normalizeExpenses(raw.chiPhiKhac),
-    chiShip: normalizeExpenses(raw.chiShip),
-    adjustments: normalizeAdjustments(raw.adjustments),
-    cashCounts: normalizeCashCounts(raw.cashCounts),
-    updatedAtIso:
-      typeof raw.updatedAtIso === 'string' && raw.updatedAtIso
-        ? raw.updatedAtIso
-        : base.updatedAtIso,
-    updatedByName:
-      typeof raw.updatedByName === 'string' ? raw.updatedByName : base.updatedByName,
-    updatedByCode:
-      typeof raw.updatedByCode === 'string' ? raw.updatedByCode : base.updatedByCode,
+    chiPhiKhac: normalizedChiPhiKhac,
+    chiShip: normalizedChiShip,
+    adjustments: normalizedAdjustments,
+    cashCounts: normalizedCashCounts,
+    ...(savedReport ? { savedReport } : {}),
+    updatedAtIso: normalizedUpdatedAtIso,
+    updatedByName: normalizedUpdatedByName,
+    updatedByCode: normalizedUpdatedByCode,
+  };
+}
+
+export function hasDailyEntryAnyValue(row: ShiftCloseDailyEntry): boolean {
+  return (
+    parseSafeNumber(row.doanhThu) !== 0 ||
+    parseSafeNumber(row.caThe) !== 0 ||
+    parseSafeNumber(row.ckQrMb) !== 0 ||
+    parseSafeNumber(row.cod) !== 0 ||
+    parseSafeNumber(row.tm24k) !== 0 ||
+    parseSafeNumber(row.traCoc) !== 0 ||
+    parseSafeNumber(row.traCocCk) !== 0 ||
+    parseSafeNumber(row.cocMoi) !== 0 ||
+    parseSafeNumber(row.cocMoiCk) !== 0 ||
+    parseSafeNumber(row.bHanh) !== 0 ||
+    parseSafeNumber(row.tiepQuy) !== 0 ||
+    parseSafeNumber(row.nopThem) !== 0 ||
+    parseSafeNumber(row.muaLaiTm) !== 0 ||
+    parseSafeNumber(row.muaLaiKtCk) !== 0 ||
+    parseSafeNumber(row.haoVang) !== 0 ||
+    String(row.maDonHaoVang || '').trim() !== '' ||
+    Boolean(row.submitted)
+  );
+}
+
+export function extractReportSnapshot(
+  data: ShiftCloseMonthData,
+  meta?: { savedAtIso?: string; savedByName?: string; savedByCode?: string }
+): ShiftCloseReportSnapshot {
+  return {
+    reportDate: data.reportDate,
+    nguoiLap: data.nguoiLap,
+    tonDauKy: parseSafeNumber(data.tonDauKy),
+    thuKhac: parseSafeNumber(data.thuKhac),
+    ckCaNhan: parseSafeNumber(data.ckCaNhan),
+    phanMem: parseSafeNumber(data.phanMem),
+    tienLech: parseSafeNumber(data.tienLech),
+    lyDoLech: String(data.lyDoLech || '').slice(0, 300),
+    dailyEntries: data.dailyEntries.map((d) => ({ ...d })),
+    chiPhiKhac: data.chiPhiKhac.map((i) => ({ ...i })),
+    chiShip: data.chiShip.map((i) => ({ ...i })),
+    adjustments: data.adjustments.map((i) => ({ ...i })),
+    cashCounts: data.cashCounts.map((i) => ({ ...i })),
+    savedAtIso: meta?.savedAtIso || new Date().toISOString(),
+    savedByName: meta?.savedByName || data.updatedByName,
+    savedByCode: meta?.savedByCode || data.updatedByCode,
+  };
+}
+
+/**
+ * Builds a ShiftCloseMonthData view backed exclusively by `data.savedReport`
+ * so Tab 2 ("Thông tin đầy đủ") and report exports are isolated from edits/deletions
+ * performed inside Tab 1 ("Nhập dữ liệu").
+ */
+export function buildMonthDataFromReportSnapshot(data: ShiftCloseMonthData): ShiftCloseMonthData {
+  const sr = data.savedReport;
+  if (!sr) {
+    return {
+      ...createEmptyShiftCloseMonth(data.monthId, {
+        code: data.updatedByCode,
+        name: data.updatedByName,
+      }),
+      reportDate: data.reportDate,
+      nguoiLap: data.nguoiLap,
+      adjustments: [],
+      cashCounts: [],
+      updatedAtIso: data.updatedAtIso,
+      updatedByName: data.updatedByName,
+      updatedByCode: data.updatedByCode,
+    };
+  }
+  return {
+    monthId: data.monthId,
+    year: data.year,
+    month: data.month,
+    reportDate: sr.reportDate || data.reportDate,
+    nguoiLap: sr.nguoiLap ?? data.nguoiLap,
+    tonDauKy: parseSafeNumber(sr.tonDauKy),
+    thuKhac: parseSafeNumber(sr.thuKhac),
+    ckCaNhan: parseSafeNumber(sr.ckCaNhan),
+    phanMem: parseSafeNumber(sr.phanMem),
+    tienLech: parseSafeNumber(sr.tienLech),
+    lyDoLech: sr.lyDoLech || '',
+    unsubmittedMode: 'auto',
+    tienHangChuaNopManual: 0,
+    dailyEntries: sr.dailyEntries.map((d) => ({ ...d })),
+    chiPhiKhac: sr.chiPhiKhac.map((i) => ({ ...i })),
+    chiShip: sr.chiShip.map((i) => ({ ...i })),
+    adjustments: sr.adjustments.map((i) => ({ ...i })),
+    cashCounts: sr.cashCounts.map((i) => ({ ...i })),
+    updatedAtIso: sr.savedAtIso || data.updatedAtIso,
+    updatedByName: sr.savedByName || data.updatedByName,
+    updatedByCode: sr.savedByCode || data.updatedByCode,
+  };
+}
+
+/**
+ * Non-destructive merge when clicking "Lưu kết ca" from Tab 1 ("Nhập dữ liệu"):
+ * preserves all previously saved data in `savedReport` even if the user deleted or cleared
+ * days, rows, or numbers inside Tab 1.
+ */
+export function mergeEntryIntoReportSnapshot(
+  prevSaved: ShiftCloseReportSnapshot | undefined,
+  entry: ShiftCloseMonthData,
+  actor: { code: string; name: string }
+): ShiftCloseReportSnapshot {
+  const nowIso = new Date().toISOString();
+  if (!prevSaved) {
+    return extractReportSnapshot(entry, {
+      savedAtIso: nowIso,
+      savedByName: actor.name,
+      savedByCode: actor.code,
+    });
+  }
+
+  const keepNonZero = (entryVal: number | undefined, savedVal: number | undefined): number => {
+    const e = parseSafeNumber(entryVal);
+    const s = parseSafeNumber(savedVal);
+    return e !== 0 ? e : s;
+  };
+
+  const mergedDaily: ShiftCloseDailyEntry[] = Array.from({ length: 31 }, (_, idx) => {
+    const day = idx + 1;
+    const eRow = entry.dailyEntries[idx] || createEmptyDailyEntry(day);
+    const sRow = prevSaved.dailyEntries[idx] || createEmptyDailyEntry(day);
+
+    const eHas = hasDailyEntryAnyValue(eRow);
+    const sHas = hasDailyEntryAnyValue(sRow);
+
+    if (!eHas) return { ...sRow };
+    if (!sHas) return { ...eRow };
+
+    const submitted = Boolean(eRow.submitted || sRow.submitted);
+    const useEntrySubmission = Boolean(eRow.submitted);
+
+    return {
+      day,
+      doanhThu: keepNonZero(eRow.doanhThu, sRow.doanhThu),
+      caThe: keepNonZero(eRow.caThe, sRow.caThe),
+      ckQrMb: keepNonZero(eRow.ckQrMb, sRow.ckQrMb),
+      cod: keepNonZero(eRow.cod, sRow.cod),
+      tm24k: keepNonZero(eRow.tm24k, sRow.tm24k),
+      traCoc: keepNonZero(eRow.traCoc, sRow.traCoc),
+      traCocCk: keepNonZero(eRow.traCocCk, sRow.traCocCk),
+      cocMoi: keepNonZero(eRow.cocMoi, sRow.cocMoi),
+      cocMoiCk: keepNonZero(eRow.cocMoiCk, sRow.cocMoiCk),
+      bHanh: keepNonZero(eRow.bHanh, sRow.bHanh),
+      tiepQuy: keepNonZero(eRow.tiepQuy, sRow.tiepQuy),
+      nopThem: keepNonZero(eRow.nopThem, sRow.nopThem),
+      muaLaiTm: keepNonZero(eRow.muaLaiTm, sRow.muaLaiTm),
+      muaLaiKtCk: keepNonZero(eRow.muaLaiKtCk, sRow.muaLaiKtCk),
+      haoVang: keepNonZero(eRow.haoVang, sRow.haoVang),
+      maDonHaoVang: eRow.maDonHaoVang.trim() ? eRow.maDonHaoVang : sRow.maDonHaoVang,
+      unsubmitted: false,
+      submitted,
+      submittedDate: submitted
+        ? (useEntrySubmission ? eRow.submittedDate : sRow.submittedDate) || sRow.submittedDate
+        : undefined,
+      submittedAtIso: submitted
+        ? (useEntrySubmission ? eRow.submittedAtIso : sRow.submittedAtIso) || sRow.submittedAtIso
+        : undefined,
+      submittedAmount: submitted
+        ? useEntrySubmission
+          ? eRow.submittedAmount ?? sRow.submittedAmount
+          : sRow.submittedAmount
+        : undefined,
+    };
+  });
+
+  const mergeExpenses = (
+    savedList: ShiftCloseExpenseItem[],
+    entryList: ShiftCloseExpenseItem[]
+  ): ShiftCloseExpenseItem[] => {
+    const out = savedList.map((i) => ({ ...i }));
+    const idxById = new Map<string, number>();
+    out.forEach((item, i) => idxById.set(item.id, i));
+
+    for (const item of entryList) {
+      const existingIdx = idxById.get(item.id);
+      if (existingIdx !== undefined) {
+        const prev = out[existingIdx];
+        out[existingIdx] = {
+          ...prev,
+          day: item.day.trim() ? item.day : prev.day,
+          content: item.content.trim() ? item.content : prev.content,
+          amount: parseSafeNumber(item.amount) !== 0 ? parseSafeNumber(item.amount) : prev.amount,
+        };
+      } else if (item.content.trim() || parseSafeNumber(item.amount) !== 0) {
+        idxById.set(item.id, out.length);
+        out.push({ ...item });
+      }
+    }
+    return out.slice(0, 120);
+  };
+
+  const mergeAdjustments = (
+    savedList: ShiftCloseAdjustmentItem[],
+    entryList: ShiftCloseAdjustmentItem[]
+  ): ShiftCloseAdjustmentItem[] => {
+    const out = savedList.map((i) => ({ ...i }));
+    const idxById = new Map<string, number>();
+    out.forEach((item, i) => idxById.set(item.id, i));
+
+    for (const item of entryList) {
+      const val = item.expression ? evaluateCashExpression(item.expression) : parseSafeNumber(item.amount);
+      const existingIdx = idxById.get(item.id);
+      if (existingIdx !== undefined) {
+        const prev = out[existingIdx];
+        const prevVal = prev.expression ? evaluateCashExpression(prev.expression) : parseSafeNumber(prev.amount);
+        out[existingIdx] = {
+          ...prev,
+          label: item.label.trim() ? item.label : prev.label,
+          expression: val !== 0 ? item.expression : prevVal !== 0 ? prev.expression : item.expression,
+          amount: val !== 0 ? val : prevVal,
+        };
+      } else if (val !== 0) {
+        idxById.set(item.id, out.length);
+        out.push({ ...item, amount: val });
+      }
+    }
+    return out.slice(0, 30);
+  };
+
+  const mergeCashCounts = (
+    savedList: ShiftCloseCashCountItem[],
+    entryList: ShiftCloseCashCountItem[]
+  ): ShiftCloseCashCountItem[] => {
+    const out = savedList.map((i) => ({ ...i }));
+    const idxById = new Map<string, number>();
+    const idxBySubmittedDay = new Map<number, number>();
+    out.forEach((item, i) => {
+      idxById.set(item.id, i);
+      if (item.linkedSubmittedDay !== undefined) {
+        idxBySubmittedDay.set(item.linkedSubmittedDay, i);
+      }
+    });
+
+    for (const item of entryList) {
+      const val = item.expression ? evaluateCashExpression(item.expression) : parseSafeNumber(item.amount);
+      if (item.linkedSubmittedDay !== undefined) {
+        const subIdx = idxBySubmittedDay.get(item.linkedSubmittedDay);
+        if (subIdx !== undefined) {
+          out[subIdx] = { ...item, amount: val };
+        } else {
+          idxBySubmittedDay.set(item.linkedSubmittedDay, out.length);
+          idxById.set(item.id, out.length);
+          out.push({ ...item, amount: val });
+        }
+        continue;
+      }
+
+      const existingIdx = idxById.get(item.id);
+      if (existingIdx !== undefined) {
+        const prev = out[existingIdx];
+        const prevVal = prev.expression ? evaluateCashExpression(prev.expression) : parseSafeNumber(prev.amount);
+        out[existingIdx] = {
+          ...prev,
+          label: item.label.trim() ? item.label : prev.label,
+          expression: val !== 0 ? item.expression : prevVal !== 0 ? prev.expression : item.expression,
+          amount: val !== 0 ? val : prevVal,
+        };
+      } else if (val !== 0) {
+        idxById.set(item.id, out.length);
+        out.push({ ...item, amount: val });
+      }
+    }
+    return out.slice(0, 30);
+  };
+
+  return {
+    reportDate: entry.reportDate || prevSaved.reportDate,
+    nguoiLap: entry.nguoiLap.trim() ? entry.nguoiLap : prevSaved.nguoiLap,
+    tonDauKy: keepNonZero(entry.tonDauKy, prevSaved.tonDauKy),
+    thuKhac: keepNonZero(entry.thuKhac, prevSaved.thuKhac),
+    ckCaNhan: keepNonZero(entry.ckCaNhan, prevSaved.ckCaNhan),
+    phanMem: keepNonZero(entry.phanMem, prevSaved.phanMem),
+    tienLech: keepNonZero(entry.tienLech, prevSaved.tienLech),
+    lyDoLech: (entry.lyDoLech || '').trim() ? entry.lyDoLech : prevSaved.lyDoLech || '',
+    dailyEntries: mergedDaily,
+    chiPhiKhac: mergeExpenses(prevSaved.chiPhiKhac, entry.chiPhiKhac),
+    chiShip: mergeExpenses(prevSaved.chiShip, entry.chiShip),
+    adjustments: mergeAdjustments(prevSaved.adjustments, entry.adjustments),
+    cashCounts: mergeCashCounts(prevSaved.cashCounts, entry.cashCounts),
+    savedAtIso: nowIso,
+    savedByName: actor.name,
+    savedByCode: actor.code,
+  };
+}
+
+/**
+ * Authoritative save used ONLY when Admin / Võ Hồng Thu / Lâm Đạo Thắng edits inside
+ * Tab 2 ("Thông tin đầy đủ"). Overwrites `savedReport` directly (including deletions and zeroing),
+ * and aligns any modified/deleted entries in the entry workspace so future non-destructive saves
+ * never resurrect values that management explicitly corrected or removed.
+ */
+export function applyAuthorizedReportEditToMonth(
+  currentMonth: ShiftCloseMonthData,
+  editedReportData: ShiftCloseMonthData,
+  actor: { code: string; name: string }
+): ShiftCloseMonthData {
+  const prevReport = buildMonthDataFromReportSnapshot(currentMonth);
+  const nextSnapshot = extractReportSnapshot(editedReportData, {
+    savedAtIso: new Date().toISOString(),
+    savedByName: actor.name,
+    savedByCode: actor.code,
+  });
+
+  // Sync only changed/deleted daily rows into entry workspace so cleared entry days stay cleared
+  const syncedDailyEntries = currentMonth.dailyEntries.map((entryRow, idx) => {
+    const prevRow = prevReport.dailyEntries[idx] || createEmptyDailyEntry(idx + 1);
+    const nextRow = nextSnapshot.dailyEntries[idx] || createEmptyDailyEntry(idx + 1);
+    if (JSON.stringify(prevRow) === JSON.stringify(nextRow)) {
+      return entryRow;
+    }
+    return { ...nextRow };
+  });
+
+  // Sync modified/deleted list items into entry workspace
+  const syncList = <T extends { id: string }>(entryList: T[], prevList: T[], nextList: T[]): T[] => {
+    const prevMap = new Map(prevList.map((i) => [i.id, i]));
+    const nextMap = new Map(nextList.map((i) => [i.id, i]));
+    const result: T[] = [];
+    const seen = new Set<string>();
+
+    for (const item of entryList) {
+      if (prevMap.has(item.id) && !nextMap.has(item.id)) {
+        // Explicitly deleted by manager in Thông tin đầy đủ -> remove from entry too
+        continue;
+      }
+      if (nextMap.has(item.id)) {
+        result.push({ ...(nextMap.get(item.id) as T) });
+        seen.add(item.id);
+      } else {
+        result.push({ ...item });
+        seen.add(item.id);
+      }
+    }
+    for (const item of nextList) {
+      if (!seen.has(item.id) && !prevMap.has(item.id)) {
+        result.push({ ...item });
+      }
+    }
+    return result;
+  };
+
+  const syncScalar = (entryVal: number, prevVal: number, nextVal: number): number =>
+    prevVal !== nextVal ? nextVal : entryVal;
+
+  return {
+    ...currentMonth,
+    reportDate:
+      prevReport.reportDate !== nextSnapshot.reportDate
+        ? nextSnapshot.reportDate
+        : currentMonth.reportDate,
+    nguoiLap:
+      prevReport.nguoiLap !== nextSnapshot.nguoiLap ? nextSnapshot.nguoiLap : currentMonth.nguoiLap,
+    tonDauKy: syncScalar(currentMonth.tonDauKy, prevReport.tonDauKy, nextSnapshot.tonDauKy),
+    thuKhac: syncScalar(currentMonth.thuKhac, prevReport.thuKhac, nextSnapshot.thuKhac),
+    ckCaNhan: syncScalar(currentMonth.ckCaNhan, prevReport.ckCaNhan, nextSnapshot.ckCaNhan),
+    phanMem: syncScalar(currentMonth.phanMem, prevReport.phanMem, nextSnapshot.phanMem),
+    tienLech: syncScalar(
+      parseSafeNumber(currentMonth.tienLech),
+      parseSafeNumber(prevReport.tienLech),
+      parseSafeNumber(nextSnapshot.tienLech)
+    ),
+    lyDoLech:
+      (prevReport.lyDoLech || '') !== (nextSnapshot.lyDoLech || '')
+        ? nextSnapshot.lyDoLech || ''
+        : currentMonth.lyDoLech || '',
+    dailyEntries: syncedDailyEntries,
+    chiPhiKhac: syncList(currentMonth.chiPhiKhac, prevReport.chiPhiKhac, nextSnapshot.chiPhiKhac),
+    chiShip: syncList(currentMonth.chiShip, prevReport.chiShip, nextSnapshot.chiShip),
+    adjustments: syncList(currentMonth.adjustments, prevReport.adjustments, nextSnapshot.adjustments),
+    cashCounts: syncList(currentMonth.cashCounts, prevReport.cashCounts, nextSnapshot.cashCounts),
+    savedReport: nextSnapshot,
   };
 }
 
@@ -1059,15 +1529,12 @@ export async function parseSmartShiftCloseFile(
     (firstRowNormalized.includes('dt nop') || firstRowNormalized.includes('st thuc nop'));
 
   if (hasSoQuySheet || looksLikeSoQuyHeaders) {
-    const monthData = await parseShiftCloseExcelFile(file, fallbackMonthId, actor);
-    return {
-      kind: 'so_quy_workbook',
-      fileName: file.name,
-      monthData,
-    };
+    throw new Error(
+      'Không cho phép nhập file Sổ quỹ nhiều ngày. Mục Kết ca chỉ cho phép nhập file Bảng kê bán hàng cho 1 ngày duy nhất.'
+    );
   }
 
-  // 2. Otherwise parse as "BẢNG KÊ BÁN HÀNG" (POS sales statement)
+  // 2. Otherwise parse as "BẢNG KÊ BÁN HÀNG" (POS sales statement — strictly 1 day only)
   let targetRows = firstRows;
   let headerIdx = -1;
   for (const name of wb.SheetNames) {
@@ -1091,21 +1558,45 @@ export async function parseSmartShiftCloseFile(
 
   if (headerIdx === -1) {
     throw new Error(
-      'Không nhận diện được định dạng file. Hãy chọn file "Bảng kê bán hàng" (.csv/.xlsx) hoặc file "Sổ quỹ" (.xlsx).'
+      'Không nhận diện được định dạng file. Hãy chọn file "Bảng kê bán hàng" (.csv/.xlsx) của 1 ngày duy nhất.'
     );
   }
 
   // Extract default report date from title rows above header (e.g. "Ngày 25/12/2026")
+  // Also reject explicit multi-day date range headers (e.g. "Từ ngày 01/12/2026 đến ngày 25/12/2026")
   let defaultDate: { year: number; month: number; day: number } | null = null;
   for (let r = 0; r < headerIdx; r++) {
     for (const cell of targetRows[r] || []) {
-      const parsed = parseVnDateString(String(cell ?? ''));
-      if (parsed) {
-        defaultDate = parsed;
-        break;
+      const text = String(cell ?? '');
+      const dateMatches = Array.from(text.matchAll(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/g));
+      if (dateMatches.length >= 2) {
+        const parsedDates = dateMatches
+          .map((m) => parseVnDateString(m[0]))
+          .filter((d): d is { year: number; month: number; day: number } => d !== null);
+        const uniqueKeys = new Set(
+          parsedDates.map(
+            (d) => `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`
+          )
+        );
+        if (uniqueKeys.size > 1) {
+          const rangeLabel = parsedDates
+            .slice(0, 2)
+            .map(
+              (d) => `${String(d.day).padStart(2, '0')}/${String(d.month).padStart(2, '0')}/${d.year}`
+            )
+            .join(' → ');
+          throw new Error(
+            `Không cho phép nhập file nhiều ngày (${rangeLabel}). Chỉ được phép nhập file Bảng kê bán hàng của 1 ngày duy nhất.`
+          );
+        }
+      }
+      if (!defaultDate) {
+        const parsed = parseVnDateString(text);
+        if (parsed) {
+          defaultDate = parsed;
+        }
       }
     }
-    if (defaultDate) break;
   }
 
   const headerNorm = (targetRows[headerIdx] || []).map(normalizeHeaderKey);
@@ -1308,9 +1799,20 @@ export async function parseSmartShiftCloseFile(
     a.monthId !== b.monthId ? a.monthId.localeCompare(b.monthId) : a.day - b.day
   );
 
+  if (days.length > 1) {
+    const daysPreview = days
+      .slice(0, 4)
+      .map((d) => `${String(d.day).padStart(2, '0')}/${d.monthId.slice(5, 7)}`)
+      .join(', ');
+    const suffix = days.length > 4 ? ` (+${days.length - 4} ngày khác)` : '';
+    throw new Error(
+      `Không cho phép nhập file nhiều ngày (${days.length} ngày: ${daysPreview}${suffix}). Chỉ được phép nhập file cho 1 ngày duy nhất.`
+    );
+  }
+
   const primaryMonthId =
-    (defaultDate && `${defaultDate.year}-${String(defaultDate.month).padStart(2, '0')}`) ||
     days[0]?.monthId ||
+    (defaultDate && `${defaultDate.year}-${String(defaultDate.month).padStart(2, '0')}`) ||
     fallbackMonthId;
 
   return {

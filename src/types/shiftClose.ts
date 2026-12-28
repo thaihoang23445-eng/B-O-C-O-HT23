@@ -46,6 +46,25 @@ export interface ShiftCloseCashCountItem {
   linkedSubmittedDay?: number; // Nếu là dòng tự động trừ khi bấm "Đã nộp" tiền hàng ngày d
 }
 
+export interface ShiftCloseReportSnapshot {
+  reportDate: string; // YYYY-MM-DD (A5 của BC CUỐI NGÀY)
+  nguoiLap: string; // A13 của BC CUỐI NGÀY
+  tonDauKy: number; // G43: TỒN ĐẦU KỲ
+  thuKhac: number; // G46: 2. Thu khác
+  ckCaNhan: number; // C37: CK CÁ NHÂN
+  phanMem: number; // C39 & B10: PHẦN MỀM
+  tienLech?: number; // Tiền lệch (tự trừ khỏi Tổng thực tế = Quỹ + Chưa nộp)
+  lyDoLech?: string; // Lý do chênh lệch trong BC cuối ngày
+  dailyEntries: ShiftCloseDailyEntry[]; // 31 ngày (1..31)
+  chiPhiKhac: ShiftCloseExpenseItem[]; // T..W (sum V71)
+  chiShip: ShiftCloseExpenseItem[]; // X..AA (sum Z71)
+  adjustments: ShiftCloseAdjustmentItem[]; // I36:J43 (sum J44)
+  cashCounts: ShiftCloseCashCountItem[]; // M43:M52 (sum M53)
+  savedAtIso?: string;
+  savedByName?: string;
+  savedByCode?: string;
+}
+
 export interface ShiftCloseMonthData {
   monthId: string; // YYYY-MM
   year: number;
@@ -65,6 +84,8 @@ export interface ShiftCloseMonthData {
   chiShip: ShiftCloseExpenseItem[]; // X..AA (sum Z71)
   adjustments: ShiftCloseAdjustmentItem[]; // I36:J43 (sum J44)
   cashCounts: ShiftCloseCashCountItem[]; // M43:M52 (sum M53)
+  /** Bản lưu chính thức hiển thị ở mục Thông tin đầy đủ (tách biệt với phần Nhập dữ liệu) */
+  savedReport?: ShiftCloseReportSnapshot;
   updatedAtIso: string;
   updatedByName: string;
   updatedByCode: string;

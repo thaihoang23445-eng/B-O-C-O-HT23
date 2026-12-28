@@ -36,7 +36,10 @@ import type {
   ShiftCloseMonthData,
 } from '../types/shiftClose';
 import {
+  applyAuthorizedReportEditToMonth,
+  buildMonthDataFromReportSnapshot,
   computeShiftCloseSummary,
+  createEmptyDailyEntry,
   createEmptyShiftCloseMonth,
   evaluateCashExpression,
   exportShiftCloseReportImage,
@@ -46,6 +49,7 @@ import {
   formatShiftVndHint,
   isAllowedShiftCloseMonthId,
   listShiftCloseMonthsFromFloor,
+  mergeEntryIntoReportSnapshot,
   MIN_SHIFT_CLOSE_MONTH_ID,
   parseSafeNumber,
   parseSmartShiftCloseFile,
@@ -255,6 +259,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
 
   const canExportFundFiles = canExportFunds ?? userShiftPerms.canExportShiftCloseFunds;
   const canEditPast = canEditPastMonths ?? userShiftPerms.canEditPastShiftCloseMonths;
+  // Admin, Võ Hồng Thu và Lâm Đạo Thắng được quyền sửa trực tiếp tại mục Thông tin đầy đủ
+  const canEditFullReport = canEditPast;
 
   const actor = useMemo(
     () => ({ code: currentUser.code, name: currentUser.name }),
@@ -338,6 +344,34 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   const [autoFilledFieldsByDay, setAutoFilledFieldsByDay] = useState<Record<number, Set<string>>>(
     {}
   );
+
+  // Direct Edit Mode inside Tab 2 ("Thông tin đầy đủ") — exclusively for Admin, Võ Hồng Thu, Lâm Đạo Thắng
+  const [isReportEditing, setIsReportEditing] = useState(false);
+  const [reportDraft, setReportDraft] = useState<ShiftCloseMonthData | null>(null);
+  const [reportEditingDay, setReportEditingDay] = useState<number | null>(null);
+  const [reportAddingExpenseKind, setReportAddingExpenseKind] = useState<ExpenseTab | null>(null);
+  const [reportNewExpense, setReportNewExpense] = useState({ day: '', content: '', amount: '' });
+  const [reportEditingExpense, setReportEditingExpense] = useState<{
+    kind: ExpenseTab;
+    id: string;
+    day: string;
+    content: string;
+    amount: string;
+  } | null>(null);
+  const [reportAddingCash, setReportAddingCash] = useState(false);
+  const [reportNewCash, setReportNewCash] = useState({ label: '', expression: '' });
+  const [reportEditingCash, setReportEditingCash] = useState<{
+    id: string;
+    label: string;
+    expression: string;
+  } | null>(null);
+  const [reportAddingAdj, setReportAddingAdj] = useState(false);
+  const [reportNewAdj, setReportNewAdj] = useState({ label: '', expression: '' });
+  const [reportEditingAdj, setReportEditingAdj] = useState<{
+    id: string;
+    label: string;
+    expression: string;
+  } | null>(null);
 
   const isDirtyRef = useRef(isDirty);
   useEffect(() => {
@@ -439,10 +473,23 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     return () => unsub();
   }, [monthId, currentMonthId]);
 
+  const resetReportEditUi = () => {
+    setIsReportEditing(false);
+    setReportDraft(null);
+    setReportEditingDay(null);
+    setReportAddingExpenseKind(null);
+    setReportEditingExpense(null);
+    setReportAddingCash(false);
+    setReportEditingCash(null);
+    setReportAddingAdj(false);
+    setReportEditingAdj(null);
+  };
+
   // Hydrate immediately from cache + subscribe to live Firestore updates for selected month
   useEffect(() => {
     setIsPastMonthEditUnlocked(false);
     pastMonthEditSnapshotRef.current = null;
+    resetReportEditUi();
     if (skipHydrateMonthRef.current === monthId) {
       skipHydrateMonthRef.current = null;
     } else {
@@ -470,14 +517,32 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     return () => unsub();
   }, [monthId, actor]);
 
+  // Tab 1 ("Nhập dữ liệu") live computation
   const computed = useMemo(() => computeShiftCloseSummary(monthData), [monthData]);
   const selectedDayComputed = computed.daily[selectedDay - 1] || computed.daily[0];
   const selectedDayEntry = monthData.dailyEntries[selectedDay - 1] || monthData.dailyEntries[0];
   const activeAutoFilledFields = autoFilledFieldsByDay[selectedDay];
 
+  // Tab 2 ("Thông tin đầy đủ") independent saved snapshot computation
+  const savedReportMonthData = useMemo(
+    () => buildMonthDataFromReportSnapshot(monthData),
+    [monthData]
+  );
+  const activeReportData = isReportEditing && reportDraft ? reportDraft : savedReportMonthData;
+  const reportComputed = useMemo(
+    () => computeShiftCloseSummary(activeReportData),
+    [activeReportData]
+  );
+  const hasSavedReportData = Boolean(monthData.savedReport);
+
   const activeDaysList = useMemo(
     () => computed.daily.filter((d) => d.hasAnyValue).map((d) => d.day),
     [computed.daily]
+  );
+
+  const reportActiveDaysList = useMemo(
+    () => reportComputed.daily.filter((d) => d.hasAnyValue).map((d) => d.day),
+    [reportComputed.daily]
   );
 
   const pendingSubmissionDays = useMemo(
@@ -485,9 +550,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     [computed.daily]
   );
 
-  const submittedHistoryDays = useMemo(
-    () => computed.daily.filter((d) => d.submitted && (d.submittedAmount || d.pendingAmount) > 0),
-    [computed.daily]
+  const reportPendingSubmissionDays = useMemo(
+    () => reportComputed.daily.filter((d) => d.isPendingSubmission),
+    [reportComputed.daily]
+  );
+
+  const reportSubmittedHistoryDays = useMemo(
+    () =>
+      reportComputed.daily.filter(
+        (d) => d.submitted && (d.submittedAmount || d.pendingAmount) > 0
+      ),
+    [reportComputed.daily]
   );
 
   const updateMonth = (updater: (prev: ShiftCloseMonthData) => ShiftCloseMonthData) => {
@@ -633,19 +706,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     try {
       const result = await parseSmartShiftCloseFile(file, monthId, selectedDay, actor);
 
-      if (result.kind === 'so_quy_workbook') {
-        const parsed = result.monthData;
-        setMonthData(parsed);
-        setIsDirty(true);
-        setLastImport(null);
-        setAutoFilledFieldsByDay({});
-        const lastActive = [...parsed.dailyEntries]
-          .reverse()
-          .find((d) => d.doanhThu !== 0 || d.muaLaiTm !== 0 || d.tiepQuy !== 0);
-        if (lastActive) setSelectedDay(lastActive.day);
+      if (result.kind !== 'sales_statement') {
         onNotify(
-          'success',
-          `Đã nhập toàn bộ Sổ Quỹ từ "${file.name}". Nhấn "Lưu kết ca" để đồng bộ.`
+          'error',
+          'Không cho phép nhập file nhiều ngày. Mục Kết ca chỉ cho phép nhập file Bảng kê bán hàng của 1 ngày duy nhất.'
+        );
+        return;
+      }
+
+      if (result.days.length > 1) {
+        onNotify(
+          'error',
+          `Không cho phép nhập file nhiều ngày (${result.days.length} ngày). Chỉ được phép nhập file của 1 ngày duy nhất.`
         );
         return;
       }
@@ -658,7 +730,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
         );
         return;
       }
-      if (targetMonthId < currentMonthId && (!canEditPast || (targetMonthId !== monthId))) {
+      if (targetMonthId < currentMonthId && (!canEditPast || targetMonthId !== monthId)) {
         onNotify(
           'error',
           canEditPast
@@ -701,13 +773,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       const focusDay = result.days.find((d) => d.monthId === targetMonthId)?.day;
       if (focusDay) setSelectedDay(focusDay);
 
-      const daysLabel = result.days
-        .map((d) => `${String(d.day).padStart(2, '0')}/${d.monthId.slice(5, 7)}`)
-        .join(', ');
-      onNotify(
-        'success',
-        `Đã tự động điền ${result.totalOrders} đơn hàng vào ngày ${daysLabel}.`
-      );
+      const singleDay = result.days[0];
+      const dayLabel = singleDay
+        ? `${String(singleDay.day).padStart(2, '0')}/${singleDay.monthId.slice(5, 7)}`
+        : '';
+      onNotify('success', `Đã tự động điền ${result.totalOrders} đơn hàng vào ngày ${dayLabel}.`);
     } catch (err) {
       onNotify(
         'error',
@@ -748,19 +818,36 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDraggingFile(false);
+    if (e.dataTransfer.files.length > 1) {
+      onNotify('error', 'Chỉ được phép nhập 1 file Bảng kê bán hàng cho 1 ngày duy nhất.');
+      return;
+    }
     const file = e.dataTransfer.files?.[0];
     if (file) void processUploadedFile(file);
   };
 
-  // ==================== SAVE / COPY / EXPORT ====================
+  // ==================== SAVE / REPORT EDIT / EXPORT ====================
   const handleSave = async (switchToReportAfter = false) => {
     if (isSaving || isReadOnly) return;
     setIsSaving(true);
     try {
-      const saved = await saveShiftCloseMonthToCloud(
+      // Non-destructive merge into savedReport so clearing/deleting in Tab 1 never deletes saved data in Tab 2
+      const mergedReportSnapshot = mergeEntryIntoReportSnapshot(
+        monthData.savedReport,
         monthData,
+        actor
+      );
+      const payloadToSave: ShiftCloseMonthData = {
+        ...monthData,
+        savedReport: mergedReportSnapshot,
+      };
+      const mergedComputed = computeShiftCloseSummary(
+        buildMonthDataFromReportSnapshot(payloadToSave)
+      );
+      const saved = await saveShiftCloseMonthToCloud(
+        payloadToSave,
         actor,
-        `Tháng ${String(monthData.month).padStart(2, '0')}/${monthData.year} · Tồn cuối kỳ: ${formatShiftAmount(computed.tonCuoiKy)}`
+        `Tháng ${String(monthData.month).padStart(2, '0')}/${monthData.year} · Tồn cuối kỳ: ${formatShiftAmount(mergedComputed.tonCuoiKy)}`
       );
       setMonthData(saved);
       setIsDirty(false);
@@ -770,7 +857,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       }
       onNotify(
         'success',
-        `Đã lưu dữ liệu Kết ca tháng ${String(saved.month).padStart(2, '0')}/${saved.year}.`
+        `Đã lưu kết ca tháng ${String(saved.month).padStart(2, '0')}/${saved.year} vào mục Thông tin đầy đủ.`
       );
       if (switchToReportAfter) {
         setActiveSubTab('report');
@@ -783,11 +870,139 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     }
   };
 
+  // ==================== TAB 2 DIRECT EDIT (ADMIN, VÕ HỒNG THU, LÂM ĐẠO THẮNG) ====================
+  const handleStartReportEdit = () => {
+    if (!canEditFullReport) return;
+    const base = buildMonthDataFromReportSnapshot(monthData);
+    setReportDraft(base);
+    setIsReportEditing(true);
+    setReportEditingDay(null);
+    setReportAddingExpenseKind(null);
+    setReportEditingExpense(null);
+    setReportAddingCash(false);
+    setReportEditingCash(null);
+    setReportAddingAdj(false);
+    setReportEditingAdj(null);
+  };
+
+  const handleCancelReportEdit = () => {
+    resetReportEditUi();
+  };
+
+  const updateReportDraft = (updater: (prev: ShiftCloseMonthData) => ShiftCloseMonthData) => {
+    setReportDraft((prev) => (prev ? updater(prev) : prev));
+  };
+
+  const updateReportDailyField = <K extends keyof ShiftCloseDailyEntry>(
+    day: number,
+    field: K,
+    value: ShiftCloseDailyEntry[K]
+  ) => {
+    updateReportDraft((prev) => ({
+      ...prev,
+      dailyEntries: prev.dailyEntries.map((row) =>
+        row.day === day ? { ...row, [field]: value } : row
+      ),
+    }));
+  };
+
+  const handleReportClearDay = (day: number) => {
+    updateReportDraft((prev) => ({
+      ...prev,
+      dailyEntries: prev.dailyEntries.map((row) =>
+        row.day === day ? createEmptyDailyEntry(day) : row
+      ),
+      cashCounts: prev.cashCounts.filter((c) => c.linkedSubmittedDay !== day),
+    }));
+  };
+
+  const handleReportMarkDaySubmitted = (day: number, amount: number) => {
+    if (!isReportEditing || amount <= 0) return;
+    const nowIso = new Date().toISOString();
+    const todayVN = getTodayVN();
+    updateReportDraft((prev) => {
+      const nextEntries = prev.dailyEntries.map((row) =>
+        row.day === day
+          ? {
+              ...row,
+              submitted: true,
+              unsubmitted: false,
+              submittedDate: todayVN,
+              submittedAtIso: nowIso,
+              submittedAmount: amount,
+            }
+          : row
+      );
+      const filteredCash = prev.cashCounts.filter((c) => c.linkedSubmittedDay !== day);
+      const deductionItem: ShiftCloseCashCountItem = {
+        id: makeLocalId(`sub_d${day}`),
+        label: `Đã nộp tiền hàng ngày ${day}`,
+        expression: `-${amount}`,
+        amount: -amount,
+        linkedSubmittedDay: day,
+      };
+      return {
+        ...prev,
+        unsubmittedMode: 'auto',
+        dailyEntries: nextEntries,
+        cashCounts: [...filteredCash, deductionItem],
+      };
+    });
+  };
+
+  const handleReportUndoDaySubmitted = (day: number) => {
+    if (!isReportEditing) return;
+    updateReportDraft((prev) => ({
+      ...prev,
+      dailyEntries: prev.dailyEntries.map((row) =>
+        row.day === day
+          ? {
+              ...row,
+              submitted: false,
+              submittedDate: undefined,
+              submittedAtIso: undefined,
+              submittedAmount: undefined,
+            }
+          : row
+      ),
+      cashCounts: prev.cashCounts.filter((c) => c.linkedSubmittedDay !== day),
+    }));
+  };
+
+  const handleSaveReportEdit = async () => {
+    if (!canEditFullReport || !reportDraft || isSaving) return;
+    setIsSaving(true);
+    try {
+      const nextMonthData = applyAuthorizedReportEditToMonth(monthData, reportDraft, actor);
+      const editedComputed = computeShiftCloseSummary(reportDraft);
+      const saved = await saveShiftCloseMonthToCloud(
+        nextMonthData,
+        actor,
+        `Chỉnh sửa Thông tin đầy đủ T${String(monthData.month).padStart(2, '0')}/${monthData.year} · Tồn cuối kỳ: ${formatShiftAmount(editedComputed.tonCuoiKy)}`
+      );
+      setMonthData(saved);
+      setIsDirty(false);
+      resetReportEditUi();
+      onNotify(
+        'success',
+        `Đã lưu chỉnh sửa Thông tin đầy đủ tháng ${String(saved.month).padStart(2, '0')}/${saved.year}.`
+      );
+    } catch (err) {
+      onNotify('error', formatCloudSyncError(err, 'Không thể lưu chỉnh sửa Thông tin đầy đủ.'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleExportReportImage = async () => {
     if (isExportingImage) return;
     setIsExportingImage(true);
     try {
-      const fileName = await exportShiftCloseReportImage(monthData, computed, currentUser.name);
+      const fileName = await exportShiftCloseReportImage(
+        activeReportData,
+        reportComputed,
+        currentUser.name
+      );
       onNotify('success', `Đã xuất hình ảnh báo cáo "${fileName}".`);
     } catch {
       onNotify('error', 'Không thể xuất hình ảnh báo cáo.');
@@ -800,7 +1015,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     if (!canExportFundFiles || isExportingSoQuy) return;
     setIsExportingSoQuy(true);
     try {
-      const fileName = await exportSoQuyFormExcel(monthData, computed);
+      const fileName = await exportSoQuyFormExcel(activeReportData, reportComputed);
       onNotify('success', `Đã xuất file Sổ quỹ "${fileName}".`);
     } catch {
       onNotify('error', 'Không thể xuất file Sổ quỹ.');
@@ -813,7 +1028,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     if (!canExportFundFiles || isExportingTiepQuy) return;
     setIsExportingTiepQuy(true);
     try {
-      const fileName = await exportTiepQuyFormExcel(monthData, computed);
+      const fileName = await exportTiepQuyFormExcel(activeReportData, reportComputed);
       onNotify('success', `Đã xuất file Sổ tiếp quỹ "${fileName}".`);
     } catch {
       onNotify('error', 'Không thể xuất file Sổ tiếp quỹ.');
@@ -1058,11 +1273,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   };
 
   // ==================== DISPLAY COMPUTED HELPERS ====================
-  const displayedDailyRows = useMemo(() => {
-    if (!showOnlyActiveDays) return computed.daily;
-    const active = computed.daily.filter((d) => d.hasAnyValue);
-    return active.length > 0 ? active : computed.daily.slice(0, 7);
-  }, [computed.daily, showOnlyActiveDays]);
+  const reportDisplayedDailyRows = useMemo(() => {
+    if (!showOnlyActiveDays) return reportComputed.daily;
+    const active = reportComputed.daily.filter((d) => d.hasAnyValue);
+    return active.length > 0 ? active : reportComputed.daily.slice(0, 7);
+  }, [reportComputed.daily, showOnlyActiveDays]);
 
   const isSoQuyMatched = Math.abs(computed.chenhLechSoQuy) < 0.001;
   const isBcMatched = Math.abs(computed.bcChenhLech) < 0.001;
@@ -1074,6 +1289,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
     : 'text-[#be123c]';
 
   const diffBcTone = isBcMatched ? 'text-[#047857]' : 'text-[#b45309]';
+
+  const reportIsSoQuyMatched = Math.abs(reportComputed.chenhLechSoQuy) < 0.001;
+  const reportIsBcMatched = Math.abs(reportComputed.bcChenhLech) < 0.001;
+
+  const reportDiffSoQuyTone = reportIsSoQuyMatched
+    ? 'text-[#047857]'
+    : reportComputed.chenhLechSoQuy > 0
+    ? 'text-[#1d4ed8]'
+    : 'text-[#be123c]';
+
+  const reportDiffBcTone = reportIsBcMatched ? 'text-[#047857]' : 'text-[#b45309]';
 
   const importedDayForSelected = lastImport?.days.find(
     (d) => d.monthId === monthId && d.day === selectedDay
@@ -1105,7 +1331,10 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               type="button"
               role="tab"
               aria-selected={activeSubTab === 'entry'}
-              onClick={() => setActiveSubTab('entry')}
+              onClick={() => {
+                if (isReportEditing) resetReportEditUi();
+                setActiveSubTab('entry');
+              }}
               className={`min-h-[34px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1 text-[12.5px] sm:text-[13px] font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeSubTab === 'entry'
                   ? 'bg-[#2563eb] text-white shadow-xs'
@@ -1132,7 +1361,48 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
           </div>
 
           {/* Mobile quick Save or Unlock Edit right next to tabs */}
-          {!isReadOnly ? (
+          {activeSubTab === 'report' ? (
+            isReportEditing ? (
+              <div className="lg:hidden flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveReportEdit()}
+                  disabled={isSaving}
+                  className="h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-2.5 text-[12px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                >
+                  {isSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSaving ? '...' : 'Lưu'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelReportEdit}
+                  disabled={isSaving}
+                  className="h-[36px] inline-flex items-center justify-center rounded-xl border border-[#cbd5e1] bg-white px-2 text-[#475569] cursor-pointer"
+                  title="Hủy sửa"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : canEditFullReport ? (
+              <button
+                type="button"
+                onClick={handleStartReportEdit}
+                className="lg:hidden h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-3 text-[12px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Sửa</span>
+              </button>
+            ) : (
+              <span className="lg:hidden h-[36px] inline-flex items-center gap-1 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[11.5px] font-bold text-[#64748b] whitespace-nowrap shrink-0">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Chỉ xem</span>
+              </span>
+            )
+          ) : !isReadOnly ? (
             <button
               type="button"
               onClick={() => void handleSave(false)}
@@ -1242,7 +1512,43 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </>
             )}
 
-            {!isReadOnly ? (
+            {activeSubTab === 'report' ? (
+              isReportEditing ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveReportEdit()}
+                    disabled={isSaving}
+                    className="hidden lg:inline-flex h-[38px] items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-3.5 text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSaving ? 'Đang lưu...' : 'Lưu chỉnh sửa'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelReportEdit}
+                    disabled={isSaving}
+                    className="hidden lg:inline-flex h-[38px] items-center gap-1 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] px-3 text-[12.5px] font-semibold text-[#475569] transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Hủy</span>
+                  </button>
+                </>
+              ) : canEditFullReport ? (
+                <button
+                  type="button"
+                  onClick={handleStartReportEdit}
+                  className="hidden lg:inline-flex h-[38px] items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-3.5 text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Sửa thông tin</span>
+                </button>
+              ) : null
+            ) : !isReadOnly ? (
               <button
                 type="button"
                 onClick={() => void handleSave(false)}
@@ -1274,8 +1580,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
         </div>
       </div>
 
-      {/* PAST-MONTH ARCHIVE READ-ONLY / EDIT UNLOCK BANNER */}
-      {isPastMonth && (
+      {/* PAST-MONTH ARCHIVE READ-ONLY / EDIT UNLOCK BANNER (Tab 1 Entry) */}
+      {isPastMonth && activeSubTab === 'entry' && (
         <div
           className={`rounded-xl sm:rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 ${
             isReadOnly
@@ -1463,13 +1769,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
                       <h2 className="text-[13px] sm:text-[14.5px] font-extrabold text-[#0f172a] truncate">
-                        Nhập file Bảng kê / Sổ quỹ
+                        Nhập file Bảng kê bán hàng (1 ngày)
                       </h2>
                       <Sparkles className="w-3.5 h-3.5 text-[#2563eb] shrink-0" />
                     </div>
                     <p className="hidden sm:block mt-0.5 text-[12.5px] text-[#475569] leading-relaxed">
-                      Kéo thả hoặc chọn file <strong>Bảng kê bán hàng</strong> (.csv, .xlsx) để tự
-                      động cộng & điền vào đúng ngày. Hỗ trợ cả file <strong>Sổ Quỹ</strong>.
+                      Kéo thả hoặc chọn file <strong>Bảng kê bán hàng</strong> (.csv, .xlsx) của{' '}
+                      <strong>1 ngày duy nhất</strong> để tự động cộng & điền số liệu. Không cho
+                      phép nhập file nhiều ngày.
                     </p>
                   </div>
                 </div>
@@ -3271,6 +3578,163 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       {/* ==================== TAB 2: THÔNG TIN ĐẦY ĐỦ ==================== */}
       {activeSubTab === 'report' && (
         <div className="space-y-2.5 sm:space-y-3">
+          {/* REPORT SNAPSHOT PROTECTION & EDIT CONTROL BANNER */}
+          <div
+            className={`rounded-xl sm:rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 ${
+              isReportEditing
+                ? 'border-[#93c5fd] bg-[#eff6ff] text-[#1e3a8a]'
+                : 'border-[#e2e8f0] bg-white text-[#0f172a]'
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  isReportEditing
+                    ? 'bg-[#dbeafe] text-[#1d4ed8]'
+                    : 'bg-[#f1f5f9] text-[#475569]'
+                }`}
+              >
+                {isReportEditing ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[12.5px] sm:text-[13.5px] font-extrabold leading-snug">
+                  {isReportEditing
+                    ? `Đang chỉnh sửa Thông tin đầy đủ (${formatMonthLabelVN(monthId)})`
+                    : hasSavedReportData
+                    ? `Bản lưu chính thức · ${formatMonthLabelVN(monthId)}`
+                    : `Chưa có dữ liệu kết ca đã lưu (${formatMonthLabelVN(monthId)})`}
+                </p>
+                <p className="text-[11.5px] sm:text-[12px] text-[#64748b] leading-snug">
+                  {isReportEditing
+                    ? 'Có thể sửa, xóa ngày, chi phí, tiền mặt hoặc hoàn tác nộp tiền trực tiếp rồi bấm "Lưu chỉnh sửa".'
+                    : canEditFullReport
+                    ? 'Dữ liệu đã lưu được bảo vệ độc lập (xóa ở Nhập dữ liệu sẽ không làm mất số liệu tại đây). Bấm "Sửa" để điều chỉnh nếu cần.'
+                    : 'Dữ liệu đã lưu được bảo vệ độc lập. Chỉ Admin, Võ Hồng Thu và Lâm Đạo Thắng mới có quyền chỉnh sửa mục này.'}
+                </p>
+              </div>
+            </div>
+
+            {canEditFullReport && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!isReportEditing ? (
+                  <button
+                    type="button"
+                    onClick={handleStartReportEdit}
+                    className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Sửa</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveReportEdit()}
+                      disabled={isSaving}
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isSaving ? 'Đang lưu...' : 'Lưu chỉnh sửa'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelReportEdit}
+                      disabled={isSaving}
+                      className="h-9 px-3 inline-flex items-center gap-1 rounded-xl border border-[#bfdbfe] bg-white hover:bg-[#f8fafc] text-[#334155] text-[12.5px] font-semibold transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Hủy</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* INLINE SUMMARY & FUND EDITOR PANEL (ONLY WHEN MANAGER ENTERS EDIT MODE) */}
+          {isReportEditing && reportDraft && (
+            <section className="rounded-xl sm:rounded-2xl border border-[#93c5fd] bg-[#eff6ff]/40 p-3.5 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] sm:text-[14px] font-extrabold text-[#1e3a8a]">
+                  Chỉnh sửa chỉ tiêu quỹ & báo cáo cuối ngày
+                </h3>
+                <span className="text-[11.5px] text-[#475569]">ĐVT: nghìn đồng</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+                <NumberInputField
+                  label="Tồn đầu kỳ"
+                  value={reportDraft.tonDauKy}
+                  onChange={(v) => updateReportDraft((p) => ({ ...p, tonDauKy: v }))}
+                />
+                <NumberInputField
+                  label="Thu khác"
+                  value={reportDraft.thuKhac}
+                  onChange={(v) => updateReportDraft((p) => ({ ...p, thuKhac: v }))}
+                />
+                <NumberInputField
+                  label="CK cá nhân"
+                  value={reportDraft.ckCaNhan}
+                  onChange={(v) => updateReportDraft((p) => ({ ...p, ckCaNhan: v }))}
+                />
+                <NumberInputField
+                  label="Phần mềm"
+                  value={reportDraft.phanMem}
+                  onChange={(v) => updateReportDraft((p) => ({ ...p, phanMem: v }))}
+                />
+                <NumberInputField
+                  label="Tiền lệch"
+                  value={reportDraft.tienLech || 0}
+                  onChange={(v) => updateReportDraft((p) => ({ ...p, tienLech: v }))}
+                />
+                <label className="block min-w-0">
+                  <span className="block text-[11px] sm:text-[12px] font-semibold text-[#334155] mb-0.5 sm:mb-1">
+                    Lý do lệch
+                  </span>
+                  <input
+                    type="text"
+                    value={reportDraft.lyDoLech || ''}
+                    onChange={(e) =>
+                      updateReportDraft((p) => ({ ...p, lyDoLech: e.target.value.slice(0, 300) }))
+                    }
+                    placeholder="Nhập lý do lệch..."
+                    className="w-full h-9 sm:h-10 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[13px] outline-none focus:border-[#2563eb]"
+                  />
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-[11px] sm:text-[12px] font-semibold text-[#334155] mb-0.5 sm:mb-1">
+                    Ngày báo cáo
+                  </span>
+                  <input
+                    type="date"
+                    value={reportDraft.reportDate}
+                    onChange={(e) =>
+                      updateReportDraft((p) => ({ ...p, reportDate: e.target.value }))
+                    }
+                    className="w-full h-9 sm:h-10 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[13px] font-semibold outline-none focus:border-[#2563eb]"
+                  />
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-[11px] sm:text-[12px] font-semibold text-[#334155] mb-0.5 sm:mb-1">
+                    Người lập
+                  </span>
+                  <input
+                    type="text"
+                    value={reportDraft.nguoiLap}
+                    onChange={(e) =>
+                      updateReportDraft((p) => ({ ...p, nguoiLap: e.target.value.slice(0, 100) }))
+                    }
+                    placeholder={currentUser.name}
+                    className="w-full h-9 sm:h-10 rounded-lg border border-[#cbd5e1] bg-white px-2.5 text-[13px] outline-none focus:border-[#2563eb]"
+                  />
+                </label>
+              </div>
+            </section>
+          )}
+
           {/* MOBILE 3-TAB REPORT SWITCHER (ZERO HORIZONTAL SWIPE, MINIMAL SCROLL) */}
           <div className="lg:hidden grid grid-cols-3 gap-1 rounded-xl bg-[#f1f5f9] p-1 border border-[#e2e8f0]">
             <button
@@ -3293,7 +3757,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   : 'text-[#475569]'
               }`}
             >
-              Theo ngày ({activeDaysList.length})
+              Theo ngày ({reportActiveDaysList.length})
             </button>
             <button
               type="button"
@@ -3319,10 +3783,10 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 Tồn cuối kỳ (Quỹ)
               </p>
               <p className="mt-1 text-[19px] sm:text-[21px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
-                {formatShiftAmount(computed.tonCuoiKy)}
+                {formatShiftAmount(reportComputed.tonCuoiKy)}
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
-                ≈ {formatShiftVndHint(computed.tonCuoiKy)}
+                ≈ {formatShiftVndHint(reportComputed.tonCuoiKy)}
               </p>
             </div>
 
@@ -3331,11 +3795,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 Tiền mặt thực tế
               </p>
               <p className="mt-1 text-[19px] sm:text-[21px] font-extrabold text-[#1d4ed8] tabular-nums leading-tight">
-                {formatShiftAmount(computed.tienMatThucTe)}
+                {formatShiftAmount(reportComputed.tienMatThucTe)}
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
-                Két: {formatShiftAmount(computed.tongKiemDemTienMat)} · Quỹ lẻ:{' '}
-                {formatShiftAmount(computed.tongQuyLe)}
+                Két: {formatShiftAmount(reportComputed.tongKiemDemTienMat)} · Quỹ lẻ:{' '}
+                {formatShiftAmount(reportComputed.tongQuyLe)}
               </p>
             </div>
 
@@ -3344,11 +3808,13 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 Tổng thực tế cuối ngày
               </p>
               <p className="mt-1 text-[19px] sm:text-[21px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
-                {formatShiftAmount(computed.bcTongThucTe)}
+                {formatShiftAmount(reportComputed.bcTongThucTe)}
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
-                Quỹ + Chưa nộp ({formatShiftAmount(computed.bcTienHangChuaNopVe)})
-                {computed.tienLech !== 0 && <> - Lệch ({formatShiftAmount(computed.tienLech)})</>}
+                Quỹ + Chưa nộp ({formatShiftAmount(reportComputed.bcTienHangChuaNopVe)})
+                {reportComputed.tienLech !== 0 && (
+                  <> - Lệch ({formatShiftAmount(reportComputed.tienLech)})</>
+                )}
               </p>
             </div>
 
@@ -3358,17 +3824,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </p>
               <div className="mt-1 flex items-baseline gap-2">
                 <span
-                  className={`text-[19px] sm:text-[21px] font-extrabold tabular-nums leading-tight ${diffSoQuyTone}`}
+                  className={`text-[19px] sm:text-[21px] font-extrabold tabular-nums leading-tight ${reportDiffSoQuyTone}`}
                 >
-                  {formatShiftAmount(computed.chenhLechSoQuy)}
+                  {formatShiftAmount(reportComputed.chenhLechSoQuy)}
                 </span>
                 <span className="text-[12px] font-semibold text-[#94a3b8]">/</span>
-                <span className={`text-[15px] font-bold tabular-nums ${diffBcTone}`}>
-                  {formatShiftAmount(computed.bcChenhLech)}
+                <span className={`text-[15px] font-bold tabular-nums ${reportDiffBcTone}`}>
+                  {formatShiftAmount(reportComputed.bcChenhLech)}
                 </span>
               </div>
               <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
-                Phần mềm: {formatShiftAmount(computed.phanMem)}
+                Phần mềm: {formatShiftAmount(reportComputed.phanMem)}
               </p>
             </div>
           </div>
@@ -3390,7 +3856,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       BÁO CÁO TIỀN TỒN LẠI HT23
                     </h2>
                     <p className="text-[12px] text-[#64748b] tabular-nums">
-                      Ngày: {formatDateVNDisplay(monthData.reportDate)} · ĐVT: nghìn đồng
+                      Ngày: {formatDateVNDisplay(activeReportData.reportDate)} · ĐVT: nghìn đồng
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -3415,71 +3881,73 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <div className="py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">QUỸ (Tồn cuối kỳ)</dt>
                     <dd className="font-bold text-[#0f172a] tabular-nums">
-                      {formatShiftAmount(computed.bcQuy)}
+                      {formatShiftAmount(reportComputed.bcQuy)}
                     </dd>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">
                       TIỀN HÀNG CHƯA NỘP VỀ
-                      {computed.unsubmittedDays.length > 0 && (
+                      {reportComputed.unsubmittedDays.length > 0 && (
                         <span className="block text-[11px] font-normal text-[#64748b]">
-                          Ngày {computed.unsubmittedDays.join(', ')}
+                          Ngày {reportComputed.unsubmittedDays.join(', ')}
                         </span>
                       )}
                     </dt>
                     <dd className="font-bold text-[#0f172a] tabular-nums">
-                      {formatShiftAmount(computed.bcTienHangChuaNopVe)}
+                      {formatShiftAmount(reportComputed.bcTienHangChuaNopVe)}
                     </dd>
                   </div>
-                  {computed.tienLech !== 0 && (
+                  {reportComputed.tienLech !== 0 && (
                     <div className="py-2.5 flex items-center justify-between gap-2">
                       <dt className="font-semibold text-[#92400e]">TIỀN LỆCH (Trừ tổng thực tế)</dt>
                       <dd className="font-bold text-[#be123c] tabular-nums">
-                        -{formatShiftAmount(computed.tienLech)}
+                        -{formatShiftAmount(reportComputed.tienLech)}
                       </dd>
                     </div>
                   )}
                   <div className="py-2.5 flex items-center justify-between gap-2 bg-[#f8fafc] -mx-4 px-4">
                     <dt className="font-extrabold text-[#0f172a]">TỔNG THỰC TẾ</dt>
                     <dd className="text-[15px] font-extrabold text-[#1d4ed8] tabular-nums">
-                      {formatShiftAmount(computed.bcTongThucTe)}
+                      {formatShiftAmount(reportComputed.bcTongThucTe)}
                     </dd>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">PHẦN MỀM</dt>
                     <dd className="font-bold text-[#0f172a] tabular-nums">
-                      {formatShiftAmount(computed.bcPhanMem)}
+                      {formatShiftAmount(reportComputed.bcPhanMem)}
                     </dd>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-extrabold text-[#0f172a]">CHÊNH LỆCH</dt>
-                    <dd className={`text-[15px] font-extrabold tabular-nums ${diffBcTone}`}>
-                      {formatShiftAmount(computed.bcChenhLech)}
+                    <dd className={`text-[15px] font-extrabold tabular-nums ${reportDiffBcTone}`}>
+                      {formatShiftAmount(reportComputed.bcChenhLech)}
                     </dd>
                   </div>
                   <div className="py-2.5 space-y-1.5">
                     <dt className="flex items-center justify-between gap-2 font-semibold text-[#334155]">
                       <span>LÝ DO LỆCH</span>
-                      {computed.tienLech !== 0 && (
+                      {reportComputed.tienLech !== 0 && (
                         <span className="text-[12px] font-bold text-[#b45309] tabular-nums">
-                          Tiền lệch: {formatShiftAmount(computed.tienLech)}
+                          Tiền lệch: {formatShiftAmount(reportComputed.tienLech)}
                         </span>
                       )}
                     </dt>
                     <dd>
                       <input
                         type="text"
-                        disabled={isReadOnly}
-                        value={monthData.lyDoLech || ''}
+                        disabled={!isReportEditing}
+                        value={activeReportData.lyDoLech || ''}
                         onChange={(e) =>
-                          updateMonth((prev) => ({
+                          updateReportDraft((prev) => ({
                             ...prev,
                             lyDoLech: e.target.value.slice(0, 300),
                           }))
                         }
-                        placeholder={isReadOnly ? 'Không có ghi chú' : 'Nhập lý do chênh lệch...'}
+                        placeholder={
+                          isReportEditing ? 'Nhập lý do chênh lệch...' : 'Không có ghi chú'
+                        }
                         className={`w-full h-9 rounded-lg border px-2.5 text-[13px] outline-none ${
-                          isReadOnly
+                          !isReportEditing
                             ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
                             : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
                         }`}
@@ -3492,7 +3960,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               <div className="mt-3 pt-2.5 border-t border-[#f1f5f9] flex items-center justify-between text-[12px] text-[#64748b]">
                 <span>NGƯỜI LẬP:</span>
                 <span className="font-bold text-[#0f172a]">
-                  {monthData.nguoiLap || currentUser.name}
+                  {activeReportData.nguoiLap || currentUser.name}
                 </span>
               </div>
             </section>
@@ -3505,13 +3973,16 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     Tổng hợp Sổ Quỹ {formatMonthLabelVN(monthId)} & Đối chiếu thực tế
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('entry')}
-                  className="text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer"
-                >
-                  {isReadOnly ? 'Xem chi tiết ngày' : 'Chỉnh sửa dữ liệu'}
-                </button>
+                {canEditFullReport && !isReportEditing && (
+                  <button
+                    type="button"
+                    onClick={handleStartReportEdit}
+                    className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2563eb] hover:underline cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Sửa</span>
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -3522,40 +3993,48 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <dl className="space-y-1.5 text-[13px]">
                     <div className="flex justify-between">
                       <dt className="font-bold text-[#0f172a]">TỒN ĐẦU KỲ</dt>
-                      <dd className="font-bold tabular-nums">{formatShiftAmount(computed.tonDauKy)}</dd>
+                      <dd className="font-bold tabular-nums">
+                        {formatShiftAmount(reportComputed.tonDauKy)}
+                      </dd>
                     </div>
                     <div className="flex justify-between pt-1 border-t border-[#e2e8f0]">
                       <dt className="font-bold text-[#047857]">NHẬP TRONG KỲ</dt>
                       <dd className="font-bold text-[#047857] tabular-nums">
-                        {formatShiftAmount(computed.nhapTrongKy)}
+                        {formatShiftAmount(reportComputed.nhapTrongKy)}
                       </dd>
                     </div>
                     <div className="flex justify-between pl-3 text-[12.5px] text-[#475569]">
                       <dt>1. Tiếp quỹ</dt>
-                      <dd className="tabular-nums">{formatShiftAmount(computed.tiepQuyTrongKy)}</dd>
+                      <dd className="tabular-nums">
+                        {formatShiftAmount(reportComputed.tiepQuyTrongKy)}
+                      </dd>
                     </div>
                     <div className="flex justify-between pl-3 text-[12.5px] text-[#475569]">
                       <dt>2. Thu khác</dt>
-                      <dd className="tabular-nums">{formatShiftAmount(computed.thuKhac)}</dd>
+                      <dd className="tabular-nums">{formatShiftAmount(reportComputed.thuKhac)}</dd>
                     </div>
                     <div className="flex justify-between pt-1 border-t border-[#e2e8f0]">
                       <dt className="font-bold text-[#be123c]">XUẤT TRONG KỲ</dt>
                       <dd className="font-bold text-[#be123c] tabular-nums">
-                        {formatShiftAmount(computed.xuatTrongKy)}
+                        {formatShiftAmount(reportComputed.xuatTrongKy)}
                       </dd>
                     </div>
                     <div className="flex justify-between pl-3 text-[12.5px] text-[#475569]">
                       <dt>1. Mua lại (TM + Hao vàng)</dt>
-                      <dd className="tabular-nums">{formatShiftAmount(computed.muaLaiTrongKy)}</dd>
+                      <dd className="tabular-nums">
+                        {formatShiftAmount(reportComputed.muaLaiTrongKy)}
+                      </dd>
                     </div>
                     <div className="flex justify-between pl-3 text-[12.5px] text-[#475569]">
                       <dt>3. Chi khác (CP khác + Ship)</dt>
-                      <dd className="tabular-nums">{formatShiftAmount(computed.chiKhacTrongKy)}</dd>
+                      <dd className="tabular-nums">
+                        {formatShiftAmount(reportComputed.chiKhacTrongKy)}
+                      </dd>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-[#cbd5e1] text-[14px]">
                       <dt className="font-extrabold text-[#0f172a]">TỒN CUỐI KỲ</dt>
                       <dd className="font-extrabold text-[#1d4ed8] tabular-nums">
-                        {formatShiftAmount(computed.tonCuoiKy)}
+                        {formatShiftAmount(reportComputed.tonCuoiKy)}
                       </dd>
                     </div>
                   </dl>
@@ -3569,48 +4048,48 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <div className="flex justify-between">
                       <dt className="font-semibold text-[#334155]">TIỀN MẶT THỰC TẾ</dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
-                        {formatShiftAmount(computed.tienMatThucTe)}
+                        {formatShiftAmount(reportComputed.tienMatThucTe)}
                       </dd>
                     </div>
                     <div className="flex justify-between pl-3 text-[12px] text-[#64748b]">
                       <dt>Kiểm đếm két</dt>
                       <dd className="tabular-nums">
-                        {formatShiftAmount(computed.tongKiemDemTienMat)}
+                        {formatShiftAmount(reportComputed.tongKiemDemTienMat)}
                       </dd>
                     </div>
                     <div className="flex justify-between pl-3 text-[12px] text-[#64748b]">
                       <dt>Khoản quỹ lẻ</dt>
-                      <dd className="tabular-nums">{formatShiftAmount(computed.tongQuyLe)}</dd>
+                      <dd className="tabular-nums">{formatShiftAmount(reportComputed.tongQuyLe)}</dd>
                     </div>
                     <div className="flex justify-between pt-1 border-t border-[#e2e8f0]">
                       <dt className="font-semibold text-[#334155]">CK CÁ NHÂN</dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
-                        {formatShiftAmount(computed.ckCaNhan)}
+                        {formatShiftAmount(reportComputed.ckCaNhan)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="font-semibold text-[#334155]">
                         TỔNG SỔ QUỸ
-                        {computed.tienLech !== 0 && (
+                        {reportComputed.tienLech !== 0 && (
                           <span className="block text-[11px] font-normal text-[#b45309]">
-                            Đã trừ tiền lệch: -{formatShiftAmount(computed.tienLech)}
+                            Đã trừ tiền lệch: -{formatShiftAmount(reportComputed.tienLech)}
                           </span>
                         )}
                       </dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
-                        {formatShiftAmount(computed.tongSoQuy)}
+                        {formatShiftAmount(reportComputed.tongSoQuy)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="font-semibold text-[#334155]">PHẦN MỀM</dt>
                       <dd className="font-bold text-[#0f172a] tabular-nums">
-                        {formatShiftAmount(computed.phanMem)}
+                        {formatShiftAmount(reportComputed.phanMem)}
                       </dd>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-[#cbd5e1] text-[14px]">
                       <dt className="font-extrabold text-[#0f172a]">CHÊNH LỆCH</dt>
-                      <dd className={`font-extrabold tabular-nums ${diffSoQuyTone}`}>
-                        {formatShiftAmount(computed.chenhLechSoQuy)}
+                      <dd className={`font-extrabold tabular-nums ${reportDiffSoQuyTone}`}>
+                        {formatShiftAmount(reportComputed.chenhLechSoQuy)}
                       </dd>
                     </div>
                   </dl>
@@ -3631,16 +4110,16 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   Lịch sử đã nộp tiền hàng ({formatMonthLabelVN(monthId)})
                 </h2>
                 <p className="text-[12px] text-[#64748b]">
-                  Tự động ghi nhận ngày nộp và số tiền khi bấm "Đã nộp" tại mục Thực nộp.
+                  Tự động ghi nhận ngày nộp và số tiền khi bấm "Đã nộp" tại mục Thực nộp và lưu kết ca.
                 </p>
               </div>
               <div className="text-right tabular-nums">
                 <span className="text-[11px] font-semibold text-[#64748b] block">
-                  Tổng đã nộp ({submittedHistoryDays.length} ngày)
+                  Tổng đã nộp ({reportSubmittedHistoryDays.length} ngày)
                 </span>
                 <span className="text-[15px] font-extrabold text-[#047857]">
                   {formatShiftAmount(
-                    submittedHistoryDays.reduce(
+                    reportSubmittedHistoryDays.reduce(
                       (acc, d) => acc + (d.submittedAmount || d.pendingAmount),
                       0
                     )
@@ -3648,7 +4127,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   <span className="text-[11.5px] font-semibold text-[#64748b]">
                     (≈{' '}
                     {formatShiftVndHint(
-                      submittedHistoryDays.reduce(
+                      reportSubmittedHistoryDays.reduce(
                         (acc, d) => acc + (d.submittedAmount || d.pendingAmount),
                         0
                       )
@@ -3659,24 +4138,22 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </div>
             </div>
 
-            {submittedHistoryDays.length === 0 ? (
+            {reportSubmittedHistoryDays.length === 0 ? (
               <p className="py-2 text-[12.5px] text-[#94a3b8]">
-                Chưa có khoản nộp tiền hàng nào trong tháng này. Khi nộp tiền, hãy bấm nút{' '}
-                <strong className="text-[#047857]">Đã nộp</strong> ngay bên cạnh ô{' '}
-                <strong className="text-[#334155]">Thực nộp (còn lại)</strong>.
+                Chưa có khoản nộp tiền hàng nào được lưu trong tháng này.
               </p>
             ) : (
               <>
                 {/* Mobile Card List (Zero horizontal swipe) */}
                 <div className="sm:hidden divide-y divide-[#f1f5f9]">
-                  {submittedHistoryDays.map((d) => {
+                  {reportSubmittedHistoryDays.map((d) => {
                     const amt = d.submittedAmount || d.pendingAmount;
                     return (
                       <div key={d.day} className="py-2.5 flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-[13px] font-bold text-[#0f172a]">
                             Ngày {String(d.day).padStart(2, '0')}/
-                            {String(monthData.month).padStart(2, '0')}/{monthData.year}
+                            {String(activeReportData.month).padStart(2, '0')}/{activeReportData.year}
                           </p>
                           <p className="text-[11.5px] text-[#64748b] tabular-nums">
                             Nộp lúc: {formatRemittanceDateDisplay(d)}
@@ -3691,10 +4168,10 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                               ≈ {formatShiftVndHint(amt)}
                             </span>
                           </div>
-                          {!isReadOnly && (
+                          {isReportEditing && (
                             <button
                               type="button"
-                              onClick={() => handleUndoDaySubmitted(d.day)}
+                              onClick={() => handleReportUndoDaySubmitted(d.day)}
                               className="h-7 px-2 rounded-md border border-[#cbd5e1] bg-white text-[11px] font-semibold text-[#475569] cursor-pointer"
                             >
                               Hoàn tác
@@ -3714,17 +4191,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         <th className="py-2 pr-3">Tiền hàng của ngày</th>
                         <th className="py-2 px-3">Ngày giờ thực hiện nộp</th>
                         <th className="py-2 px-3 text-right">Số tiền đã nộp</th>
-                        {!isReadOnly && <th className="py-2 pl-3 text-right">Thao tác</th>}
+                        {isReportEditing && <th className="py-2 pl-3 text-right">Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#f1f5f9]">
-                      {submittedHistoryDays.map((d) => {
+                      {reportSubmittedHistoryDays.map((d) => {
                         const amt = d.submittedAmount || d.pendingAmount;
                         return (
                           <tr key={d.day} className="hover:bg-[#f8fafc]">
                             <td className="py-2 pr-3 font-bold text-[#0f172a]">
                               Ngày {String(d.day).padStart(2, '0')}/
-                              {String(monthData.month).padStart(2, '0')}/{monthData.year}
+                              {String(activeReportData.month).padStart(2, '0')}/
+                              {activeReportData.year}
                             </td>
                             <td className="py-2 px-3 text-[#334155] font-medium">
                               {formatRemittanceDateDisplay(d)}
@@ -3737,11 +4215,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                                 (≈ {formatShiftVndHint(amt)})
                               </span>
                             </td>
-                            {!isReadOnly && (
+                            {isReportEditing && (
                               <td className="py-2 pl-3 text-right">
                                 <button
                                   type="button"
-                                  onClick={() => handleUndoDaySubmitted(d.day)}
+                                  onClick={() => handleReportUndoDaySubmitted(d.day)}
                                   className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[11.5px] font-semibold text-[#475569] hover:text-[#2563eb] cursor-pointer"
                                 >
                                   <Undo2 className="w-3 h-3" />
@@ -3758,14 +4236,14 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </>
             )}
 
-            {pendingSubmissionDays.length > 0 && (
+            {reportPendingSubmissionDays.length > 0 && (
               <div className="rounded-xl bg-[#fffbeb] border border-[#fde68a] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
                 <span className="font-bold text-[#92400e]">
-                  Chưa nộp về ({pendingSubmissionDays.length} ngày · Tổng:{' '}
-                  {formatShiftAmount(computed.tienHangChuaNopAuto)}):
+                  Chưa nộp về ({reportPendingSubmissionDays.length} ngày · Tổng:{' '}
+                  {formatShiftAmount(reportComputed.tienHangChuaNopAuto)}):
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {pendingSubmissionDays.map((d) => (
+                  {reportPendingSubmissionDays.map((d) => (
                     <span
                       key={d.day}
                       className="inline-flex items-center gap-1.5 rounded-md bg-white border border-[#fcd34d] px-2 py-0.5 text-[12px] tabular-nums"
@@ -3773,10 +4251,10 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <span className="font-bold text-[#92400e]">
                         Ngày {d.day}: {formatShiftAmount(d.pendingAmount)}
                       </span>
-                      {!isReadOnly && (
+                      {isReportEditing && (
                         <button
                           type="button"
-                          onClick={() => handleMarkDaySubmitted(d.day, d.pendingAmount)}
+                          onClick={() => handleReportMarkDaySubmitted(d.day, d.pendingAmount)}
                           className="px-2 py-0.5 rounded bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer"
                         >
                           Đã nộp
@@ -3801,21 +4279,144 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   Chi tiết Sổ Quỹ theo ngày ({formatMonthLabelVN(monthId)})
                 </h2>
                 <p className="text-[11.5px] sm:text-[12px] text-[#64748b]">
-                  {isReadOnly
-                    ? 'Chạm vào ngày bất kỳ để xem chi tiết số liệu.'
-                    : 'Chạm vào ngày bất kỳ để quay lại chỉnh sửa trực tiếp.'}
+                  {isReportEditing
+                    ? 'Chọn ngày bất kỳ hoặc bấm "Sửa" / "Xóa" trên từng dòng để chỉnh sửa trực tiếp.'
+                    : 'Dữ liệu các ngày đã lưu kết ca trong tháng.'}
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 text-[12px] sm:text-[12.5px] font-semibold text-[#334155] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showOnlyActiveDays}
-                  onChange={(e) => setShowOnlyActiveDays(e.target.checked)}
-                  className="w-4 h-4 rounded border-[#cbd5e1] text-[#2563eb]"
-                />
-                <span>Chỉ hiện ngày có số liệu</span>
-              </label>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {isReportEditing && (
+                  <select
+                    aria-label="Chọn ngày để chỉnh sửa"
+                    value={reportEditingDay ?? ''}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setReportEditingDay(val >= 1 && val <= 31 ? val : null);
+                    }}
+                    className="h-8 rounded-lg border border-[#93c5fd] bg-[#eff6ff] px-2 text-[12px] font-bold text-[#1d4ed8] outline-none cursor-pointer"
+                  >
+                    <option value="">+ Chọn ngày để sửa...</option>
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        Sửa ngày {String(d).padStart(2, '0')}/
+                        {String(activeReportData.month).padStart(2, '0')}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <label className="inline-flex items-center gap-2 text-[12px] sm:text-[12.5px] font-semibold text-[#334155] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showOnlyActiveDays}
+                    onChange={(e) => setShowOnlyActiveDays(e.target.checked)}
+                    className="w-4 h-4 rounded border-[#cbd5e1] text-[#2563eb]"
+                  />
+                  <span>Chỉ hiện ngày có số liệu</span>
+                </label>
+              </div>
             </div>
+
+            {/* INLINE DAILY EDITOR PANEL (WHEN MANAGER CLICKS "SỬA" ON A DAY) */}
+            {isReportEditing && reportDraft && reportEditingDay !== null && (() => {
+              const editEntry =
+                reportDraft.dailyEntries[reportEditingDay - 1] ||
+                createEmptyDailyEntry(reportEditingDay);
+              return (
+                <div className="p-3 sm:p-4 bg-[#eff6ff]/60 border-b border-[#bfdbfe] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[13.5px] font-extrabold text-[#1e3a8a]">
+                      Đang sửa số liệu Ngày {String(reportEditingDay).padStart(2, '0')}/
+                      {String(activeReportData.month).padStart(2, '0')}/{activeReportData.year}
+                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleReportClearDay(reportEditingDay)}
+                        className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#fecdd3] bg-white hover:bg-[#fff1f2] text-[11.5px] font-bold text-[#be123c] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Xóa trắng ngày này</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReportEditingDay(null)}
+                        className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[11.5px] font-semibold text-[#334155] cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5 text-[#059669]" />
+                        <span>Xong</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                    <NumberInputField
+                      label="Doanh thu"
+                      value={editEntry.doanhThu}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'doanhThu', v)}
+                    />
+                    <NumberInputField
+                      label="Cà thẻ"
+                      value={editEntry.caThe}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'caThe', v)}
+                    />
+                    <NumberInputField
+                      label="CK QR MB"
+                      value={editEntry.ckQrMb}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'ckQrMb', v)}
+                    />
+                    <NumberInputField
+                      label="COD"
+                      value={editEntry.cod}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'cod', v)}
+                    />
+                    <NumberInputField
+                      label="TM 24K"
+                      value={editEntry.tm24k}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'tm24k', v)}
+                    />
+                    <NumberInputField
+                      label="Trả cọc"
+                      value={editEntry.traCoc}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'traCoc', v)}
+                    />
+                    <NumberInputField
+                      label="Cọc mới"
+                      value={editEntry.cocMoi}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'cocMoi', v)}
+                    />
+                    <NumberInputField
+                      label="Bảo hành"
+                      value={editEntry.bHanh}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'bHanh', v)}
+                    />
+                    <NumberInputField
+                      label="Tiếp quỹ"
+                      value={editEntry.tiepQuy}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'tiepQuy', v)}
+                    />
+                    <NumberInputField
+                      label="Nộp thêm"
+                      value={editEntry.nopThem || 0}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'nopThem', v)}
+                    />
+                    <NumberInputField
+                      label="Mua lại TM"
+                      value={editEntry.muaLaiTm}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'muaLaiTm', v)}
+                    />
+                    <NumberInputField
+                      label="Mua lại CK"
+                      value={editEntry.muaLaiKtCk}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'muaLaiKtCk', v)}
+                    />
+                    <NumberInputField
+                      label="Hao vàng"
+                      value={editEntry.haoVang}
+                      onChange={(v) => updateReportDailyField(reportEditingDay, 'haoVang', v)}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Mobile Native Card List (NO horizontal table swipe!) */}
             <div className="md:hidden p-2.5 space-y-2">
@@ -3826,7 +4427,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     Tổng DT
                   </span>
                   <strong className="text-[#0f172a] text-[13px]">
-                    {formatShiftAmount(computed.totals.doanhThu)}
+                    {formatShiftAmount(reportComputed.totals.doanhThu)}
                   </strong>
                 </div>
                 <div>
@@ -3834,7 +4435,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     Tổng Tiếp quỹ
                   </span>
                   <strong className="text-[#1d4ed8] text-[13px]">
-                    {formatShiftAmount(computed.totals.tiepQuy)}
+                    {formatShiftAmount(reportComputed.totals.tiepQuy)}
                   </strong>
                 </div>
                 <div>
@@ -3842,51 +4443,62 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     Tổng Mua lại
                   </span>
                   <strong className="text-[#0f172a] text-[13px]">
-                    {formatShiftAmount(computed.totals.tongMuaLai)}
+                    {formatShiftAmount(reportComputed.totals.tongMuaLai)}
                   </strong>
                 </div>
               </div>
 
-              {displayedDailyRows.map((d) => {
+              {reportDisplayedDailyRows.map((d) => {
                 const totalTransfer = d.caThe + d.ckQrMb + d.cod;
                 const totalBuyback = d.muaLaiTm + d.haoVang;
                 return (
-                  <button
+                  <div
                     key={d.day}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDay(d.day);
-                      setMobileEntrySection('daily');
-                      setActiveSubTab('entry');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className={`w-full text-left rounded-xl border p-2.5 space-y-2 transition-colors cursor-pointer ${
-                      d.isPendingSubmission
+                    className={`w-full text-left rounded-xl border p-2.5 space-y-2 transition-colors ${
+                      reportEditingDay === d.day && isReportEditing
+                        ? 'border-[#2563eb] bg-[#eff6ff]/40'
+                        : d.isPendingSubmission
                         ? 'border-[#fcd34d] bg-[#fffbeb]/50'
-                        : 'border-[#e2e8f0] bg-white active:bg-[#f8fafc]'
+                        : 'border-[#e2e8f0] bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[13px] font-extrabold text-[#0f172a] tabular-nums">
                         Ngày {String(d.day).padStart(2, '0')}/
-                        {String(monthData.month).padStart(2, '0')}
+                        {String(activeReportData.month).padStart(2, '0')}
                       </span>
-                      {d.pendingAmount <= 0 ? (
-                        <span className="text-[11px] font-semibold text-[#64748b]">
-                          {isReadOnly ? 'Xem chi tiết' : 'Chạm để sửa'}
-                        </span>
-                      ) : d.submitted ? (
-                        <span className="text-[11px] font-bold text-[#047857]">
-                          ✓ Đã nộp {formatShiftAmount(d.submittedAmount || d.pendingAmount)}
-                          {formatRemittanceDateShort(d)
-                            ? ` (${formatRemittanceDateShort(d)})`
-                            : ''}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-bold text-[#b45309]">
-                          Chưa nộp: {formatShiftAmount(d.pendingAmount)}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {d.pendingAmount <= 0 ? null : d.submitted ? (
+                          <span className="text-[11px] font-bold text-[#047857]">
+                            ✓ Đã nộp {formatShiftAmount(d.submittedAmount || d.pendingAmount)}
+                            {formatRemittanceDateShort(d)
+                              ? ` (${formatRemittanceDateShort(d)})`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#b45309]">
+                            Chưa nộp: {formatShiftAmount(d.pendingAmount)}
+                          </span>
+                        )}
+                        {isReportEditing && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setReportEditingDay(d.day)}
+                              className="h-6 px-2 rounded-md border border-[#bfdbfe] bg-[#eff6ff] text-[11px] font-bold text-[#1d4ed8] cursor-pointer"
+                            >
+                              Sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReportClearDay(d.day)}
+                              className="h-6 px-2 rounded-md border border-[#fecdd3] bg-[#fff1f2] text-[11px] font-bold text-[#be123c] cursor-pointer"
+                            >
+                              Xóa
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 text-[11.5px] tabular-nums">
@@ -3937,7 +4549,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         </strong>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -3972,19 +4584,24 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <th className="px-2.5 py-2.5 text-right">Mua lại TM</th>
                     <th className="px-2.5 py-2.5 text-right">Mua lại CK</th>
                     <th className="px-2.5 py-2.5 text-right">Hao vàng</th>
+                    {isReportEditing && <th className="px-2.5 py-2.5 text-center">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9]">
-                  {displayedDailyRows.map((d) => (
+                  {reportDisplayedDailyRows.map((d) => (
                     <tr
                       key={d.day}
                       onClick={() => {
-                        setSelectedDay(d.day);
-                        setActiveSubTab('entry');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        if (isReportEditing) setReportEditingDay(d.day);
                       }}
-                      className={`hover:bg-[#eff6ff]/50 transition-colors cursor-pointer ${
-                        d.isPendingSubmission ? 'bg-[#fffbeb]/60' : ''
+                      className={`transition-colors ${
+                        isReportEditing ? 'hover:bg-[#eff6ff]/60 cursor-pointer' : 'hover:bg-[#f8fafc]'
+                      } ${
+                        isReportEditing && reportEditingDay === d.day
+                          ? 'bg-[#eff6ff]'
+                          : d.isPendingSubmission
+                          ? 'bg-[#fffbeb]/60'
+                          : ''
                       }`}
                     >
                       <td className="sticky left-0 z-10 bg-white px-2.5 py-2 text-center font-bold text-[#0f172a] border-r border-[#e2e8f0]">
@@ -4058,6 +4675,29 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       <td className="px-2.5 py-2 text-right text-[#334155]">
                         {formatShiftAmount(d.haoVang, false)}
                       </td>
+                      {isReportEditing && (
+                        <td
+                          className="px-2 py-2 text-center whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setReportEditingDay(d.day)}
+                              className="h-6 px-2 rounded border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[11px] font-bold text-[#1d4ed8] cursor-pointer"
+                            >
+                              Sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReportClearDay(d.day)}
+                              className="h-6 px-2 rounded border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[11px] font-bold text-[#be123c] cursor-pointer"
+                            >
+                              Xóa
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -4066,29 +4706,62 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     <td className="sticky left-0 z-10 bg-[#f1f5f9] px-2.5 py-2.5 text-center border-r border-[#cbd5e1]">
                       TỔNG
                     </td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.doanhThu)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.caThe)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.ckQrMb)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.cod)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.tm24k)}</td>
-                    <td className="px-2.5 py-2.5 text-right text-[#1d4ed8]">
-                      {formatShiftAmount(computed.totals.dtNop + computed.totals.bHanh)}
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.doanhThu)}
                     </td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.traCoc)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.cocMoi)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.bHanh)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.tiepQuy)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.stThucNop)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.nopThem)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.dt24k)}</td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.caThe)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.ckQrMb)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.cod)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.tm24k)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right text-[#1d4ed8]">
+                      {formatShiftAmount(
+                        reportComputed.totals.dtNop + reportComputed.totals.bHanh
+                      )}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.traCoc)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.cocMoi)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.bHanh)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.tiepQuy)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.stThucNop)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.nopThem)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.dt24k)}
+                    </td>
                     <td className="px-2.5 py-2.5 text-center text-[#b45309]">
-                      {computed.tienHangChuaNopVe > 0
-                        ? formatShiftAmount(computed.tienHangChuaNopVe)
+                      {reportComputed.tienHangChuaNopVe > 0
+                        ? formatShiftAmount(reportComputed.tienHangChuaNopVe)
                         : 'Đủ'}
                     </td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.muaLaiTm)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.muaLaiKtCk)}</td>
-                    <td className="px-2.5 py-2.5 text-right">{formatShiftAmount(computed.totals.haoVang)}</td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.muaLaiTm)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.muaLaiKtCk)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right">
+                      {formatShiftAmount(reportComputed.totals.haoVang)}
+                    </td>
+                    {isReportEditing && <td className="px-2 py-2.5" />}
                   </tr>
                 </tfoot>
               </table>
@@ -4101,107 +4774,609 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               mobileReportSection === 'history' ? 'grid' : 'hidden lg:grid'
             } grid-cols-1 lg:grid-cols-3 gap-3`}
           >
-            <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4">
-              <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2 mb-2.5">
-                <h3 className="text-[14px] font-extrabold text-[#0f172a]">Chi phí khác</h3>
-                <span className="text-[13.5px] font-extrabold text-[#1d4ed8] tabular-nums">
-                  {formatShiftAmount(computed.tongChiPhiKhac)}
-                </span>
-              </div>
-              {monthData.chiPhiKhac.length === 0 ? (
-                <p className="text-[12.5px] text-[#94a3b8]">Không có dữ liệu.</p>
-              ) : (
-                <div className="divide-y divide-[#f1f5f9] text-[12.5px]">
-                  {monthData.chiPhiKhac.map((item) => (
-                    <div key={item.id} className="py-1.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        {item.day && (
-                          <span className="text-[#64748b] mr-1.5 font-semibold tabular-nums">
-                            N{item.day}:
-                          </span>
-                        )}
-                        <span className="text-[#0f172a]">{item.content || '(Chưa nhập)'}</span>
-                      </div>
-                      <span className="font-bold text-[#0f172a] tabular-nums shrink-0">
-                        {formatShiftAmount(item.amount)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            {(['chiPhiKhac', 'chiShip'] as const).map((kind) => {
+              const title = kind === 'chiPhiKhac' ? 'Chi phí khác' : 'Chi ship';
+              const total =
+                kind === 'chiPhiKhac'
+                  ? reportComputed.tongChiPhiKhac
+                  : reportComputed.tongChiShip;
+              const list = activeReportData[kind];
+              const isAdding = isReportEditing && reportAddingExpenseKind === kind;
 
-            <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4">
-              <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2 mb-2.5">
-                <h3 className="text-[14px] font-extrabold text-[#0f172a]">Chi ship</h3>
-                <span className="text-[13.5px] font-extrabold text-[#1d4ed8] tabular-nums">
-                  {formatShiftAmount(computed.tongChiShip)}
-                </span>
-              </div>
-              {monthData.chiShip.length === 0 ? (
-                <p className="text-[12.5px] text-[#94a3b8]">Không có dữ liệu.</p>
-              ) : (
-                <div className="divide-y divide-[#f1f5f9] text-[12.5px]">
-                  {monthData.chiShip.map((item) => (
-                    <div key={item.id} className="py-1.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        {item.day && (
-                          <span className="text-[#64748b] mr-1.5 font-semibold tabular-nums">
-                            N{item.day}:
-                          </span>
-                        )}
-                        <span className="text-[#0f172a]">{item.content || '(Chưa nhập)'}</span>
-                      </div>
-                      <span className="font-bold text-[#0f172a] tabular-nums shrink-0">
-                        {formatShiftAmount(item.amount)}
+              return (
+                <section
+                  key={kind}
+                  className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2">
+                    <h3 className="text-[14px] font-extrabold text-[#0f172a]">{title}</h3>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13.5px] font-extrabold text-[#1d4ed8] tabular-nums">
+                        {formatShiftAmount(total)}
                       </span>
+                      {isReportEditing && !isAdding && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportAddingExpenseKind(kind);
+                            setReportEditingExpense(null);
+                            setReportNewExpense({ day: String(selectedDay), content: '', amount: '' });
+                          }}
+                          className="h-6 px-2 inline-flex items-center gap-0.5 rounded-md bg-[#eff6ff] text-[#2563eb] text-[11px] font-bold cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Thêm</span>
+                        </button>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                  </div>
 
-            <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4">
-              <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2 mb-2.5">
+                  {isAdding && (
+                    <div className="rounded-lg border border-[#93c5fd] bg-[#eff6ff]/60 p-2 space-y-1.5">
+                      <div className="grid grid-cols-12 gap-1.5">
+                        <input
+                          type="text"
+                          value={reportNewExpense.day}
+                          onChange={(e) =>
+                            setReportNewExpense((d) => ({ ...d, day: e.target.value }))
+                          }
+                          placeholder="Ngày"
+                          className="col-span-3 h-8 rounded border border-[#cbd5e1] bg-white px-2 text-[12px] outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={reportNewExpense.content}
+                          onChange={(e) =>
+                            setReportNewExpense((d) => ({ ...d, content: e.target.value }))
+                          }
+                          placeholder="Nội dung chi..."
+                          className="col-span-5 h-8 rounded border border-[#cbd5e1] bg-white px-2 text-[12px] outline-none"
+                        />
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={reportNewExpense.amount}
+                          onChange={(e) =>
+                            setReportNewExpense((d) => ({ ...d, amount: e.target.value }))
+                          }
+                          placeholder="Số tiền"
+                          className="col-span-4 h-8 rounded border border-[#cbd5e1] bg-white px-2 text-[12px] text-right font-semibold outline-none"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const amount = parseSafeNumber(reportNewExpense.amount);
+                            const content = reportNewExpense.content.trim();
+                            if (!content && amount === 0) {
+                              setReportAddingExpenseKind(null);
+                              return;
+                            }
+                            updateReportDraft((prev) => ({
+                              ...prev,
+                              [kind]: [
+                                ...prev[kind],
+                                {
+                                  id: makeLocalId(kind === 'chiPhiKhac' ? 'cp' : 'ship'),
+                                  day: reportNewExpense.day.trim(),
+                                  content: content || title,
+                                  amount,
+                                  checked: false,
+                                },
+                              ],
+                            }));
+                            setReportAddingExpenseKind(null);
+                          }}
+                          className="h-7 px-2.5 rounded bg-[#2563eb] text-white text-[11.5px] font-bold cursor-pointer"
+                        >
+                          Thêm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReportAddingExpenseKind(null)}
+                          className="h-7 px-2 rounded border border-[#cbd5e1] bg-white text-[11.5px] font-semibold text-[#475569] cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {list.length === 0 ? (
+                    <p className="text-[12.5px] text-[#94a3b8]">Không có dữ liệu.</p>
+                  ) : (
+                    <div className="divide-y divide-[#f1f5f9] text-[12.5px]">
+                      {list.map((item) => {
+                        const isEditingItem =
+                          isReportEditing &&
+                          reportEditingExpense?.kind === kind &&
+                          reportEditingExpense.id === item.id;
+
+                        if (isEditingItem && reportEditingExpense) {
+                          return (
+                            <div key={item.id} className="py-2 space-y-1.5 bg-[#eff6ff]/50 px-1.5 rounded">
+                              <div className="grid grid-cols-12 gap-1">
+                                <input
+                                  type="text"
+                                  value={reportEditingExpense.day}
+                                  onChange={(e) =>
+                                    setReportEditingExpense((d) =>
+                                      d ? { ...d, day: e.target.value } : d
+                                    )
+                                  }
+                                  className="col-span-3 h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px]"
+                                />
+                                <input
+                                  type="text"
+                                  value={reportEditingExpense.content}
+                                  onChange={(e) =>
+                                    setReportEditingExpense((d) =>
+                                      d ? { ...d, content: e.target.value } : d
+                                    )
+                                  }
+                                  className="col-span-5 h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px]"
+                                />
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={reportEditingExpense.amount}
+                                  onChange={(e) =>
+                                    setReportEditingExpense((d) =>
+                                      d ? { ...d, amount: e.target.value } : d
+                                    )
+                                  }
+                                  className="col-span-4 h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px] text-right font-semibold"
+                                />
+                              </div>
+                              <div className="flex justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateReportDraft((prev) => ({
+                                      ...prev,
+                                      [kind]: prev[kind].map((x) =>
+                                        x.id === item.id
+                                          ? {
+                                              ...x,
+                                              day: reportEditingExpense.day.trim(),
+                                              content: reportEditingExpense.content.trim(),
+                                              amount: parseSafeNumber(reportEditingExpense.amount),
+                                            }
+                                          : x
+                                      ),
+                                    }));
+                                    setReportEditingExpense(null);
+                                  }}
+                                  className="h-6 px-2 rounded bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Lưu
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setReportEditingExpense(null)}
+                                  className="h-6 px-2 rounded border border-[#cbd5e1] bg-white text-[11px] font-semibold text-[#475569] cursor-pointer"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={item.id}
+                            className="py-1.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              {item.day && (
+                                <span className="text-[#64748b] mr-1.5 font-semibold tabular-nums">
+                                  N{item.day}:
+                                </span>
+                              )}
+                              <span className="text-[#0f172a]">
+                                {item.content || '(Chưa nhập)'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-bold text-[#0f172a] tabular-nums">
+                                {formatShiftAmount(item.amount)}
+                              </span>
+                              {isReportEditing && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReportEditingExpense({
+                                        kind,
+                                        id: item.id,
+                                        day: item.day,
+                                        content: item.content,
+                                        amount: item.amount !== 0 ? String(item.amount) : '',
+                                      })
+                                    }
+                                    className="p-1 rounded text-[#475569] hover:text-[#2563eb] cursor-pointer"
+                                    title="Sửa"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateReportDraft((prev) => ({
+                                        ...prev,
+                                        [kind]: prev[kind].filter((x) => x.id !== item.id),
+                                      }))
+                                    }
+                                    className="p-1 rounded text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                    title="Xóa"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+
+            <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4 space-y-2.5">
+              <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2">
                 <h3 className="text-[14px] font-extrabold text-[#0f172a]">Kiểm đếm & Quỹ lẻ</h3>
                 <span className="text-[13.5px] font-extrabold text-[#1d4ed8] tabular-nums">
-                  {formatShiftAmount(computed.tienMatThucTe)}
+                  {formatShiftAmount(reportComputed.tienMatThucTe)}
                 </span>
               </div>
-              <div className="space-y-2 text-[12.5px]">
+              <div className="space-y-2.5 text-[12.5px]">
                 <div>
-                  <p className="text-[11px] font-bold uppercase text-[#64748b] mb-1">
-                    Tiền mặt két ({formatShiftAmount(computed.tongKiemDemTienMat)})
-                  </p>
-                  {monthData.cashCounts.filter((c) => evaluateCashExpression(c.expression) !== 0)
-                    .length === 0 ? (
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-[11px] font-bold uppercase text-[#64748b]">
+                      Tiền mặt két ({formatShiftAmount(reportComputed.tongKiemDemTienMat)})
+                    </p>
+                    {isReportEditing && !reportAddingCash && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportAddingCash(true);
+                          setReportEditingCash(null);
+                          setReportNewCash({ label: 'Tiền mặt két', expression: '' });
+                        }}
+                        className="text-[11px] font-bold text-[#2563eb] hover:underline cursor-pointer"
+                      >
+                        + Thêm
+                      </button>
+                    )}
+                  </div>
+
+                  {isReportEditing && reportAddingCash && (
+                    <div className="mb-2 rounded-lg border border-[#93c5fd] bg-[#eff6ff]/60 p-2 space-y-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={reportNewCash.label}
+                          onChange={(e) =>
+                            setReportNewCash((d) => ({ ...d, label: e.target.value }))
+                          }
+                          placeholder="Tên mục"
+                          className="h-7 rounded border border-[#cbd5e1] bg-white px-2 text-[12px]"
+                        />
+                        <input
+                          type="text"
+                          value={reportNewCash.expression}
+                          onChange={(e) =>
+                            setReportNewCash((d) => ({ ...d, expression: e.target.value }))
+                          }
+                          placeholder="Số tiền / 5000+2000"
+                          className="h-7 rounded border border-[#cbd5e1] bg-white px-2 text-[12px] font-mono"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const expr = reportNewCash.expression.trim();
+                            const amount = evaluateCashExpression(expr);
+                            if (expr || reportNewCash.label.trim()) {
+                              updateReportDraft((prev) => ({
+                                ...prev,
+                                cashCounts: [
+                                  ...prev.cashCounts,
+                                  {
+                                    id: makeLocalId('cash'),
+                                    label: reportNewCash.label.trim() || 'Tiền mặt',
+                                    expression: expr || '0',
+                                    amount,
+                                  },
+                                ],
+                              }));
+                            }
+                            setReportAddingCash(false);
+                          }}
+                          className="h-6 px-2.5 rounded bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Thêm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReportAddingCash(false)}
+                          className="h-6 px-2 rounded border border-[#cbd5e1] bg-white text-[11px] text-[#475569] cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeReportData.cashCounts.filter(
+                    (c) => isReportEditing || evaluateCashExpression(c.expression) !== 0
+                  ).length === 0 ? (
                     <p className="text-[#94a3b8]">Chưa nhập.</p>
                   ) : (
-                    monthData.cashCounts.map((c) => {
+                    activeReportData.cashCounts.map((c) => {
                       const val = evaluateCashExpression(c.expression);
-                      if (val === 0 && !c.label.trim()) return null;
+                      if (!isReportEditing && val === 0 && !c.label.trim()) return null;
+
+                      if (isReportEditing && reportEditingCash?.id === c.id) {
+                        return (
+                          <div key={c.id} className="py-1.5 space-y-1 bg-[#eff6ff]/50 px-1.5 rounded">
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                type="text"
+                                value={reportEditingCash.label}
+                                onChange={(e) =>
+                                  setReportEditingCash((d) =>
+                                    d ? { ...d, label: e.target.value } : d
+                                  )
+                                }
+                                className="h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px]"
+                              />
+                              <input
+                                type="text"
+                                value={reportEditingCash.expression}
+                                onChange={(e) =>
+                                  setReportEditingCash((d) =>
+                                    d ? { ...d, expression: e.target.value } : d
+                                  )
+                                }
+                                className="h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px] font-mono"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const expr = reportEditingCash.expression.trim();
+                                  updateReportDraft((prev) => ({
+                                    ...prev,
+                                    cashCounts: prev.cashCounts.map((x) =>
+                                      x.id === c.id
+                                        ? {
+                                            ...x,
+                                            label: reportEditingCash.label.trim() || x.label,
+                                            expression: expr,
+                                            amount: evaluateCashExpression(expr),
+                                          }
+                                        : x
+                                    ),
+                                  }));
+                                  setReportEditingCash(null);
+                                }}
+                                className="h-6 px-2 rounded bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Lưu
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReportEditingCash(null)}
+                                className="h-6 px-2 rounded border border-[#cbd5e1] bg-white text-[11px] text-[#475569] cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
-                        <div key={c.id} className="flex justify-between py-0.5">
+                        <div key={c.id} className="flex items-center justify-between py-0.5 gap-1.5">
                           <span className="text-[#334155] truncate">{c.label || 'Tiền mặt'}</span>
-                          <span className="font-bold tabular-nums">{formatShiftAmount(val)}</span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="font-bold tabular-nums">{formatShiftAmount(val)}</span>
+                            {isReportEditing && c.linkedSubmittedDay === undefined && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReportEditingCash({
+                                      id: c.id,
+                                      label: c.label,
+                                      expression: c.expression,
+                                    })
+                                  }
+                                  className="p-0.5 text-[#475569] hover:text-[#2563eb] cursor-pointer"
+                                  title="Sửa"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateReportDraft((prev) => ({
+                                      ...prev,
+                                      cashCounts: prev.cashCounts.filter((x) => x.id !== c.id),
+                                    }))
+                                  }
+                                  className="p-0.5 text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                  title="Xóa"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       );
                     })
                   )}
                 </div>
+
                 <div className="pt-2 border-t border-[#f1f5f9]">
-                  <p className="text-[11px] font-bold uppercase text-[#64748b] mb-1">
-                    Khoản quỹ lẻ ({formatShiftAmount(computed.tongQuyLe)})
-                  </p>
-                  {monthData.adjustments.filter((a) => evaluateCashExpression(a.expression) !== 0)
-                    .length === 0 ? (
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-[11px] font-bold uppercase text-[#64748b]">
+                      Khoản quỹ lẻ ({formatShiftAmount(reportComputed.tongQuyLe)})
+                    </p>
+                    {isReportEditing && !reportAddingAdj && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportAddingAdj(true);
+                          setReportEditingAdj(null);
+                          setReportNewAdj({ label: '', expression: '' });
+                        }}
+                        className="text-[11px] font-bold text-[#2563eb] hover:underline cursor-pointer"
+                      >
+                        + Thêm
+                      </button>
+                    )}
+                  </div>
+
+                  {isReportEditing && reportAddingAdj && (
+                    <div className="mb-2 rounded-lg border border-[#93c5fd] bg-[#eff6ff]/60 p-2 space-y-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={reportNewAdj.label}
+                          onChange={(e) =>
+                            setReportNewAdj((d) => ({ ...d, label: e.target.value }))
+                          }
+                          placeholder="Tên khoản"
+                          className="h-7 rounded border border-[#cbd5e1] bg-white px-2 text-[12px]"
+                        />
+                        <input
+                          type="text"
+                          value={reportNewAdj.expression}
+                          onChange={(e) =>
+                            setReportNewAdj((d) => ({ ...d, expression: e.target.value }))
+                          }
+                          placeholder="891+1104-995"
+                          className="h-7 rounded border border-[#cbd5e1] bg-white px-2 text-[12px] font-mono"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const expr = reportNewAdj.expression.trim();
+                            const amount = evaluateCashExpression(expr);
+                            if (expr || reportNewAdj.label.trim()) {
+                              updateReportDraft((prev) => ({
+                                ...prev,
+                                adjustments: [
+                                  ...prev.adjustments,
+                                  {
+                                    id: makeLocalId('adj'),
+                                    label: reportNewAdj.label.trim() || 'Khoản lẻ',
+                                    expression: expr || '0',
+                                    amount,
+                                  },
+                                ],
+                              }));
+                            }
+                            setReportAddingAdj(false);
+                          }}
+                          className="h-6 px-2.5 rounded bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Thêm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReportAddingAdj(false)}
+                          className="h-6 px-2 rounded border border-[#cbd5e1] bg-white text-[11px] text-[#475569] cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeReportData.adjustments.filter(
+                    (a) => isReportEditing || evaluateCashExpression(a.expression) !== 0
+                  ).length === 0 ? (
                     <p className="text-[#94a3b8]">Chưa nhập.</p>
                   ) : (
-                    monthData.adjustments.map((a) => {
+                    activeReportData.adjustments.map((a) => {
                       const val = evaluateCashExpression(a.expression);
-                      if (val === 0 && !a.label.trim()) return null;
+                      if (!isReportEditing && val === 0 && !a.label.trim()) return null;
+
+                      if (isReportEditing && reportEditingAdj?.id === a.id) {
+                        return (
+                          <div key={a.id} className="py-1.5 space-y-1 bg-[#eff6ff]/50 px-1.5 rounded">
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                type="text"
+                                value={reportEditingAdj.label}
+                                onChange={(e) =>
+                                  setReportEditingAdj((d) =>
+                                    d ? { ...d, label: e.target.value } : d
+                                  )
+                                }
+                                className="h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px]"
+                              />
+                              <input
+                                type="text"
+                                value={reportEditingAdj.expression}
+                                onChange={(e) =>
+                                  setReportEditingAdj((d) =>
+                                    d ? { ...d, expression: e.target.value } : d
+                                  )
+                                }
+                                className="h-7 rounded border border-[#93c5fd] bg-white px-1.5 text-[12px] font-mono"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const expr = reportEditingAdj.expression.trim();
+                                  updateReportDraft((prev) => ({
+                                    ...prev,
+                                    adjustments: prev.adjustments.map((x) =>
+                                      x.id === a.id
+                                        ? {
+                                            ...x,
+                                            label: reportEditingAdj.label.trim() || x.label,
+                                            expression: expr,
+                                            amount: evaluateCashExpression(expr),
+                                          }
+                                        : x
+                                    ),
+                                  }));
+                                  setReportEditingAdj(null);
+                                }}
+                                className="h-6 px-2 rounded bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Lưu
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReportEditingAdj(null)}
+                                className="h-6 px-2 rounded border border-[#cbd5e1] bg-white text-[11px] text-[#475569] cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
-                        <div key={a.id} className="flex justify-between py-0.5 gap-2">
+                        <div key={a.id} className="flex items-center justify-between py-0.5 gap-2">
                           <span className="text-[#334155] truncate">
                             {a.label || 'Khoản lẻ'}
                             {a.expression && a.expression !== String(val) && (
@@ -4210,9 +5385,40 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                               </span>
                             )}
                           </span>
-                          <span className="font-bold tabular-nums shrink-0">
-                            {formatShiftAmount(val)}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="font-bold tabular-nums">{formatShiftAmount(val)}</span>
+                            {isReportEditing && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReportEditingAdj({
+                                      id: a.id,
+                                      label: a.label,
+                                      expression: a.expression,
+                                    })
+                                  }
+                                  className="p-0.5 text-[#475569] hover:text-[#2563eb] cursor-pointer"
+                                  title="Sửa"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateReportDraft((prev) => ({
+                                      ...prev,
+                                      adjustments: prev.adjustments.filter((x) => x.id !== a.id),
+                                    }))
+                                  }
+                                  className="p-0.5 text-[#64748b] hover:text-[#be123c] cursor-pointer"
+                                  title="Xóa"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       );
                     })
