@@ -34,6 +34,7 @@ export type ActivityModuleKey =
   | 'contacts'
   | 'file_archive'
   | 'reminders'
+  | 'shift_close'
   | 'accounts'
   | 'home';
 
@@ -68,6 +69,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
   contacts: 'Thông tin liên hệ',
   file_archive: 'Lưu trữ file',
   reminders: 'Nhắc nhở',
+  shift_close: 'Kết ca',
   accounts: 'Tài khoản',
   home: 'Hệ thống HT23',
 };
@@ -83,6 +85,7 @@ const VALID_MODULES = new Set<ActivityModuleKey>([
   'contacts',
   'file_archive',
   'reminders',
+  'shift_close',
   'accounts',
   'home',
 ]);

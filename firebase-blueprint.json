@@ -1887,6 +1887,124 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ShiftCloseIndex": {
+      "title": "ShiftCloseIndex",
+      "description": "Index document listing all YYYY-MM Shift Close (Kết ca) ledger months for store ht23.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching the document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "months": {
+          "type": "array",
+          "description": "Bounded list (max 120) of YYYY-MM month identifiers."
+        },
+        "latestMonth": {
+          "type": "string",
+          "description": "Most recent YYYY-MM month identifier.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "storeId",
+        "months",
+        "latestMonth",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShiftCloseMonth": {
+      "title": "ShiftCloseMonth",
+      "description": "Per-month HT23 Shift Close (Kết ca) ledger storing SỔ QUỸ daily entries, expenses, cash counts, adjustments, and BC CUỐI NGÀY report.",
+      "type": "object",
+      "properties": {
+        "monthId": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format matching document ID.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year (2024..2035)."
+        },
+        "month": {
+          "type": "number",
+          "description": "Calendar month (1..12)."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized JSON payload of ShiftCloseMonthData (max 250000 chars).",
+          "minLength": 2,
+          "maxLength": 250000
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "monthId",
+        "year",
+        "month",
+        "payloadJson",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2057,6 +2175,18 @@
         "$ref": "#/entities/StoreFileArchiveChunk"
       },
       "description": "Bounded payload chunks (max 8 x 700KB) for multi-chunk archived office files."
+    },
+    "/shift_close_index/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/ShiftCloseIndex"
+      },
+      "description": "Index of available YYYY-MM Shift Close (Kết ca) ledger months for store ht23."
+    },
+    "/shift_close_months/{monthId}": {
+      "schema": {
+        "$ref": "#/entities/ShiftCloseMonth"
+      },
+      "description": "Per-month HT23 Shift Close (Kết ca) ledger document keyed by YYYY-MM."
     }
   }
 }

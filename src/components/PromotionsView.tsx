@@ -251,7 +251,11 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
   };
 
   return (
-    <article className="rounded-2xl border border-[#dce3ee] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden">
+    <article
+      className={`rounded-2xl border border-[#dce3ee] bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] overflow-hidden ${
+        item.kind === 'image' ? 'w-full md:max-w-[780px] xl:max-w-[820px] mx-auto' : 'w-full'
+      }`}
+    >
       {/* Card Header (Admin management controls only; non-admin sees pure images & files) */}
       {isAdmin && (
       <div className="px-3 py-2 border-b border-[#edf1f7] bg-[#fbfcfe] flex flex-wrap items-center justify-between gap-2">
@@ -411,13 +415,13 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
       </div>
       )}
 
-      {/* Card Body: Full-Width Vertical Content */}
+      {/* Card Body: Responsive Viewport-Fitted Image on PC, Full-Width on Mobile */}
       {item.kind === 'image' && item.dataUrl ? (
-        <div className="relative group bg-[#f8fafc]">
+        <div className="relative group bg-[#f4f7fb] md:p-3.5 flex items-center justify-center">
           <button
             type="button"
             onClick={() => onOpenZoom(item)}
-            className="block w-full text-left cursor-zoom-in focus:outline-none"
+            className="block w-full md:w-auto max-w-full text-left cursor-zoom-in focus:outline-none"
             title="Nhấn để phóng to hình ảnh"
           >
             <img
@@ -425,19 +429,17 @@ const PromotionCard: React.FC<PromotionCardProps> = ({
               alt={item.title}
               loading="lazy"
               decoding="async"
-              className="w-full h-auto block mx-auto"
+              className="w-full md:w-auto md:max-w-full md:max-h-[72vh] h-auto object-contain block mx-auto md:rounded-xl md:shadow-[0_4px_18px_rgba(15,23,42,0.08)] md:border md:border-[#e2e8f0]"
             />
           </button>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => onOpenZoom(item)}
-              className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-xl bg-[#0f172a]/75 hover:bg-[#0f172a]/90 text-white px-2.5 py-1.5 text-[11.5px] font-bold backdrop-blur-xs shadow-sm transition-opacity cursor-pointer"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-              <span>Phóng to</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onOpenZoom(item)}
+            className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-xl bg-[#0f172a]/75 hover:bg-[#0f172a]/90 text-white px-2.5 py-1.5 text-[11.5px] font-bold backdrop-blur-xs shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+            <span>Phóng to</span>
+          </button>
         </div>
       ) : (isLoadingPayload || (item.chunkCount > 0 && !item.dataUrl)) &&
         !isSpreadsheet &&
@@ -567,6 +569,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [isDeletingProcedureGroup, setIsDeletingProcedureGroup] = useState(false);
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
+  const [zoomFullSize, setZoomFullSize] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [loadingPayloadIds, setLoadingPayloadIds] = useState<Record<string, boolean>>({});
 
@@ -1924,31 +1927,55 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={zoomItem.title}
-          onClick={() => setZoomItem(null)}
-          className="fixed inset-0 z-50 bg-[#0f172a]/90 backdrop-blur-xs p-3 sm:p-6 flex flex-col items-center justify-center gap-3"
+          onClick={() => {
+            setZoomItem(null);
+            setZoomFullSize(false);
+          }}
+          className="fixed inset-0 z-50 bg-[#0f172a]/90 backdrop-blur-xs p-3 sm:p-5 flex flex-col items-center justify-center gap-3"
         >
           <div
-            className="w-full max-w-5xl flex items-center justify-between gap-2 text-white"
+            className="w-full max-w-5xl flex items-center justify-between gap-2 text-white shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-[13.5px] sm:text-[15.5px] font-bold truncate">{zoomItem.title}</p>
-            <button
-              type="button"
-              onClick={() => setZoomItem(null)}
-              aria-label="Đóng xem ảnh"
-              className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setZoomFullSize((v) => !v)}
+                className="h-9 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <ZoomIn className="w-4 h-4" />
+                <span>{zoomFullSize ? 'Vừa màn hình' : 'Xem cỡ gốc'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomItem(null);
+                  setZoomFullSize(false);
+                }}
+                aria-label="Đóng xem ảnh"
+                className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
           <div
-            className="max-w-full max-h-[85vh] overflow-auto rounded-xl"
+            className={`max-w-full max-h-[86vh] rounded-xl ${
+              zoomFullSize ? 'overflow-auto' : 'overflow-hidden flex items-center justify-center'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <img
               src={zoomItem.dataUrl}
               alt={zoomItem.title}
-              className="max-w-full max-h-[85vh] w-auto h-auto object-contain rounded-xl shadow-2xl"
+              onClick={() => setZoomFullSize((v) => !v)}
+              title={zoomFullSize ? 'Nhấn để thu vừa màn hình' : 'Nhấn để xem cỡ gốc'}
+              className={
+                zoomFullSize
+                  ? 'max-w-none w-auto h-auto rounded-xl shadow-2xl cursor-zoom-out'
+                  : 'max-w-full max-h-[86vh] w-auto h-auto object-contain rounded-xl shadow-2xl cursor-zoom-in'
+              }
             />
           </div>
         </div>

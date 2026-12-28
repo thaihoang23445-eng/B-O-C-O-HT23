@@ -1002,7 +1002,7 @@ service cloud.firestore {
         item.id is string && item.id.size() >= 4 && item.id.size() <= 80 &&
         item.actorCode is string && item.actorCode.size() >= 1 && item.actorCode.size() <= 32 && item.actorCode.matches('^[A-Z0-9_\\-]+$') &&
         item.actorName is string && item.actorName.size() >= 1 && item.actorName.size() <= 100 &&
-        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'contacts', 'file_archive', 'reminders', 'accounts', 'home'] &&
+        item.module in ['orders', 'summary', 'bonus', 'schedule', 'customer_care', 'inventory', 'promotions', 'contacts', 'file_archive', 'reminders', 'shift_close', 'accounts', 'home'] &&
         item.moduleLabel is string && item.moduleLabel.size() >= 1 && item.moduleLabel.size() <= 60 &&
         item.actionText is string && item.actionText.size() >= 1 && item.actionText.size() <= 220 &&
         item.detail is string && item.detail.size() <= 260 &&
@@ -1598,6 +1598,78 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidShiftCloseIndex(data, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'months',
+          'latestMonth',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeId',
+          'months',
+          'latestMonth',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStoreId(data.storeId) &&
+        data.storeId == storeId &&
+        data.months is list &&
+        data.months.size() >= 1 &&
+        data.months.size() <= 120 &&
+        isValidMonthId(data.months[0]) &&
+        isValidMonthId(data.latestMonth) &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidShiftCloseMonth(data, monthId) {
+      return data.keys().hasAll([
+          'monthId',
+          'year',
+          'month',
+          'payloadJson',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'monthId',
+          'year',
+          'month',
+          'payloadJson',
+          'updatedByCode',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidMonthId(data.monthId) &&
+        data.monthId == monthId &&
+        data.year is int &&
+        data.year >= 2024 &&
+        data.year <= 2035 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.payloadJson is string &&
+        data.payloadJson.size() >= 2 &&
+        data.payloadJson.size() <= 250000 &&
+        isValidStaffCode(data.updatedByCode) &&
+        isValidActorUid(data.updatedByUid, data.updatedByCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     match /admins/{adminId} {
@@ -2037,6 +2109,36 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['data', 'updatedByUid', 'updatedAt']);
       allow delete: if isValidArchiveChunkId(chunkId) &&
         (resource == null || (existing().storeId == 'ht23' && existing().chunkId == chunkId));
+    }
+
+    match /shift_close_index/{storeId} {
+      // HT23 Shift Close (Kết ca) available months index
+      allow get: if isValidStoreId(storeId) && storeId == 'ht23';
+      allow create: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidShiftCloseIndex(incoming(), storeId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStoreId(storeId) && storeId == 'ht23' &&
+        isValidShiftCloseIndex(incoming(), storeId) &&
+        incoming().storeId == existing().storeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['months', 'latestMonth', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidStoreId(storeId) && isAdmin();
+    }
+
+    match /shift_close_months/{monthId} {
+      // HT23 per-month Shift Close (Kết ca) ledger: SỔ QUỸ + BC CUỐI NGÀY
+      allow get: if isValidMonthId(monthId);
+      allow create: if isValidMonthId(monthId) &&
+        isValidShiftCloseMonth(incoming(), monthId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidMonthId(monthId) &&
+        isValidShiftCloseMonth(incoming(), monthId) &&
+        incoming().monthId == existing().monthId &&
+        incoming().year == existing().year &&
+        incoming().month == existing().month &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedByCode', 'updatedByUid', 'updatedAt']);
+      allow delete: if isVerified() && isValidMonthId(monthId) && isAdmin();
     }
   }
 }

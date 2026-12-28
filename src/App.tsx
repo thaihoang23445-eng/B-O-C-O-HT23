@@ -222,6 +222,8 @@ const loadFileArchiveView = () =>
   import('./components/FileArchiveView').then((m) => ({ default: m.FileArchiveView }));
 const loadRemindersView = () =>
   import('./components/RemindersView').then((m) => ({ default: m.RemindersView }));
+const loadShiftCloseView = () =>
+  import('./components/ShiftCloseView').then((m) => ({ default: m.ShiftCloseView }));
 
 const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>>> = {
   orders: [loadOrderEntryView, loadOrderTrackingView],
@@ -235,12 +237,14 @@ const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>
   contacts: [loadContactsView],
   file_archive: [loadFileArchiveView],
   reminders: [loadRemindersView],
+  shift_close: [loadShiftCloseView],
 };
 
 const IDLE_PRELOAD_ORDER: AppModule[] = [
   'orders',
   'summary',
   'reminders',
+  'shift_close',
   'schedule',
   'contacts',
   'bonus',
@@ -286,6 +290,7 @@ const GoldCalculatorView = lazy(loadGoldCalculatorView);
 const ContactsView = lazy(loadContactsView);
 const FileArchiveView = lazy(loadFileArchiveView);
 const RemindersView = lazy(loadRemindersView);
+const ShiftCloseView = lazy(loadShiftCloseView);
 const AccountManagementModal = lazy(() =>
   import('./components/AccountManagementModal').then((m) => ({
     default: m.AccountManagementModal,
@@ -474,6 +479,7 @@ export default function App() {
         'contacts',
         'file_archive',
         'reminders',
+        'shift_close',
       ];
       if (mod && allowed.includes(mod as AppModule)) {
         return mod as AppModule;
@@ -985,6 +991,7 @@ export default function App() {
         'contacts',
         'file_archive',
         'reminders',
+        'shift_close',
       ];
       if (allowed.includes(data.module as AppModule)) {
         setActiveModule(data.module as AppModule);
@@ -4143,6 +4150,10 @@ export default function App() {
       eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title: 'Nhắc nhở',
     },
+    shift_close: {
+      eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
+      title: 'Kết ca · Sổ quỹ & Báo cáo cuối ngày',
+    },
   };
 
   const activeHeaderMeta =
@@ -4260,7 +4271,8 @@ export default function App() {
               activeModule !== 'gold_calc' &&
               activeModule !== 'contacts' &&
               activeModule !== 'file_archive' &&
-              activeModule !== 'reminders' && (
+              activeModule !== 'reminders' &&
+              activeModule !== 'shift_close' && (
               <button
                 type="button"
                 onClick={() => {
@@ -4986,6 +4998,15 @@ export default function App() {
                 scheduleYear={scheduleYear}
                 scheduleMonth={scheduleMonth}
                 onRemindersUpdated={setReminders}
+                onNotify={showToast}
+              />
+            </div>
+          )}
+
+          {visitedModules.includes('shift_close') && (
+            <div className={activeModule === 'shift_close' ? 'ht23-view-enter' : 'hidden'}>
+              <ShiftCloseView
+                currentUser={currentUser}
                 onNotify={showToast}
               />
             </div>

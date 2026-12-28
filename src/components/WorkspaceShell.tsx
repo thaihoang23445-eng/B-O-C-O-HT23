@@ -3,6 +3,7 @@ import {
   Award,
   BarChart3,
   BellRing,
+  Calculator,
   CalendarDays,
   ChevronDown,
   ClipboardList,
@@ -57,6 +58,7 @@ export const SIDEBAR_MODULES: Array<{
   { id: 'contacts', label: 'Thông tin liên hệ', icon: Contact },
   { id: 'file_archive', label: 'Lưu trữ file', icon: FolderArchive },
   { id: 'reminders', label: 'Nhắc nhở', icon: BellRing },
+  { id: 'shift_close', label: 'Kết ca', icon: Calculator },
 ];
 
 function getInitials(name: string): string {
