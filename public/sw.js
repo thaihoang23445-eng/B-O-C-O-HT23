@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v118-fast-ai-schedule';
+const CACHE_NAME = 'ql-don-dat-hang-v119-ai-rules-sheet-hidden';
 const ASSET_CACHE_NAME = 'ht23-assets-immutable-v1';
 const MAX_IMMUTABLE_ASSETS = 90;
 const APP_SHELL_ASSETS = [

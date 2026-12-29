@@ -42,6 +42,8 @@ interface SheetTabData {
   name: string;
   gid?: string;
   rows: string[][];
+  colHeaders?: string[];
+  rowNumbers?: number[];
   totalRows: number;
   totalCols: number;
   truncated: boolean;
@@ -65,7 +67,7 @@ interface CachedSheetBundle {
   savedAt: number;
 }
 
-const SHEET_LOCAL_CACHE_KEY = 'ht23_google_sheet_preview_cache_v2';
+const SHEET_LOCAL_CACHE_KEY = 'ht23_google_sheet_preview_cache_v3';
 const memorySheetCache = new Map<string, CachedSheetBundle>();
 
 function readLocalSheetCache(url: string): CachedSheetBundle | null {
@@ -97,6 +99,7 @@ function writeLocalSheetCache(url: string, bundle: CachedSheetBundle): void {
       compactSheets[bundle.activeGid] = {
         ...active,
         rows: active.rows.slice(0, 350),
+        rowNumbers: active.rowNumbers?.slice(0, 350),
       };
     }
     const payload = JSON.stringify({
@@ -858,7 +861,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                             key={colIdx}
                             className="border-r border-[#cbd5e1] px-2.5 py-1.5 text-center text-[10.5px] font-bold text-[#475569] whitespace-nowrap select-none"
                           >
-                            {columnIndexToLetter(colIdx)}
+                            {activeSheet.colHeaders?.[colIdx] || columnIndexToLetter(colIdx)}
                           </th>
                         ))}
                       </tr>
@@ -866,6 +869,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                     <tbody>
                       {filteredRows.map(({ rowIndex, cells }) => {
                         const isFirstRow = rowIndex === 0;
+                        const displayRowNumber = activeSheet.rowNumbers?.[rowIndex] ?? rowIndex + 1;
                         return (
                           <tr
                             key={rowIndex}
@@ -878,7 +882,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                             }
                           >
                             <td className="sticky left-0 z-[1] bg-[#f1f5f9] border-b border-r border-[#e2e8f0] px-2 py-1.5 text-center text-[10.5px] font-semibold text-[#64748b] tabular-nums select-none">
-                              {rowIndex + 1}
+                              {displayRowNumber}
                             </td>
                             {cells.map((cellVal, colIdx) => (
                               <td

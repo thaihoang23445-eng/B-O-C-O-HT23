@@ -466,13 +466,17 @@ export const ScheduleAiModal: React.FC<ScheduleAiModalProps> = ({
                     </thead>
                     <tbody className="divide-y divide-[#eef2f6]">
                       {store.staff.map((member) => {
-                        let workShifts = 0;
+                        let sCount = 0;
+                        let cCount = 0;
                         let offDays = 0;
                         for (const d of targetWeek.days) {
                           const sh = editableShifts[`${member.id}__${d.key}`];
-                          if (sh === 'S' || sh === 'C') workShifts += 1;
-                          else if (sh === 'FULL') workShifts += 2;
-                          else if (sh === 'OFF' || sh === 'P') offDays += 1;
+                          if (sh === 'S') sCount += 1;
+                          else if (sh === 'C') cCount += 1;
+                          else if (sh === 'FULL') {
+                            sCount += 1;
+                            cCount += 1;
+                          } else if (sh === 'OFF' || sh === 'P') offDays += 1;
                         }
 
                         return (
@@ -528,8 +532,8 @@ export const ScheduleAiModal: React.FC<ScheduleAiModalProps> = ({
                               );
                             })}
 
-                            <td className="px-2 py-2 text-center text-[11px] font-bold text-[#334155] tabular-nums">
-                              <div>{workShifts} ca</div>
+                            <td className="px-2 py-2 text-center text-[11px] font-bold text-[#334155] tabular-nums whitespace-nowrap">
+                              <div>S:{sCount} · C:{cCount}</div>
                               <div className="text-[10px] font-semibold text-[#64748b]">
                                 {offDays} nghỉ
                               </div>
