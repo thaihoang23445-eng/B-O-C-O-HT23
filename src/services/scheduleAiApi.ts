@@ -48,7 +48,7 @@ export async function requestAiWorkSchedule(
   payload: AiScheduleRequest
 ): Promise<AiScheduleResponseData> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 58_000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 25_000);
 
   try {
     const response = await fetch('/api/ai/schedule-shifts', {
