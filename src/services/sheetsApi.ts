@@ -12,8 +12,28 @@ const ORDERS_STORE_ID = 'ht23';
 const ORDERS_CHUNK_SIZE = 250;
 const ORDERS_MAX_CHUNKS = 40;
 
+export interface SaveOrdersCloudOptions {
+  /**
+   * 'merge' (default): reads latest cloud orders inside the serialized write queue
+   * and preserves any cloud orders not explicitly listed in `deletedIds`.
+   * 'replace': writes the provided list directly (used only for explicit full replacement).
+   */
+  mode?: 'merge' | 'replace';
+  /** Explicit order IDs intentionally deleted by the user. */
+  deletedIds?: string[];
+  /**
+   * When set (e.g. background Column R auto-return), ONLY applies status updates for these
+   * specific order IDs onto the latest cloud list so stale local caches can never delete orders.
+   */
+  patchOnlyIds?: string[];
+  /** Optional currentMonthId ("YYYY-MM") to also prune returned orders from previous months during merge. */
+  pruneBeforeMonthId?: string;
+}
+
 export interface SaveOrdersCloudResult {
   synced: boolean;
+  mergedOrders?: OrderRecord[];
+  revision?: number;
   reason?: 'not-signed-in' | 'permission-denied' | 'error';
   errorMessage?: string;
 }
@@ -481,6 +501,132 @@ export async function fetchOrdersFromCloud(): Promise<OrderRecord[] | null> {
   }
 }
 
+let ordersWriteQueue: Promise<unknown> = Promise.resolve();
+let pendingOrdersWriteCount = 0;
+let lastLocalCommittedRevision = 0;
+
+export function hasPendingOrderWrites(): boolean {
+  return pendingOrdersWriteCount > 0;
+}
+
+function normalizeOrderMatchKey(raw?: string | null): string {
+  return String(raw ?? '')
+    .normalize('NFC')
+    .replace(/\s+/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+function mergeOrdersWithCloud(
+  localOrders: OrderRecord[],
+  cloudOrders: OrderRecord[],
+  options?: SaveOrdersCloudOptions
+): OrderRecord[] {
+  const mode = options?.mode ?? 'merge';
+  const pruneMonth = options?.pruneBeforeMonthId;
+
+  if (mode === 'replace') {
+    const base = pruneMonth
+      ? pruneReturnedOrdersFromPreviousMonths(localOrders, pruneMonth).keptOrders
+      : localOrders;
+    return sortOrdersNewestFirst(base);
+  }
+
+  const deletedSet = new Set((options?.deletedIds || []).filter(Boolean));
+  const patchOnlySet =
+    options?.patchOnlyIds && options.patchOnlyIds.length > 0
+      ? new Set(options.patchOnlyIds.filter(Boolean))
+      : null;
+
+  // Targeted background patch (e.g. auto-return Column R): ONLY mutate matching IDs on top of latest cloud state.
+  if (patchOnlySet) {
+    const localById = new Map<string, OrderRecord>();
+    for (const item of localOrders) {
+      if (patchOnlySet.has(item.id)) {
+        localById.set(item.id, item);
+      }
+    }
+
+    const baseList = cloudOrders.length > 0 ? cloudOrders : localOrders;
+    const merged = baseList
+      .filter((item) => !deletedSet.has(item.id))
+      .map((cloudItem) => {
+        const patch = localById.get(cloudItem.id);
+        if (!patch) return cloudItem;
+        if (cloudItem.traHang) return cloudItem;
+        return sanitizeOrderRecord({
+          ...cloudItem,
+          traHang: patch.traHang,
+          ngayTra: patch.ngayTra || cloudItem.ngayTra,
+          daCoHang: patch.daCoHang || cloudItem.daCoHang,
+          ngayNhanHang: patch.ngayNhanHang || cloudItem.ngayNhanHang,
+        });
+      });
+
+    const kept = pruneMonth
+      ? pruneReturnedOrdersFromPreviousMonths(merged, pruneMonth).keptOrders
+      : merged;
+    return sortOrdersNewestFirst(kept);
+  }
+
+  // Standard safe merge: start from latest cloud orders (minus explicitly deleted IDs), then apply all local orders.
+  const mergedById = new Map<string, OrderRecord>();
+  const idByMaDon = new Map<string, string>();
+
+  for (const cloudItem of cloudOrders) {
+    if (deletedSet.has(cloudItem.id)) continue;
+    mergedById.set(cloudItem.id, cloudItem);
+    const codeKey = normalizeOrderMatchKey(cloudItem.maDon);
+    if (codeKey && !idByMaDon.has(codeKey)) {
+      idByMaDon.set(codeKey, cloudItem.id);
+    }
+  }
+
+  for (const localItem of localOrders) {
+    if (deletedSet.has(localItem.id)) continue;
+    if (mergedById.has(localItem.id)) {
+      mergedById.set(localItem.id, localItem);
+      const codeKey = normalizeOrderMatchKey(localItem.maDon);
+      if (codeKey) {
+        idByMaDon.set(codeKey, localItem.id);
+      }
+      continue;
+    }
+
+    // Prevent cross-device duplicate creation if the same maDon already exists in cloud under a different generated ID
+    const codeKey = normalizeOrderMatchKey(localItem.maDon);
+    const existingIdForCode = codeKey ? idByMaDon.get(codeKey) : undefined;
+    if (existingIdForCode && mergedById.has(existingIdForCode)) {
+      const existingCloud = mergedById.get(existingIdForCode)!;
+      mergedById.set(
+        existingIdForCode,
+        sanitizeOrderRecord({
+          ...localItem,
+          id: existingCloud.id,
+          stt: existingCloud.stt,
+          rowNumber: existingCloud.rowNumber,
+          daCoHang: localItem.daCoHang || existingCloud.daCoHang,
+          ngayNhanHang: localItem.ngayNhanHang || existingCloud.ngayNhanHang,
+          traHang: localItem.traHang || existingCloud.traHang,
+          ngayTra: localItem.ngayTra || existingCloud.ngayTra,
+        })
+      );
+      continue;
+    }
+
+    mergedById.set(localItem.id, localItem);
+    if (codeKey) {
+      idByMaDon.set(codeKey, localItem.id);
+    }
+  }
+
+  const combined = Array.from(mergedById.values());
+  const kept = pruneMonth
+    ? pruneReturnedOrdersFromPreviousMonths(combined, pruneMonth).keptOrders
+    : combined;
+  return sortOrdersNewestFirst(kept);
+}
+
 /**
  * Subscribes to real-time order updates from Firebase Firestore.
  * Calls onData(null) when cloud has no orders document yet, or onData(orders) when synced.
@@ -498,6 +644,7 @@ export function subscribeOrdersFromCloud(
     metaRef,
     (snap) => {
       if (!snap.exists()) {
+        if (pendingOrdersWriteCount > 0) return;
         lastRevisionKey = null;
         onData(null);
         return;
@@ -505,26 +652,40 @@ export function subscribeOrdersFromCloud(
       const meta = snap.data() as Record<string, unknown>;
       const chunkCount = clampInt(meta.chunkCount ?? 0, 0, ORDERS_MAX_CHUNKS);
       const revision = typeof meta.revision === 'number' ? meta.revision : 0;
-      const revisionKey = `${revision}:${chunkCount}`;
+      const totalCount = typeof meta.totalCount === 'number' ? meta.totalCount : 0;
+      // Ignore stale snapshots older than a revision we already committed locally
+      if (revision > 0 && revision < lastLocalCommittedRevision) {
+        return;
+      }
+      const revisionKey = `${revision}:${chunkCount}:${totalCount}`;
       if (revision > 0 && revisionKey === lastRevisionKey) {
         return;
       }
       const fetchId = ++activeFetchId;
 
-      void readOrderChunks(chunkCount)
-        .then((orders) => {
-          if (fetchId === activeFetchId) {
-            lastRevisionKey = revisionKey;
-            onData(orders);
-          }
-        })
-        .catch((error) => {
-          try {
-            handleFirestoreError(error, OperationType.GET, metaPath);
-          } catch (wrapped) {
-            onError?.(wrapped);
-          }
-        });
+      const fetchAndEmit = async () => {
+        // Wait for any in-flight local write queue to finish so a stale snapshot never clobbers an optimistic save
+        if (pendingOrdersWriteCount > 0) {
+          await ordersWriteQueue.catch(() => undefined);
+          if (fetchId !== activeFetchId) return;
+          if (revision > 0 && revision < lastLocalCommittedRevision) return;
+        }
+        const orders = await readOrderChunks(chunkCount);
+        if (fetchId === activeFetchId) {
+          if (pendingOrdersWriteCount > 0) return;
+          if (revision > 0 && revision < lastLocalCommittedRevision) return;
+          lastRevisionKey = revisionKey;
+          onData(orders);
+        }
+      };
+
+      void fetchAndEmit().catch((error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, metaPath);
+        } catch (wrapped) {
+          onError?.(wrapped);
+        }
+      });
     },
     (error) => {
       try {
@@ -537,127 +698,180 @@ export function subscribeOrdersFromCloud(
 }
 
 /**
- * Saves the complete orders list atomically into Firebase Firestore chunked storage.
+ * Saves orders atomically into Firebase Firestore chunked storage using a serialized FIFO queue.
+ * By default (`mode: 'merge'`), reads the latest cloud orders inside the write lock and preserves
+ * orders created on other devices unless explicitly listed in `options.deletedIds`.
  */
-export async function saveOrdersToCloud(
+export function saveOrdersToCloud(
   orders: OrderRecord[],
-  userInfo?: { code?: string; name?: string }
+  userInfo?: { code?: string; name?: string },
+  options?: SaveOrdersCloudOptions
 ): Promise<SaveOrdersCloudResult> {
-  const user = auth.currentUser;
-  const updatedByCode = sanitizeStaffCode(userInfo?.code || user?.email?.split('@')[0]);
-  const actorUid = user ? user.uid : `staff_${updatedByCode}`;
+  pendingOrdersWriteCount += 1;
 
-  const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
-  const metaRef = doc(db, 'store_orders_meta', ORDERS_STORE_ID);
+  const task = ordersWriteQueue
+    .catch(() => undefined)
+    .then(async (): Promise<SaveOrdersCloudResult> => {
+      const user = auth.currentUser;
+      const updatedByCode = sanitizeStaffCode(userInfo?.code || user?.email?.split('@')[0]);
+      const actorUid = user ? user.uid : `staff_${updatedByCode}`;
 
-  try {
-    const maxItems = ORDERS_CHUNK_SIZE * ORDERS_MAX_CHUNKS;
-    const sanitized = sortOrdersNewestFirst(
-      orders.slice(0, maxItems).map((o, idx) => sanitizeOrderRecord(o, idx))
-    );
+      const metaPath = `store_orders_meta/${ORDERS_STORE_ID}`;
+      const metaRef = doc(db, 'store_orders_meta', ORDERS_STORE_ID);
 
-    const chunks: OrderRecord[][] = [];
-    for (let i = 0; i < sanitized.length; i += ORDERS_CHUNK_SIZE) {
-      chunks.push(sanitized.slice(i, i + ORDERS_CHUNK_SIZE));
-    }
+      try {
+        const maxItems = ORDERS_CHUNK_SIZE * ORDERS_MAX_CHUNKS;
 
-    const metaSnap = await getDoc(metaRef);
-    const prevMeta = metaSnap.exists()
-      ? (metaSnap.data() as Record<string, unknown>)
-      : null;
-    const prevChunkCount = prevMeta
-      ? clampInt(prevMeta.chunkCount ?? 0, 0, ORDERS_MAX_CHUNKS)
-      : 0;
-    const prevRevision = prevMeta ? clampInt(prevMeta.revision ?? 0, 0, 100000000) : 0;
+        const metaSnap = await getDoc(metaRef);
+        const prevMeta = metaSnap.exists()
+          ? (metaSnap.data() as Record<string, unknown>)
+          : null;
+        const prevChunkCount = prevMeta
+          ? clampInt(prevMeta.chunkCount ?? 0, 0, ORDERS_MAX_CHUNKS)
+          : 0;
+        const prevRevision = prevMeta ? clampInt(prevMeta.revision ?? 0, 0, 100000000) : 0;
 
-    // Inspect existing chunk docs so we accurately use update vs set (preserving createdAt immutability)
-    const maxCheck = Math.max(chunks.length, prevChunkCount);
-    const existingChunkSnaps = await Promise.all(
-      Array.from({ length: maxCheck }, (_, idx) =>
-        getDoc(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${idx}`))
-      )
-    );
+        // Read existing chunks once: used both for createdAt immutability AND for cloud-safe merging
+        const prevChunkSnaps = await Promise.all(
+          Array.from({ length: prevChunkCount }, (_, idx) =>
+            getDoc(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${idx}`))
+          )
+        );
 
-    const batch = writeBatch(db);
+        const prevCloudOrders: OrderRecord[] = [];
+        for (const snap of prevChunkSnaps) {
+          if (!snap.exists()) continue;
+          const data = snap.data() as Record<string, unknown>;
+          const rawItems = Array.isArray(data.items) ? data.items : [];
+          for (let i = 0; i < rawItems.length; i++) {
+            const item = rawItems[i];
+            if (item && typeof item === 'object') {
+              prevCloudOrders.push(
+                sanitizeOrderRecord(item as Partial<OrderRecord>, prevCloudOrders.length)
+              );
+            }
+          }
+        }
 
-    if (!metaSnap.exists()) {
-      batch.set(metaRef, {
-        storeId: ORDERS_STORE_ID,
-        chunkCount: chunks.length,
-        totalCount: sanitized.length,
-        revision: 1,
-        updatedByCode,
-        updatedByUid: actorUid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.update(metaRef, {
-        chunkCount: chunks.length,
-        totalCount: sanitized.length,
-        revision: prevRevision + 1,
-        updatedByCode,
-        updatedByUid: actorUid,
-        updatedAt: serverTimestamp(),
-      });
-    }
+        const mergedList = mergeOrdersWithCloud(orders, prevCloudOrders, options);
+        const sanitized = sortOrdersNewestFirst(
+          mergedList.slice(0, maxItems).map((o, idx) => sanitizeOrderRecord(o, idx))
+        );
 
-    for (let i = 0; i < chunks.length; i++) {
-      const chunkId = `${ORDERS_STORE_ID}_${i}`;
-      const chunkRef = doc(db, 'store_orders_chunks', chunkId);
-      if (existingChunkSnaps[i]?.exists()) {
-        batch.update(chunkRef, {
-          items: chunks[i],
-          updatedByUid: actorUid,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.set(chunkRef, {
-          chunkId,
-          storeId: ORDERS_STORE_ID,
-          chunkIndex: i,
-          items: chunks[i],
-          updatedByUid: actorUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        const chunks: OrderRecord[][] = [];
+        for (let i = 0; i < sanitized.length; i += ORDERS_CHUNK_SIZE) {
+          chunks.push(sanitized.slice(i, i + ORDERS_CHUNK_SIZE));
+        }
+
+        // Fetch existence for any newly needed chunks beyond prevChunkCount
+        const extraChunkSnaps =
+          chunks.length > prevChunkCount
+            ? await Promise.all(
+                Array.from({ length: chunks.length - prevChunkCount }, (_, offset) =>
+                  getDoc(
+                    doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${prevChunkCount + offset}`)
+                  )
+                )
+              )
+            : [];
+        const existingChunkSnaps = [...prevChunkSnaps, ...extraChunkSnaps];
+
+        const nextRevision = prevRevision + 1;
+        const batch = writeBatch(db);
+
+        if (!metaSnap.exists()) {
+          batch.set(metaRef, {
+            storeId: ORDERS_STORE_ID,
+            chunkCount: chunks.length,
+            totalCount: sanitized.length,
+            revision: 1,
+            updatedByCode,
+            updatedByUid: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.update(metaRef, {
+            chunkCount: chunks.length,
+            totalCount: sanitized.length,
+            revision: nextRevision,
+            updatedByCode,
+            updatedByUid: actorUid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        for (let i = 0; i < chunks.length; i++) {
+          const chunkId = `${ORDERS_STORE_ID}_${i}`;
+          const chunkRef = doc(db, 'store_orders_chunks', chunkId);
+          if (existingChunkSnaps[i]?.exists()) {
+            batch.update(chunkRef, {
+              items: chunks[i],
+              updatedByUid: actorUid,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(chunkRef, {
+              chunkId,
+              storeId: ORDERS_STORE_ID,
+              chunkIndex: i,
+              items: chunks[i],
+              updatedByUid: actorUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        // Delete any stale trailing chunks when total orders shrank
+        for (let i = chunks.length; i < prevChunkCount; i++) {
+          if (existingChunkSnaps[i]?.exists()) {
+            batch.delete(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`));
+          }
+        }
+
+        await batch.commit();
+        const committedRevision = metaSnap.exists() ? nextRevision : 1;
+        if (committedRevision > lastLocalCommittedRevision) {
+          lastLocalCommittedRevision = committedRevision;
+        }
+        return {
+          synced: true,
+          mergedOrders: sanitized,
+          revision: committedRevision,
+        };
+      } catch (error) {
+        const rawMsg = error instanceof Error ? error.message : String(error);
+        try {
+          handleFirestoreError(error, OperationType.WRITE, metaPath);
+        } catch {
+          // Structured Firestore error logged above
+        }
+
+        if (
+          rawMsg.toLowerCase().includes('permission') ||
+          rawMsg.toLowerCase().includes('missing or insufficient permissions')
+        ) {
+          return {
+            synced: false,
+            reason: 'permission-denied',
+            errorMessage: 'Chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.',
+          };
+        }
+
+        return {
+          synced: false,
+          reason: 'error',
+          errorMessage:
+            'Không thể đồng bộ đơn đặt hàng lên đám mây lúc này, dữ liệu đã lưu trên thiết bị.',
+        };
+      } finally {
+        pendingOrdersWriteCount = Math.max(0, pendingOrdersWriteCount - 1);
       }
-    }
+    });
 
-    // Delete any stale trailing chunks when total orders shrank
-    for (let i = chunks.length; i < prevChunkCount; i++) {
-      if (existingChunkSnaps[i]?.exists()) {
-        batch.delete(doc(db, 'store_orders_chunks', `${ORDERS_STORE_ID}_${i}`));
-      }
-    }
-
-    await batch.commit();
-    return { synced: true };
-  } catch (error) {
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    try {
-      handleFirestoreError(error, OperationType.WRITE, metaPath);
-    } catch {
-      // Structured Firestore error logged above
-    }
-
-    if (
-      rawMsg.toLowerCase().includes('permission') ||
-      rawMsg.toLowerCase().includes('missing or insufficient permissions')
-    ) {
-      return {
-        synced: false,
-        reason: 'permission-denied',
-        errorMessage: 'Chưa có quyền đồng bộ dữ liệu đặt hàng lên đám mây.',
-      };
-    }
-
-    return {
-      synced: false,
-      reason: 'error',
-      errorMessage: 'Không thể đồng bộ đơn đặt hàng lên đám mây lúc này, dữ liệu đã lưu trên thiết bị.',
-    };
-  }
+  ordersWriteQueue = task;
+  return task;
 }
 
 /**
@@ -680,7 +894,7 @@ export function getOrderReturnedMonthId(
 }
 
 /**
- * Returns true if a returned order was returned in `currentMonthId` (VN time)
+ * Returns true if a returned order belongs to `currentMonthId` (VN time) or later
  * according to its "Trạng thái trả" date (`ngayTra`).
  */
 export function isReturnedOrderInMonth(
@@ -690,7 +904,8 @@ export function isReturnedOrderInMonth(
   if (!order.traHang) return false;
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(currentMonthId)) return true;
   const returnedMonthId = getOrderReturnedMonthId(order);
-  return returnedMonthId === currentMonthId;
+  if (!returnedMonthId) return true;
+  return returnedMonthId >= currentMonthId;
 }
 
 /**

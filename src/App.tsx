@@ -36,11 +36,13 @@ import {
   formatVND,
   getNowTimestampVN,
   getTodayVN,
+  hasPendingOrderWrites,
   pruneReturnedOrdersFromPreviousMonths,
   saveOrdersToCloud,
   sortOrdersNewestFirst,
   subscribeOrdersFromCloud,
   upsertPreReturnedNote,
+  type SaveOrdersCloudOptions,
 } from './services/sheetsApi';
 import {
   applyDriveKpiCountsToReport,
@@ -66,6 +68,7 @@ import {
   loadLatestCachedSummaryTemplate,
   mergeStaffIntoSummaryReport,
   MIN_REPORT_MONTH_ID,
+  normalizeOrderCodeForMatch,
   pruneSummaryReportsBeforeMonth,
   recalculateSummaryReport,
   saveCachedSummaryReportForMonth,
@@ -419,6 +422,29 @@ function loadInitialOrders(): OrderRecord[] {
   }
 }
 
+const MANUALLY_UNRETURNED_ORDERS_KEY = 'ht23_manually_unreturned_orders_v1';
+
+function loadManuallyUnreturnedKeys(): Set<string> {
+  try {
+    const raw = localStorage.getItem(MANUALLY_UNRETURNED_ORDERS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.map((v) => String(v || '').trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveManuallyUnreturnedKeys(keys: Set<string>): void {
+  try {
+    const trimmed = Array.from(keys).slice(-500);
+    localStorage.setItem(MANUALLY_UNRETURNED_ORDERS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore storage quota issues
+  }
+}
+
 export default function App() {
   // Smooth mobile pinch-to-zoom that springs back to default 1x size when fingers are released
   usePinchSpringBack();
@@ -611,12 +637,16 @@ export default function App() {
   const [orders, setOrders] = useState<OrderRecord[]>(() => loadInitialOrders());
   const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(false);
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
+  const isSyncingOrdersRef = useRef(false);
+  const hasHydratedOrdersFromCloudRef = useRef(false);
+  const [hasHydratedOrdersFromCloud, setHasHydratedOrdersFromCloud] = useState(false);
+  const pendingDeletedOrderIdsRef = useRef<Set<string>>(new Set());
   const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [isTrackingEditMode, setIsTrackingEditMode] = useState(false);
   const [isSavingTracking, setIsSavingTracking] = useState(false);
   const isAutoCheckingReturnedRef = useRef(false);
   const lastColRSheetFetchAtRef = useRef<number>(0);
-  const manuallyUnreturnedIdsRef = useRef<Set<string>>(new Set());
+  const manuallyUnreturnedIdsRef = useRef<Set<string>>(loadManuallyUnreturnedKeys());
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   // Multi-month Cloud Summary Report state (automatically rolls over to current VN calendar month)
@@ -1451,6 +1481,10 @@ export default function App() {
       setOrdersError(null);
       try {
         const cloudOrders = await fetchOrdersFromCloud();
+        if (!hasHydratedOrdersFromCloudRef.current) {
+          hasHydratedOrdersFromCloudRef.current = true;
+          setHasHydratedOrdersFromCloud(true);
+        }
         if (cloudOrders !== null) {
           const nowMonthId = getCurrentMonthIdVN();
           const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
@@ -1458,16 +1492,23 @@ export default function App() {
             nowMonthId
           );
           const sortedKept = sortOrdersNewestFirst(keptOrders);
-          setOrders(sortedKept);
-          saveCachedOrders(sortedKept);
+          if (!isTrackingEditModeRef.current && !hasPendingOrderWrites()) {
+            ordersRef.current = sortedKept;
+            setOrders(sortedKept);
+            saveCachedOrders(sortedKept);
+          }
           if (removedCount > 0 && permissions.isAdmin) {
             const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
             if (lastPrunedCloudOrdersSigRef.current !== sig) {
               lastPrunedCloudOrdersSigRef.current = sig;
-              const pruneSave = await saveOrdersToCloud(sortedKept, {
-                code: currentUser?.code,
-                name: currentUser?.name,
-              });
+              const pruneSave = await saveOrdersToCloud(
+                sortedKept,
+                {
+                  code: currentUser?.code,
+                  name: currentUser?.name,
+                },
+                { mode: 'merge', pruneBeforeMonthId: nowMonthId }
+              );
               if (!pruneSave.synced) {
                 reportCloudConnectionError(
                   new Error(pruneSave.errorMessage || 'sync-failed'),
@@ -1492,14 +1533,19 @@ export default function App() {
             );
           }
         } else if (permissions.isAdmin && ordersRef.current.length > 0) {
+          const nowMonthId = getCurrentMonthIdVN();
           const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
             ordersRef.current,
-            getCurrentMonthIdVN()
+            nowMonthId
           );
-          const seedRes = await saveOrdersToCloud(keptOrders, {
-            code: currentUser?.code,
-            name: currentUser?.name,
-          });
+          const seedRes = await saveOrdersToCloud(
+            keptOrders,
+            {
+              code: currentUser?.code,
+              name: currentUser?.name,
+            },
+            { mode: 'merge', pruneBeforeMonthId: nowMonthId }
+          );
           if (!seedRes.synced) {
             reportCloudConnectionError(
               new Error(seedRes.errorMessage || 'seed-failed'),
@@ -2624,6 +2670,10 @@ export default function App() {
         if (cancelled) return;
         setOrdersError(null);
         markCloudConnectionHealthy();
+        if (!hasHydratedOrdersFromCloudRef.current) {
+          hasHydratedOrdersFromCloudRef.current = true;
+          setHasHydratedOrdersFromCloud(true);
+        }
         const nowMonthId = getCurrentMonthIdVN();
         if (cloudOrders !== null) {
           const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
@@ -2631,7 +2681,12 @@ export default function App() {
             nowMonthId
           );
           const sortedKept = sortOrdersNewestFirst(keptOrders);
-          if (!isTrackingEditModeRef.current) {
+          if (
+            !isTrackingEditModeRef.current &&
+            !hasPendingOrderWrites() &&
+            !isSyncingOrdersRef.current
+          ) {
+            ordersRef.current = sortedKept;
             setOrders(sortedKept);
             saveCachedOrders(sortedKept);
           }
@@ -2639,10 +2694,14 @@ export default function App() {
             const sig = `${nowMonthId}:${cloudOrders.length}:${removedCount}`;
             if (lastPrunedCloudOrdersSigRef.current !== sig) {
               lastPrunedCloudOrdersSigRef.current = sig;
-              void saveOrdersToCloud(sortedKept, {
-                code: currentUser.code,
-                name: currentUser.name,
-              }).then((res) => {
+              void saveOrdersToCloud(
+                sortedKept,
+                {
+                  code: currentUser.code,
+                  name: currentUser.name,
+                },
+                { mode: 'merge', pruneBeforeMonthId: nowMonthId }
+              ).then((res) => {
                 if (!res.synced && !cancelled) {
                   notifyCloudListenerError(
                     new Error(res.errorMessage || 'sync-failed'),
@@ -2658,10 +2717,14 @@ export default function App() {
             ordersRef.current,
             nowMonthId
           );
-          void saveOrdersToCloud(keptOrders, {
-            code: currentUser.code,
-            name: currentUser.name,
-          }).then((res) => {
+          void saveOrdersToCloud(
+            keptOrders,
+            {
+              code: currentUser.code,
+              name: currentUser.name,
+            },
+            { mode: 'merge', pruneBeforeMonthId: nowMonthId }
+          ).then((res) => {
             if (!res.synced && !cancelled) {
               notifyCloudListenerError(
                 new Error(res.errorMessage || 'seed-failed'),
@@ -2842,11 +2905,15 @@ export default function App() {
         if (removedCount > 0) {
           const sortedKept = sortOrdersNewestFirst(keptOrders);
           const sig = `${targetMonthId}:${ordersRef.current.length}:${removedCount}`;
+          ordersRef.current = sortedKept;
           setOrders(sortedKept);
           saveCachedOrders(sortedKept);
           if (lastPrunedCloudOrdersSigRef.current !== sig) {
             lastPrunedCloudOrdersSigRef.current = sig;
-            const saveRes = await saveOrdersToCloud(sortedKept, actor);
+            const saveRes = await saveOrdersToCloud(sortedKept, actor, {
+              mode: 'merge',
+              pruneBeforeMonthId: targetMonthId,
+            });
             if (saveRes.synced) {
               removedReturnedOrders = removedCount;
             }
@@ -2955,10 +3022,14 @@ export default function App() {
             const sig = `${nowMonthId}:${ordersRef.current.length}:${removedCount}`;
             if (lastPrunedCloudOrdersSigRef.current !== sig) {
               lastPrunedCloudOrdersSigRef.current = sig;
-              void saveOrdersToCloud(nextOrders, {
-                code: currentUser.code,
-                name: currentUser.name,
-              });
+              void saveOrdersToCloud(
+                nextOrders,
+                {
+                  code: currentUser.code,
+                  name: currentUser.name,
+                },
+                { mode: 'merge', pruneBeforeMonthId: nowMonthId }
+              );
             }
           }
         }
@@ -3549,11 +3620,16 @@ export default function App() {
   const persistOrders = useCallback(
     async (
       nextOrders: OrderRecord[],
-      options?: { syncCloud?: boolean; successMessage?: string }
+      options?: {
+        syncCloud?: boolean;
+        successMessage?: string;
+        cloudOptions?: SaveOrdersCloudOptions;
+      }
     ): Promise<boolean> => {
+      const currentMonthId = getCurrentMonthIdVN();
       const { keptOrders } = pruneReturnedOrdersFromPreviousMonths(
         nextOrders,
-        getCurrentMonthIdVN()
+        currentMonthId
       );
       const sorted = sortOrdersNewestFirst(keptOrders);
       ordersRef.current = sorted;
@@ -3567,14 +3643,33 @@ export default function App() {
         return true;
       }
 
+      isSyncingOrdersRef.current = true;
       setIsSyncingOrders(true);
-      const res = await saveOrdersToCloud(sorted, {
-        code: currentUser?.code,
-        name: currentUser?.name,
-      });
-      setIsSyncingOrders(false);
+      let res: Awaited<ReturnType<typeof saveOrdersToCloud>>;
+      try {
+        res = await saveOrdersToCloud(
+          sorted,
+          {
+            code: currentUser?.code,
+            name: currentUser?.name,
+          },
+          {
+            mode: 'merge',
+            pruneBeforeMonthId: currentMonthId,
+            ...options?.cloudOptions,
+          }
+        );
+      } finally {
+        isSyncingOrdersRef.current = false;
+        setIsSyncingOrders(false);
+      }
 
       if (res.synced) {
+        if (res.mergedOrders && !isTrackingEditModeRef.current) {
+          ordersRef.current = res.mergedOrders;
+          setOrders(res.mergedOrders);
+          saveCachedOrders(res.mergedOrders);
+        }
         markCloudConnectionHealthy();
         if (options?.successMessage) {
           showToast('success', `${options.successMessage} (Đã đồng bộ đám mây)`);
@@ -3672,11 +3767,16 @@ export default function App() {
     if (!isTrackingEditModeRef.current && !hasUnsavedTrackingChangesRef.current) return;
     setIsTrackingEditMode(false);
     trackingEditSnapshotRef.current = null;
-    if (!hasUnsavedTrackingChangesRef.current) return;
+    if (!hasUnsavedTrackingChangesRef.current) {
+      pendingDeletedOrderIdsRef.current.clear();
+      return;
+    }
     hasUnsavedTrackingChangesRef.current = false;
+    const deletedIds = Array.from(pendingDeletedOrderIdsRef.current);
+    const nowMonthId = getCurrentMonthIdVN();
     const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
       ordersRef.current,
-      getCurrentMonthIdVN()
+      nowMonthId
     );
     const cleanedOrders = removedCount > 0 ? sortOrdersNewestFirst(keptOrders) : ordersRef.current;
     if (removedCount > 0) {
@@ -3684,10 +3784,18 @@ export default function App() {
       setOrders(cleanedOrders);
     }
     saveCachedOrders(cleanedOrders);
-    const res = await saveOrdersToCloud(cleanedOrders, {
-      code: currentUser?.code,
-      name: currentUser?.name,
-    });
+    const res = await saveOrdersToCloud(
+      cleanedOrders,
+      {
+        code: currentUser?.code,
+        name: currentUser?.name,
+      },
+      {
+        mode: 'merge',
+        deletedIds,
+        pruneBeforeMonthId: nowMonthId,
+      }
+    );
     if (!res.synced) {
       reportCloudConnectionError(
         new Error(res.errorMessage || 'sync-failed'),
@@ -3695,6 +3803,12 @@ export default function App() {
         { forceToast: true }
       );
     } else {
+      pendingDeletedOrderIdsRef.current.clear();
+      if (res.mergedOrders) {
+        ordersRef.current = res.mergedOrders;
+        setOrders(res.mergedOrders);
+        saveCachedOrders(res.mergedOrders);
+      }
       markCloudConnectionHealthy();
       void publishActivityNotification({
         module: 'orders',
@@ -3709,6 +3823,7 @@ export default function App() {
   const handleStartEditTracking = () => {
     trackingEditSnapshotRef.current = ordersRef.current.map((o) => ({ ...o }));
     hasUnsavedTrackingChangesRef.current = false;
+    pendingDeletedOrderIdsRef.current.clear();
     setIsTrackingEditMode(true);
   };
 
@@ -3723,6 +3838,7 @@ export default function App() {
     }
     trackingEditSnapshotRef.current = null;
     hasUnsavedTrackingChangesRef.current = false;
+    pendingDeletedOrderIdsRef.current.clear();
     setEditTarget(null);
     setDeleteTarget(null);
     setPartialReturnTarget(null);
@@ -3739,9 +3855,11 @@ export default function App() {
     if (!isTrackingEditMode || isSavingTracking) return;
     setIsSavingTracking(true);
     try {
+      const deletedIds = Array.from(pendingDeletedOrderIdsRef.current);
+      const nowMonthId = getCurrentMonthIdVN();
       const { keptOrders, removedCount } = pruneReturnedOrdersFromPreviousMonths(
         ordersRef.current,
-        getCurrentMonthIdVN()
+        nowMonthId
       );
       const cleanedOrders =
         removedCount > 0 ? sortOrdersNewestFirst(keptOrders) : ordersRef.current;
@@ -3751,12 +3869,26 @@ export default function App() {
       }
       saveCachedOrders(cleanedOrders);
 
-      const res = await saveOrdersToCloud(cleanedOrders, {
-        code: currentUser?.code,
-        name: currentUser?.name,
-      });
+      const res = await saveOrdersToCloud(
+        cleanedOrders,
+        {
+          code: currentUser?.code,
+          name: currentUser?.name,
+        },
+        {
+          mode: 'merge',
+          deletedIds,
+          pruneBeforeMonthId: nowMonthId,
+        }
+      );
 
       if (res.synced) {
+        pendingDeletedOrderIdsRef.current.clear();
+        if (res.mergedOrders) {
+          ordersRef.current = res.mergedOrders;
+          setOrders(res.mergedOrders);
+          saveCachedOrders(res.mergedOrders);
+        }
         markCloudConnectionHealthy();
         trackingEditSnapshotRef.current = null;
         hasUnsavedTrackingChangesRef.current = false;
@@ -3787,6 +3919,9 @@ export default function App() {
   const runAutoCheckReturnedOrders = useCallback(
     async (options?: { allowSheetFetch?: boolean }) => {
       if (!currentUser) return;
+      // CRITICAL: Never auto-return & write to cloud before cloud orders have hydrated or while a local save is in flight!
+      if (!hasHydratedOrdersFromCloudRef.current) return;
+      if (hasPendingOrderWrites() || isSyncingOrdersRef.current) return;
       if (isAutoCheckingReturnedRef.current) return;
       if (isTrackingEditModeRef.current || hasUnsavedTrackingChangesRef.current) return;
 
@@ -3833,14 +3968,28 @@ export default function App() {
 
         if (codeSet.size === 0) return;
 
-        // Re-check edit lock & latest orders after async fetch
-        if (isTrackingEditModeRef.current || hasUnsavedTrackingChangesRef.current) return;
+        // Re-check locks & in-flight saves after async fetch
+        if (
+          !hasHydratedOrdersFromCloudRef.current ||
+          hasPendingOrderWrites() ||
+          isSyncingOrdersRef.current ||
+          isTrackingEditModeRef.current ||
+          hasUnsavedTrackingChangesRef.current
+        ) {
+          return;
+        }
         const latestOrders = ordersRef.current;
         const matches = findUnreturnedOrdersMatchingColR(latestOrders, Array.from(codeSet));
 
-        const matchedIds = Object.keys(matches).filter(
-          (id) => !manuallyUnreturnedIdsRef.current.has(id)
-        );
+        const matchedIds = Object.keys(matches).filter((id) => {
+          if (manuallyUnreturnedIdsRef.current.has(id)) return false;
+          const target = latestOrders.find((o) => o.id === id);
+          const normCode = target ? normalizeOrderCodeForMatch(target.maDon) : '';
+          if (normCode && manuallyUnreturnedIdsRef.current.has(`code:${normCode}`)) {
+            return false;
+          }
+          return true;
+        });
         if (matchedIds.length === 0) return;
 
         const matchedIdSet = new Set(matchedIds);
@@ -3875,9 +4024,14 @@ export default function App() {
                 extraCount > 0 ? ` +${extraCount}` : ''
               }).`;
 
+        // Use patchOnlyIds so background auto-return ONLY updates these exact IDs on top of latest cloud state
         await persistOrders(nextOrders, {
           syncCloud: true,
           successMessage: summaryMsg,
+          cloudOptions: {
+            mode: 'merge',
+            patchOnlyIds: matchedIds,
+          },
         });
       } finally {
         isAutoCheckingReturnedRef.current = false;
@@ -3886,17 +4040,21 @@ export default function App() {
     [currentUser, persistOrders]
   );
 
-  // Immediately check & auto-mark returned orders whenever orders, Column R data, or tracking edit mode changes
+  // Immediately check & auto-mark returned orders once cloud orders are hydrated and no write is in flight
   useEffect(() => {
-    if (!currentUser || isTrackingEditMode) return;
+    if (!currentUser || !hasHydratedOrdersFromCloud || isTrackingEditMode || isSyncingOrders) {
+      return;
+    }
     void runAutoCheckReturnedOrders({ allowSheetFetch: activeModule === 'orders' });
   }, [
     currentUser,
+    hasHydratedOrdersFromCloud,
     activeModule,
     activeTab,
     orders,
     reportData.totalDataColRCodes,
     isTrackingEditMode,
+    isSyncingOrders,
     runAutoCheckReturnedOrders,
   ]);
 
@@ -3974,11 +4132,15 @@ export default function App() {
       return;
     }
     const nextVal = !order.traHang;
+    const normCode = normalizeOrderCodeForMatch(order.maDon);
     if (nextVal) {
       manuallyUnreturnedIdsRef.current.delete(order.id);
+      if (normCode) manuallyUnreturnedIdsRef.current.delete(`code:${normCode}`);
     } else {
       manuallyUnreturnedIdsRef.current.add(order.id);
+      if (normCode) manuallyUnreturnedIdsRef.current.add(`code:${normCode}`);
     }
+    saveManuallyUnreturnedKeys(manuallyUnreturnedIdsRef.current);
     const patch: Partial<OrderRecord> = {
       traHang: nextVal,
       ngayTra: nextVal ? getNowTimestampVN() : '',
@@ -4060,9 +4222,13 @@ export default function App() {
     const shouldSyncImmediately = activeTab !== 'tracking';
     if (!shouldSyncImmediately) {
       hasUnsavedTrackingChangesRef.current = true;
+      pendingDeletedOrderIdsRef.current.add(order.id);
     }
     const synced = await persistOrders(nextOrders, {
       syncCloud: shouldSyncImmediately,
+      cloudOptions: shouldSyncImmediately
+        ? { mode: 'merge', deletedIds: [order.id] }
+        : undefined,
       successMessage:
         activeTab === 'tracking'
           ? `Đã xóa đơn ${order.maDon || order.khachHang}. Bấm Lưu để chốt.`
