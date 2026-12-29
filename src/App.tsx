@@ -540,6 +540,7 @@ export default function App() {
   const [bonusAddTrigger, setBonusAddTrigger] = useState(0);
   const [orderImportModalOpen, setOrderImportModalOpen] = useState(false);
   const [notificationFocus, setNotificationFocus] = useState<NotificationFocusRequest | null>(null);
+  const notificationFocusClearTimerRef = useRef<number | null>(null);
   const applyNotificationDeepLinkRef = useRef<
     ((module: AppModule, target?: ActivityNotificationTarget | null, summaryText?: string) => void) | null
   >(null);
@@ -4107,12 +4108,20 @@ export default function App() {
       }
     }
 
+    const focusToken = Date.now();
+    if (notificationFocusClearTimerRef.current !== null) {
+      window.clearTimeout(notificationFocusClearTimerRef.current);
+    }
     setNotificationFocus({
-      token: Date.now(),
+      token: focusToken,
       module: mod as NotificationFocusRequest['module'],
       target: target || {},
       summaryText,
     });
+    notificationFocusClearTimerRef.current = window.setTimeout(() => {
+      setNotificationFocus((prev) => (prev?.token === focusToken ? null : prev));
+      notificationFocusClearTimerRef.current = null;
+    }, 1500);
   };
   applyNotificationDeepLinkRef.current = applyNotificationDeepLink;
 
@@ -4215,6 +4224,11 @@ export default function App() {
     if (activeModule === 'orders' && targetModule !== 'orders') {
       void flushPendingTrackingEdits();
     }
+    if (notificationFocusClearTimerRef.current !== null) {
+      window.clearTimeout(notificationFocusClearTimerRef.current);
+      notificationFocusClearTimerRef.current = null;
+    }
+    setNotificationFocus(null);
     handleNavigateModuleFromNotification(targetModule);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };

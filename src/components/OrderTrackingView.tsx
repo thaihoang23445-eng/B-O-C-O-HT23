@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -95,6 +95,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [highlightedOrderId, setHighlightedOrderId, highlightPulse, triggerOrderHighlight] =
     useTimedHighlightState();
+  const lastHandledFocusTokenRef = useRef<number>(0);
 
   useNotificationRowHighlight(
     highlightedOrderId ? `order:${highlightedOrderId}` : null,
@@ -104,6 +105,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
 
   useEffect(() => {
     if (!focusRequest || focusRequest.module !== 'orders') return;
+    if (lastHandledFocusTokenRef.current === focusRequest.token) return;
     const { recordId, searchQuery: focusQ } = focusRequest.target;
 
     let matched: OrderRecord | undefined;
@@ -117,18 +119,17 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
         orders.find((o) => matchesFocusQuery([o.maDon, o.khachHang, o.maHang], focusQ));
     }
 
-    setStaffFilter('all');
-    setStatusFilter('all');
-
     if (matched) {
+      lastHandledFocusTokenRef.current = focusRequest.token;
+      setStaffFilter('all');
+      setStatusFilter('all');
       setActiveTab(matched.traHang ? 'returned' : 'active');
       setSearchQuery('');
       triggerOrderHighlight(matched.id);
-    } else if (focusQ) {
-      setActiveTab('active');
-      setSearchQuery(focusQ);
+    } else if (!recordId && !focusQ) {
+      lastHandledFocusTokenRef.current = focusRequest.token;
     }
-  }, [focusRequest, orders]);
+  }, [focusRequest, orders, triggerOrderHighlight]);
 
   const mobileDetailOrder = useMemo(
     () => (mobileDetailOrderId ? orders.find((o) => o.id === mobileDetailOrderId) ?? null : null),

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -8,9 +8,11 @@ import {
   FileSpreadsheet,
   Link2,
   Loader2,
+  Lock,
   Maximize2,
   Minimize2,
   RefreshCw,
+  Search,
   X,
 } from 'lucide-react';
 import { isValidGoogleSheetUrl } from '../services/bonusApi';
@@ -31,6 +33,22 @@ interface ParsedSheetMeta {
   cleanUrl: string;
 }
 
+interface SheetTabData {
+  name: string;
+  rows: string[][];
+  totalRows: number;
+  totalCols: number;
+  truncated: boolean;
+}
+
+interface SheetPreviewResponse {
+  ok: boolean;
+  sheets?: SheetTabData[];
+  fetchedAtIso?: string;
+  requiresPublicShare?: boolean;
+  error?: string;
+}
+
 function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
   const cleanUrl = (rawUrl || '').trim();
   if (!isValidGoogleSheetUrl(cleanUrl)) {
@@ -40,7 +58,6 @@ function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
   const gidMatch = cleanUrl.match(/[#?&]gid=(\d+)/);
   const gid = gidMatch ? gidMatch[1] : null;
 
-  // Published-to-web URLs: https://docs.google.com/spreadsheets/d/e/2PACX-.../pubhtml
   const pubMatch = cleanUrl.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/e\/([a-zA-Z0-9-_]+)/);
   if (pubMatch) {
     return {
@@ -51,7 +68,6 @@ function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
     };
   }
 
-  // Standard Google Sheets URLs (including /u/0/d/<id>)
   const idMatch = cleanUrl.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9-_]{12,})/);
   return {
     spreadsheetId: idMatch ? idMatch[1] : null,
@@ -61,7 +77,7 @@ function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
   };
 }
 
-function buildEmbedUrl(meta: ParsedSheetMeta, mode: EmbedMode): string {
+function buildEditIframeUrl(meta: ParsedSheetMeta): string {
   if (meta.publishedId) {
     const gidParam = meta.gid ? `&gid=${meta.gid}` : '';
     return `https://docs.google.com/spreadsheets/d/e/${meta.publishedId}/pubhtml?widget=true&headers=false${gidParam}`;
@@ -70,11 +86,17 @@ function buildEmbedUrl(meta: ParsedSheetMeta, mode: EmbedMode): string {
     return meta.cleanUrl;
   }
   const gidHash = meta.gid ? `#gid=${meta.gid}` : '';
-  if (mode === 'preview') {
-    return `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}/htmlview${gidHash}`;
-  }
-  // Standard /edit URL without rm=minimal or &gid query param (avoids Google 400 Bad Request)
   return `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}/edit?usp=sharing${gidHash}`;
+}
+
+function columnIndexToLetter(index: number): string {
+  let n = index;
+  let result = '';
+  while (n >= 0) {
+    result = String.fromCharCode((n % 26) + 65) + result;
+    n = Math.floor(n / 26) - 1;
+  }
+  return result;
 }
 
 export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
@@ -90,13 +112,85 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
   const [isIframeLoading, setIsIframeLoading] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  // Native server-side preview state (works on iOS Safari / PWA with zero third-party cookie blocking)
+  const [sheets, setSheets] = useState<SheetTabData[]>([]);
+  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
+  const [isLoadingNative, setIsLoadingNative] = useState(false);
+  const [nativeError, setNativeError] = useState<string | null>(null);
+  const [requiresPublicShare, setRequiresPublicShare] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   const meta = useMemo(() => parseGoogleSheetMeta(sheetUrl), [sheetUrl]);
   const hasValidSheet = Boolean(meta.cleanUrl);
 
-  const iframeSrc = useMemo(() => {
+  const editIframeSrc = useMemo(() => {
     if (!hasValidSheet) return '';
-    return buildEmbedUrl(meta, embedMode);
-  }, [hasValidSheet, meta, embedMode]);
+    return buildEditIframeUrl(meta);
+  }, [hasValidSheet, meta]);
+
+  const fetchNativePreview = useCallback(
+    async (targetUrl: string, forceRefresh = false) => {
+      if (!targetUrl) {
+        setSheets([]);
+        setNativeError(null);
+        setRequiresPublicShare(false);
+        return;
+      }
+      setIsLoadingNative(true);
+      setNativeError(null);
+      setRequiresPublicShare(false);
+      try {
+        const params = new URLSearchParams({ url: targetUrl });
+        if (forceRefresh) params.set('refresh', '1');
+        const res = await fetch(`/api/google-sheet/preview?${params.toString()}`, {
+          credentials: 'same-origin',
+        });
+        const data = (await res.json()) as SheetPreviewResponse;
+        if (data.ok && Array.isArray(data.sheets)) {
+          setSheets(data.sheets);
+          setActiveSheetIdx((prev) => (prev < data.sheets!.length ? prev : 0));
+          setNativeError(null);
+          setRequiresPublicShare(false);
+        } else {
+          setSheets([]);
+          setRequiresPublicShare(Boolean(data.requiresPublicShare));
+          setNativeError(
+            data.error || 'Không thể tải dữ liệu Google Sheet lúc này.'
+          );
+        }
+      } catch {
+        setSheets([]);
+        setNativeError('Không thể kết nối máy chủ để đọc Google Sheet.');
+      } finally {
+        setIsLoadingNative(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!hasValidSheet) {
+      setSheets([]);
+      return;
+    }
+    if (embedMode === 'preview') {
+      void fetchNativePreview(meta.cleanUrl, reloadNonce > 0);
+    }
+  }, [hasValidSheet, meta.cleanUrl, embedMode, reloadNonce, fetchNativePreview]);
+
+  const activeSheet = sheets[activeSheetIdx] || null;
+
+  const filteredRows = useMemo(() => {
+    if (!activeSheet) return [] as Array<{ rowIndex: number; cells: string[] }>;
+    const q = searchQuery.trim().toLowerCase();
+    const out: Array<{ rowIndex: number; cells: string[] }> = [];
+    activeSheet.rows.forEach((cells, idx) => {
+      if (!q || idx === 0 || cells.some((c) => c.toLowerCase().includes(q))) {
+        out.push({ rowIndex: idx, cells });
+      }
+    });
+    return out;
+  }, [activeSheet, searchQuery]);
 
   const handleOpenLinkEditor = () => {
     setLinkDraft(meta.cleanUrl || '');
@@ -120,6 +214,8 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
       const res = await onSaveSheetUrl(trimmed);
       if (res.synced || res.url || trimmed === '') {
         setIsEditingLink(false);
+        setActiveSheetIdx(0);
+        setSearchQuery('');
         setIsIframeLoading(true);
         setReloadNonce((n) => n + 1);
       } else if (res.errorMessage) {
@@ -131,9 +227,13 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
   };
 
   const handleReload = () => {
-    setIsIframeLoading(true);
+    if (embedMode === 'edit') {
+      setIsIframeLoading(true);
+    }
     setReloadNonce((n) => n + 1);
   };
+
+  const isBusy = embedMode === 'preview' ? isLoadingNative : isIframeLoading;
 
   const containerClass = isFullscreen
     ? 'fixed inset-0 z-50 bg-white flex flex-col'
@@ -160,7 +260,6 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                 onClick={() => {
                   if (embedMode !== 'preview') {
                     setEmbedMode('preview');
-                    setIsIframeLoading(true);
                   }
                 }}
                 className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
@@ -200,7 +299,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                 title="Tải lại trang tính"
                 className="h-8 w-8 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] inline-flex items-center justify-center cursor-pointer transition-colors"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isIframeLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
               </button>
               <button
                 type="button"
@@ -288,7 +387,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
         </form>
       )}
 
-      {/* Main Embedded Google Sheet Viewport */}
+      {/* Main Sheet Viewport */}
       {!hasValidSheet ? (
         <div className="p-6 sm:p-10 text-center max-w-xl mx-auto space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-[#ecfdf5] border border-[#a7f3d0] text-[#059669] flex items-center justify-center mx-auto">
@@ -328,30 +427,210 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
             </button>
           </form>
         </div>
+      ) : embedMode === 'preview' ? (
+        <div
+          className={`flex flex-col w-full bg-white ${
+            isFullscreen ? 'flex-1 min-h-0' : 'h-[calc(100dvh-180px)] min-h-[520px]'
+          }`}
+        >
+          {isLoadingNative && sheets.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-2.5 p-6">
+              <Loader2 className="w-6 h-6 animate-spin text-[#059669]" />
+              <span className="text-[13px] font-semibold text-[#475569]">
+                Đang tải dữ liệu bảng tính...
+              </span>
+            </div>
+          ) : nativeError ? (
+            <div className="flex-1 flex items-center justify-center p-5 sm:p-8 bg-[#f8fafc]">
+              <div className="max-w-md w-full rounded-2xl border border-[#e2e8f0] bg-white p-5 sm:p-6 text-center space-y-4 shadow-sm">
+                <div className="w-12 h-12 rounded-2xl bg-[#fff7ed] border border-[#fed7aa] text-[#ea580c] flex items-center justify-center mx-auto">
+                  {requiresPublicShare ? (
+                    <Lock className="w-6 h-6" />
+                  ) : (
+                    <AlertCircle className="w-6 h-6" />
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-[15px] font-extrabold text-[#0f172a]">
+                    {requiresPublicShare
+                      ? 'Trang tính chưa bật chia sẻ công khai'
+                      : 'Chưa thể tải trang tính'}
+                  </h3>
+                  <p className="text-[12.5px] text-[#475569] leading-relaxed">
+                    {requiresPublicShare
+                      ? 'Trong Google Sheets, hãy bấm Chia sẻ → chọn "Bất kỳ ai có đường liên kết" (Người xem) để hiển thị trực tiếp trên điện thoại mà không bị chặn cookie Google.'
+                      : nativeError}
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 pt-1">
+                  <a
+                    href={meta.cleanUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Mở trên Google Sheets</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleReload}
+                    className="h-9 px-4 rounded-xl border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#334155] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Thử tải lại</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : activeSheet ? (
+            <>
+              {/* Sheet Tabs + Search Bar */}
+              <div className="px-3 py-2 border-b border-[#e2e8f0] bg-[#f8fafc] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0">
+                  {sheets.map((sheet, idx) => {
+                    const isActive = idx === activeSheetIdx;
+                    return (
+                      <button
+                        key={`${sheet.name}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveSheetIdx(idx);
+                          setSearchQuery('');
+                        }}
+                        className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                          isActive
+                            ? 'bg-[#059669] text-white shadow-xs'
+                            : 'bg-white border border-[#e2e8f0] text-[#475569] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+                        }`}
+                      >
+                        {sheet.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="relative w-full sm:w-56 shrink-0">
+                  <Search className="w-3.5 h-3.5 text-[#94a3b8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Tìm trong trang tính..."
+                    className="w-full h-7 pl-8 pr-7 rounded-lg border border-[#cbd5e1] bg-white text-[12px] text-[#0f172a] placeholder:text-[#94a3b8] focus:border-[#059669] focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Xóa tìm kiếm"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94a3b8] hover:text-[#475569] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Native 2D Scrollable Spreadsheet Table */}
+              <div className="flex-1 min-h-0 overflow-auto bg-white">
+                {activeSheet.rows.length === 0 ? (
+                  <div className="py-16 text-center text-[13px] font-medium text-[#64748b]">
+                    Trang tính "{activeSheet.name}" hiện chưa có dữ liệu.
+                  </div>
+                ) : (
+                  <table className="border-collapse text-left text-[12px] min-w-full">
+                    <thead className="sticky top-0 z-10">
+                      <tr className="bg-[#f1f5f9] border-b border-[#cbd5e1]">
+                        <th className="sticky left-0 z-20 bg-[#e2e8f0] border-r border-[#cbd5e1] px-2 py-1.5 text-center text-[10.5px] font-bold text-[#64748b] w-10 select-none">
+                          #
+                        </th>
+                        {Array.from({ length: activeSheet.totalCols }, (_, colIdx) => (
+                          <th
+                            key={colIdx}
+                            className="border-r border-[#cbd5e1] px-2.5 py-1.5 text-center text-[10.5px] font-bold text-[#475569] whitespace-nowrap select-none"
+                          >
+                            {columnIndexToLetter(colIdx)}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredRows.map(({ rowIndex, cells }) => {
+                        const isFirstRow = rowIndex === 0;
+                        return (
+                          <tr
+                            key={rowIndex}
+                            className={
+                              isFirstRow
+                                ? 'bg-[#ecfdf5]/75 font-bold text-[#0f172a]'
+                                : rowIndex % 2 === 0
+                                ? 'bg-white hover:bg-[#f8fafc]'
+                                : 'bg-[#f8fafc]/60 hover:bg-[#f1f5f9]/70'
+                            }
+                          >
+                            <td className="sticky left-0 z-[1] bg-[#f1f5f9] border-b border-r border-[#e2e8f0] px-2 py-1.5 text-center text-[10.5px] font-semibold text-[#64748b] tabular-nums select-none">
+                              {rowIndex + 1}
+                            </td>
+                            {cells.map((cellVal, colIdx) => (
+                              <td
+                                key={colIdx}
+                                className="border-b border-r border-[#e2e8f0] px-2.5 py-1.5 text-[#1e293b] whitespace-nowrap max-w-[320px] truncate tabular-nums"
+                                title={cellVal}
+                              >
+                                {cellVal}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
       ) : (
         <div
-          className={`relative w-full bg-[#f8fafc] ${
+          className={`relative w-full bg-[#f8fafc] flex flex-col ${
             isFullscreen ? 'flex-1 min-h-0' : 'h-[calc(100dvh-180px)] min-h-[540px]'
           }`}
         >
-          {isIframeLoading && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white/85 backdrop-blur-[1px] pointer-events-none">
-              <Loader2 className="w-6 h-6 animate-spin text-[#059669]" />
-              <span className="text-[12.5px] font-semibold text-[#475569]">
-                Đang tải trang tính...
-              </span>
-            </div>
-          )}
+          <div className="px-3 py-1.5 bg-[#fefce8] border-b border-[#fde68a] flex items-center justify-between gap-2 text-[11.5px] text-[#854d0e] shrink-0">
+            <span className="truncate font-medium">
+              Trên iPhone, nếu Google chặn đăng nhập trong khung này, hãy bấm Mở trên Google Sheets.
+            </span>
+            <a
+              href={meta.cleanUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 font-bold text-[#047857] hover:underline inline-flex items-center gap-1"
+            >
+              <span>Mở Google Sheets</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div className="relative flex-1 min-h-0">
+            {isIframeLoading && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white/85 backdrop-blur-[1px] pointer-events-none">
+                <Loader2 className="w-6 h-6 animate-spin text-[#059669]" />
+                <span className="text-[12.5px] font-semibold text-[#475569]">
+                  Đang tải trình chỉnh sửa...
+                </span>
+              </div>
+            )}
 
-          <iframe
-            key={`${iframeSrc}-${reloadNonce}`}
-            src={iframeSrc}
-            title="Google Sheet HT23"
-            onLoad={() => setIsIframeLoading(false)}
-            className="w-full h-full border-0 bg-white"
-            allow="clipboard-read; clipboard-write; fullscreen"
-            referrerPolicy="no-referrer-when-downgrade"
-          />
+            <iframe
+              key={`${editIframeSrc}-${reloadNonce}`}
+              src={editIframeSrc}
+              title="Google Sheet HT23"
+              onLoad={() => setIsIframeLoading(false)}
+              className="w-full h-full border-0 bg-white"
+              allow="clipboard-read; clipboard-write; fullscreen"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+          </div>
         </div>
       )}
     </div>

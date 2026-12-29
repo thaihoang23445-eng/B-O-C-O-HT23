@@ -155,6 +155,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   const [showFullMonth, setShowFullMonth] = useState(false);
   const [highlightedKpiRowId, setHighlightedKpiRowId, highlightPulse, triggerKpiHighlight] =
     useTimedHighlightState();
+  const lastHandledFocusTokenRef = useRef<number>(0);
 
   useNotificationRowHighlight(
     highlightedKpiRowId ? `summary-kpi:${highlightedKpiRowId}` : null,
@@ -164,9 +165,11 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
 
   useEffect(() => {
     if (!focusRequest || focusRequest.module !== 'summary') return;
+    if (lastHandledFocusTokenRef.current === focusRequest.token) return;
     const { recordId, searchQuery: focusQ, monthId } = focusRequest.target;
     if (monthId && isAllowedReportMonthId(monthId) && monthId !== activeMonthId) {
       onChangeMonth(monthId);
+      return;
     }
     const matchedRow =
       (recordId ? reportData.kpiChecklist.find((r) => r.id === recordId) : undefined) ||
@@ -174,9 +177,12 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         ? reportData.kpiChecklist.find((r) => matchesFocusQuery([r.title, r.targetDesc], focusQ))
         : undefined);
     if (matchedRow) {
+      lastHandledFocusTokenRef.current = focusRequest.token;
       triggerKpiHighlight(matchedRow.id);
+    } else if (!recordId && !focusQ) {
+      lastHandledFocusTokenRef.current = focusRequest.token;
     }
-  }, [focusRequest, reportData.kpiChecklist]);
+  }, [focusRequest, activeMonthId, reportData.kpiChecklist, onChangeMonth, triggerKpiHighlight]);
   const [activeChartDayIso, setActiveChartDayIso] = useState<string | null>(null);
   const [selectedSalesWeekIdx, setSelectedSalesWeekIdx] = useState<number | null>(null);
   const [mobileOverviewPanel, setMobileOverviewPanel] = useState<

@@ -210,8 +210,11 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   const [regDraft, setRegDraft] = useState<Record<string, ShiftCode>>({});
   const [isSavingReg, setIsSavingReg] = useState(false);
 
+  const lastHandledFocusTokenRef = useRef<number>(0);
+
   useEffect(() => {
     if (!focusRequest || focusRequest.module !== 'schedule') return;
+    if (lastHandledFocusTokenRef.current === focusRequest.token) return;
     const { subTab, recordId, staffName, monthId } = focusRequest.target;
     if (monthId && /^\d{4}-\d{2}$/.test(monthId)) {
       const [yStr, mStr] = monthId.split('-');
@@ -219,8 +222,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       const mo = Number(mStr);
       if (yr >= 2024 && mo >= 1 && mo <= 12 && (yr !== selectedYear || mo !== selectedMonth)) {
         onChangeMonthYear(yr, mo);
+        return;
       }
     }
+    lastHandledFocusTokenRef.current = focusRequest.token;
     if (subTab === 'jeweler') {
       handleSelectSubMode('jeweler');
       return;
@@ -238,7 +243,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     if (matched) {
       triggerStaffHighlight(matched.id);
     }
-  }, [focusRequest, store.staff]);
+  }, [focusRequest, store.staff, selectedYear, selectedMonth, onChangeMonthYear, triggerStaffHighlight]);
 
   // Modal: Thêm / Sửa nhân viên
   const [staffModalOpen, setStaffModalOpen] = useState(false);

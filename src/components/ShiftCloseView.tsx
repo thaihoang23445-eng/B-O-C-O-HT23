@@ -314,6 +314,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   const [dayPickerOpen, setDayPickerOpen] = useState(false);
   const [highlightedDay, setHighlightedDay, highlightPulse, triggerDayHighlight] =
     useTimedHighlightState();
+  const lastHandledFocusTokenRef = useRef<number>(0);
 
   useNotificationRowHighlight(
     highlightedDay ? `shift-day:${highlightedDay}` : null,
@@ -323,6 +324,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
 
   useEffect(() => {
     if (!focusRequest || focusRequest.module !== 'shift_close') return;
+    if (lastHandledFocusTokenRef.current === focusRequest.token) return;
+    lastHandledFocusTokenRef.current = focusRequest.token;
     const { subTab, monthId: targetMonth, dateIso } = focusRequest.target;
     if (targetMonth && isAllowedShiftCloseMonthId(targetMonth) && targetMonth !== monthId) {
       setMonthId(targetMonth);
@@ -339,7 +342,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       setShowOnlyActiveDays(false);
       triggerDayHighlight(String(dayNum));
     }
-  }, [focusRequest]);
+  }, [focusRequest, monthId, triggerDayHighlight]);
 
   // Tồn đầu kỳ edit/cancel/delete state (Hình 5)
   const [editingTonDauKy, setEditingTonDauKy] = useState(false);

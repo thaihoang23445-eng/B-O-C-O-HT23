@@ -255,6 +255,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
   const [highlightedBonusKey, setHighlightedBonusKey, highlightPulse, triggerBonusHighlight] =
     useTimedHighlightState();
+  const lastHandledFocusTokenRef = useRef<number>(0);
 
   useNotificationRowHighlight(
     highlightedBonusKey ? `bonus:${highlightedBonusKey}` : null,
@@ -264,12 +265,13 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   useEffect(() => {
     if (!focusRequest || focusRequest.module !== 'bonus') return;
+    if (lastHandledFocusTokenRef.current === focusRequest.token) return;
     const { subTab, recordId, searchQuery: focusQ, monthId } = focusRequest.target;
     if (monthId && isAllowedBonusMonthId(monthId) && monthId !== activeMonthId) {
       onChangeMonth(monthId);
+      return;
     }
 
-    setSelectedStaff(null);
     const effectiveTab = (subTab || activeSubTab) as BonusSubTab;
     const qNorm = normalizeFocusMatchText(focusQ);
 
@@ -279,7 +281,11 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         return Boolean(qNorm && matchesFocusQuery([item.label, item.stt], focusQ));
       });
       if (idx >= 0) {
+        lastHandledFocusTokenRef.current = focusRequest.token;
+        setSelectedStaff(null);
         triggerBonusHighlight(`kpi-${idx}`);
+      } else if (!recordId && !qNorm) {
+        lastHandledFocusTokenRef.current = focusRequest.token;
       }
       return;
     }
@@ -317,12 +323,14 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
     }
 
     if (matchedId) {
+      lastHandledFocusTokenRef.current = focusRequest.token;
+      setSelectedStaff(null);
       setSearchQuery('');
       triggerBonusHighlight(matchedId);
-    } else if (focusQ) {
-      setSearchQuery(focusQ);
+    } else if (!recordId && !qNorm) {
+      lastHandledFocusTokenRef.current = focusRequest.token;
     }
-  }, [focusRequest, activeSubTab, bonusData]);
+  }, [focusRequest, activeSubTab, activeMonthId, bonusData, onChangeMonth, triggerBonusHighlight]);
 
   // Admin-only KPI Target Configuration modal (synced with SummaryReportView kpiChecklist)
   const [kpiTargetModalOpen, setKpiTargetModalOpen] = useState(false);
