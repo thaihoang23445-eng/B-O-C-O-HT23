@@ -39,29 +39,79 @@
   <body class="bg-[#f4f7fb] text-[#0f172a] antialiased selection:bg-[#2563eb]/15 selection:text-[#2563eb]">
     <div id="ht23-launch-splash" aria-hidden="true">
       <div class="ht23-splash-inner">
-        <div class="ht23-splash-mark">
+        <div class="ht23-splash-stage">
+          <span class="ht23-splash-halo"></span>
           <svg
-            width="28"
-            height="28"
-            viewBox="0 0 24 24"
+            class="ht23-splash-orbit"
+            viewBox="0 0 112 112"
             fill="none"
-            stroke="currentColor"
-            stroke-width="2.3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+            xmlns="http://www.w3.org/2000/svg"
           >
-            <path d="M3 3v18h18" />
-            <path d="M18 17V9" />
-            <path d="M13 17V5" />
-            <path d="M8 17v-3" />
+            <defs>
+              <linearGradient id="ht23OrbitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#2563eb" stop-opacity="0.95" />
+                <stop offset="55%" stop-color="#60a5fa" stop-opacity="0.7" />
+                <stop offset="100%" stop-color="#d4a853" stop-opacity="0.95" />
+              </linearGradient>
+            </defs>
+            <circle cx="56" cy="56" r="51" stroke="#dbe5f3" stroke-width="1.5" />
+            <circle
+              cx="56"
+              cy="56"
+              r="51"
+              stroke="url(#ht23OrbitGrad)"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-dasharray="92 228"
+            />
           </svg>
-          <span class="ht23-splash-sheen"></span>
+          <div class="ht23-splash-mark">
+            <svg
+              class="ht23-splash-gem"
+              width="38"
+              height="38"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                class="ht23-gem-crown"
+                d="M14.5 11H33.5L41 20.5L24 39.5L7 20.5L14.5 11Z"
+                fill="rgba(255,255,255,0.12)"
+                stroke="#ffffff"
+                stroke-width="2.2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M7 20.5H41"
+                stroke="#f6dc9b"
+                stroke-width="1.9"
+                stroke-linecap="round"
+              />
+              <path
+                d="M14.5 11L18.5 20.5L24 39.5L29.5 20.5L33.5 11"
+                stroke="#ffffff"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+                stroke-opacity="0.92"
+              />
+              <path
+                d="M18.5 20.5L24 11L29.5 20.5"
+                stroke="#f6dc9b"
+                stroke-width="1.65"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="ht23-splash-sheen"></span>
+          </div>
         </div>
+
         <div class="ht23-splash-title">HT23</div>
         <div class="ht23-splash-sub">Huy Thanh · 102 Quang Trung</div>
         <div class="ht23-splash-track">
           <span class="ht23-splash-bar"></span>
         </div>
+        <div id="ht23-splash-status" class="ht23-splash-status"></div>
       </div>
       <style>
         #ht23-launch-splash {
@@ -72,14 +122,14 @@
           align-items: center;
           justify-content: center;
           padding: 24px;
-          background: radial-gradient(circle at 50% 34%, #ffffff 0%, #f4f7fb 68%, #eaf0f8 100%);
+          background: radial-gradient(circle at 50% 38%, #ffffff 0%, #f4f7fb 64%, #e6eef9 100%);
           font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-          transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1), transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+          transition: opacity 320ms cubic-bezier(0.16, 1, 0.3, 1), transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
           will-change: opacity, transform;
         }
         #ht23-launch-splash.ht23-splash-exit {
           opacity: 0;
-          transform: scale(1.025);
+          transform: scale(1.03);
           pointer-events: none;
         }
         .ht23-splash-inner {
@@ -87,31 +137,76 @@
           flex-direction: column;
           align-items: center;
           text-align: center;
-          animation: ht23SplashPop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+          animation: ht23SplashEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .ht23-splash-stage {
+          position: relative;
+          width: 112px;
+          height: 112px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .ht23-splash-halo {
+          position: absolute;
+          inset: 6px;
+          border-radius: 9999px;
+          background: radial-gradient(circle, rgba(37, 99, 235, 0.2) 0%, rgba(212, 168, 83, 0.1) 52%, transparent 74%);
+          animation: ht23SplashPulse 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          will-change: transform, opacity;
+        }
+        .ht23-splash-orbit {
+          position: absolute;
+          inset: 0;
+          width: 112px;
+          height: 112px;
+          animation: ht23SplashOrbit 1.7s linear infinite;
+          will-change: transform;
         }
         .ht23-splash-mark {
           position: relative;
-          width: 58px;
-          height: 58px;
-          border-radius: 16px;
-          background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+          width: 72px;
+          height: 72px;
+          border-radius: 20px;
+          background: linear-gradient(145deg, #1e40af 0%, #2563eb 52%, #1d4ed8 100%);
           color: #ffffff;
           display: flex;
           align-items: center;
           justify-content: center;
-          box-shadow: 0 14px 30px -8px rgba(37, 99, 235, 0.42), 0 2px 6px rgba(15, 23, 42, 0.08);
+          box-shadow:
+            0 18px 34px -10px rgba(37, 99, 235, 0.45),
+            0 4px 10px rgba(15, 23, 42, 0.08),
+            inset 0 1px 0 rgba(255, 255, 255, 0.28);
           overflow: hidden;
+          animation: ht23SplashFloat 2.4s ease-in-out infinite;
+          will-change: transform;
+        }
+        .ht23-splash-gem {
+          position: relative;
+          z-index: 1;
+        }
+        .ht23-gem-crown {
+          stroke-dasharray: 120;
+          stroke-dashoffset: 0;
+          animation: ht23GemDraw 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
         }
         .ht23-splash-sheen {
           position: absolute;
-          inset: 0;
-          background: linear-gradient(115deg, transparent 22%, rgba(255, 255, 255, 0.42) 50%, transparent 78%);
-          transform: translateX(-140%);
-          animation: ht23SplashSheen 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          inset: -12px;
+          background: linear-gradient(
+            115deg,
+            transparent 24%,
+            rgba(255, 255, 255, 0.45) 48%,
+            rgba(246, 220, 155, 0.28) 54%,
+            transparent 76%
+          );
+          transform: translateX(-145%);
+          animation: ht23SplashSheen 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          will-change: transform;
         }
         .ht23-splash-title {
-          margin-top: 14px;
-          font-size: 20px;
+          margin-top: 18px;
+          font-size: 22px;
           font-weight: 800;
           letter-spacing: -0.025em;
           color: #0f172a;
@@ -119,48 +214,89 @@
         }
         .ht23-splash-sub {
           margin-top: 4px;
-          font-size: 12px;
+          font-size: 12.5px;
           font-weight: 500;
           color: #64748b;
           letter-spacing: 0.01em;
         }
         .ht23-splash-track {
-          margin-top: 18px;
-          width: 112px;
+          margin-top: 20px;
+          width: 148px;
           height: 3px;
           border-radius: 9999px;
-          background: #dbe4f0;
+          background: #dce5f2;
           overflow: hidden;
           position: relative;
         }
         .ht23-splash-bar {
           position: absolute;
           inset: 0 auto 0 0;
-          width: 48%;
+          width: 46%;
           border-radius: 9999px;
-          background: linear-gradient(90deg, #60a5fa, #2563eb);
-          animation: ht23SplashSlide 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          background: linear-gradient(90deg, #60a5fa 0%, #2563eb 65%, #d4a853 100%);
+          animation: ht23SplashSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          will-change: transform;
         }
-        @keyframes ht23SplashPop {
+        .ht23-splash-status {
+          margin-top: 12px;
+          min-height: 18px;
+          font-size: 12px;
+          font-weight: 500;
+          color: #64748b;
+          opacity: 0;
+          transform: translateY(3px);
+          transition: opacity 280ms ease, transform 280ms ease;
+        }
+        .ht23-splash-status.ht23-status-visible {
+          opacity: 1;
+          transform: translateY(0);
+        }
+        @keyframes ht23SplashEnter {
           from {
             opacity: 0;
-            transform: translateY(8px) scale(0.95);
+            transform: translateY(10px) scale(0.95);
           }
           to {
             opacity: 1;
             transform: translateY(0) scale(1);
           }
         }
+        @keyframes ht23SplashOrbit {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        @keyframes ht23SplashPulse {
+          0%, 100% {
+            transform: scale(0.94);
+            opacity: 0.45;
+          }
+          50% {
+            transform: scale(1.07);
+            opacity: 0.85;
+          }
+        }
+        @keyframes ht23SplashFloat {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-2.5px); }
+        }
+        @keyframes ht23GemDraw {
+          from { stroke-dashoffset: 120; }
+          to { stroke-dashoffset: 0; }
+        }
         @keyframes ht23SplashSheen {
-          0% { transform: translateX(-140%); }
-          60%, 100% { transform: translateX(160%); }
+          0% { transform: translateX(-145%); }
+          55%, 100% { transform: translateX(165%); }
         }
         @keyframes ht23SplashSlide {
-          0% { transform: translateX(-110%); }
-          100% { transform: translateX(240%); }
+          0% { transform: translateX(-115%); }
+          100% { transform: translateX(250%); }
         }
         @media (prefers-reduced-motion: reduce) {
           .ht23-splash-inner,
+          .ht23-splash-halo,
+          .ht23-splash-orbit,
+          .ht23-splash-mark,
+          .ht23-gem-crown,
           .ht23-splash-sheen,
           .ht23-splash-bar {
             animation: none;
@@ -180,6 +316,32 @@
         window.__HT23_APP_MOUNTED__ = false;
         var bootErrorMsg = '';
         var recoveryTriggered = false;
+
+        // Progressive gentle status messages only when network load takes longer
+        var statusTimers = [];
+        function setSplashStatus(msg) {
+          if (window.__HT23_APP_MOUNTED__) return;
+          var el = document.getElementById('ht23-splash-status');
+          if (!el) return;
+          el.textContent = msg;
+          el.classList.add('ht23-status-visible');
+        }
+        statusTimers.push(
+          window.setTimeout(function () {
+            setSplashStatus('Đang tải dữ liệu cửa hàng...');
+          }, 2200)
+        );
+        statusTimers.push(
+          window.setTimeout(function () {
+            setSplashStatus('Kết nối hơi chậm, vui lòng đợi thêm giây lát...');
+          }, 6500)
+        );
+        window.__HT23_CLEAR_SPLASH_TIMERS__ = function () {
+          for (var i = 0; i < statusTimers.length; i++) {
+            window.clearTimeout(statusTimers[i]);
+          }
+          statusTimers.length = 0;
+        };
 
         function clearCachesAndReload(forceUi) {
           if (recoveryTriggered) return;
@@ -243,6 +405,7 @@
 
         function renderBootFallback() {
           if (window.__HT23_APP_MOUNTED__) return;
+          if (window.__HT23_CLEAR_SPLASH_TIMERS__) window.__HT23_CLEAR_SPLASH_TIMERS__();
           var splash = document.getElementById('ht23-launch-splash');
           if (splash && splash.parentNode) {
             splash.parentNode.removeChild(splash);
@@ -333,12 +496,12 @@
           } catch (e) {}
         });
 
-        // Safety watchdog: if React still has not mounted after 8s, self-heal automatically
+        // Safety watchdog: allow 20s for slow mobile networks before self-healing automatically
         window.setTimeout(function () {
           if (!window.__HT23_APP_MOUNTED__) {
             clearCachesAndReload(false);
           }
-        }, 8000);
+        }, 20000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

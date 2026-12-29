@@ -6,6 +6,7 @@ import './index.css';
 declare global {
   interface Window {
     __HT23_APP_MOUNTED__?: boolean;
+    __HT23_CLEAR_SPLASH_TIMERS__?: () => void;
   }
 }
 
@@ -174,12 +175,13 @@ createRoot(document.getElementById('root')!).render(
 
 if (typeof document !== 'undefined') {
   const dismissLaunchSplash = () => {
+    window.__HT23_CLEAR_SPLASH_TIMERS__?.();
     const splash = document.getElementById('ht23-launch-splash');
     if (!splash || splash.classList.contains('ht23-splash-exit')) return;
     splash.classList.add('ht23-splash-exit');
     window.setTimeout(() => {
       splash.remove();
-    }, 320);
+    }, 340);
   };
 
   window.requestAnimationFrame(() => {

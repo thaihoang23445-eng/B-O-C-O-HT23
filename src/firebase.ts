@@ -12,8 +12,6 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  doc,
-  getDocFromServer,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -419,25 +417,4 @@ export function subscribeFirebaseAuth(
   callback: (user: User | null) => void
 ): () => void {
   return onAuthStateChanged(auth, callback);
-}
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'store_orders_meta', 'ht23'));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-if (typeof window !== 'undefined') {
-  window.setTimeout(() => {
-    void testConnection();
-  }, 2500);
-} else {
-  void testConnection();
 }

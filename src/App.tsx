@@ -260,20 +260,8 @@ const MODULE_PRELOADERS: Partial<Record<AppModule, Array<() => Promise<unknown>>
   google_sheet: [loadGoogleSheetView],
 };
 
-const IDLE_PRELOAD_ORDER: AppModule[] = [
-  'orders',
-  'summary',
-  'reminders',
-  'shift_close',
-  'schedule',
-  'contacts',
-  'bonus',
-  'customer_care',
-  'gold_calc',
-  'file_archive',
-  'promotions',
-  'inventory',
-];
+// Only gently idle-preload lightweight core tabs; heavy modules load on hover/tap
+const IDLE_PRELOAD_ORDER: AppModule[] = ['orders', 'schedule', 'reminders'];
 
 const preloadedModulesSet = new Set<AppModule>();
 
@@ -564,9 +552,22 @@ export default function App() {
     setVisitedOrderTabs((prev) => (prev.includes(activeTab) ? prev : [...prev, activeTab]));
   }, [activeTab]);
 
-  // Silently preload all secondary module chunks in background idle time after first paint
+  // Gently preload a few lightweight core modules after startup settles (skip on Save-Data / 2G)
   useEffect(() => {
     if (!currentUser || !isCloudReady) return;
+    const navConn = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (
+      navConn?.saveData ||
+      navConn?.effectiveType === 'slow-2g' ||
+      navConn?.effectiveType === '2g'
+    ) {
+      return;
+    }
+
     let cancelled = false;
     let idx = 0;
     let timerId: number | null = null;
@@ -581,21 +582,21 @@ export default function App() {
       const mod = IDLE_PRELOAD_ORDER[idx++];
       preloadModuleChunk(mod);
       if (idx < IDLE_PRELOAD_ORDER.length) {
-        timerId = window.setTimeout(scheduleNext, 110);
+        timerId = window.setTimeout(scheduleNext, 700);
       }
     };
 
     const scheduleNext = () => {
       if (cancelled) return;
       if (typeof winWithIdle.requestIdleCallback === 'function') {
-        idleId = winWithIdle.requestIdleCallback(preloadNext, { timeout: 600 });
+        idleId = winWithIdle.requestIdleCallback(preloadNext, { timeout: 1500 });
       } else {
-        timerId = window.setTimeout(preloadNext, 60);
+        timerId = window.setTimeout(preloadNext, 300);
       }
     };
 
-    // Start shortly after initial paint settles so home interaction stays silky smooth
-    timerId = window.setTimeout(scheduleNext, 300);
+    // Wait 3.5s so initial boot, fonts, and active Firestore sync finish cleanly first
+    timerId = window.setTimeout(scheduleNext, 3500);
 
     return () => {
       cancelled = true;

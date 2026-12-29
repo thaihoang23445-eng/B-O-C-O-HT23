@@ -1,4 +1,6 @@
-const CACHE_NAME = 'ql-don-dat-hang-v115-ai-schedule-fast';
+const CACHE_NAME = 'ql-don-dat-hang-v116-fast-boot';
+const ASSET_CACHE_NAME = 'ht23-assets-immutable-v1';
+const MAX_IMMUTABLE_ASSETS = 90;
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -17,12 +19,23 @@ function extractEntryAssetsFromHtml(html) {
   return Array.from(urls);
 }
 
-async function areAllEntryAssetsCached(cache, html) {
+async function pruneImmutableAssetCache(assetCache) {
+  try {
+    const keys = await assetCache.keys();
+    if (keys.length <= MAX_IMMUTABLE_ASSETS) return;
+    const toDelete = keys.slice(0, keys.length - MAX_IMMUTABLE_ASSETS);
+    await Promise.all(toDelete.map((req) => assetCache.delete(req)));
+  } catch {
+    // ignore pruning errors
+  }
+}
+
+async function areAllEntryAssetsCached(assetCache, html) {
   const assets = extractEntryAssetsFromHtml(html);
   if (assets.length === 0) return false;
   const checks = await Promise.all(
     assets.map(async (assetUrl) => {
-      const hit = await cache.match(assetUrl);
+      const hit = await assetCache.match(assetUrl);
       if (!hit || !hit.ok) return false;
       const ct = hit.headers.get('content-type') || '';
       return !ct.includes('text/html');
@@ -38,10 +51,13 @@ async function atomicallyCacheHtmlAndAssets(html) {
   const assets = extractEntryAssetsFromHtml(html);
   if (assets.length === 0) return false;
 
-  const cache = await caches.open(CACHE_NAME);
+  const [shellCache, assetCache] = await Promise.all([
+    caches.open(CACHE_NAME),
+    caches.open(ASSET_CACHE_NAME),
+  ]);
   const results = await Promise.all(
     assets.map(async (assetUrl) => {
-      const existing = await cache.match(assetUrl);
+      const existing = await assetCache.match(assetUrl);
       if (existing && existing.ok && !(existing.headers.get('content-type') || '').includes('text/html')) {
         return true;
       }
@@ -49,7 +65,7 @@ async function atomicallyCacheHtmlAndAssets(html) {
         const res = await fetch(assetUrl, { cache: 'no-cache' });
         const ct = res.headers.get('content-type') || '';
         if (res && res.ok && !ct.includes('text/html')) {
-          await cache.put(assetUrl, res.clone());
+          await assetCache.put(assetUrl, res.clone());
           return true;
         }
         return false;
@@ -61,7 +77,7 @@ async function atomicallyCacheHtmlAndAssets(html) {
 
   // Only swap cached /index.html once EVERY single JS/CSS asset it needs is safely in Cache Storage
   if (results.every(Boolean)) {
-    await cache.put(
+    await shellCache.put(
       '/index.html',
       new Response(html, {
         status: 200,
@@ -69,6 +85,7 @@ async function atomicallyCacheHtmlAndAssets(html) {
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       })
     );
+    void pruneImmutableAssetCache(assetCache);
     return true;
   }
   return false;
@@ -90,7 +107,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== ASSET_CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
@@ -166,14 +183,17 @@ self.addEventListener('fetch', (event) => {
     const isForceBypass = url.searchParams.has('_r');
     event.respondWith(
       (async () => {
-        const cache = await caches.open(CACHE_NAME);
+        const [shellCache, assetCache] = await Promise.all([
+          caches.open(CACHE_NAME),
+          caches.open(ASSET_CACHE_NAME),
+        ]);
 
         if (!isForceBypass) {
-          const cachedHtml = await cache.match('/index.html');
+          const cachedHtml = await shellCache.match('/index.html');
           if (cachedHtml && cachedHtml.ok) {
             try {
               const cachedText = await cachedHtml.clone().text();
-              const isCompletePair = await areAllEntryAssetsCached(cache, cachedText);
+              const isCompletePair = await areAllEntryAssetsCached(assetCache, cachedText);
               if (isCompletePair) {
                 // Background silent update: download new HTML + all new assets before atomically swapping
                 event.waitUntil(
@@ -208,7 +228,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         } catch {
-          const fallbackHtml = await cache.match('/index.html');
+          const fallbackHtml = await shellCache.match('/index.html');
           return fallbackHtml || Response.error();
         }
       })()
@@ -216,10 +236,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for Vite content-hashed immutable bundles in /assets/* (0ms instant load)
+  // Cache-first for Vite content-hashed immutable bundles in /assets/* (0ms instant load across deploys)
   if (isSameOrigin && url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(request).then(async (cached) => {
+      caches.open(ASSET_CACHE_NAME).then(async (assetCache) => {
+        const cached = await assetCache.match(request);
         if (cached) {
           const cachedType = cached.headers.get('content-type') || '';
           if (!cachedType.includes('text/html')) {
@@ -232,7 +253,7 @@ self.addEventListener('fetch', (event) => {
           const isValidAsset = response && response.ok && !contentType.includes('text/html');
           if (isValidAsset) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            assetCache.put(request, copy).catch(() => {});
           } else if (response && response.status === 404) {
             caches.open(CACHE_NAME).then((cache) => {
               cache.delete('/index.html').catch(() => {});
