@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -33,8 +33,14 @@ interface ParsedSheetMeta {
   cleanUrl: string;
 }
 
+interface SheetTabMeta {
+  name: string;
+  gid: string;
+}
+
 interface SheetTabData {
   name: string;
+  gid?: string;
   rows: string[][];
   totalRows: number;
   totalCols: number;
@@ -43,10 +49,71 @@ interface SheetTabData {
 
 interface SheetPreviewResponse {
   ok: boolean;
+  tabs?: SheetTabMeta[];
+  activeGid?: string;
+  sheet?: SheetTabData;
   sheets?: SheetTabData[];
   fetchedAtIso?: string;
   requiresPublicShare?: boolean;
   error?: string;
+}
+
+interface CachedSheetBundle {
+  tabs: SheetTabMeta[];
+  sheetsByGid: Record<string, SheetTabData>;
+  activeGid: string;
+  savedAt: number;
+}
+
+const SHEET_LOCAL_CACHE_KEY = 'ht23_google_sheet_preview_cache_v2';
+const memorySheetCache = new Map<string, CachedSheetBundle>();
+
+function readLocalSheetCache(url: string): CachedSheetBundle | null {
+  if (!url) return null;
+  const inMem = memorySheetCache.get(url);
+  if (inMem) return inMem;
+  try {
+    const raw = localStorage.getItem(SHEET_LOCAL_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { url?: string; bundle?: CachedSheetBundle };
+    if (parsed?.url === url && parsed.bundle && Array.isArray(parsed.bundle.tabs)) {
+      memorySheetCache.set(url, parsed.bundle);
+      return parsed.bundle;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeLocalSheetCache(url: string, bundle: CachedSheetBundle): void {
+  if (!url) return;
+  memorySheetCache.set(url, bundle);
+  try {
+    // Persist active tab + lightweight snapshot to keep localStorage fast and compact
+    const compactSheets: Record<string, SheetTabData> = {};
+    const active = bundle.sheetsByGid[bundle.activeGid];
+    if (active) {
+      compactSheets[bundle.activeGid] = {
+        ...active,
+        rows: active.rows.slice(0, 350),
+      };
+    }
+    const payload = JSON.stringify({
+      url,
+      bundle: {
+        tabs: bundle.tabs,
+        sheetsByGid: compactSheets,
+        activeGid: bundle.activeGid,
+        savedAt: bundle.savedAt,
+      },
+    });
+    if (payload.length < 900_000) {
+      localStorage.setItem(SHEET_LOCAL_CACHE_KEY, payload);
+    }
+  } catch {
+    // ignore storage quota issues
+  }
 }
 
 function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
@@ -77,15 +144,16 @@ function parseGoogleSheetMeta(rawUrl: string): ParsedSheetMeta {
   };
 }
 
-function buildEditIframeUrl(meta: ParsedSheetMeta): string {
+function buildEditIframeUrl(meta: ParsedSheetMeta, activeGid?: string): string {
   if (meta.publishedId) {
-    const gidParam = meta.gid ? `&gid=${meta.gid}` : '';
+    const gidParam = activeGid || meta.gid ? `&gid=${activeGid || meta.gid}` : '';
     return `https://docs.google.com/spreadsheets/d/e/${meta.publishedId}/pubhtml?widget=true&headers=false${gidParam}`;
   }
   if (!meta.spreadsheetId) {
     return meta.cleanUrl;
   }
-  const gidHash = meta.gid ? `#gid=${meta.gid}` : '';
+  const gid = activeGid || meta.gid;
+  const gidHash = gid ? `#gid=${gid}` : '';
   return `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}/edit?usp=sharing${gidHash}`;
 }
 
@@ -99,10 +167,78 @@ function columnIndexToLetter(index: number): string {
   return result;
 }
 
+interface GvizCell {
+  v?: unknown;
+  f?: string;
+}
+
+interface GvizResponse {
+  table?: {
+    cols?: Array<{ label?: string; id?: string }>;
+    rows?: Array<{ c?: Array<GvizCell | null> }>;
+  };
+}
+
+async function fetchClientSideGvizFallback(
+  meta: ParsedSheetMeta,
+  gid?: string
+): Promise<SheetTabData | null> {
+  if (!meta.spreadsheetId) return null;
+  const targetGid = gid || meta.gid || '0';
+  const gvizUrl = `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}/gviz/tq?tqx=out:json&gid=${encodeURIComponent(
+    targetGid
+  )}`;
+  try {
+    const res = await fetch(gvizUrl, { method: 'GET', mode: 'cors' });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const startIdx = text.indexOf('{');
+    const endIdx = text.lastIndexOf('}');
+    if (startIdx < 0 || endIdx <= startIdx) return null;
+    const parsed = JSON.parse(text.slice(startIdx, endIdx + 1)) as GvizResponse;
+    const cols = parsed.table?.cols || [];
+    const gvizRows = parsed.table?.rows || [];
+    const totalCols = Math.min(40, cols.length);
+    if (totalCols === 0) return null;
+
+    const headerRow = cols.slice(0, totalCols).map((c) => String(c.label || '').trim());
+    const hasHeaders = headerRow.some((h) => h !== '');
+    const dataRows: string[][] = gvizRows.slice(0, 1200).map((row) => {
+      const cells = row.c || [];
+      return Array.from({ length: totalCols }, (_, i) => {
+        const cell = cells[i];
+        if (!cell) return '';
+        if (typeof cell.f === 'string' && cell.f !== '') return cell.f;
+        return cell.v == null ? '' : String(cell.v);
+      });
+    });
+
+    const rows = hasHeaders ? [headerRow, ...dataRows] : dataRows;
+    return {
+      name: 'Trang tính hiện tại',
+      gid: targetGid,
+      rows,
+      totalRows: rows.length,
+      totalCols,
+      truncated: gvizRows.length > 1200,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
   sheetUrl,
   onSaveSheetUrl,
 }) => {
+  const meta = useMemo(() => parseGoogleSheetMeta(sheetUrl), [sheetUrl]);
+  const hasValidSheet = Boolean(meta.cleanUrl);
+
+  const initialCache = useMemo(
+    () => (hasValidSheet ? readLocalSheetCache(meta.cleanUrl) : null),
+    [hasValidSheet, meta.cleanUrl]
+  );
+
   const [embedMode, setEmbedMode] = useState<EmbedMode>('preview');
   const [isEditingLink, setIsEditingLink] = useState(false);
   const [linkDraft, setLinkDraft] = useState(sheetUrl || '');
@@ -112,73 +248,228 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
   const [isIframeLoading, setIsIframeLoading] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Native server-side preview state (works on iOS Safari / PWA with zero third-party cookie blocking)
-  const [sheets, setSheets] = useState<SheetTabData[]>([]);
-  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
+  // Instant-cached, per-tab on-demand spreadsheet state
+  const [tabs, setTabs] = useState<SheetTabMeta[]>(() => initialCache?.tabs || []);
+  const [sheetsByGid, setSheetsByGid] = useState<Record<string, SheetTabData>>(
+    () => initialCache?.sheetsByGid || {}
+  );
+  const [activeGid, setActiveGid] = useState<string>(
+    () => initialCache?.activeGid || meta.gid || ''
+  );
   const [isLoadingNative, setIsLoadingNative] = useState(false);
+  const [loadingTabGid, setLoadingTabGid] = useState<string | null>(null);
   const [nativeError, setNativeError] = useState<string | null>(null);
   const [requiresPublicShare, setRequiresPublicShare] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const meta = useMemo(() => parseGoogleSheetMeta(sheetUrl), [sheetUrl]);
-  const hasValidSheet = Boolean(meta.cleanUrl);
+  const requestSeqRef = useRef(0);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const sheetsByGidRef = useRef(sheetsByGid);
+  sheetsByGidRef.current = sheetsByGid;
+
+  // Hydrate immediately from local cache whenever URL changes
+  useEffect(() => {
+    if (!hasValidSheet) {
+      setTabs([]);
+      setSheetsByGid({});
+      setActiveGid('');
+      return;
+    }
+    const cached = readLocalSheetCache(meta.cleanUrl);
+    if (cached) {
+      setTabs(cached.tabs);
+      setSheetsByGid(cached.sheetsByGid);
+      setActiveGid(cached.activeGid || meta.gid || cached.tabs[0]?.gid || '');
+    } else {
+      setTabs([]);
+      setSheetsByGid({});
+      setActiveGid(meta.gid || '');
+    }
+  }, [hasValidSheet, meta.cleanUrl, meta.gid]);
 
   const editIframeSrc = useMemo(() => {
     if (!hasValidSheet) return '';
-    return buildEditIframeUrl(meta);
-  }, [hasValidSheet, meta]);
+    return buildEditIframeUrl(meta, activeGid);
+  }, [hasValidSheet, meta, activeGid]);
 
-  const fetchNativePreview = useCallback(
-    async (targetUrl: string, forceRefresh = false) => {
-      if (!targetUrl) {
-        setSheets([]);
-        setNativeError(null);
-        setRequiresPublicShare(false);
-        return;
+  const fetchSheetData = useCallback(
+    async (
+      targetMeta: ParsedSheetMeta,
+      opts?: { gid?: string; tabOnly?: boolean; forceRefresh?: boolean }
+    ) => {
+      if (!targetMeta.cleanUrl) return;
+      const reqId = ++requestSeqRef.current;
+      const targetGid = opts?.gid || '';
+      const tabOnly = Boolean(opts?.tabOnly);
+      const forceRefresh = Boolean(opts?.forceRefresh);
+
+      if (tabOnly && targetGid) {
+        setLoadingTabGid(targetGid);
+      } else {
+        setIsLoadingNative(true);
       }
-      setIsLoadingNative(true);
       setNativeError(null);
       setRequiresPublicShare(false);
+
       try {
-        const params = new URLSearchParams({ url: targetUrl });
+        const params = new URLSearchParams({ url: targetMeta.cleanUrl });
+        if (targetGid) params.set('gid', targetGid);
+        if (tabOnly) params.set('tabOnly', '1');
         if (forceRefresh) params.set('refresh', '1');
+
         const res = await fetch(`/api/google-sheet/preview?${params.toString()}`, {
           credentials: 'same-origin',
         });
-        const data = (await res.json()) as SheetPreviewResponse;
-        if (data.ok && Array.isArray(data.sheets)) {
-          setSheets(data.sheets);
-          setActiveSheetIdx((prev) => (prev < data.sheets!.length ? prev : 0));
+        if (reqId !== requestSeqRef.current) return;
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && contentType.includes('application/json')) {
+          const data = (await res.json()) as SheetPreviewResponse;
+          if (reqId !== requestSeqRef.current) return;
+
+          if (data.ok) {
+            let nextTabs = tabsRef.current;
+            const nextMap: Record<string, SheetTabData> = { ...sheetsByGidRef.current };
+            let nextActiveGid = targetGid || data.activeGid || '';
+
+            if (Array.isArray(data.tabs) && data.tabs.length > 0) {
+              nextTabs = data.tabs;
+            }
+            if (Array.isArray(data.sheets) && data.sheets.length > 0) {
+              data.sheets.forEach((s, idx) => {
+                const g = s.gid || String(idx);
+                nextMap[g] = { ...s, gid: g };
+              });
+              if (nextTabs.length === 0) {
+                nextTabs = data.sheets.map((s, idx) => ({
+                  name: s.name,
+                  gid: s.gid || String(idx),
+                }));
+              }
+              if (!nextActiveGid) {
+                nextActiveGid = data.sheets[0].gid || '0';
+              }
+            } else if (data.sheet) {
+              const g = data.activeGid || data.sheet.gid || targetGid || '0';
+              nextMap[g] = { ...data.sheet, gid: g };
+              nextActiveGid = g;
+              if (nextTabs.length === 0) {
+                nextTabs = [{ name: data.sheet.name || 'Trang tính', gid: g }];
+              }
+            }
+
+            setTabs(nextTabs);
+            setSheetsByGid(nextMap);
+            if (nextActiveGid) {
+              setActiveGid(nextActiveGid);
+            }
+            setNativeError(null);
+            setRequiresPublicShare(false);
+
+            writeLocalSheetCache(targetMeta.cleanUrl, {
+              tabs: nextTabs,
+              sheetsByGid: nextMap,
+              activeGid: nextActiveGid || nextTabs[0]?.gid || '0',
+              savedAt: Date.now(),
+            });
+            return;
+          }
+
+          if (data.requiresPublicShare) {
+            if (Object.keys(sheetsByGidRef.current).length === 0) {
+              setRequiresPublicShare(true);
+              setNativeError(data.error || 'Trang tính đang giới hạn quyền truy cập.');
+            }
+            return;
+          }
+        }
+
+        // Direct client-side Google Visualization fallback (~250ms)
+        const gvizSheet = await fetchClientSideGvizFallback(targetMeta, targetGid);
+        if (reqId !== requestSeqRef.current) return;
+        if (gvizSheet) {
+          const g = gvizSheet.gid || targetGid || '0';
+          const nextMap = { ...sheetsByGidRef.current, [g]: gvizSheet };
+          const nextTabs =
+            tabsRef.current.length > 0
+              ? tabsRef.current
+              : [{ name: gvizSheet.name, gid: g }];
+          setTabs(nextTabs);
+          setSheetsByGid(nextMap);
+          setActiveGid(g);
           setNativeError(null);
           setRequiresPublicShare(false);
-        } else {
-          setSheets([]);
-          setRequiresPublicShare(Boolean(data.requiresPublicShare));
+          writeLocalSheetCache(targetMeta.cleanUrl, {
+            tabs: nextTabs,
+            sheetsByGid: nextMap,
+            activeGid: g,
+            savedAt: Date.now(),
+          });
+          return;
+        }
+
+        if (Object.keys(sheetsByGidRef.current).length === 0) {
+          setRequiresPublicShare(true);
           setNativeError(
-            data.error || 'Không thể tải dữ liệu Google Sheet lúc này.'
+            'Không thể đọc trực tiếp trang tính này. Hãy kiểm tra quyền chia sẻ "Bất kỳ ai có đường liên kết -> Người xem" hoặc bấm Mở khung Google Sheet.'
           );
         }
       } catch {
-        setSheets([]);
-        setNativeError('Không thể kết nối máy chủ để đọc Google Sheet.');
+        if (reqId !== requestSeqRef.current) return;
+        const gvizSheet = await fetchClientSideGvizFallback(targetMeta, targetGid);
+        if (reqId !== requestSeqRef.current) return;
+        if (gvizSheet) {
+          const g = gvizSheet.gid || targetGid || '0';
+          const nextMap = { ...sheetsByGidRef.current, [g]: gvizSheet };
+          const nextTabs =
+            tabsRef.current.length > 0
+              ? tabsRef.current
+              : [{ name: gvizSheet.name, gid: g }];
+          setTabs(nextTabs);
+          setSheetsByGid(nextMap);
+          setActiveGid(g);
+          setNativeError(null);
+          setRequiresPublicShare(false);
+          return;
+        }
+        if (Object.keys(sheetsByGidRef.current).length === 0) {
+          setNativeError('Không thể kết nối máy chủ để đọc Google Sheet.');
+        }
       } finally {
-        setIsLoadingNative(false);
+        if (reqId === requestSeqRef.current) {
+          setIsLoadingNative(false);
+          setLoadingTabGid(null);
+        }
       }
     },
     []
   );
 
+  // Initial / forced refresh load
   useEffect(() => {
-    if (!hasValidSheet) {
-      setSheets([]);
-      return;
-    }
-    if (embedMode === 'preview') {
-      void fetchNativePreview(meta.cleanUrl, reloadNonce > 0);
-    }
-  }, [hasValidSheet, meta.cleanUrl, embedMode, reloadNonce, fetchNativePreview]);
+    if (!hasValidSheet || embedMode !== 'preview') return;
+    void fetchSheetData(meta, {
+      gid: activeGid || meta.gid || undefined,
+      tabOnly: false,
+      forceRefresh: reloadNonce > 0,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasValidSheet, meta.cleanUrl, embedMode, reloadNonce]);
 
-  const activeSheet = sheets[activeSheetIdx] || null;
+  const handleSelectTab = (gid: string) => {
+    setActiveGid(gid);
+    setSearchQuery('');
+    const cachedTab = sheetsByGidRef.current[gid];
+    if (!cachedTab) {
+      void fetchSheetData(meta, { gid, tabOnly: true, forceRefresh: false });
+    }
+  };
+
+  const activeSheet =
+    (activeGid ? sheetsByGid[activeGid] : undefined) ||
+    Object.values(sheetsByGid)[0] ||
+    null;
 
   const filteredRows = useMemo(() => {
     if (!activeSheet) return [] as Array<{ rowIndex: number; cells: string[] }>;
@@ -214,7 +505,6 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
       const res = await onSaveSheetUrl(trimmed);
       if (res.synced || res.url || trimmed === '') {
         setIsEditingLink(false);
-        setActiveSheetIdx(0);
         setSearchQuery('');
         setIsIframeLoading(true);
         setReloadNonce((n) => n + 1);
@@ -233,7 +523,8 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
     setReloadNonce((n) => n + 1);
   };
 
-  const isBusy = embedMode === 'preview' ? isLoadingNative : isIframeLoading;
+  const isBusy =
+    embedMode === 'preview' ? isLoadingNative || Boolean(loadingTabGid) : isIframeLoading;
 
   const containerClass = isFullscreen
     ? 'fixed inset-0 z-50 bg-white flex flex-col'
@@ -433,14 +724,14 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
             isFullscreen ? 'flex-1 min-h-0' : 'h-[calc(100dvh-180px)] min-h-[520px]'
           }`}
         >
-          {isLoadingNative && sheets.length === 0 ? (
+          {isLoadingNative && !activeSheet ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-2.5 p-6">
               <Loader2 className="w-6 h-6 animate-spin text-[#059669]" />
               <span className="text-[13px] font-semibold text-[#475569]">
-                Đang tải dữ liệu bảng tính...
+                Đang tải trang tính...
               </span>
             </div>
-          ) : nativeError ? (
+          ) : nativeError && !activeSheet ? (
             <div className="flex-1 flex items-center justify-center p-5 sm:p-8 bg-[#f8fafc]">
               <div className="max-w-md w-full rounded-2xl border border-[#e2e8f0] bg-white p-5 sm:p-6 text-center space-y-4 shadow-sm">
                 <div className="w-12 h-12 rounded-2xl bg-[#fff7ed] border border-[#fed7aa] text-[#ea580c] flex items-center justify-center mx-auto">
@@ -462,12 +753,23 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                       : nativeError}
                   </p>
                 </div>
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 pt-1">
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmbedMode('edit');
+                      setIsIframeLoading(true);
+                    }}
+                    className="h-9 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Mở khung Google Sheet</span>
+                  </button>
                   <a
                     href={meta.cleanUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="h-9 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    className="h-9 px-4 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] hover:bg-[#d1fae5] text-[#047857] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Mở trên Google Sheets</span>
@@ -483,28 +785,27 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                 </div>
               </div>
             </div>
-          ) : activeSheet ? (
+          ) : (
             <>
               {/* Sheet Tabs + Search Bar */}
               <div className="px-3 py-2 border-b border-[#e2e8f0] bg-[#f8fafc] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0">
-                  {sheets.map((sheet, idx) => {
-                    const isActive = idx === activeSheetIdx;
+                  {tabs.map((tab) => {
+                    const isActive = tab.gid === activeGid;
+                    const isTabSpinning = loadingTabGid === tab.gid;
                     return (
                       <button
-                        key={`${sheet.name}-${idx}`}
+                        key={tab.gid}
                         type="button"
-                        onClick={() => {
-                          setActiveSheetIdx(idx);
-                          setSearchQuery('');
-                        }}
-                        className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                        onClick={() => handleSelectTab(tab.gid)}
+                        className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                           isActive
                             ? 'bg-[#059669] text-white shadow-xs'
                             : 'bg-white border border-[#e2e8f0] text-[#475569] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
                         }`}
                       >
-                        {sheet.name}
+                        {isTabSpinning && <Loader2 className="w-3 h-3 animate-spin" />}
+                        <span>{tab.name}</span>
                       </button>
                     );
                   })}
@@ -533,10 +834,17 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
               </div>
 
               {/* Native 2D Scrollable Spreadsheet Table */}
-              <div className="flex-1 min-h-0 overflow-auto bg-white">
-                {activeSheet.rows.length === 0 ? (
+              <div className="relative flex-1 min-h-0 overflow-auto bg-white">
+                {loadingTabGid && !sheetsByGid[activeGid] ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-2">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#059669]" />
+                    <span className="text-[12.5px] font-semibold text-[#64748b]">
+                      Đang mở tab...
+                    </span>
+                  </div>
+                ) : !activeSheet || activeSheet.rows.length === 0 ? (
                   <div className="py-16 text-center text-[13px] font-medium text-[#64748b]">
-                    Trang tính "{activeSheet.name}" hiện chưa có dữ liệu.
+                    Trang tính này hiện chưa có dữ liệu.
                   </div>
                 ) : (
                   <table className="border-collapse text-left text-[12px] min-w-full">
@@ -589,7 +897,7 @@ export const GoogleSheetView: React.FC<GoogleSheetViewProps> = ({
                 )}
               </div>
             </>
-          ) : null}
+          )}
         </div>
       ) : (
         <div

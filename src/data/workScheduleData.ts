@@ -152,9 +152,12 @@ export function getMonthDays(year: number, month: number): ScheduleDayInfo[] {
 }
 
 /**
- * Splits a month into full 7-day Monday–Sunday (Thứ 2 – Chủ Nhật) weeks.
- * - If day 1 is not Monday, Week 1 starts on the Monday at the end of the previous month (e.g. 30/11–06/12).
- * - If the final week extends past month-end, it continues through Sunday of the next month (e.g. Week 5: 28/12–03/01).
+ * Splits a month into full 7-day Monday–Sunday (Thứ 2 – Chủ Nhật) weeks with ZERO overlap across months.
+ * Uses the ISO majority-days rule: each Monday–Sunday week belongs exclusively to the month
+ * that contains at least 4 of its 7 days (equivalently, the month of its Thursday, days[3]).
+ * Example:
+ * - Dec 2026: Week 1 (30/11–06/12, Thu 03/12) ... Week 5 (28/12–03/01, Thu 31/12 — 4 days in Dec).
+ * - Jan 2027: Week 1 (04–10/01, Thu 07/01) ... Week 4 (25–31/01, Thu 28/01) — never duplicates 28/12–03/01.
  */
 export function getMonthWeeks(year: number, month: number): ScheduleWeekDef[] {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -173,30 +176,34 @@ export function getMonthWeeks(year: number, month: number): ScheduleWeekDef[] {
       return buildScheduleDayInfoFromUtc(d);
     });
 
-    const firstDay = days[0];
-    const lastDay = days[days.length - 1];
-    const firstDd = String(firstDay.day).padStart(2, '0');
-    const firstMm = String(firstDay.month).padStart(2, '0');
-    const lastDd = String(lastDay.day).padStart(2, '0');
-    const lastMm = String(lastDay.month).padStart(2, '0');
+    // Thursday (index 3) determines which month owns the majority (>= 4/7) of days in this Mon–Sun week
+    const thursday = days[3];
+    if (thursday.year === year && thursday.month === month) {
+      const firstDay = days[0];
+      const lastDay = days[days.length - 1];
+      const firstDd = String(firstDay.day).padStart(2, '0');
+      const firstMm = String(firstDay.month).padStart(2, '0');
+      const lastDd = String(lastDay.day).padStart(2, '0');
+      const lastMm = String(lastDay.month).padStart(2, '0');
 
-    const rangeText =
-      firstDay.month === lastDay.month && firstDay.year === lastDay.year
-        ? `${firstDd}–${lastDd}/${lastMm}`
-        : `${firstDd}/${firstMm}–${lastDd}/${lastMm}`;
+      const rangeText =
+        firstDay.month === lastDay.month && firstDay.year === lastDay.year
+          ? `${firstDd}–${lastDd}/${lastMm}`
+          : `${firstDd}/${firstMm}–${lastDd}/${lastMm}`;
 
-    weeks.push({
-      id: `w${weekIdx}` as Exclude<WeekTabId, 'all'>,
-      label: `Tuần ${weekIdx} (${rangeText})`,
-      startIso: firstDay.iso,
-      endIso: lastDay.iso,
-      days,
-    });
+      weeks.push({
+        id: `w${weekIdx}` as Exclude<WeekTabId, 'all'>,
+        label: `Tuần ${weekIdx} (${rangeText})`,
+        startIso: firstDay.iso,
+        endIso: lastDay.iso,
+        days,
+      });
+      weekIdx += 1;
+    }
 
     const nextMonday = new Date(curStartMs);
     nextMonday.setUTCDate(nextMonday.getUTCDate() + 7);
     curStartMs = nextMonday.getTime();
-    weekIdx += 1;
   }
 
   return weeks;
@@ -236,9 +243,20 @@ export function getTodayVNParts(): { year: number; month: number; day: number; i
   };
 }
 
+/**
+ * Returns the schedule (year, month) that owns today's Monday–Sunday week
+ * (determined by that week's Thursday so carryover days like 01–03/01 open Dec Week 5).
+ */
 export function getCurrentScheduleMonthYear(): { year: number; month: number } {
-  const { year, month } = getTodayVNParts();
-  return { year, month };
+  const { year, month, day } = getTodayVNParts();
+  const todayUtc = new Date(Date.UTC(year, month - 1, day));
+  const dow = todayUtc.getUTCDay(); // 0=Sun, 1=Mon..6=Sat
+  const offsetToThu = dow === 0 ? -3 : 4 - dow;
+  todayUtc.setUTCDate(todayUtc.getUTCDate() + offsetToThu);
+  return {
+    year: todayUtc.getUTCFullYear(),
+    month: todayUtc.getUTCMonth() + 1,
+  };
 }
 
 /**
@@ -254,6 +272,118 @@ export function getDefaultWeekForMonth(
   const matched = weeks.find((w) => w.days.some((d) => d.iso === today.iso));
   if (matched) return matched.id;
   return weeks[0]?.id || 'w1';
+}
+
+export function getAdjacentMonthYear(
+  year: number,
+  month: number,
+  delta: -1 | 1
+): { year: number; month: number } {
+  const d = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+  };
+}
+
+export interface AdjacentMonthBoundaryInfo {
+  prev: { year: number; month: number };
+  next: { year: number; month: number };
+  prevDayKeys: string[];
+  nextDayKeys: string[];
+}
+
+/**
+ * Finds calendar day keys (e.g. "01-01", "02-01", "03-01" for Jan 2027, or "30-11" for Nov 2026)
+ * belonging to (year, month) whose weekly schedule lives in the previous or next month's weeks.
+ */
+export function getAdjacentMonthBoundaryInfo(
+  year: number,
+  month: number
+): AdjacentMonthBoundaryInfo {
+  const prev = getAdjacentMonthYear(year, month, -1);
+  const next = getAdjacentMonthYear(year, month, 1);
+
+  const prevDayKeys: string[] = [];
+  for (const w of getMonthWeeks(prev.year, prev.month)) {
+    for (const d of w.days) {
+      if (d.year === year && d.month === month) {
+        prevDayKeys.push(d.key);
+      }
+    }
+  }
+
+  const nextDayKeys: string[] = [];
+  for (const w of getMonthWeeks(next.year, next.month)) {
+    for (const d of w.days) {
+      if (d.year === year && d.month === month) {
+        nextDayKeys.push(d.key);
+      }
+    }
+  }
+
+  return { prev, next, prevDayKeys, nextDayKeys };
+}
+
+/**
+ * Overlays shifts & registrations for cross-month carryover days (e.g. 01-01..03-01 stored in Dec Week 5)
+ * into the target month's "Cả tháng" view without mutating or polluting the target month's saved document.
+ */
+export function mergeAdjacentMonthBoundarySchedule(
+  targetStore: WorkScheduleStore,
+  year: number,
+  month: number,
+  prevStore?: WorkScheduleStore | null,
+  nextStore?: WorkScheduleStore | null
+): WorkScheduleStore {
+  const { prevDayKeys, nextDayKeys } = getAdjacentMonthBoundaryInfo(year, month);
+  if (prevDayKeys.length === 0 && nextDayKeys.length === 0) {
+    return targetStore;
+  }
+
+  let shifts: Record<string, ShiftCode> | null = null;
+  let registrations: Record<string, ShiftCode> | null = null;
+
+  const overlayFrom = (source: WorkScheduleStore | null | undefined, dayKeys: string[]) => {
+    if (!source || dayKeys.length === 0) return;
+    const keySet = new Set(dayKeys);
+    for (const [entryKey, code] of Object.entries(source.shifts || {})) {
+      if (!code) continue;
+      const sepIdx = entryKey.lastIndexOf('__');
+      if (sepIdx < 0) continue;
+      const dayKey = entryKey.slice(sepIdx + 2);
+      if (!keySet.has(dayKey)) continue;
+      const existing = (shifts || targetStore.shifts)[entryKey];
+      if (!existing) {
+        if (!shifts) shifts = { ...targetStore.shifts };
+        shifts[entryKey] = code;
+      }
+    }
+    for (const [entryKey, code] of Object.entries(source.registrations || {})) {
+      if (!code) continue;
+      const sepIdx = entryKey.lastIndexOf('__');
+      if (sepIdx < 0) continue;
+      const dayKey = entryKey.slice(sepIdx + 2);
+      if (!keySet.has(dayKey)) continue;
+      const existing = (registrations || targetStore.registrations)[entryKey];
+      if (!existing) {
+        if (!registrations) registrations = { ...targetStore.registrations };
+        registrations[entryKey] = code;
+      }
+    }
+  };
+
+  overlayFrom(prevStore, prevDayKeys);
+  overlayFrom(nextStore, nextDayKeys);
+
+  if (!shifts && !registrations) {
+    return targetStore;
+  }
+  return {
+    staff: targetStore.staff,
+    shifts: shifts || targetStore.shifts,
+    registrations: registrations || targetStore.registrations,
+  };
 }
 
 export const DECEMBER_2026_DAYS: ScheduleDayInfo[] = getMonthDays(

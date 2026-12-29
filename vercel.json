@@ -6,6 +6,9 @@
     },
     "api/gold-price.ts": {
       "maxDuration": 20
+    },
+    "api/google-sheet/preview.ts": {
+      "maxDuration": 25
     }
   },
   "crons": [

@@ -114,11 +114,13 @@ import {
   type LiveBonusData,
 } from './services/bonusApi';
 import {
+  getAdjacentMonthBoundaryInfo,
   getCurrentScheduleMonthYear,
   isJewelerStaffMember,
   JEWELER_STAFF,
   loadScheduleLockedForMonth,
   loadWorkScheduleStore,
+  mergeAdjacentMonthBoundarySchedule,
   mergeStaffIntoWorkSchedule,
   pruneExpiredLocalWorkSchedules,
   saveScheduleLockedForMonth,
@@ -718,6 +720,34 @@ export default function App() {
     const cur = getCurrentScheduleMonthYear();
     return loadWorkScheduleStore(cur.year, cur.month);
   });
+  const [adjacentScheduleStores, setAdjacentScheduleStores] = useState<{
+    prev: WorkScheduleStore | null;
+    next: WorkScheduleStore | null;
+  }>(() => {
+    const cur = getCurrentScheduleMonthYear();
+    const boundary = getAdjacentMonthBoundaryInfo(cur.year, cur.month);
+    return {
+      prev:
+        boundary.prevDayKeys.length > 0
+          ? loadWorkScheduleStore(boundary.prev.year, boundary.prev.month)
+          : null,
+      next:
+        boundary.nextDayKeys.length > 0
+          ? loadWorkScheduleStore(boundary.next.year, boundary.next.month)
+          : null,
+    };
+  });
+  const effectiveScheduleStore = useMemo(
+    () =>
+      mergeAdjacentMonthBoundarySchedule(
+        scheduleStore,
+        scheduleYear,
+        scheduleMonth,
+        adjacentScheduleStores.prev,
+        adjacentScheduleStores.next
+      ),
+    [scheduleStore, scheduleYear, scheduleMonth, adjacentScheduleStores]
+  );
   const [scheduleSubMode, setScheduleSubMode] = useState<ScheduleSubMode>('staff');
   const [scheduleRegTrigger, setScheduleRegTrigger] = useState(0);
   const [scheduleAddStaffTrigger, setScheduleAddStaffTrigger] = useState(0);
@@ -2519,9 +2549,65 @@ export default function App() {
       }
     );
 
+    const boundary = getAdjacentMonthBoundaryInfo(targetYear, targetMonth);
+    setAdjacentScheduleStores({
+      prev:
+        boundary.prevDayKeys.length > 0
+          ? loadWorkScheduleStore(boundary.prev.year, boundary.prev.month)
+          : null,
+      next:
+        boundary.nextDayKeys.length > 0
+          ? loadWorkScheduleStore(boundary.next.year, boundary.next.month)
+          : null,
+    });
+
+    const unsubPrev =
+      boundary.prevDayKeys.length > 0
+        ? subscribeWorkScheduleMonth(
+            boundary.prev.year,
+            boundary.prev.month,
+            (cloudData) => {
+              if (
+                cancelled ||
+                scheduleMonthRef.current.year !== targetYear ||
+                scheduleMonthRef.current.month !== targetMonth
+              ) {
+                return;
+              }
+              if (cloudData) {
+                saveWorkScheduleStore(cloudData.store, boundary.prev.year, boundary.prev.month);
+                setAdjacentScheduleStores((prev) => ({ ...prev, prev: cloudData.store }));
+              }
+            }
+          )
+        : null;
+
+    const unsubNext =
+      boundary.nextDayKeys.length > 0
+        ? subscribeWorkScheduleMonth(
+            boundary.next.year,
+            boundary.next.month,
+            (cloudData) => {
+              if (
+                cancelled ||
+                scheduleMonthRef.current.year !== targetYear ||
+                scheduleMonthRef.current.month !== targetMonth
+              ) {
+                return;
+              }
+              if (cloudData) {
+                saveWorkScheduleStore(cloudData.store, boundary.next.year, boundary.next.month);
+                setAdjacentScheduleStores((prev) => ({ ...prev, next: cloudData.store }));
+              }
+            }
+          )
+        : null;
+
     return () => {
       cancelled = true;
       unsubscribe();
+      unsubPrev?.();
+      unsubNext?.();
     };
   }, [currentUser, isCloudReady, scheduleYear, scheduleMonth, cloudReconnectEpoch, notifyCloudListenerError]);
 
@@ -3170,6 +3256,17 @@ export default function App() {
         return nextStore;
       });
       setIsScheduleLocked(loadScheduleLockedForMonth(nextYear, nextMonth));
+      const boundary = getAdjacentMonthBoundaryInfo(nextYear, nextMonth);
+      setAdjacentScheduleStores({
+        prev:
+          boundary.prevDayKeys.length > 0
+            ? loadWorkScheduleStore(boundary.prev.year, boundary.prev.month)
+            : null,
+        next:
+          boundary.nextDayKeys.length > 0
+            ? loadWorkScheduleStore(boundary.next.year, boundary.next.month)
+            : null,
+      });
     },
     []
   );
@@ -5210,7 +5307,7 @@ export default function App() {
           {visitedModules.includes('schedule') && (
             <div className={activeModule === 'schedule' ? 'ht23-view-enter' : 'hidden'}>
               <WorkScheduleView
-                store={scheduleStore}
+                store={effectiveScheduleStore}
                 selectedYear={scheduleYear}
                 selectedMonth={scheduleMonth}
                 onChangeMonthYear={handleChangeScheduleMonthYear}

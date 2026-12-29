@@ -6,9 +6,9 @@ import zlib from 'node:zlib';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import * as webpush from 'web-push';
-import * as XLSX from 'xlsx';
 import { analyzeSummaryReportWithGemini } from './api/ai/analyze-summary.ts';
 import { getGoldRefreshSlotKeyVN, getHuyThanhGoldPrices } from './api/gold-price.ts';
+import { fetchGoogleSheetPreview } from './api/google-sheet/preview.ts';
 
 type UserRole = 'admin' | 'staff';
 
@@ -1973,198 +1973,14 @@ async function startServer(): Promise<void> {
     void runScheduledGoldPriceRefresh();
   }, 60 * 1000);
 
-  // Server-side Google Sheet preview proxy (avoids iOS Safari third-party cookie blocking inside iframes)
-  interface ParsedSheetTab {
-    name: string;
-    rows: string[][];
-    totalRows: number;
-    totalCols: number;
-    truncated: boolean;
-  }
-  interface CachedSheetPreview {
-    sheets: ParsedSheetTab[];
-    fetchedAtIso: string;
-    expiresAt: number;
-  }
-  const googleSheetPreviewCache = new Map<string, CachedSheetPreview>();
-
+  // Server-side Google Sheet preview proxy (shared with Vercel api/google-sheet/preview.ts)
   app.get('/api/google-sheet/preview', async (req, res) => {
     const rawUrl = String(req.query.url || '').trim();
     const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
-
-    if (!rawUrl || !rawUrl.startsWith('https://docs.google.com/spreadsheets/')) {
-      res.status(400).json({
-        ok: false,
-        error: 'Link Google Sheet không hợp lệ.',
-      });
-      return;
-    }
-
-    const pubMatch = rawUrl.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/e\/([a-zA-Z0-9_-]{12,180})/);
-    const stdMatch = !pubMatch
-      ? rawUrl.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{12,120})/)
-      : null;
-
-    let exportUrl = '';
-    let cacheKey = '';
-    if (pubMatch && pubMatch[1]) {
-      const pubId = pubMatch[1];
-      exportUrl = `https://docs.google.com/spreadsheets/d/e/${pubId}/pub?output=xlsx`;
-      cacheKey = `pub:${pubId}`;
-    } else if (stdMatch && stdMatch[1]) {
-      const sheetId = stdMatch[1];
-      exportUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=xlsx`;
-      cacheKey = `std:${sheetId}`;
-    } else {
-      res.status(400).json({
-        ok: false,
-        error: 'Không nhận diện được mã trang tính trong đường link.',
-      });
-      return;
-    }
-
-    const now = Date.now();
-    if (!forceRefresh) {
-      const cached = googleSheetPreviewCache.get(cacheKey);
-      if (cached && cached.expiresAt > now) {
-        res.json({
-          ok: true,
-          sheets: cached.sheets,
-          fetchedAtIso: cached.fetchedAtIso,
-          cached: true,
-        });
-        return;
-      }
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 16_000);
-    try {
-      const upstream = await fetch(exportUrl, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Accept:
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream,*/*;q=0.8',
-        },
-      });
-
-      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-      const finalUrl = (upstream.url || '').toLowerCase();
-      if (
-        upstream.status === 401 ||
-        upstream.status === 403 ||
-        finalUrl.includes('accounts.google.com') ||
-        contentType.includes('text/html')
-      ) {
-        res.status(200).json({
-          ok: false,
-          requiresPublicShare: true,
-          error:
-            'Google Sheet đang giới hạn quyền truy cập. Hãy bật chia sẻ "Bất kỳ ai có đường liên kết -> Người xem" hoặc bấm Mở ngoài để xem trực tiếp trên Google Sheets.',
-        });
-        return;
-      }
-
-      if (!upstream.ok) {
-        res.status(200).json({
-          ok: false,
-          error: `Không thể tải trang tính (HTTP ${upstream.status}).`,
-        });
-        return;
-      }
-
-      const arrayBuffer = await upstream.arrayBuffer();
-      const workbook = XLSX.read(Buffer.from(arrayBuffer), {
-        type: 'buffer',
-        cellDates: false,
-      });
-
-      const MAX_SHEETS = 25;
-      const MAX_ROWS = 1200;
-      const MAX_COLS = 40;
-
-      const sheets: ParsedSheetTab[] = [];
-      for (const sheetName of workbook.SheetNames.slice(0, MAX_SHEETS)) {
-        const ws = workbook.Sheets[sheetName];
-        if (!ws) continue;
-        const rawRows = XLSX.utils.sheet_to_json<unknown[]>(ws, {
-          header: 1,
-          raw: false,
-          defval: '',
-        });
-
-        // Trim trailing completely empty rows
-        let lastNonEmptyRow = rawRows.length - 1;
-        while (
-          lastNonEmptyRow >= 0 &&
-          (!Array.isArray(rawRows[lastNonEmptyRow]) ||
-            rawRows[lastNonEmptyRow].every((cell) => String(cell ?? '').trim() === ''))
-        ) {
-          lastNonEmptyRow -= 1;
-        }
-
-        const effectiveRowCount = lastNonEmptyRow + 1;
-        const truncated = effectiveRowCount > MAX_ROWS;
-        const slicedRows = rawRows.slice(0, Math.min(effectiveRowCount, MAX_ROWS));
-
-        // Find rightmost non-empty column
-        let maxCol = 0;
-        for (const row of slicedRows) {
-          if (!Array.isArray(row)) continue;
-          const limit = Math.min(row.length, MAX_COLS);
-          for (let c = limit - 1; c >= maxCol; c -= 1) {
-            if (String(row[c] ?? '').trim() !== '') {
-              maxCol = c + 1;
-              break;
-            }
-          }
-        }
-        if (maxCol === 0 && slicedRows.length > 0) maxCol = 1;
-
-        const normalizedRows: string[][] = slicedRows.map((row) => {
-          const out: string[] = [];
-          for (let c = 0; c < maxCol; c += 1) {
-            out.push(Array.isArray(row) ? String(row[c] ?? '') : '');
-          }
-          return out;
-        });
-
-        sheets.push({
-          name: sheetName,
-          rows: normalizedRows,
-          totalRows: effectiveRowCount,
-          totalCols: maxCol,
-          truncated,
-        });
-      }
-
-      const fetchedAtIso = new Date().toISOString();
-      googleSheetPreviewCache.set(cacheKey, {
-        sheets,
-        fetchedAtIso,
-        expiresAt: now + 30_000,
-      });
-
-      res.json({
-        ok: true,
-        sheets,
-        fetchedAtIso,
-      });
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      res.status(200).json({
-        ok: false,
-        error: isAbort
-          ? 'Tải trang tính quá lâu, vui lòng thử bấm tải lại.'
-          : 'Không thể kết nối tới Google Sheets lúc này.',
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    const gid = typeof req.query.gid === 'string' ? req.query.gid.trim() : '';
+    const tabOnly = req.query.tabOnly === '1' || req.query.tabOnly === 'true';
+    const outcome = await fetchGoogleSheetPreview(rawUrl, { forceRefresh, gid, tabOnly });
+    res.status(outcome.status || 200).json(outcome);
   });
 
   // Always return JSON 404 for unknown /api routes rather than falling back to index.html
