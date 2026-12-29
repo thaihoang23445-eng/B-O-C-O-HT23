@@ -7,6 +7,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import * as webpush from 'web-push';
 import { analyzeSummaryReportWithGemini } from './api/ai/analyze-summary.ts';
+import { generateAiWorkSchedule } from './api/ai/schedule-shifts.ts';
 import { getGoldRefreshSlotKeyVN, getHuyThanhGoldPrices } from './api/gold-price.ts';
 import { fetchGoogleSheetPreview } from './api/google-sheet/preview.ts';
 
@@ -1888,6 +1889,30 @@ async function startServer(): Promise<void> {
       console.error('[Express AI Summary] Unexpected error:', err);
       res.status(500).json({
         error: 'Máy chủ gặp lỗi khi xử lý phân tích AI. Vui lòng thử lại sau giây lát.',
+      });
+    }
+  });
+
+  app.post('/api/ai/schedule-shifts', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAiRateLimit(getClientIp(req))) {
+      res.status(429).json({
+        error: 'Bạn đang gửi yêu cầu xếp ca AI quá nhanh, vui lòng thử lại sau ít phút.',
+      });
+      return;
+    }
+
+    try {
+      const outcome = await generateAiWorkSchedule(req.body);
+      if (outcome.data) {
+        res.status(200).json({ ok: true, result: outcome.data });
+        return;
+      }
+      res.status(outcome.status || 500).json({ error: outcome.error || 'Lỗi xếp ca bằng AI.' });
+    } catch (err) {
+      console.error('[Express AI Schedule] Unexpected error:', err);
+      res.status(500).json({
+        error: 'Máy chủ gặp lỗi khi xếp ca bằng AI. Vui lòng thử lại sau giây lát.',
       });
     }
   });

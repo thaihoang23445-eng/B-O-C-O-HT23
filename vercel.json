@@ -4,6 +4,9 @@
     "api/ai/analyze-summary.ts": {
       "maxDuration": 60
     },
+    "api/ai/schedule-shifts.ts": {
+      "maxDuration": 60
+    },
     "api/gold-price.ts": {
       "maxDuration": 20
     },

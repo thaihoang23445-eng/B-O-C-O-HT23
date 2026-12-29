@@ -5314,6 +5314,7 @@ export default function App() {
                 isAdmin={permissions.canEditOfficialShift}
                 canSelectAllStaff={permissions.canSelectAllStaff}
                 isScheduleLocked={isScheduleLocked}
+                onRequestUnlockSchedule={handleUnlockSchedule}
                 currentUserCode={currentUser.code}
                 currentUserName={currentUser.name}
                 onUpdateStore={handleUpdateScheduleStore}

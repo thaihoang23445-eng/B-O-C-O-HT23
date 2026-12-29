@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Share2,
+  Sparkles,
   Sun,
   Trash2,
   Users,
@@ -58,6 +59,8 @@ import {
 } from '../services/scheduleImageExport';
 import { matchesStaffDisplayName, normalizeStaffCode } from '../types/auth';
 import { getTodayVN } from '../services/sheetsApi';
+import { ScheduleAiModal } from './ScheduleAiModal';
+import type { AiProposedShiftCode } from '../services/scheduleAiApi';
 
 interface WorkScheduleViewProps {
   store: WorkScheduleStore;
@@ -67,6 +70,7 @@ interface WorkScheduleViewProps {
   isAdmin: boolean;
   canSelectAllStaff?: boolean;
   isScheduleLocked?: boolean;
+  onRequestUnlockSchedule?: () => Promise<void> | void;
   currentUserCode?: string;
   currentUserName?: string;
   onUpdateStore: (updater: (prev: WorkScheduleStore) => WorkScheduleStore) => void;
@@ -117,6 +121,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   isAdmin,
   canSelectAllStaff = isAdmin,
   isScheduleLocked = false,
+  onRequestUnlockSchedule,
   currentUserCode,
   currentUserName,
   onUpdateStore,
@@ -209,6 +214,49 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   );
   const [regDraft, setRegDraft] = useState<Record<string, ShiftCode>>({});
   const [isSavingReg, setIsSavingReg] = useState(false);
+
+  // Modal: AI xếp ca làm việc theo tuần
+  const [isAiScheduleOpen, setIsAiScheduleOpen] = useState(false);
+
+  const aiInitialWeekId = useMemo<Exclude<WeekTabId, 'all'>>(() => {
+    if (activeWeek !== 'all' && monthWeeks.some((w) => w.id === activeWeek)) {
+      return activeWeek;
+    }
+    const def = getDefaultWeekForMonth(selectedYear, selectedMonth);
+    return monthWeeks.some((w) => w.id === def) ? def : monthWeeks[0]?.id || 'w1';
+  }, [activeWeek, monthWeeks, selectedMonth, selectedYear]);
+
+  const handleApplyAiSchedule = useCallback(
+    async (
+      weekId: Exclude<WeekTabId, 'all'>,
+      proposedShifts: Record<string, AiProposedShiftCode>
+    ) => {
+      if (isScheduleLocked) {
+        if (!onRequestUnlockSchedule) {
+          onNotify?.('error', 'Lịch đang khóa. Vui lòng bấm Sửa ca trước khi áp dụng.');
+          return;
+        }
+        await onRequestUnlockSchedule();
+      }
+
+      onUpdateStore((prev) => ({
+        ...prev,
+        shifts: {
+          ...prev.shifts,
+          ...proposedShifts,
+        },
+      }));
+
+      setActiveWeek(weekId);
+      const targetWeekLabel =
+        monthWeeks.find((w) => w.id === weekId)?.label || `Tuần ${weekId.replace('w', '')}`;
+      onNotify?.(
+        'success',
+        `Đã áp dụng lịch AI xếp cho ${targetWeekLabel} — hãy bấm Lưu ca để chốt lên đám mây.`
+      );
+    },
+    [isScheduleLocked, monthWeeks, onNotify, onRequestUnlockSchedule, onUpdateStore]
+  );
 
   const lastHandledFocusTokenRef = useRef<number>(0);
 
@@ -1097,8 +1145,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         </div>
 
         {activeSubMode === 'staff' ? (
-          /* Staff Weekly Controls: Search Input + Export Excel + Export Image */
-          <div className="flex items-center gap-2 flex-1 min-w-0">
+          /* Staff Weekly Controls: Search Input + AI Schedule + Export Excel + Export Image */
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
             <div className="relative flex-1 min-w-0">
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#94a3b8] absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1110,30 +1158,44 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
               />
             </div>
 
-            {allowAllStaffSelection && (
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setIsAiScheduleOpen(true)}
+                  title="Dùng AI tự động xếp ca dựa vào lịch đăng ký và điều kiện bổ sung"
+                  className="flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#2563eb] hover:from-[#4338ca] hover:to-[#1d4ed8] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>AI xếp ca</span>
+                </button>
+              )}
+
+              {allowAllStaffSelection && (
+                <button
+                  type="button"
+                  disabled={isExportingExcel}
+                  onClick={() => void handleExportWeeklyExcel()}
+                  title="Xuất file Excel lịch phân ca nhân viên theo tuần đang chọn"
+                  className="flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  <span className="sm:hidden">Xuất file</span>
+                  <span className="hidden sm:inline">Xuất file Excel</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                disabled={isExportingExcel}
-                onClick={() => void handleExportWeeklyExcel()}
-                title="Xuất file Excel lịch phân ca nhân viên theo tuần đang chọn"
-                className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#15803d] hover:bg-[#166534] active:scale-[0.98] disabled:opacity-60 px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                onClick={handleOpenExportImageModal}
+                title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
+                className="flex-1 sm:flex-initial h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                <span className="sm:hidden">Xuất file</span>
-                <span className="hidden sm:inline">Xuất file Excel</span>
+                <ImageDown className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">Xuất ảnh</span>
+                <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleOpenExportImageModal}
-              title="Xuất hình ảnh lịch phân ca tuần trực quan để gửi nhóm hoặc lưu về máy"
-              className="h-[36px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98] px-3 sm:px-4 text-[12px] sm:text-[13px] md:text-[14.5px] font-bold text-white shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <ImageDown className="w-4 h-4 shrink-0" />
-              <span className="sm:hidden">Xuất ảnh</span>
-              <span className="hidden sm:inline">Xuất ảnh lịch tuần</span>
-            </button>
+            </div>
           </div>
         ) : (
           /* Jeweler Monthly Controls: Optimized single-row action bar on mobile + desktop badge */
@@ -2499,6 +2561,22 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal: AI xếp ca làm việc theo tuần */}
+      {isAdmin && (
+        <ScheduleAiModal
+          open={isAiScheduleOpen}
+          onClose={() => setIsAiScheduleOpen(false)}
+          store={store}
+          selectedYear={selectedYear}
+          selectedMonth={selectedMonth}
+          monthWeeks={monthWeeks}
+          initialWeekId={aiInitialWeekId}
+          isScheduleLocked={isScheduleLocked}
+          canUnlockSchedule={Boolean(onRequestUnlockSchedule)}
+          onApplySchedule={handleApplyAiSchedule}
+        />
       )}
     </div>
   );

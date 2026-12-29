@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v113-fast-google-sheet';
+const CACHE_NAME = 'ql-don-dat-hang-v115-ai-schedule-fast';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
