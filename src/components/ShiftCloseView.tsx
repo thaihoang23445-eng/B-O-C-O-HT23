@@ -32,11 +32,13 @@ import type {
   ShiftCloseAdjustmentItem,
   ShiftCloseCashCountItem,
   ShiftCloseDailyEntry,
+  ShiftCloseDailySlipData,
   ShiftCloseExpenseItem,
   ShiftCloseMonthData,
 } from '../types/shiftClose';
 import {
   applyAuthorizedReportEditToMonth,
+  applyDailySlipUpdateToMonth,
   buildMonthDataFromReportSnapshot,
   computeShiftCloseSummary,
   createEmptyDailyEntry,
@@ -70,6 +72,7 @@ import {
   useNotificationRowHighlight,
   useTimedHighlightState,
 } from '../utils/notificationFocus';
+import { ShiftCloseDailySlipCard } from './ShiftCloseDailySlipCard';
 
 interface ShiftCloseViewProps {
   currentUser: AuthUser;
@@ -1029,6 +1032,54 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       );
     } catch (err) {
       onNotify('error', formatCloudSyncError(err, 'Không thể lưu chỉnh sửa Thông tin đầy đủ.'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveDailySlip = async (
+    day: number,
+    nextSlip: ShiftCloseDailySlipData | undefined
+  ) => {
+    const safeDay = Math.min(31, Math.max(1, Math.trunc(day)));
+    const dateIso = `${monthData.year}-${String(monthData.month).padStart(2, '0')}-${String(
+      safeDay
+    ).padStart(2, '0')}`;
+    const todayVN = getTodayVN();
+    if (dateIso < todayVN && !canEditFullReport) {
+      onNotify('error', 'Bạn chưa được cấp quyền sửa khung thông tin của ngày cũ.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const nextMonthData = applyDailySlipUpdateToMonth(monthData, safeDay, nextSlip, actor);
+      const dayLabel = `${String(safeDay).padStart(2, '0')}/${String(monthData.month).padStart(2, '0')}`;
+      const saved = await saveShiftCloseMonthToCloud(
+        nextMonthData,
+        actor,
+        `Cập nhật khung thông tin kết ca ngày ${dayLabel}/${monthData.year}`
+      );
+      setMonthData(saved);
+      if (isReportEditing && reportDraft) {
+        setReportDraft((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            dailyEntries: prev.dailyEntries.map((row) =>
+              row.day === safeDay
+                ? {
+                    ...row,
+                    ...(nextSlip ? { dailySlip: nextSlip } : { dailySlip: undefined }),
+                  }
+                : row
+            ),
+          };
+        });
+      }
+      onNotify('success', `Đã lưu khung thông tin ngày ${dayLabel}/${saved.year}.`);
+    } catch (err) {
+      onNotify('error', formatCloudSyncError(err, 'Không thể lưu khung thông tin ngày này.'));
     } finally {
       setIsSaving(false);
     }
@@ -5404,6 +5455,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </div>
             </section>
           </div>
+
+          {/* Row 4 (Bottom): Khung thông tin kết ca theo ngày (mẫu 2 cột) */}
+          <ShiftCloseDailySlipCard
+            year={activeReportData.year}
+            month={activeReportData.month}
+            monthId={monthId}
+            dailyRows={reportComputed.daily}
+            canEditPastDay={canEditFullReport}
+            isSavingExternal={isSaving}
+            onSaveDailySlip={handleSaveDailySlip}
+          />
         </div>
       )}
     </div>

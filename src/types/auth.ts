@@ -354,8 +354,9 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDescriptor[] = [
       },
       {
         key: 'canEditPastShiftCloseMonths',
-        label: 'Sửa Thông tin đầy đủ & sửa dữ liệu tháng trước',
-        description: 'Hiển thị nút Sửa ở mục Thông tin đầy đủ và cho phép sửa kết ca tháng trước.',
+        label: 'Sửa Thông tin đầy đủ & dữ liệu ngày/tháng cũ',
+        description:
+          'Hiển thị nút Sửa ở mục Thông tin đầy đủ, khung thông tin ngày cũ và cho phép sửa kết ca tháng trước.',
       },
     ],
   },

@@ -1,3 +1,20 @@
+export interface ShiftCloseDailySlipData {
+  tongDoanhThu?: string;
+  tienDatCu?: string;
+  tienCaThe?: string;
+  tienDatMoi?: string;
+  khac?: string;
+  tiepQuy?: string;
+  thucNop?: string;
+  visaDat?: string;
+  hangMuaLai?: string;
+  gold10k?: string;
+  gold14k?: string;
+  gold18k?: string;
+  gold24k?: string;
+  goldCe?: string;
+}
+
 export interface ShiftCloseDailyEntry {
   day: number; // 1..31
   doanhThu: number; // B: DOANH THU
@@ -21,6 +38,7 @@ export interface ShiftCloseDailyEntry {
   submittedDate?: string; // Ngày thực hiện nộp tiền (YYYY-MM-DD theo giờ VN)
   submittedAtIso?: string; // Thời điểm bấm "Đã nộp"
   submittedAmount?: number; // Số tiền đã nộp tại thời điểm xác nhận
+  dailySlip?: ShiftCloseDailySlipData; // Khung thông tin cuối ngày (Thông tin đầy đủ)
 }
 
 export interface ShiftCloseExpenseItem {

@@ -13,6 +13,7 @@ import type {
   ShiftCloseComputedSummary,
   ShiftCloseDailyComputed,
   ShiftCloseDailyEntry,
+  ShiftCloseDailySlipData,
   ShiftCloseExpenseItem,
   ShiftCloseMonthData,
   ShiftCloseReportSnapshot,
@@ -126,6 +127,46 @@ export function listShiftCloseMonthsFromFloor(
   return Array.from(set).sort((a, b) => b.localeCompare(a));
 }
 
+const DAILY_SLIP_KEYS: ReadonlyArray<keyof ShiftCloseDailySlipData> = [
+  'tongDoanhThu',
+  'tienDatCu',
+  'tienCaThe',
+  'tienDatMoi',
+  'khac',
+  'tiepQuy',
+  'thucNop',
+  'visaDat',
+  'hangMuaLai',
+  'gold10k',
+  'gold14k',
+  'gold18k',
+  'gold24k',
+  'goldCe',
+];
+
+export function normalizeDailySlipData(
+  raw: unknown
+): ShiftCloseDailySlipData | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: ShiftCloseDailySlipData = {};
+  let hasAny = false;
+  for (const key of DAILY_SLIP_KEYS) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      const cleaned = val.trim().slice(0, 64);
+      if (cleaned !== '') {
+        out[key] = cleaned;
+        hasAny = true;
+      }
+    } else if (typeof val === 'number' && Number.isFinite(val)) {
+      out[key] = String(val).slice(0, 64);
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
 export function createEmptyDailyEntry(day: number): ShiftCloseDailyEntry {
   return {
     day,
@@ -209,6 +250,7 @@ export function normalizeShiftCloseMonth(
         const d = Math.trunc(Number((row as Partial<ShiftCloseDailyEntry>)?.day));
         if (d >= 1 && d <= 31) {
           const r = row as Partial<ShiftCloseDailyEntry>;
+          const dailySlip = normalizeDailySlipData(r?.dailySlip);
           map.set(d, {
             day: d,
             doanhThu: parseSafeNumber(r?.doanhThu),
@@ -237,6 +279,7 @@ export function normalizeShiftCloseMonth(
               typeof r?.submittedAtIso === 'string' ? r.submittedAtIso.slice(0, 48) : undefined,
             submittedAmount:
               r?.submittedAmount !== undefined ? parseSafeNumber(r.submittedAmount) : undefined,
+            ...(dailySlip ? { dailySlip } : {}),
           });
         }
       }
@@ -438,7 +481,8 @@ export function hasDailyEntryAnyValue(row: ShiftCloseDailyEntry): boolean {
     parseSafeNumber(row.muaLaiKtCk) !== 0 ||
     parseSafeNumber(row.haoVang) !== 0 ||
     String(row.maDonHaoVang || '').trim() !== '' ||
-    Boolean(row.submitted)
+    Boolean(row.submitted) ||
+    Boolean(normalizeDailySlipData(row.dailySlip))
   );
 }
 
@@ -552,6 +596,11 @@ export function mergeEntryIntoReportSnapshot(
     const submitted = Boolean(eRow.submitted || sRow.submitted);
     const useEntrySubmission = Boolean(eRow.submitted);
 
+    const mergedSlip = normalizeDailySlipData({
+      ...(sRow.dailySlip || {}),
+      ...(eRow.dailySlip || {}),
+    });
+
     return {
       day,
       doanhThu: keepNonZero(eRow.doanhThu, sRow.doanhThu),
@@ -583,6 +632,7 @@ export function mergeEntryIntoReportSnapshot(
           ? eRow.submittedAmount ?? sRow.submittedAmount
           : sRow.submittedAmount
         : undefined,
+      ...(mergedSlip ? { dailySlip: mergedSlip } : {}),
     };
   });
 
@@ -791,6 +841,48 @@ export function applyAuthorizedReportEditToMonth(
     chiShip: syncList(currentMonth.chiShip, prevReport.chiShip, nextSnapshot.chiShip),
     adjustments: syncList(currentMonth.adjustments, prevReport.adjustments, nextSnapshot.adjustments),
     cashCounts: syncList(currentMonth.cashCounts, prevReport.cashCounts, nextSnapshot.cashCounts),
+    savedReport: nextSnapshot,
+  };
+}
+
+/**
+ * Updates the bottom daily handover slip ("Khung thông tin cuối ngày") for a specific day
+ * inside both `savedReport` and `dailyEntries` without altering any other days or fund figures.
+ */
+export function applyDailySlipUpdateToMonth(
+  currentMonth: ShiftCloseMonthData,
+  day: number,
+  nextSlipRaw: ShiftCloseDailySlipData | undefined,
+  actor: { code: string; name: string }
+): ShiftCloseMonthData {
+  const safeDay = Math.min(31, Math.max(1, Math.trunc(day)));
+  const normalizedSlip = normalizeDailySlipData(nextSlipRaw);
+
+  const patchRow = (row: ShiftCloseDailyEntry): ShiftCloseDailyEntry => {
+    if (row.day !== safeDay) return row;
+    const { dailySlip: _prev, ...rest } = row;
+    return normalizedSlip ? { ...rest, dailySlip: normalizedSlip } : rest;
+  };
+
+  const baseSnapshot =
+    currentMonth.savedReport ||
+    extractReportSnapshot(currentMonth, {
+      savedAtIso: new Date().toISOString(),
+      savedByName: actor.name,
+      savedByCode: actor.code,
+    });
+
+  const nextSnapshot: ShiftCloseReportSnapshot = {
+    ...baseSnapshot,
+    dailyEntries: baseSnapshot.dailyEntries.map(patchRow),
+    savedAtIso: new Date().toISOString(),
+    savedByName: actor.name,
+    savedByCode: actor.code,
+  };
+
+  return {
+    ...currentMonth,
+    dailyEntries: currentMonth.dailyEntries.map(patchRow),
     savedReport: nextSnapshot,
   };
 }
