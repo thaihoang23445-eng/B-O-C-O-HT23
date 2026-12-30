@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -6,8 +6,11 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Copy,
+  Download,
   FileSpreadsheet,
+  FolderPlus,
   Gift,
   Loader2,
   MapPin,
@@ -28,6 +31,7 @@ import {
 } from 'lucide-react';
 import {
   buildBirthdayMessage,
+  buildCustomCareMessage,
   displayDateToInput,
   formatCurrencyVND,
   getTodayVNCalendarInfo,
@@ -35,16 +39,30 @@ import {
   normalizeDateToDisplay,
   parseBirthdayDay,
   type BirthdayCustomer,
+  type CustomCustomerCareSectionMeta,
   type CustomerCareTab,
   type CustomerTier,
 } from '../data/customerCareData';
 import {
+  createCustomCareSection,
+  deleteCustomCareSection,
+  exportCustomCareSectionToExcel,
+  fetchCustomCareSectionCustomers,
+  fetchCustomCareSectionsFromCloud,
   mergeImportedBirthdayCustomers,
   parseBirthdayCustomersFromFile,
+  parseCustomCareCustomersFromFile,
+  readCachedCustomCareSectionCustomers,
+  readCachedCustomCareSections,
+  saveCustomCareSectionCustomers,
+  subscribeCustomCareSections,
+  updateCustomCareSectionMeta,
+  writeCachedCustomCareSectionCustomers,
   type ParsedCustomerImportResult,
 } from '../services/customerCareApi';
 import { getTodayVN } from '../services/sheetsApi';
 import { PWAInstallButton } from './PWAInstallButton';
+import { CustomCareSectionModal } from './CustomCareSectionModal';
 
 interface CustomerCareViewProps {
   customers: BirthdayCustomer[];
@@ -123,6 +141,7 @@ interface CustomerFormState {
   dsTichLuy: string;
   cap: CustomerTier;
   ghiChu: string;
+  thongTinThem: string;
 }
 
 const EMPTY_FORM: CustomerFormState = {
@@ -134,6 +153,7 @@ const EMPTY_FORM: CustomerFormState = {
   dsTichLuy: '',
   cap: 'KH Thân thiết',
   ghiChu: '',
+  thongTinThem: '',
 };
 
 function normalizeSearchText(text: string): string {
@@ -192,6 +212,28 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 }) => {
   const todayInfo = useMemo(() => getTodayVNCalendarInfo(), []);
   const todayIso = useMemo(() => getTodayVN(), []);
+  const canManageSections = isAdmin || canImportExcel;
+
+  // Custom Customer Care Sections (in addition to default "Chăm sóc sinh nhật")
+  const [customSections, setCustomSections] = useState<CustomCustomerCareSectionMeta[]>(() =>
+    readCachedCustomCareSections()
+  );
+  const [activeSectionId, setActiveSectionId] = useState<string>('birthday');
+  const [customCustomersBySection, setCustomCustomersBySection] = useState<
+    Record<string, BirthdayCustomer[]>
+  >({});
+  const [loadingCustomSectionId, setLoadingCustomSectionId] = useState<string | null>(null);
+  const loadedSectionRevisionsRef = useRef<Record<string, number>>({});
+
+  // Section create/edit/delete modals
+  const [sectionModalState, setSectionModalState] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    target: CustomCustomerCareSectionMeta | null;
+  }>({ open: false, mode: 'create', target: null });
+  const [sectionMutationBusy, setSectionMutationBusy] = useState(false);
+  const [deleteSectionTarget, setDeleteSectionTarget] =
+    useState<CustomCustomerCareSectionMeta | null>(null);
 
   const [activeTab, setActiveTab] = useState<CustomerCareTab>('today');
   const [searchQuery, setSearchQuery] = useState('');
@@ -214,6 +256,247 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   const [modalPronounOverride, setModalPronounOverride] = useState<'chị' | 'anh' | null>(null);
   const [mobileTemplateExpanded, setMobileTemplateExpanded] = useState(false);
 
+  // Subscribe to custom sections manifest from Firestore
+  useEffect(() => {
+    const unsub = subscribeCustomCareSections(
+      (sections) => {
+        setCustomSections(sections);
+      },
+      () => {
+        // fallback to cached sections silently
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const activeCustomSection = useMemo(
+    () =>
+      activeSectionId === 'birthday'
+        ? null
+        : customSections.find((s) => s.sectionId === activeSectionId) || null,
+    [activeSectionId, customSections]
+  );
+
+  // Fall back to 'birthday' if active custom section was deleted remotely
+  useEffect(() => {
+    if (activeSectionId !== 'birthday' && !activeCustomSection) {
+      setActiveSectionId('birthday');
+      setSelectedMessageCustomerId(null);
+      setPreviewCustomerModal(null);
+    }
+  }, [activeSectionId, activeCustomSection]);
+
+  // Load customers for active custom section whenever section or revision changes
+  useEffect(() => {
+    if (!activeCustomSection) return;
+    const secId = activeCustomSection.sectionId;
+    const cached = readCachedCustomCareSectionCustomers(secId);
+    setCustomCustomersBySection((prev) =>
+      prev[secId] !== undefined ? prev : { ...prev, [secId]: cached }
+    );
+
+    if (loadedSectionRevisionsRef.current[secId] === activeCustomSection.revision) {
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingCustomSectionId(secId);
+    void fetchCustomCareSectionCustomers(secId, activeCustomSection.chunkCount)
+      .then((items) => {
+        if (cancelled) return;
+        loadedSectionRevisionsRef.current[secId] = activeCustomSection.revision;
+        setCustomCustomersBySection((prev) => ({ ...prev, [secId]: items }));
+      })
+      .catch(() => {
+        // keep cached items if offline
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingCustomSectionId((prev) => (prev === secId ? null : prev));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCustomSection]);
+
+  const isCustomSection = Boolean(activeCustomSection);
+  const activeCustomers: BirthdayCustomer[] = useMemo(() => {
+    if (activeCustomSection) {
+      return customCustomersBySection[activeCustomSection.sectionId] || [];
+    }
+    return customers;
+  }, [activeCustomSection, customCustomersBySection, customers]);
+
+  const effectiveIsSyncing = isCustomSection
+    ? loadingCustomSectionId === activeCustomSection?.sectionId
+    : isSyncing;
+
+  const handleSelectSection = (nextSectionId: string) => {
+    if (nextSectionId === activeSectionId) return;
+    setActiveSectionId(nextSectionId);
+    setActiveTab('today');
+    setSearchQuery('');
+    setTierFilter('all');
+    setSelectedMessageCustomerId(null);
+    setPronounOverride(null);
+    setPreviewCustomerModal(null);
+  };
+
+  const commitActiveCustomers = async (
+    nextList: BirthdayCustomer[],
+    successMessage?: string,
+    extraMeta?: { sourceFileName?: string }
+  ): Promise<boolean> => {
+    if (!activeCustomSection) {
+      return await onCommitCustomers(nextList, successMessage);
+    }
+
+    const secId = activeCustomSection.sectionId;
+    setCustomCustomersBySection((prev) => ({ ...prev, [secId]: nextList }));
+    writeCachedCustomCareSectionCustomers(secId, nextList);
+    setCustomSections((prev) =>
+      prev.map((s) =>
+        s.sectionId === secId
+          ? {
+              ...s,
+              totalCount: nextList.length,
+              sourceFileName:
+                extraMeta?.sourceFileName !== undefined
+                  ? extraMeta.sourceFileName
+                  : s.sourceFileName,
+            }
+          : s
+      )
+    );
+
+    const res = await saveCustomCareSectionCustomers(secId, nextList, extraMeta);
+    if (res.synced) {
+      loadedSectionRevisionsRef.current[secId] = activeCustomSection.revision + 1;
+      if (successMessage) onNotify('success', successMessage);
+      return true;
+    }
+    onNotify(
+      'error',
+      res.errorMessage || 'Không thể đồng bộ dữ liệu mục chăm sóc lên đám mây.'
+    );
+    return false;
+  };
+
+  const handleRefreshActive = () => {
+    if (!activeCustomSection) {
+      onRefresh();
+      return;
+    }
+    const secId = activeCustomSection.sectionId;
+    setLoadingCustomSectionId(secId);
+    void fetchCustomCareSectionsFromCloud()
+      .then(async (sections) => {
+        setCustomSections(sections);
+        const target = sections.find((s) => s.sectionId === secId);
+        if (target) {
+          const items = await fetchCustomCareSectionCustomers(secId, target.chunkCount);
+          loadedSectionRevisionsRef.current[secId] = target.revision;
+          setCustomCustomersBySection((prev) => ({ ...prev, [secId]: items }));
+        }
+        onNotify('success', `Đã tải lại dữ liệu mục "${activeCustomSection.name}".`);
+      })
+      .catch(() => {
+        onNotify('error', 'Không thể tải lại dữ liệu từ đám mây.');
+      })
+      .finally(() => {
+        setLoadingCustomSectionId((prev) => (prev === secId ? null : prev));
+      });
+  };
+
+  const handleCreateCustomSectionSubmit = async (payload: {
+    name: string;
+    messageTemplate: string;
+    sourceFileName: string;
+    initialCustomers: BirthdayCustomer[];
+  }) => {
+    setSectionMutationBusy(true);
+    try {
+      const res = await createCustomCareSection(payload);
+      if (!res.synced || !res.section) {
+        onNotify('error', res.errorMessage || 'Không thể tạo mục chăm sóc mới.');
+        return;
+      }
+      const created = res.section;
+      loadedSectionRevisionsRef.current[created.sectionId] = created.revision;
+      setCustomSections((prev) =>
+        prev.some((s) => s.sectionId === created.sectionId) ? prev : [...prev, created]
+      );
+      setCustomCustomersBySection((prev) => ({
+        ...prev,
+        [created.sectionId]: payload.initialCustomers,
+      }));
+      setSectionModalState({ open: false, mode: 'create', target: null });
+      handleSelectSection(created.sectionId);
+      onNotify(
+        'success',
+        payload.initialCustomers.length > 0
+          ? `Đã tạo mục "${created.name}" với ${payload.initialCustomers.length} khách hàng.`
+          : `Đã tạo mục "${created.name}". Bạn có thể bấm Đính kèm để nạp file Excel.`
+      );
+    } finally {
+      setSectionMutationBusy(false);
+    }
+  };
+
+  const handleEditCustomSectionSubmit = async (payload: {
+    sectionId: string;
+    name: string;
+    messageTemplate: string;
+  }) => {
+    setSectionMutationBusy(true);
+    try {
+      const res = await updateCustomCareSectionMeta(payload.sectionId, {
+        name: payload.name,
+        messageTemplate: payload.messageTemplate,
+      });
+      if (!res.synced || !res.section) {
+        onNotify('error', res.errorMessage || 'Không thể cập nhật mục chăm sóc.');
+        return;
+      }
+      const updated = res.section;
+      setCustomSections((prev) =>
+        prev.map((s) => (s.sectionId === updated.sectionId ? updated : s))
+      );
+      setSectionModalState({ open: false, mode: 'edit', target: null });
+      onNotify('success', `Đã cập nhật mục "${updated.name}".`);
+    } finally {
+      setSectionMutationBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteSection = async () => {
+    if (!deleteSectionTarget || sectionMutationBusy) return;
+    const target = deleteSectionTarget;
+    setSectionMutationBusy(true);
+    try {
+      const res = await deleteCustomCareSection(target.sectionId);
+      if (!res.synced) {
+        onNotify('error', res.errorMessage || 'Không thể xóa mục chăm sóc.');
+        return;
+      }
+      setCustomSections((prev) => prev.filter((s) => s.sectionId !== target.sectionId));
+      setCustomCustomersBySection((prev) => {
+        const next = { ...prev };
+        delete next[target.sectionId];
+        return next;
+      });
+      if (activeSectionId === target.sectionId) {
+        handleSelectSection('birthday');
+      }
+      setDeleteSectionTarget(null);
+      onNotify('success', `Đã xóa mục "${target.name}".`);
+    } finally {
+      setSectionMutationBusy(false);
+    }
+  };
+
   const openCustomerDetail = (customer: BirthdayCustomer) => {
     setPreviewCustomerModal(customer);
     setModalPronounOverride(null);
@@ -235,48 +518,63 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   // Filtered customers across search + tier (diacritic-insensitive)
   const filteredCustomers = useMemo(() => {
     const q = normalizeSearchText(searchQuery.trim());
-    return customers.filter((c) => {
+    return activeCustomers.filter((c) => {
       if (tierFilter !== 'all' && c.cap !== tierFilter) return false;
       if (!q) return true;
       return (
         normalizeSearchText(c.tenKh).includes(q) ||
         normalizeSearchText(c.sdt).includes(q) ||
         normalizeSearchText(c.maKh).includes(q) ||
-        normalizeSearchText(c.diaChi).includes(q)
+        normalizeSearchText(c.diaChi).includes(q) ||
+        normalizeSearchText(c.ghiChu || '').includes(q) ||
+        normalizeSearchText(c.thongTinThem || '').includes(q)
       );
     });
-  }, [customers, searchQuery, tierFilter]);
+  }, [activeCustomers, searchQuery, tierFilter]);
 
-  // All today customers (unfiltered count for tab badge) & filtered today customers
+  // All today customers (unfiltered count for tab badge) & filtered today customers (Birthday mode)
   const todayAllCustomers = useMemo(
-    () => customers.filter((c) => parseBirthdayDay(c.ngaySinh) === todayInfo.day),
-    [customers, todayInfo.day]
+    () =>
+      isCustomSection
+        ? activeCustomers.filter((c) => !c.daChamSoc)
+        : activeCustomers.filter((c) => parseBirthdayDay(c.ngaySinh) === todayInfo.day),
+    [activeCustomers, isCustomSection, todayInfo.day]
+  );
+
+  const customCaredAllCount = useMemo(
+    () => activeCustomers.filter((c) => c.daChamSoc).length,
+    [activeCustomers]
   );
 
   const todayFilteredCustomers = useMemo(
-    () => filteredCustomers.filter((c) => parseBirthdayDay(c.ngaySinh) === todayInfo.day),
-    [filteredCustomers, todayInfo.day]
+    () =>
+      isCustomSection
+        ? filteredCustomers
+        : filteredCustomers.filter((c) => parseBirthdayDay(c.ngaySinh) === todayInfo.day),
+    [filteredCustomers, isCustomSection, todayInfo.day]
   );
 
-  // Pending today birthday customers (disappear immediately when marked "Đã chăm sóc")
+  // Pending customers (disappear immediately from pending box when marked "Đã chăm sóc")
   const todayPendingCustomers = useMemo(
     () => todayFilteredCustomers.filter((c) => !c.daChamSoc),
     [todayFilteredCustomers]
   );
 
-  // Customers marked cared today — auto-disappears when date changes tomorrow
+  // Cared customers (Birthday: cared today; Custom section: all cared in this section)
   const todayCaredCustomers = useMemo(
     () =>
-      filteredCustomers.filter(
-        (c) =>
-          c.daChamSoc &&
-          (caredTodayMap[c.id] === todayIso ||
-            parseBirthdayDay(c.ngaySinh) === todayInfo.day)
-      ),
-    [filteredCustomers, caredTodayMap, todayIso, todayInfo.day]
+      isCustomSection
+        ? filteredCustomers.filter((c) => c.daChamSoc)
+        : filteredCustomers.filter(
+            (c) =>
+              c.daChamSoc &&
+              (caredTodayMap[c.id] === todayIso ||
+                parseBirthdayDay(c.ngaySinh) === todayInfo.day)
+          ),
+    [filteredCustomers, isCustomSection, caredTodayMap, todayIso, todayInfo.day]
   );
 
-  // Map day 1..31 -> filtered customers for calendar
+  // Map day 1..31 -> filtered customers for calendar (Birthday mode)
   const customersByDay = useMemo(() => {
     const map: Record<number, BirthdayCustomer[]> = {};
     for (let d = 1; d <= 31; d++) map[d] = [];
@@ -292,8 +590,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   const selectedDayCustomers = customersByDay[selectedCalendarDay] || [];
 
   const selectedMessageCustomer = useMemo(
-    () => customers.find((c) => c.id === selectedMessageCustomerId) || null,
-    [customers, selectedMessageCustomerId]
+    () => activeCustomers.find((c) => c.id === selectedMessageCustomerId) || null,
+    [activeCustomers, selectedMessageCustomerId]
   );
 
   const activePronoun: 'chị' | 'anh' = useMemo(() => {
@@ -302,36 +600,69 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
   }, [pronounOverride, selectedMessageCustomer]);
 
   const activeMessageText = useMemo(
-    () => buildBirthdayMessage(selectedMessageCustomer, activePronoun),
-    [selectedMessageCustomer, activePronoun]
+    () =>
+      activeCustomSection
+        ? buildCustomCareMessage(
+            activeCustomSection.messageTemplate,
+            selectedMessageCustomer,
+            activePronoun
+          )
+        : buildBirthdayMessage(selectedMessageCustomer, activePronoun),
+    [activeCustomSection, selectedMessageCustomer, activePronoun]
   );
 
   const handleToggleCared = async (customer: BirthdayCustomer) => {
     const nextVal = !customer.daChamSoc;
-    const nextList = customers.map((c) =>
+    const nextList = activeCustomers.map((c) =>
       c.id === customer.id ? { ...c, daChamSoc: nextVal } : c
     );
 
-    setCaredTodayMap((prev) => {
-      const next = { ...prev };
-      if (nextVal) {
-        next[customer.id] = todayIso;
-      } else {
-        delete next[customer.id];
-      }
-      saveCaredTodayMap(next);
-      return next;
-    });
+    if (!isCustomSection) {
+      setCaredTodayMap((prev) => {
+        const next = { ...prev };
+        if (nextVal) {
+          next[customer.id] = todayIso;
+        } else {
+          delete next[customer.id];
+        }
+        saveCaredTodayMap(next);
+        return next;
+      });
+    }
     if (previewCustomerModal?.id === customer.id) {
-      setPreviewCustomerModal((prev) => (prev ? { ...prev, daChamSoc: nextVal } : null));
+      setPreviewCustomerModal((prev) =>
+        prev ? { ...prev, daChamSoc: nextVal } : null
+      );
     }
 
-    await onCommitCustomers(
+    await commitActiveCustomers(
       nextList,
       nextVal
-        ? `Đã chăm sóc ${customer.tenKh} — chuyển sang mục Đã chăm sóc hôm nay.`
+        ? isCustomSection
+          ? `Đã đánh dấu hoàn thành chăm sóc ${customer.tenKh}.`
+          : `Đã chăm sóc ${customer.tenKh} — chuyển sang mục Đã chăm sóc hôm nay.`
         : `Đã hoàn tác trạng thái chăm sóc cho ${customer.tenKh}.`
     );
+  };
+
+  const handleUpdateCustomFields = async (
+    customer: BirthdayCustomer,
+    patch: Partial<Pick<BirthdayCustomer, 'ghiChu'>>
+  ) => {
+    if (!isCustomSection) return;
+    const updatedItem: BirthdayCustomer = {
+      ...customer,
+      ...patch,
+    };
+    const nextList = activeCustomers.map((c) =>
+      c.id === customer.id ? updatedItem : c
+    );
+
+    if (previewCustomerModal?.id === customer.id) {
+      setPreviewCustomerModal(updatedItem);
+    }
+
+    await commitActiveCustomers(nextList);
   };
 
   const handleSelectMessageForCustomer = (customer: BirthdayCustomer) => {
@@ -453,7 +784,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     setFormState({
       ...EMPTY_FORM,
       maKh: `KH${Math.floor(1380000 + Math.random() * 90000)}`,
-      ngaySinhInput: `1995-12-${String(defaultDay).padStart(2, '0')}`,
+      ngaySinhInput: isCustomSection
+        ? todayIso
+        : `1995-12-${String(defaultDay).padStart(2, '0')}`,
     });
     setFormModalOpen(true);
   };
@@ -464,11 +797,12 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
       maKh: customer.maKh,
       tenKh: customer.tenKh,
       sdt: customer.sdt,
-      ngaySinhInput: displayDateToInput(customer.ngaySinh) || '1995-12-07',
+      ngaySinhInput: displayDateToInput(customer.ngaySinh) || (isCustomSection ? '' : '1995-12-07'),
       diaChi: customer.diaChi,
       dsTichLuy: customer.dsTichLuy > 0 ? String(customer.dsTichLuy) : '',
       cap: customer.cap,
       ghiChu: customer.ghiChu || '',
+      thongTinThem: customer.thongTinThem || '',
     });
     setFormModalOpen(true);
   };
@@ -490,7 +824,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     const maKh =
       formState.maKh.trim().toUpperCase() ||
       `KH${Math.floor(1380000 + Math.random() * 90000)}`;
-    const ngaySinh = normalizeDateToDisplay(formState.ngaySinhInput) || todayInfo.formatted;
+    const ngaySinh = formState.ngaySinhInput
+      ? normalizeDateToDisplay(formState.ngaySinhInput)
+      : isCustomSection
+      ? ''
+      : todayInfo.formatted;
     const rawNumber = Number(formState.dsTichLuy.replace(/[^\d]/g, ''));
     const dsTichLuy = Number.isFinite(rawNumber) ? rawNumber : 0;
 
@@ -507,11 +845,16 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           dsTichLuy,
           cap: formState.cap,
           ghiChu: formState.ghiChu.trim(),
+          ...(isCustomSection
+            ? {
+                thongTinThem: formState.thongTinThem.trim(),
+              }
+            : {}),
         };
-        const nextList = customers.map((c) =>
+        const nextList = activeCustomers.map((c) =>
           c.id === editingCustomer.id ? updatedRecord : c
         );
-        await onCommitCustomers(nextList, `Đã cập nhật khách hàng ${tenKh}.`);
+        await commitActiveCustomers(nextList, `Đã cập nhật khách hàng ${tenKh}.`);
         setFormModalOpen(false);
         setEditingCustomer(null);
       } else {
@@ -526,9 +869,14 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           cap: formState.cap,
           daChamSoc: false,
           ghiChu: formState.ghiChu.trim(),
+          ...(isCustomSection
+            ? {
+                thongTinThem: formState.thongTinThem.trim(),
+              }
+            : {}),
         };
-        const nextList = [newRecord, ...customers];
-        await onCommitCustomers(nextList, `Đã thêm khách hàng ${tenKh}.`);
+        const nextList = [newRecord, ...activeCustomers];
+        await commitActiveCustomers(nextList, `Đã thêm khách hàng ${tenKh}.`);
         setFormModalOpen(false);
         setEditingCustomer(null);
       }
@@ -542,8 +890,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     const target = deleteTarget;
     setIsSaving(true);
     try {
-      const nextList = customers.filter((c) => c.id !== target.id);
-      await onCommitCustomers(nextList, `Đã xóa khách hàng ${target.tenKh}.`);
+      const nextList = activeCustomers.filter((c) => c.id !== target.id);
+      await commitActiveCustomers(nextList, `Đã xóa khách hàng ${target.tenKh}.`);
       if (selectedMessageCustomerId === target.id) {
         setSelectedMessageCustomerId(null);
       }
@@ -562,11 +910,13 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
     setImportParsing(true);
     try {
-      const parsed = await parseBirthdayCustomersFromFile(file);
+      const parsed = isCustomSection
+        ? await parseCustomCareCustomersFromFile(file)
+        : await parseBirthdayCustomersFromFile(file);
       if (parsed.customers.length === 0) {
         onNotify(
           'error',
-          'Không tìm thấy dòng khách hàng hợp lệ trong file đính kèm. Vui lòng kiểm tra cột Tên KH / SĐT / Ngày sinh.'
+          'Không tìm thấy dòng khách hàng hợp lệ trong file đính kèm. Vui lòng kiểm tra cột Tên KH / SĐT.'
         );
         return;
       }
@@ -588,14 +938,18 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
     setImportUploading(true);
     try {
       const { nextCustomers, addedCount } = mergeImportedBirthdayCustomers(
-        customers,
+        activeCustomers,
         importResult.customers,
         'replace'
       );
 
-      const summaryMsg = `Đã xóa toàn bộ dữ liệu cũ và thay thế bằng ${addedCount} khách hàng từ file "${importResult.fileName}".`;
+      const summaryMsg = activeCustomSection
+        ? `Đã cập nhật ${addedCount} khách hàng vào mục "${activeCustomSection.name}" từ file "${importResult.fileName}".`
+        : `Đã xóa toàn bộ dữ liệu cũ và thay thế bằng ${addedCount} khách hàng từ file "${importResult.fileName}".`;
 
-      await onCommitCustomers(nextCustomers, summaryMsg);
+      await commitActiveCustomers(nextCustomers, summaryMsg, {
+        sourceFileName: importResult.fileName,
+      });
       setSelectedMessageCustomerId(null);
       setImportModalOpen(false);
       setImportResult(null);
@@ -611,6 +965,132 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
       } bg-[#f8fafc] text-[#0f172a] pb-16 md:pb-4`}
     >
       <div className="w-full px-2 sm:px-4 pt-2.5 sm:pt-3">
+        {/* Section Switcher Bar: Chăm sóc sinh nhật + Custom Sections + Tạo mục mới */}
+        <section
+          aria-label="Chọn mục chăm sóc khách hàng"
+          className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:mb-2.5"
+        >
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full py-0.5">
+            <button
+              type="button"
+              onClick={() => handleSelectSection('birthday')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                !isCustomSection
+                  ? 'bg-[#2563eb] text-white border-[#2563eb] shadow-xs'
+                  : 'bg-white text-[#334155] border-[#dce4ef] hover:border-[#93c5fd] hover:text-[#2563eb]'
+              }`}
+            >
+              <Gift className="w-3.5 h-3.5 shrink-0" />
+              <span>Chăm sóc sinh nhật</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums leading-none ${
+                  !isCustomSection
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#eff6ff] text-[#2563eb]'
+                }`}
+              >
+                {customers.length}
+              </span>
+            </button>
+
+            {customSections.map((sec) => {
+              const active = activeSectionId === sec.sectionId;
+              const liveCount =
+                customCustomersBySection[sec.sectionId]?.length ?? sec.totalCount;
+              return (
+                <button
+                  key={sec.sectionId}
+                  type="button"
+                  onClick={() => handleSelectSection(sec.sectionId)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                    active
+                      ? 'bg-[#2563eb] text-white border-[#2563eb] shadow-xs'
+                      : 'bg-white text-[#334155] border-[#dce4ef] hover:border-[#93c5fd] hover:text-[#2563eb]'
+                  }`}
+                >
+                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                  <span className="max-w-[160px] sm:max-w-[220px] truncate">{sec.name}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums leading-none ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#eff6ff] text-[#2563eb]'
+                    }`}
+                  >
+                    {liveCount}
+                  </span>
+                </button>
+              );
+            })}
+
+            {canManageSections && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSectionModalState({ open: true, mode: 'create', target: null })
+                }
+                className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-bold border border-dashed border-[#2563eb]/60 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#2563eb] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>Tạo mục mới</span>
+              </button>
+            )}
+          </div>
+
+          {activeCustomSection && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  exportCustomCareSectionToExcel(
+                    activeCustomSection.name,
+                    activeCustomers
+                  );
+                  onNotify(
+                    'success',
+                    `Đã xuất Excel danh sách "${activeCustomSection.name}".`
+                  );
+                }}
+                disabled={activeCustomers.length === 0}
+                title="Xuất danh sách ra file Excel (.xlsx)"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#dce4ef] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] disabled:opacity-50 px-2.5 py-1.5 text-[11px] sm:text-[12px] font-semibold text-[#334155] transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Xuất Excel</span>
+              </button>
+
+              {canManageSections && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSectionModalState({
+                        open: true,
+                        mode: 'edit',
+                        target: activeCustomSection,
+                      })
+                    }
+                    title="Đổi tên mục và sửa mẫu tin nhắn"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#dce4ef] bg-white hover:bg-[#eff6ff] hover:text-[#2563eb] px-2.5 py-1.5 text-[11px] sm:text-[12px] font-semibold text-[#334155] transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Sửa mục</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteSectionTarget(activeCustomSection)}
+                    title="Xóa mục chăm sóc này"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#fecaca] bg-white hover:bg-[#fef2f2] px-2.5 py-1.5 text-[11px] sm:text-[12px] font-semibold text-[#dc2626] transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Xóa mục</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </section>
+
         {/* Top Header */}
         <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-2.5 mb-2 sm:mb-2.5">
           <div className="flex flex-col gap-1.5 sm:gap-2 min-w-0">
@@ -632,11 +1112,16 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 <div className="min-w-0 flex-1">
                   <p className="text-[9px] sm:text-[10px] md:text-[11.5px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.16em] text-[#64748b] truncate leading-tight">
                     HUY THANH · HT23 · 102 QUANG TRUNG
+                    {activeCustomSection?.sourceFileName
+                      ? ` · ${activeCustomSection.sourceFileName}`
+                      : ''}
                   </p>
                   <h1 className="text-[14.5px] sm:text-[18px] md:text-[21px] font-extrabold tracking-[-0.02em] text-[#0f172a] leading-tight truncate">
-                    CHĂM SÓC SINH NHẬT{' '}
+                    {activeCustomSection
+                      ? activeCustomSection.name.toUpperCase()
+                      : 'CHĂM SÓC SINH NHẬT'}{' '}
                     <span className="text-[#2563eb] tabular-nums">
-                      ({customers.length})
+                      ({activeCustomers.length})
                     </span>
                   </h1>
                 </div>
@@ -647,13 +1132,13 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 {notificationBell}
                 <button
                   type="button"
-                  onClick={onRefresh}
-                  disabled={isSyncing}
+                  onClick={handleRefreshActive}
+                  disabled={effectiveIsSyncing}
                   title="Tải lại dữ liệu từ đám mây"
                   aria-label="Tải lại dữ liệu từ đám mây"
                   className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-[#dce4ef] bg-white active:bg-[#eff6ff] text-[#334155] cursor-pointer disabled:opacity-60"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${effectiveIsSyncing ? 'animate-spin' : ''}`} />
                 </button>
               </div>
             </div>
@@ -682,7 +1167,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     ) : (
                       <Paperclip className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span>Đính kèm file</span>
+                    <span>Đính kèm Excel</span>
                   </button>
                 )}
                 {isAdmin && (
@@ -723,7 +1208,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 }`}
               >
                 <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>Hôm nay ({todayAllCustomers.length})</span>
+                <span>
+                  {isCustomSection
+                    ? `Chờ CS (${todayAllCustomers.length})`
+                    : `Hôm nay (${todayAllCustomers.length})`}
+                </span>
               </button>
 
               <button
@@ -735,8 +1224,14 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     : 'text-[#1e293b] hover:text-[#0f172a]'
                 }`}
               >
-                <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>Lịch T12</span>
+                {isCustomSection ? (
+                  <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                ) : (
+                  <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                )}
+                <span>
+                  {isCustomSection ? `Đã CS (${customCaredAllCount})` : 'Lịch T12'}
+                </span>
               </button>
 
               <button
@@ -775,13 +1270,13 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
             <button
               type="button"
-              onClick={onRefresh}
-              disabled={isSyncing}
+              onClick={handleRefreshActive}
+              disabled={effectiveIsSyncing}
               title="Tải lại danh sách khách hàng từ đám mây"
               aria-label="Tải lại dữ liệu từ đám mây"
               className="hidden lg:inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-[#dce4ef] bg-white hover:bg-[#eff6ff] text-[#334155] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
             >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${effectiveIsSyncing ? 'animate-spin' : ''}`} />
             </button>
 
             {isAdmin && (
@@ -809,7 +1304,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tên, SĐT, mã KH..."
+                placeholder={
+                  isCustomSection
+                    ? 'Tìm tên, SĐT, mã KH, kết quả...'
+                    : 'Tìm tên, SĐT, mã KH...'
+                }
                 className="w-full h-8 sm:h-auto pl-8 sm:pl-9 pr-7 py-1 sm:py-2 rounded-lg sm:rounded-xl bg-white border border-[#dce4ef] focus:border-[#2563eb] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/15 text-[12px] md:text-[13.5px] text-[#0f172a] placeholder:text-[#a69889]"
               />
               {searchQuery && (
@@ -855,8 +1354,10 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
           <p className="hidden sm:block text-[11.5px] md:text-[13px] font-medium text-[#64748b] tabular-nums lg:text-right">
             {activeTab === 'today'
-              ? `Còn ${todayPendingCustomers.length} chờ chăm sóc · ${todayCaredCustomers.length} đã chăm sóc hôm nay (${todayInfo.formatted})`
-              : `Đang lọc ${filteredCustomers.length} / ${customers.length} khách hàng`}
+              ? isCustomSection
+                ? `Còn ${todayPendingCustomers.length} chờ chăm sóc · ${todayCaredCustomers.length} đã chăm sóc / ${activeCustomers.length} khách`
+                : `Còn ${todayPendingCustomers.length} chờ chăm sóc · ${todayCaredCustomers.length} đã chăm sóc hôm nay (${todayInfo.formatted})`
+              : `Đang lọc ${filteredCustomers.length} / ${activeCustomers.length} khách hàng`}
           </p>
         </section>
 
@@ -865,13 +1366,19 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] 2xl:grid-cols-[1fr_460px] gap-2 sm:gap-2.5 items-start">
             {/* Left Column: Pending Today + Cared Today */}
             <div className="space-y-2 sm:space-y-2.5">
-              {/* Pending Birthday Customers Container */}
+              {/* Pending Customers Container */}
               <section className="rounded-xl sm:rounded-2xl bg-[#eff6ff] border border-[#e7ddd0] p-2.5 sm:p-3">
                 <div className="flex items-center justify-between gap-2 mb-2 sm:mb-2.5">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                    <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#2563eb] shrink-0" />
+                    {isCustomSection ? (
+                      <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-[#2563eb] shrink-0" />
+                    ) : (
+                      <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-[#2563eb] shrink-0" />
+                    )}
                     <h2 className="tracking-[-0.015em] text-[14.5px] sm:text-[16px] md:text-[17.5px] font-bold text-[#0f172a] truncate">
-                      Sinh nhật · {todayInfo.formatted}
+                      {activeCustomSection
+                        ? `${activeCustomSection.name} · Chờ chăm sóc`
+                        : `Sinh nhật · ${todayInfo.formatted}`}
                     </h2>
                   </div>
 
@@ -882,21 +1389,48 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                 {todayPendingCustomers.length === 0 ? (
                   <div className="rounded-xl bg-white border border-[#e5ebf3] py-10 px-4 text-center">
-                    {todayFilteredCustomers.length > 0 ? (
+                    {activeCustomSection && activeCustomers.length === 0 ? (
+                      <>
+                        <FileSpreadsheet className="w-9 h-9 text-[#2563eb] mx-auto mb-2" />
+                        <p className="text-[14px] md:text-[15.5px] font-bold text-[#0f172a]">
+                          Mục "{activeCustomSection.name}" chưa có khách hàng nào
+                        </p>
+                        <p className="mt-1 text-[12px] md:text-[13.5px] text-[#64748b]">
+                          Đính kèm file Excel / CSV hoặc thêm khách hàng thủ công để bắt đầu chăm sóc.
+                        </p>
+                        {canImportExcel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setImportResult(null);
+                              setImportModalOpen(true);
+                            }}
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] px-4 py-2 text-[12.5px] font-bold text-white shadow-xs cursor-pointer"
+                          >
+                            <Paperclip className="w-4 h-4" />
+                            <span>Đính kèm file Excel</span>
+                          </button>
+                        )}
+                      </>
+                    ) : todayFilteredCustomers.length > 0 ? (
                       <>
                         <CheckCircle2 className="w-9 h-9 text-[#16a34a] mx-auto mb-2" />
                         <p className="text-[14px] md:text-[15.5px] font-bold text-[#15803d]">
-                          Đã chăm sóc hết khách sinh nhật hôm nay!
+                          {isCustomSection
+                            ? 'Đã hoàn thành chăm sóc toàn bộ danh sách!'
+                            : 'Đã chăm sóc hết khách sinh nhật hôm nay!'}
                         </p>
                         <p className="mt-1 text-[12px] md:text-[13.5px] text-[#475569]">
-                          Danh sách khách vừa chăm sóc được lưu ở mục bên dưới và tự động làm mới vào ngày mai.
+                          {isCustomSection
+                            ? 'Bạn có thể xem lại kết quả ở mục Đã chăm sóc bên dưới hoặc xuất Excel.'
+                            : 'Danh sách khách vừa chăm sóc được lưu ở mục bên dưới và tự động làm mới vào ngày mai.'}
                         </p>
                       </>
                     ) : (
                       <>
                         <Gift className="w-8 h-8 text-[#c4b19b] mx-auto mb-2" />
                         <p className="text-[13.5px] md:text-[15px] font-semibold text-[#4a3b2e]">
-                          Không tìm thấy khách hàng sinh nhật phù hợp bộ lọc.
+                          Không tìm thấy khách hàng phù hợp bộ lọc.
                         </p>
                         <p className="mt-1 text-[12px] md:text-[13.5px] text-[#64748b]">
                           Thử chọn "Tất cả" hoặc xóa từ khóa tìm kiếm để xem đủ danh sách.
@@ -1056,6 +1590,21 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                                     </strong>
                                   </span>
                                 </div>
+
+                                {isCustomSection && (customer.thongTinThem || customer.ghiChu) && (
+                                  <div className="pt-1.5 mt-1.5 border-t border-[#f1f5f9] space-y-1">
+                                    {customer.thongTinThem && (
+                                      <p className="text-[11px] text-[#475569] line-clamp-2">
+                                        {customer.thongTinThem}
+                                      </p>
+                                    )}
+                                    {customer.ghiChu && (
+                                      <p className="text-[11px] italic text-[#64748b] line-clamp-1">
+                                        Ghi chú: {customer.ghiChu}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
@@ -1099,7 +1648,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                     <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#15803d] shrink-0" />
                     <div className="min-w-0">
                       <h2 className="tracking-[-0.015em] text-[14px] sm:text-[15.5px] md:text-[17px] font-bold text-[#14532d] truncate">
-                        Khách đã chăm sóc hôm nay
+                        {isCustomSection ? 'Khách đã chăm sóc' : 'Khách đã chăm sóc hôm nay'}
                       </h2>
                     </div>
                   </div>
@@ -1112,7 +1661,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 {todayCaredCustomers.length === 0 ? (
                   <div className="rounded-xl bg-white/80 border border-dashed border-[#b7dfc4] py-4 sm:py-6 px-4 text-center">
                     <p className="text-[12px] sm:text-[12.5px] md:text-[13.5px] font-medium text-[#4d7c5f]">
-                      Chưa có khách hàng nào được đánh dấu "Đã chăm sóc" trong hôm nay.
+                      {isCustomSection
+                        ? 'Chưa có khách hàng nào được đánh dấu "Đã chăm sóc" trong mục này.'
+                        : 'Chưa có khách hàng nào được đánh dấu "Đã chăm sóc" trong hôm nay.'}
                     </p>
                   </div>
                 ) : (
@@ -1284,23 +1835,43 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleCopyMessage(activeMessageText)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] hover:bg-[#e8dccb] border border-[#e3d7c8] px-2.5 py-1 text-[11.5px] font-semibold text-[#5b3516] transition-colors cursor-pointer shrink-0"
-                >
-                  {copiedMessage ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#15803d]" />
-                      <span>Đã chép</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Sao chép</span>
-                    </>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {activeCustomSection && canManageSections && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSectionModalState({
+                          open: true,
+                          mode: 'edit',
+                          target: activeCustomSection,
+                        })
+                      }
+                      title="Sửa mẫu tin nhắn của mục này"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#eff6ff] border border-[#dce4ef] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:text-[#2563eb] transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span className="hidden sm:inline">Sửa mẫu</span>
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyMessage(activeMessageText)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] hover:bg-[#e8dccb] border border-[#e3d7c8] px-2.5 py-1 text-[11.5px] font-semibold text-[#5b3516] transition-colors cursor-pointer shrink-0"
+                  >
+                    {copiedMessage ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#15803d]" />
+                        <span>Đã chép</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Sao chép</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div className={mobileTemplateExpanded ? 'block' : 'hidden md:block'}>
@@ -1390,8 +1961,106 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           </div>
         )}
 
-        {/* TAB 2: LỊCH THÁNG 12 */}
-        {activeTab === 'calendar' && (
+        {/* TAB 2: LỊCH THÁNG 12 (Birthday) OR ĐÃ CHĂM SÓC (Custom Section) */}
+        {activeTab === 'calendar' && isCustomSection && (
+          <section className="rounded-xl sm:rounded-2xl bg-[#eef8f1] border border-[#cde7d5] p-2.5 sm:p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:mb-2.5">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#15803d] shrink-0" />
+                <h2 className="tracking-[-0.015em] text-[14.5px] sm:text-[16px] md:text-[17.5px] font-bold text-[#14532d] truncate">
+                  {activeCustomSection?.name} · Đã chăm sóc
+                </h2>
+              </div>
+              <span className="inline-flex items-center rounded-full bg-[#15803d] px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-[11.5px] md:text-[12.5px] font-bold text-white tabular-nums shrink-0">
+                {todayCaredCustomers.length} đã CS
+              </span>
+            </div>
+
+            {todayCaredCustomers.length === 0 ? (
+              <div className="rounded-xl bg-white border border-[#cde7d5] py-10 px-4 text-center">
+                <CheckCircle2 className="w-8 h-8 text-[#86efac] mx-auto mb-2" />
+                <p className="text-[13.5px] md:text-[15px] font-semibold text-[#166534]">
+                  Chưa có khách hàng nào hoàn thành chăm sóc.
+                </p>
+                <p className="mt-1 text-[12px] md:text-[13px] text-[#4d7c5f]">
+                  Đánh dấu "Xác nhận đã CS" hoặc chọn "Đã hoàn thành" ở mục Chờ CS để chuyển vào đây.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-2.5">
+                {todayCaredCustomers.map((customer) => {
+                  const tierStyle = getTierBadgeStyle(customer.cap);
+                  return (
+                    <article
+                      key={customer.id}
+                      className="rounded-xl bg-white border border-[#bfe0cd] p-3 flex flex-col justify-between gap-2.5 shadow-[0_1px_2px_rgba(21,128,61,0.05)]"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => openCustomerDetail(customer)}
+                              className="text-left text-[13.5px] font-extrabold text-[#14532d] hover:text-[#2563eb] uppercase leading-snug cursor-pointer"
+                            >
+                              {customer.tenKh}
+                            </button>
+                            <p className="mt-0.5 text-[11px] font-medium text-[#5f7d6a] tabular-nums">
+                              <span className="font-mono-code">{customer.maKh}</span>
+                              {customer.ngaySinh ? ` · ${customer.ngaySinh}` : ''}
+                            </p>
+                          </div>
+                          {customer.cap && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 ${tierStyle.pill}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierStyle.dot}`} />
+                              {customer.cap}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-[#3f5d4a]">
+                          <a href={`tel:${customer.sdt}`} className="font-semibold tabular-nums hover:underline">
+                            {customer.sdt}
+                          </a>
+                          {renderCopyPhoneBtn(customer.sdt, `cared-tab-${customer.id}`, true)}
+                        </div>
+
+                        {customer.ghiChu && (
+                          <p className="mt-1.5 text-[11px] text-[#4d7c5f] italic line-clamp-2">
+                            Ghi chú: {customer.ghiChu}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-[#e7f4eb] flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openCustomerDetail(customer)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#f4faf6] hover:bg-[#e6f4ea] border border-[#cde6d6] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534] cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Chi tiết &amp; Tin nhắn</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleCared(customer)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-[#fef2f2] border border-[#e2e8f0] hover:border-[#fecaca] px-2.5 py-1 text-[11.5px] font-semibold text-[#64748b] hover:text-[#dc2626] cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Hoàn tác</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === 'calendar' && !isCustomSection && (
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] 2xl:grid-cols-[1fr_420px] gap-2 sm:gap-2.5 items-start">
             {/* Left White Calendar Card */}
             <section className="rounded-xl sm:rounded-2xl bg-white border border-[#e5ebf3] p-2.5 sm:p-3">
@@ -1650,7 +2319,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                       <th className="py-2.5 px-3 whitespace-nowrap">Mã KH</th>
                       <th className="py-2.5 px-3 whitespace-nowrap">Tên khách hàng</th>
                       <th className="py-2.5 px-3 whitespace-nowrap">Điện thoại</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Ngày sinh</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        {isCustomSection ? 'Ngày' : 'Ngày sinh'}
+                      </th>
                       <th className="py-2.5 px-3 whitespace-nowrap text-right">
                         DS tích lũy
                       </th>
@@ -1702,7 +2373,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                               </div>
                             </td>
                             <td className="py-2 px-3 text-[#4f4338] tabular-nums whitespace-nowrap">
-                              {customer.ngaySinh}
+                              {customer.ngaySinh || '—'}
                             </td>
                             <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
                               {customer.dsTichLuy > 0 ? (
@@ -1837,14 +2508,17 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
         )}
       </div>
 
-      {/* Quick Customer Detail & Birthday Message Modal */}
+      {/* Quick Customer Detail & Care Message Modal */}
       {previewCustomerModal && (() => {
         const modalPronoun =
           modalPronounOverride || inferPronoun(previewCustomerModal.tenKh);
-        const modalMessageText = buildBirthdayMessage(
-          previewCustomerModal,
-          modalPronoun
-        );
+        const modalMessageText = activeCustomSection
+          ? buildCustomCareMessage(
+              activeCustomSection.messageTemplate,
+              previewCustomerModal,
+              modalPronoun
+            )
+          : buildBirthdayMessage(previewCustomerModal, modalPronoun);
         return (
           <div
             className="fixed inset-0 z-50 bg-[#0f172a]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -1857,7 +2531,12 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
               <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 bg-[#eff6ff] border-b border-[#e2e8f0]">
                 <div className="min-w-0">
                   <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
-                    {previewCustomerModal.maKh} · SINH NHẬT {previewCustomerModal.ngaySinh}
+                    {previewCustomerModal.maKh}
+                    {previewCustomerModal.ngaySinh
+                      ? isCustomSection
+                        ? ` · ${previewCustomerModal.ngaySinh}`
+                        : ` · SINH NHẬT ${previewCustomerModal.ngaySinh}`
+                      : ''}
                   </p>
                   <h3 className="mt-0.5 tracking-[-0.015em] text-[17px] sm:text-[19px] font-bold text-[#0f172a] uppercase leading-snug">
                     {previewCustomerModal.tenKh}
@@ -1917,7 +2596,38 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                       </strong>
                     </span>
                   </div>
+
+                  {isCustomSection && previewCustomerModal.thongTinThem && (
+                    <div className="pt-1 text-[12px] text-[#475569]">
+                      <span className="font-semibold text-[#334155]">Thông tin thêm: </span>
+                      {previewCustomerModal.thongTinThem}
+                    </div>
+                  )}
                 </div>
+
+                {isCustomSection && (
+                  <div className="rounded-xl bg-white border border-[#e5ebf3] p-3">
+                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      Ghi chú chăm sóc
+                    </label>
+                    <input
+                      type="text"
+                      value={previewCustomerModal.ghiChu || ''}
+                      onChange={(e) =>
+                        setPreviewCustomerModal((prev) =>
+                          prev ? { ...prev, ghiChu: e.target.value } : null
+                        )
+                      }
+                      onBlur={(e) =>
+                        void handleUpdateCustomFields(previewCustomerModal, {
+                          ghiChu: e.target.value.trim(),
+                        })
+                      }
+                      placeholder="Nhập ghi chú nhanh (tự lưu khi rời ô)..."
+                      className="w-full rounded-lg border border-[#dce4ef] bg-[#f8fafc] px-2.5 py-1.5 text-[12.5px] text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
@@ -2038,7 +2748,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
           >
             <div className="flex items-center justify-between px-4 sm:px-5 py-4 bg-[#eff6ff] border-b border-[#e2e8f0]">
               <h3 className="tracking-[-0.015em] text-[18px] sm:text-[20px] font-bold text-[#0f172a]">
-                {editingCustomer ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng sinh nhật'}
+                {editingCustomer
+                  ? 'Chỉnh sửa khách hàng'
+                  : activeCustomSection
+                  ? `Thêm khách vào "${activeCustomSection.name}"`
+                  : 'Thêm khách hàng sinh nhật'}
               </h3>
               <button
                 type="button"
@@ -2126,11 +2840,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
 
                 <div>
                   <label className="block text-[11.5px] font-bold text-[#334155] mb-1">
-                    Ngày sinh *
+                    {isCustomSection ? 'Ngày (tùy chọn)' : 'Ngày sinh *'}
                   </label>
                   <input
                     type="date"
-                    required
+                    required={!isCustomSection}
                     value={formState.ngaySinhInput}
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, ngaySinhInput: e.target.value }))
@@ -2170,6 +2884,23 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                   className="w-full rounded-xl bg-white border border-[#dce4ef] px-3 py-2 text-[13px] text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
                 />
               </div>
+
+              {isCustomSection && (
+                <div>
+                  <label className="block text-[11.5px] font-bold text-[#334155] mb-1">
+                    Ghi chú
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.ghiChu}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, ghiChu: e.target.value }))
+                    }
+                    placeholder="Ghi chú chăm sóc..."
+                    className="w-full rounded-xl bg-white border border-[#dce4ef] px-3 py-2 text-[13px] text-[#0f172a] focus:border-[#2563eb] focus:outline-none"
+                  />
+                </div>
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
@@ -2213,7 +2944,9 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-[16px] md:text-[18px] font-extrabold text-[#0f172a] leading-tight">
-                    Đính kèm dữ liệu khách hàng
+                    {activeCustomSection
+                      ? `Đính kèm Excel vào "${activeCustomSection.name}"`
+                      : 'Đính kèm dữ liệu khách hàng'}
                   </h3>
                   <p className="text-[12px] text-[#475569] truncate">
                     Tải file Excel (.xlsx, .xls) hoặc CSV để cập nhật danh sách chăm sóc lên đám mây
@@ -2263,6 +2996,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                               ? ` · bỏ qua ${importResult.skippedRows} dòng trống/tiêu đề`
                               : ''
                           }`
+                        : isCustomSection
+                        ? 'Tự động nhận diện cột: Mã KH, Tên KH, SĐT, Ngày, Địa chỉ, DS tích lũy, Hạng thẻ, Ghi chú'
                         : 'Tự động nhận diện cột: Mã KH, Tên KH, SĐT, Ngày sinh, Địa chỉ, DS tích lũy, Hạng thẻ'}
                     </p>
                   </div>
@@ -2290,7 +3025,11 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                         </p>
                         <p className="mt-1 text-[12px] text-[#7f1d1d] leading-relaxed">
                           Khi xác nhận tải lên, toàn bộ{' '}
-                          <span className="font-bold">{customers.length}</span> khách hàng cũ (trên thiết bị và đám mây) sẽ bị xóa và thay thế hoàn toàn bằng{' '}
+                          <span className="font-bold">{activeCustomers.length}</span> khách hàng cũ trong mục{' '}
+                          <span className="font-bold">
+                            {activeCustomSection ? activeCustomSection.name : 'Chăm sóc sinh nhật'}
+                          </span>{' '}
+                          sẽ được thay thế hoàn toàn bằng{' '}
                           <span className="font-bold">{importResult.customers.length}</span> khách hàng từ file mới.
                         </p>
                       </div>
@@ -2312,7 +3051,7 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
                             <th className="py-2 px-2.5">Mã KH</th>
                             <th className="py-2 px-2.5">Tên khách hàng</th>
                             <th className="py-2 px-2.5">SĐT</th>
-                            <th className="py-2 px-2.5">Ngày sinh</th>
+                            <th className="py-2 px-2.5">{isCustomSection ? 'Ngày' : 'Ngày sinh'}</th>
                             <th className="py-2 px-2.5">Hạng thẻ</th>
                             <th className="py-2 px-2.5 text-right">DS tích lũy</th>
                           </tr>
@@ -2384,7 +3123,61 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Create / Edit Custom Customer Care Section Modal */}
+      <CustomCareSectionModal
+        open={sectionModalState.open}
+        mode={sectionModalState.mode}
+        initialSection={sectionModalState.target}
+        isSubmitting={sectionMutationBusy}
+        onClose={() =>
+          setSectionModalState((prev) => ({ ...prev, open: false }))
+        }
+        onSubmitCreate={handleCreateCustomSectionSubmit}
+        onSubmitEdit={handleEditCustomSectionSubmit}
+        onNotify={onNotify}
+      />
+
+      {/* Delete Custom Section Confirmation Modal */}
+      {deleteSectionTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0f172a]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !sectionMutationBusy && setDeleteSectionTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-[#e5ebf3] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="tracking-[-0.015em] text-[18px] font-bold text-[#0f172a]">
+              Xác nhận xóa mục chăm sóc
+            </h3>
+            <p className="mt-2 text-[13px] text-[#475569] leading-relaxed">
+              Bạn có chắc chắn muốn xóa mục{' '}
+              <strong className="text-[#0f172a]">{deleteSectionTarget.name}</strong> cùng toàn bộ{' '}
+              <strong className="text-[#dc2626]">{deleteSectionTarget.totalCount}</strong> khách hàng bên trong không?
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={sectionMutationBusy}
+                onClick={() => setDeleteSectionTarget(null)}
+                className="rounded-xl border border-[#dce4ef] bg-white hover:bg-[#eff6ff] px-4 py-2 text-[13px] font-semibold text-[#334155] cursor-pointer disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={sectionMutationBusy}
+                onClick={() => void handleConfirmDeleteSection()}
+                className="rounded-xl bg-[#dc2626] hover:bg-[#b91c1c] disabled:opacity-60 px-4 py-2 text-[13px] font-semibold text-white cursor-pointer"
+              >
+                {sectionMutationBusy ? 'Đang xóa...' : 'Xóa mục'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Customer Confirmation Modal */}
       {deleteTarget && (
         <div
           className="fixed inset-0 z-50 bg-[#0f172a]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -2400,7 +3193,8 @@ export const CustomerCareView: React.FC<CustomerCareViewProps> = ({
             <p className="mt-2 text-[13px] text-[#475569] leading-relaxed">
               Bạn có chắc chắn muốn xóa{' '}
               <strong className="text-[#0f172a]">{deleteTarget.tenKh}</strong> (
-              {deleteTarget.maKh}) khỏi danh sách chăm sóc sinh nhật không?
+              {deleteTarget.maKh}) khỏi danh sách{' '}
+              {activeCustomSection ? activeCustomSection.name : 'chăm sóc sinh nhật'} không?
             </p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <button

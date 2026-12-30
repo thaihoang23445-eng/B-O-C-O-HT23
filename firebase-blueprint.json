@@ -1254,6 +1254,18 @@
           "type": "array",
           "description": "Ordered list (max 120) of StorePromotionItem document IDs displayed top-to-bottom."
         },
+        "promoGroups": {
+          "type": "array",
+          "description": "Optional ordered list (max 40) of custom CTKM image sub-sections ({ groupId, name }) so empty and populated tabs persist across reloads."
+        },
+        "afterSalesGroups": {
+          "type": "array",
+          "description": "Optional ordered list (max 40) of custom after-sales sub-sections ({ groupId, name }) so empty and populated tabs persist across reloads."
+        },
+        "regulationGroups": {
+          "type": "array",
+          "description": "Optional ordered list (max 40) of custom regulation sub-sections ({ groupId, name }) so empty and populated tabs persist across reloads."
+        },
         "procedureGroups": {
           "type": "array",
           "description": "Optional ordered list (max 40) of custom procedure sub-sections ({ groupId, name }) so empty and populated procedure tabs persist across reloads."
@@ -1299,6 +1311,123 @@
         "itemIds",
         "revision",
         "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreCustomerCareSections": {
+      "title": "StoreCustomerCareSections",
+      "description": "Manifest of user-created custom customer care sections (outside birthday care) with chunk counts and custom message templates for store ht23.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Store identifier matching document ID (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "sections": {
+          "type": "array",
+          "description": "Ordered list (max 30) of custom customer care sections ({ sectionId, name, messageTemplate, sourceFileName, totalCount, chunkCount, revision, createdAtIso, updatedAtIso })."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing revision counter."
+        },
+        "updatedByCode": {
+          "type": "string",
+          "description": "Employee code of the last actor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when custom sections manifest was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "sections",
+        "revision",
+        "updatedByCode",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreCustomerCareSectionChunk": {
+      "title": "StoreCustomerCareSectionChunk",
+      "description": "Bounded chunk (max 250 items) of customer care records belonging to a custom customer care section.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "description": "Chunk document ID matching `${storeId}_${sectionId}_${chunkIndex}`.",
+          "minLength": 10,
+          "maxLength": 64,
+          "pattern": "^ht23_cs_[a-zA-Z0-9_\\-]{3,40}_[0-9]{1,2}$"
+        },
+        "storeId": {
+          "type": "string",
+          "description": "Parent store identifier (ht23).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "sectionId": {
+          "type": "string",
+          "description": "Parent custom customer care section identifier.",
+          "minLength": 6,
+          "maxLength": 44,
+          "pattern": "^cs_[a-zA-Z0-9_\\-]{3,40}$"
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based chunk index (0..39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded array of up to 250 customer care records (including optional hoanThanh, ketQua, thongTinThem)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Actor UID (verified Firebase Auth UID or staff_<CODE>).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when chunk was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "chunkId",
+        "storeId",
+        "sectionId",
+        "chunkIndex",
+        "items",
         "updatedByUid",
         "createdAt",
         "updatedAt"
@@ -2103,6 +2232,18 @@
         "$ref": "#/entities/StoreCustomerCareChunk"
       },
       "description": "Bounded chunks of up to 250 birthday customer care records keyed by `${storeId}_${chunkIndex}`."
+    },
+    "/store_customer_care_sections/{storeId}": {
+      "schema": {
+        "$ref": "#/entities/StoreCustomerCareSections"
+      },
+      "description": "Manifest of user-created custom customer care sections (keyed by storeId e.g. ht23)."
+    },
+    "/store_customer_care_section_chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/StoreCustomerCareSectionChunk"
+      },
+      "description": "Bounded chunks of up to 250 customer care records per custom section keyed by `${storeId}_${sectionId}_${chunkIndex}`."
     },
     "/summary_reports_index/{storeId}": {
       "schema": {

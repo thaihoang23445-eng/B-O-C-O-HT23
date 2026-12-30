@@ -40,6 +40,9 @@ const PROMOTIONS_CACHE_KEY = 'ht23_promotions_cache_v1';
 
 interface CachedPromotionsSnapshot {
   itemIds: string[];
+  promoGroups: ProcedureGroupMeta[];
+  afterSalesGroups: ProcedureGroupMeta[];
+  regulationGroups: ProcedureGroupMeta[];
   procedureGroups: ProcedureGroupMeta[];
   storeRuleGroups: ProcedureGroupMeta[];
   priceListGroups: ProcedureGroupMeta[];
@@ -79,6 +82,9 @@ function persistPromotionsSnapshot(meta: PromotionsMeta | null, items: Promotion
       PROMOTIONS_CACHE_KEY,
       JSON.stringify({
         itemIds: resolvedMeta?.itemIds ?? compactItems.map((it) => it.itemId),
+        promoGroups: resolvedMeta?.promoGroups ?? [],
+        afterSalesGroups: resolvedMeta?.afterSalesGroups ?? [],
+        regulationGroups: resolvedMeta?.regulationGroups ?? [],
         procedureGroups: resolvedMeta?.procedureGroups ?? [],
         storeRuleGroups: resolvedMeta?.storeRuleGroups ?? [],
         priceListGroups: resolvedMeta?.priceListGroups ?? [],
@@ -96,6 +102,9 @@ export function readCachedPromotionsSnapshot(): CachedPromotionsSnapshot {
     const hydrated = baseItems.map((it) => itemMemoryCache.get(it.itemId) ?? it);
     return {
       itemIds: lastPromotionsMetaMemory?.itemIds ?? hydrated.map((it) => it.itemId),
+      promoGroups: lastPromotionsMetaMemory?.promoGroups ?? [],
+      afterSalesGroups: lastPromotionsMetaMemory?.afterSalesGroups ?? [],
+      regulationGroups: lastPromotionsMetaMemory?.regulationGroups ?? [],
       procedureGroups: lastPromotionsMetaMemory?.procedureGroups ?? [],
       storeRuleGroups: lastPromotionsMetaMemory?.storeRuleGroups ?? [],
       priceListGroups: lastPromotionsMetaMemory?.priceListGroups ?? [],
@@ -108,6 +117,9 @@ export function readCachedPromotionsSnapshot(): CachedPromotionsSnapshot {
     if (!raw) {
       return {
         itemIds: [],
+        promoGroups: [],
+        afterSalesGroups: [],
+        regulationGroups: [],
         procedureGroups: [],
         storeRuleGroups: [],
         priceListGroups: [],
@@ -121,6 +133,9 @@ export function readCachedPromotionsSnapshot(): CachedPromotionsSnapshot {
       : [];
     return {
       itemIds: Array.isArray(parsed.itemIds) ? parsed.itemIds : items.map((it) => it.itemId),
+      promoGroups: Array.isArray(parsed.promoGroups) ? parsed.promoGroups : [],
+      afterSalesGroups: Array.isArray(parsed.afterSalesGroups) ? parsed.afterSalesGroups : [],
+      regulationGroups: Array.isArray(parsed.regulationGroups) ? parsed.regulationGroups : [],
       procedureGroups: Array.isArray(parsed.procedureGroups) ? parsed.procedureGroups : [],
       storeRuleGroups: Array.isArray(parsed.storeRuleGroups) ? parsed.storeRuleGroups : [],
       priceListGroups: Array.isArray(parsed.priceListGroups) ? parsed.priceListGroups : [],
@@ -130,6 +145,9 @@ export function readCachedPromotionsSnapshot(): CachedPromotionsSnapshot {
   } catch {
     return {
       itemIds: [],
+      promoGroups: [],
+      afterSalesGroups: [],
+      regulationGroups: [],
       procedureGroups: [],
       storeRuleGroups: [],
       priceListGroups: [],
@@ -431,18 +449,37 @@ function parseProcedureGroups(raw: unknown): ProcedureGroupMeta[] {
 }
 
 function isGroupedSection(section: PromotionSection): section is GroupedPromotionSection {
-  return section === 'procedures' || section === 'store_rules' || section === 'price_lists';
+  return (
+    section === 'promo' ||
+    section === 'after_sales' ||
+    section === 'regulations' ||
+    section === 'procedures' ||
+    section === 'store_rules' ||
+    section === 'price_lists'
+  );
 }
 
 function getGroupsFieldKey(
   section: GroupedPromotionSection
-): 'procedureGroups' | 'storeRuleGroups' | 'priceListGroups' {
+):
+  | 'promoGroups'
+  | 'afterSalesGroups'
+  | 'regulationGroups'
+  | 'procedureGroups'
+  | 'storeRuleGroups'
+  | 'priceListGroups' {
+  if (section === 'promo') return 'promoGroups';
+  if (section === 'after_sales') return 'afterSalesGroups';
+  if (section === 'regulations') return 'regulationGroups';
   if (section === 'store_rules') return 'storeRuleGroups';
   if (section === 'price_lists') return 'priceListGroups';
   return 'procedureGroups';
 }
 
 function getGroupedSectionLabel(section: GroupedPromotionSection): string {
+  if (section === 'promo') return 'CTKM';
+  if (section === 'after_sales') return 'Hậu mãi';
+  if (section === 'regulations') return 'Quy định';
   if (section === 'store_rules') return 'Quy định cửa hàng';
   if (section === 'price_lists') return 'Các bảng giá';
   return 'Quy trình';
@@ -459,6 +496,9 @@ export function subscribePromotionsMeta(
       if (!snap.exists()) {
         const emptyMeta: PromotionsMeta = {
           itemIds: [],
+          promoGroups: [],
+          afterSalesGroups: [],
+          regulationGroups: [],
           procedureGroups: [],
           storeRuleGroups: [],
           priceListGroups: [],
@@ -474,6 +514,9 @@ export function subscribePromotionsMeta(
         : [];
       const parsedMeta: PromotionsMeta = {
         itemIds: rawIds,
+        promoGroups: parseProcedureGroups(data.promoGroups),
+        afterSalesGroups: parseProcedureGroups(data.afterSalesGroups),
+        regulationGroups: parseProcedureGroups(data.regulationGroups),
         procedureGroups: parseProcedureGroups(data.procedureGroups),
         storeRuleGroups: parseProcedureGroups(data.storeRuleGroups),
         priceListGroups: parseProcedureGroups(data.priceListGroups),
@@ -561,11 +604,15 @@ async function fetchSinglePromotionItem(
         ? d.groupName.trim()
         : undefined;
 
+    const effectiveKind: PromotionItemKind = d.kind === 'image' ? 'image' : 'file';
+    const shouldHaveGroup =
+      isGroupedSection(section) && (section !== 'promo' || effectiveKind === 'image');
+
     const item: PromotionItem = {
       itemId: resolvedItemId,
-      kind: d.kind === 'image' ? 'image' : 'file',
+      kind: effectiveKind,
       section,
-      ...(isGroupedSection(section)
+      ...(shouldHaveGroup
         ? {
             groupId: rawGroupId || resolvedItemId,
             groupName: rawGroupName || resolvedTitle,
@@ -782,7 +829,18 @@ export async function uploadPromotionItems(
       ? metaSnap.data().revision
       : 0;
 
-  const groupedSection: GroupedPromotionSection | null = isGroupedSection(section) ? section : null;
+  const preparedItems: PreparedUploadItem[] = [];
+  for (const file of files) {
+    const prepared = await prepareUploadItem(file, requestedKind);
+    preparedItems.push(prepared);
+  }
+
+  const hasPromoImageUpload =
+    section === 'promo' && preparedItems.some((p) => p.kind === 'image');
+  const groupedSection: GroupedPromotionSection | null =
+    isGroupedSection(section) && (section !== 'promo' || hasPromoImageUpload)
+      ? section
+      : null;
   const groupsFieldKey = groupedSection ? getGroupsFieldKey(groupedSection) : null;
   const existingSectionGroups =
     metaSnap.exists() && groupsFieldKey
@@ -795,12 +853,6 @@ export async function uploadPromotionItems(
     );
   }
 
-  const preparedItems: PreparedUploadItem[] = [];
-  for (const file of files) {
-    const prepared = await prepareUploadItem(file, requestedKind);
-    preparedItems.push(prepared);
-  }
-
   const resolvedGroupId = groupedSection
     ? (groupOptions?.groupId || generateProcedureGroupId())
         .trim()
@@ -808,7 +860,13 @@ export async function uploadPromotionItems(
         .slice(0, 64) || generateProcedureGroupId()
     : undefined;
   const defaultNewGroupLabel =
-    groupedSection === 'store_rules'
+    groupedSection === 'promo'
+      ? 'CTKM mới'
+      : groupedSection === 'after_sales'
+      ? 'Hậu mãi mới'
+      : groupedSection === 'regulations'
+      ? 'Quy định mới'
+      : groupedSection === 'store_rules'
       ? 'Quy định cửa hàng mới'
       : groupedSection === 'price_lists'
       ? 'Bảng giá mới'
@@ -886,7 +944,10 @@ export async function uploadPromotionItems(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (resolvedGroupId && resolvedGroupName) {
+    const itemGetsGroup =
+      Boolean(resolvedGroupId && resolvedGroupName) &&
+      (section !== 'promo' || p.kind === 'image');
+    if (itemGetsGroup && resolvedGroupId && resolvedGroupName) {
       itemPayload.groupId = resolvedGroupId;
       itemPayload.groupName = resolvedGroupName;
     }
@@ -910,7 +971,7 @@ export async function uploadPromotionItems(
       itemId: p.itemId,
       kind: p.kind,
       section,
-      ...(resolvedGroupId && resolvedGroupName
+      ...(itemGetsGroup && resolvedGroupId && resolvedGroupName
         ? { groupId: resolvedGroupId, groupName: resolvedGroupName }
         : {}),
       title: p.title,

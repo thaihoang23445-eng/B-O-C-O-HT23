@@ -14,7 +14,41 @@ export interface BirthdayCustomer {
   cap: CustomerTier;
   daChamSoc: boolean;
   ghiChu?: string;
+  hoanThanh?: string;
+  ketQua?: string;
+  thongTinThem?: string;
 }
+
+export interface CustomCustomerCareSectionMeta {
+  sectionId: string;
+  name: string;
+  messageTemplate: string;
+  sourceFileName: string;
+  totalCount: number;
+  chunkCount: number;
+  revision: number;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export const CUSTOM_CARE_COMPLETION_PRESETS = [
+  'Đã hoàn thành',
+  'Đang chăm sóc',
+  'Chưa liên hệ được',
+  'Hẹn gọi lại',
+] as const;
+
+export const CUSTOM_CARE_RESULT_PRESETS = [
+  'Khách quan tâm / Hẹn ghé',
+  'Đã ghé / Chốt đơn',
+  'Đã nhắn Zalo',
+  'Không nghe máy / Thuê bao',
+  'Chưa có nhu cầu',
+] as const;
+
+export const DEFAULT_CUSTOM_CARE_MESSAGE_TEMPLATE = `Dạ em chào {xung_ho} {ten_kh}. Em là nhân viên Huy Thanh Jewelry ạ.
+Em xin phép liên hệ chăm sóc và gửi đến {xung_ho} thông tin ưu đãi mới nhất tại cửa hàng Huy Thanh 102 Quang Trung.
+Khi nào tiện {xung_ho} ghé cửa hàng để bên em hỗ trợ chu đáo nhé ạ!`;
 
 const STORAGE_KEY = 'ht23_customer_care_live_cache_v2';
 
@@ -125,6 +159,26 @@ export function buildBirthdayMessage(
 Mình là khách hàng thân thiết có sinh nhật trong tháng 12, bên em có gửi tặng mình voucher sinh nhật giảm 15% (Thời hạn sử dụng từ: 01/12-30/12) áp dụng cho toàn bộ sản phẩm trang sức vàng 10K, 14K, 18K tại cửa hàng (không áp dụng đối với vàng 22K - 24K).
 Khi nào tiện ${pronoun} ghé cửa hàng để sử dụng voucher và nhận quà tặng nhé ạ.
 Nhân dịp sinh nhật, em kính chúc ${pronoun} thật nhiều sức khỏe, niềm vui và luôn gặp nhiều may mắn. Mong sớm được đón tiếp ${pronoun} tại Huy Thanh ạ! 🎂 /-rose`;
+}
+
+export function buildCustomCareMessage(
+  template: string | undefined,
+  customer: BirthdayCustomer | null,
+  pronounOverride?: 'chị' | 'anh'
+): string {
+  const pronoun = pronounOverride || (customer ? inferPronoun(customer.tenKh) : 'chị');
+  const capPronoun = pronoun === 'anh' ? 'Anh' : 'Chị';
+  const baseTemplate = (template || '').trim() || DEFAULT_CUSTOM_CARE_MESSAGE_TEMPLATE;
+  const customerName = customer?.tenKh?.trim() || '';
+
+  return baseTemplate
+    .replace(/\{Xung_ho\}/g, capPronoun)
+    .replace(/\{xung_ho\}/gi, pronoun)
+    .replace(/\{ten_kh\}/gi, customerName)
+    .replace(/\{ma_kh\}/gi, customer?.maKh?.trim() || '')
+    .replace(/\{sdt\}/gi, customer?.sdt?.trim() || '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ \./g, '.');
 }
 
 export const INITIAL_BIRTHDAY_CUSTOMERS: BirthdayCustomer[] = [
