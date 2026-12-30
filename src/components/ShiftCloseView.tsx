@@ -86,7 +86,9 @@ type ShiftCloseSubTab = 'entry' | 'report';
 type ExpenseTab = 'chiPhiKhac' | 'chiShip';
 type CashToolTab = 'cash' | 'adjustments' | 'bills';
 type MobileEntrySection = 'daily' | 'expense' | 'fund';
-type MobileReportSection = 'summary' | 'days' | 'history';
+type MobileReportSection = 'summary' | 'slip' | 'days' | 'history';
+type MobileSummarySubView = 'bc' | 'soquy';
+type MobileHistorySubView = 'submitted' | 'expenses' | 'cash';
 
 const BILL_DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
 
@@ -286,6 +288,12 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<ShiftCloseSubTab>('entry');
   const [mobileEntrySection, setMobileEntrySection] = useState<MobileEntrySection>('daily');
   const [mobileReportSection, setMobileReportSection] = useState<MobileReportSection>('summary');
+  const [mobileSummarySubView, setMobileSummarySubView] = useState<MobileSummarySubView>('bc');
+  const [mobileHistorySubView, setMobileHistorySubView] =
+    useState<MobileHistorySubView>('submitted');
+  const [expandedMobileReportDays, setExpandedMobileReportDays] = useState<Record<number, boolean>>(
+    {}
+  );
   const [monthId, setMonthId] = useState<string>(() => {
     const nowM = getCurrentMonthIdVN();
     return isAllowedShiftCloseMonthId(nowM) ? nowM : MIN_SHIFT_CLOSE_MONTH_ID;
@@ -3661,17 +3669,19 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       {/* ==================== TAB 2: THÔNG TIN ĐẦY ĐỦ ==================== */}
       {activeSubTab === 'report' && (
         <div className="space-y-2.5 sm:space-y-3">
-          {/* REPORT SNAPSHOT PROTECTION & EDIT CONTROL BANNER */}
+          {/* REPORT SNAPSHOT PROTECTION & EDIT CONTROL BANNER (always shown on desktop, only shown on mobile when actively editing) */}
           <div
-            className={`rounded-xl sm:rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 ${
+            className={`${
+              isReportEditing ? 'flex' : 'hidden lg:flex'
+            } rounded-xl sm:rounded-2xl border px-3 py-2 sm:px-4 sm:py-3 flex-wrap items-center justify-between gap-2.5 ${
               isReportEditing
                 ? 'border-[#93c5fd] bg-[#eff6ff] text-[#1e3a8a]'
                 : 'border-[#e2e8f0] bg-white text-[#0f172a]'
             }`}
           >
-            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 ${
                   isReportEditing
                     ? 'bg-[#dbeafe] text-[#1d4ed8]'
                     : 'bg-[#f1f5f9] text-[#475569]'
@@ -3680,7 +3690,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 {isReportEditing ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
               </div>
               <div className="min-w-0">
-                <p className="text-[12.5px] sm:text-[13.5px] font-extrabold leading-snug">
+                <p className="text-[12px] sm:text-[13.5px] font-extrabold leading-snug truncate">
                   {isReportEditing
                     ? `Đang chỉnh sửa Thông tin đầy đủ (${formatMonthLabelVN(monthId)})`
                     : hasSavedReportData
@@ -3771,12 +3781,12 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
             </section>
           )}
 
-          {/* MOBILE 3-TAB REPORT SWITCHER (ZERO HORIZONTAL SWIPE, MINIMAL SCROLL) */}
-          <div className="lg:hidden grid grid-cols-3 gap-1 rounded-xl bg-[#f1f5f9] p-1 border border-[#e2e8f0]">
+          {/* MOBILE 4-TAB REPORT SWITCHER (ZERO HORIZONTAL SWIPE, ONE-SCREEN FIT) */}
+          <div className="lg:hidden grid grid-cols-4 gap-1 rounded-xl bg-[#f1f5f9] p-1 border border-[#e2e8f0]">
             <button
               type="button"
               onClick={() => setMobileReportSection('summary')}
-              className={`h-9 rounded-lg text-[12px] font-bold transition-all cursor-pointer ${
+              className={`h-8.5 rounded-lg px-1 text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
                 mobileReportSection === 'summary'
                   ? 'bg-white text-[#2563eb] shadow-xs'
                   : 'text-[#475569]'
@@ -3786,112 +3796,155 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setMobileReportSection('slip')}
+              className={`h-8.5 rounded-lg px-1 text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
+                mobileReportSection === 'slip'
+                  ? 'bg-white text-[#2563eb] shadow-xs'
+                  : 'text-[#475569]'
+              }`}
+            >
+              Phiếu ngày
+            </button>
+            <button
+              type="button"
               onClick={() => setMobileReportSection('days')}
-              className={`h-9 rounded-lg text-[12px] font-bold transition-all cursor-pointer ${
+              className={`h-8.5 rounded-lg px-1 text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
                 mobileReportSection === 'days'
                   ? 'bg-white text-[#2563eb] shadow-xs'
                   : 'text-[#475569]'
               }`}
             >
-              Theo ngày ({reportActiveDaysList.length})
+              Ngày ({reportActiveDaysList.length})
             </button>
             <button
               type="button"
               onClick={() => setMobileReportSection('history')}
-              className={`h-9 rounded-lg text-[12px] font-bold transition-all cursor-pointer ${
+              className={`h-8.5 rounded-lg px-1 text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap truncate ${
                 mobileReportSection === 'history'
                   ? 'bg-white text-[#2563eb] shadow-xs'
                   : 'text-[#475569]'
               }`}
             >
-              Chi & Nộp
+              Chi &amp; Nộp
             </button>
           </div>
 
-          {/* Top 4 KPI Summary Strip */}
+          {/* Top 4 KPI Summary Strip (Ultra-compact 2x2 on Mobile, Spacious 4-col on lg+) */}
           <div
             className={`${
               mobileReportSection === 'summary' ? 'grid' : 'hidden lg:grid'
-            } grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3`}
+            } grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-3`}
           >
-            <div className="rounded-xl border border-[#e2e8f0] bg-white p-2.5 sm:p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
+            <div className="rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:p-3">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.03em] text-[#64748b] truncate">
                 Tồn cuối kỳ (Quỹ)
               </p>
-              <p className="mt-1 text-[19px] sm:text-[21px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+              <p className="mt-0.5 sm:mt-1 text-[16px] sm:text-[21px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
                 {formatShiftAmount(reportComputed.tonCuoiKy)}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
+              <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#64748b] tabular-nums truncate">
                 ≈ {formatShiftVndHint(reportComputed.tonCuoiKy)}
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#e2e8f0] bg-white p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
+            <div className="rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:p-3">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.03em] text-[#64748b] truncate">
                 Tiền mặt thực tế
               </p>
-              <p className="mt-1 text-[19px] sm:text-[21px] font-extrabold text-[#1d4ed8] tabular-nums leading-tight">
+              <p className="mt-0.5 sm:mt-1 text-[16px] sm:text-[21px] font-extrabold text-[#1d4ed8] tabular-nums leading-tight">
                 {formatShiftAmount(reportComputed.tienMatThucTe)}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
-                Két: {formatShiftAmount(reportComputed.tongKiemDemTienMat)} · Quỹ lẻ:{' '}
+              <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#64748b] tabular-nums truncate">
+                Két {formatShiftAmount(reportComputed.tongKiemDemTienMat)} · Lẻ{' '}
                 {formatShiftAmount(reportComputed.tongQuyLe)}
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#e2e8f0] bg-white p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
+            <div className="rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:p-3">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.03em] text-[#64748b] truncate">
                 Tổng thực tế cuối ngày
               </p>
-              <p className="mt-1 text-[19px] sm:text-[21px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
+              <p className="mt-0.5 sm:mt-1 text-[16px] sm:text-[21px] font-extrabold text-[#0f172a] tabular-nums leading-tight">
                 {formatShiftAmount(reportComputed.bcTongThucTe)}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
-                Quỹ + Chưa nộp ({formatShiftAmount(reportComputed.bcTienHangChuaNopVe)})
+              <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#64748b] tabular-nums truncate">
+                Chưa nộp: {formatShiftAmount(reportComputed.bcTienHangChuaNopVe)}
                 {reportComputed.tienLech !== 0 && (
-                  <> - Lệch ({formatShiftAmount(reportComputed.tienLech)})</>
+                  <> · Lệch -{formatShiftAmount(reportComputed.tienLech)}</>
                 )}
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#e2e8f0] bg-white p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
-                Chênh lệch Sổ quỹ / PM
+            <div className="rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-2 sm:p-3">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.03em] text-[#64748b] truncate">
+                Chênh lệch Quỹ / PM
               </p>
-              <div className="mt-1 flex items-baseline gap-2">
+              <div className="mt-0.5 sm:mt-1 flex items-baseline gap-1.5 sm:gap-2">
                 <span
-                  className={`text-[19px] sm:text-[21px] font-extrabold tabular-nums leading-tight ${reportDiffSoQuyTone}`}
+                  className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight ${reportDiffSoQuyTone}`}
                 >
                   {formatShiftAmount(reportComputed.chenhLechSoQuy)}
                 </span>
-                <span className="text-[12px] font-semibold text-[#94a3b8]">/</span>
-                <span className={`text-[15px] font-bold tabular-nums ${reportDiffBcTone}`}>
+                <span className="text-[11px] font-semibold text-[#94a3b8]">/</span>
+                <span className={`text-[13.5px] sm:text-[15px] font-bold tabular-nums ${reportDiffBcTone}`}>
                   {formatShiftAmount(reportComputed.bcChenhLech)}
                 </span>
               </div>
-              <p className="mt-0.5 text-[11px] text-[#64748b] tabular-nums">
+              <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#64748b] tabular-nums truncate">
                 Phần mềm: {formatShiftAmount(reportComputed.phanMem)}
               </p>
             </div>
           </div>
 
+          {/* MOBILE SUB-SWITCHER INSIDE BÁO CÁO (BC cuối ngày vs Sổ Quỹ & Đối chiếu) */}
+          {mobileReportSection === 'summary' && (
+            <div className="lg:hidden grid grid-cols-2 gap-1 rounded-lg bg-[#e2e8f0]/60 p-0.5">
+              <button
+                type="button"
+                onClick={() => setMobileSummarySubView('bc')}
+                className={`h-8 rounded-md text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  mobileSummarySubView === 'bc'
+                    ? 'bg-white text-[#0f172a] shadow-xs'
+                    : 'text-[#64748b]'
+                }`}
+              >
+                BC Tiền tồn lại
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileSummarySubView('soquy')}
+                className={`h-8 rounded-md text-[12px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  mobileSummarySubView === 'soquy'
+                    ? 'bg-white text-[#0f172a] shadow-xs'
+                    : 'text-[#64748b]'
+                }`}
+              >
+                Sổ quỹ &amp; Đối chiếu
+              </button>
+            </div>
+          )}
+
           {/* Row 1: BC CUỐI NGÀY + TỔNG HỢP SỔ QUỸ */}
           <div
             className={`${
               mobileReportSection === 'summary' ? 'grid' : 'hidden lg:grid'
-            } grid-cols-1 lg:grid-cols-12 gap-3`}
+            } grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3`}
           >
-            <section className="lg:col-span-5 rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3.5 sm:p-4 flex flex-col justify-between">
+            <section
+              className={`${
+                mobileSummarySubView === 'bc' ? 'flex' : 'hidden lg:flex'
+              } lg:col-span-5 rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 flex-col justify-between`}
+            >
               <div>
-                <div className="flex items-start justify-between gap-2 border-b border-[#f1f5f9] pb-3">
-                  <div>
-                    <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#2563eb]">
+                <div className="flex items-start justify-between gap-2 border-b border-[#f1f5f9] pb-2 sm:pb-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] sm:text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#2563eb]">
                       BC CUỐI NGÀY
                     </p>
-                    <h2 className="text-[16px] font-extrabold text-[#0f172a]">
+                    <h2 className="text-[14.5px] sm:text-[16px] font-extrabold text-[#0f172a] leading-tight">
                       BÁO CÁO TIỀN TỒN LẠI HT23
                     </h2>
-                    <p className="text-[12px] text-[#64748b] tabular-nums">
+                    <p className="text-[11px] sm:text-[12px] text-[#64748b] tabular-nums">
                       Ngày: {formatDateVNDisplay(activeReportData.reportDate)} · ĐVT: nghìn đồng
                     </p>
                   </div>
@@ -3900,31 +3953,31 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                       type="button"
                       onClick={() => void handleExportReportImage()}
                       disabled={isExportingImage}
-                      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer"
+                      className="h-8 sm:h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12px] sm:text-[12.5px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                       title="Xuất ảnh báo cáo cuối ngày trực quan (PNG)"
                     >
                       {isExportingImage ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <ImageDown className="w-4 h-4" />
+                        <ImageDown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       )}
-                      <span>{isExportingImage ? 'Đang xuất...' : 'Xuất báo cáo'}</span>
+                      <span>{isExportingImage ? '...' : 'Xuất ảnh'}</span>
                     </button>
                   </div>
                 </div>
 
-                <dl className="mt-3 divide-y divide-[#f1f5f9] text-[13.5px]">
-                  <div className="py-2.5 flex items-center justify-between gap-2">
+                <dl className="mt-2 sm:mt-3 divide-y divide-[#f1f5f9] text-[12.5px] sm:text-[13.5px]">
+                  <div className="py-1.5 sm:py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">QUỸ (Tồn cuối kỳ)</dt>
                     <dd className="font-bold text-[#0f172a] tabular-nums">
                       {formatShiftAmount(reportComputed.bcQuy)}
                     </dd>
                   </div>
-                  <div className="py-2.5 flex items-center justify-between gap-2">
+                  <div className="py-1.5 sm:py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">
                       TIỀN HÀNG CHƯA NỘP VỀ
                       {reportComputed.unsubmittedDays.length > 0 && (
-                        <span className="block text-[11px] font-normal text-[#64748b]">
+                        <span className="block text-[10.5px] sm:text-[11px] font-normal text-[#64748b]">
                           Ngày {reportComputed.unsubmittedDays.join(', ')}
                         </span>
                       )}
@@ -3934,36 +3987,36 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                     </dd>
                   </div>
                   {reportComputed.tienLech !== 0 && (
-                    <div className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="py-1.5 sm:py-2.5 flex items-center justify-between gap-2">
                       <dt className="font-semibold text-[#92400e]">TIỀN LỆCH (Trừ tổng thực tế)</dt>
                       <dd className="font-bold text-[#be123c] tabular-nums">
                         -{formatShiftAmount(reportComputed.tienLech)}
                       </dd>
                     </div>
                   )}
-                  <div className="py-2.5 flex items-center justify-between gap-2 bg-[#f8fafc] -mx-4 px-4">
+                  <div className="py-1.5 sm:py-2.5 flex items-center justify-between gap-2 bg-[#f8fafc] -mx-3 sm:-mx-4 px-3 sm:px-4">
                     <dt className="font-extrabold text-[#0f172a]">TỔNG THỰC TẾ</dt>
-                    <dd className="text-[15px] font-extrabold text-[#1d4ed8] tabular-nums">
+                    <dd className="text-[14px] sm:text-[15px] font-extrabold text-[#1d4ed8] tabular-nums">
                       {formatShiftAmount(reportComputed.bcTongThucTe)}
                     </dd>
                   </div>
-                  <div className="py-2.5 flex items-center justify-between gap-2">
+                  <div className="py-1.5 sm:py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-semibold text-[#334155]">PHẦN MỀM</dt>
                     <dd className="font-bold text-[#0f172a] tabular-nums">
                       {formatShiftAmount(reportComputed.bcPhanMem)}
                     </dd>
                   </div>
-                  <div className="py-2.5 flex items-center justify-between gap-2">
+                  <div className="py-1.5 sm:py-2.5 flex items-center justify-between gap-2">
                     <dt className="font-extrabold text-[#0f172a]">CHÊNH LỆCH</dt>
-                    <dd className={`text-[15px] font-extrabold tabular-nums ${reportDiffBcTone}`}>
+                    <dd className={`text-[14px] sm:text-[15px] font-extrabold tabular-nums ${reportDiffBcTone}`}>
                       {formatShiftAmount(reportComputed.bcChenhLech)}
                     </dd>
                   </div>
-                  <div className="py-2.5 space-y-1.5">
+                  <div className="py-1.5 sm:py-2.5 space-y-1">
                     <dt className="flex items-center justify-between gap-2 font-semibold text-[#334155]">
                       <span>LÝ DO LỆCH</span>
                       {reportComputed.tienLech !== 0 && (
-                        <span className="text-[12px] font-bold text-[#b45309] tabular-nums">
+                        <span className="text-[11.5px] sm:text-[12px] font-bold text-[#b45309] tabular-nums">
                           Tiền lệch: {formatShiftAmount(reportComputed.tienLech)}
                         </span>
                       )}
@@ -3982,7 +4035,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                         placeholder={
                           isReportEditing ? 'Nhập lý do chênh lệch...' : 'Không có ghi chú'
                         }
-                        className={`w-full h-9 rounded-lg border px-2.5 text-[13px] outline-none ${
+                        className={`w-full h-8 sm:h-9 rounded-lg border px-2.5 text-[12.5px] sm:text-[13px] outline-none ${
                           !isReportEditing
                             ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] cursor-default'
                             : 'border-[#cbd5e1] bg-white text-[#0f172a] focus:border-[#2563eb]'
@@ -3993,7 +4046,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 </dl>
               </div>
 
-              <div className="mt-3 pt-2.5 border-t border-[#f1f5f9] flex items-center justify-between text-[12px] text-[#64748b]">
+              <div className="mt-2 sm:mt-3 pt-2 border-t border-[#f1f5f9] flex items-center justify-between text-[11.5px] sm:text-[12px] text-[#64748b]">
                 <span>NGƯỜI LẬP:</span>
                 <span className="font-bold text-[#0f172a]">
                   {activeReportData.nguoiLap || currentUser.name}
@@ -4001,19 +4054,23 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </div>
             </section>
 
-            <section className="lg:col-span-7 rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2 border-b border-[#f1f5f9] pb-2.5">
+            <section
+              className={`${
+                mobileSummarySubView === 'soquy' ? 'block' : 'hidden lg:block'
+              } lg:col-span-7 rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 space-y-2.5 sm:space-y-3`}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[#f1f5f9] pb-2">
                 <div className="flex items-center gap-2">
                   <Wallet className="w-4 h-4 text-[#2563eb]" />
-                  <h2 className="text-[15px] font-extrabold text-[#0f172a]">
-                    Tổng hợp Sổ Quỹ {formatMonthLabelVN(monthId)} & Đối chiếu thực tế
+                  <h2 className="text-[14px] sm:text-[15px] font-extrabold text-[#0f172a]">
+                    Tổng hợp Sổ Quỹ {formatMonthLabelVN(monthId)} &amp; Đối chiếu thực tế
                   </h2>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748b] mb-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5">
+                <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-2.5 sm:p-3">
+                  <p className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748b] mb-1.5 sm:mb-2">
                     Tổng hợp Quỹ trong kỳ
                   </p>
                   <dl className="space-y-1.5 text-[13px]">
@@ -4124,11 +4181,52 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
             </section>
           </div>
 
+          {/* MOBILE SUB-SWITCHER INSIDE CHI & NỘP (Đã nộp | Chi phí | Kiểm đếm) */}
+          {mobileReportSection === 'history' && (
+            <div className="lg:hidden grid grid-cols-3 gap-1 rounded-lg bg-[#e2e8f0]/60 p-0.5">
+              <button
+                type="button"
+                onClick={() => setMobileHistorySubView('submitted')}
+                className={`h-8 rounded-md text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  mobileHistorySubView === 'submitted'
+                    ? 'bg-white text-[#0f172a] shadow-xs'
+                    : 'text-[#64748b]'
+                }`}
+              >
+                Đã nộp ({reportSubmittedHistoryDays.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileHistorySubView('expenses')}
+                className={`h-8 rounded-md text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  mobileHistorySubView === 'expenses'
+                    ? 'bg-white text-[#0f172a] shadow-xs'
+                    : 'text-[#64748b]'
+                }`}
+              >
+                Chi phí ({activeReportData.chiPhiKhac.length + activeReportData.chiShip.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileHistorySubView('cash')}
+                className={`h-8 rounded-md text-[11.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  mobileHistorySubView === 'cash'
+                    ? 'bg-white text-[#0f172a] shadow-xs'
+                    : 'text-[#64748b]'
+                }`}
+              >
+                Kiểm đếm
+              </button>
+            </div>
+          )}
+
           {/* Row 1.5: LỊCH SỬ ĐÃ NỘP TIỀN HÀNG (GHI RÕ NỘP NGÀY NÀO, BAO NHIÊU TIỀN) */}
           <section
             className={`${
-              mobileReportSection === 'history' ? 'block' : 'hidden lg:block'
-            } rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3.5 sm:p-4 space-y-3`}
+              mobileReportSection === 'history' && mobileHistorySubView === 'submitted'
+                ? 'block'
+                : 'hidden lg:block'
+            } rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 space-y-2.5 sm:space-y-3`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f1f5f9] pb-2.5">
               <div>
@@ -4436,144 +4534,203 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               );
             })()}
 
-            {/* Mobile Native Card List (NO horizontal table swipe!) */}
-            <div className="md:hidden p-2.5 space-y-2">
-              {/* Compact Monthly Total Card */}
-              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] p-2.5 grid grid-cols-3 gap-2 text-[11.5px] tabular-nums">
-                <div>
-                  <span className="text-[#1e40af] block text-[10.5px] font-semibold">
-                    Tổng DT
-                  </span>
-                  <strong className="text-[#0f172a] text-[13px]">
-                    {formatShiftAmount(reportComputed.totals.doanhThu)}
-                  </strong>
+            {/* Mobile Native Collapsible Day List (Tap a day to expand full details — minimal scrolling) */}
+            <div className="md:hidden p-2 space-y-1.5">
+              {/* Compact Monthly Total Strip + Expand/Collapse All */}
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 space-y-1.5">
+                <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+                  <div>
+                    <span className="text-[#1e40af] block text-[10px] font-semibold">Tổng DT</span>
+                    <strong className="text-[#0f172a] text-[12.5px]">
+                      {formatShiftAmount(reportComputed.totals.doanhThu)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[#1e40af] block text-[10px] font-semibold">Tiếp quỹ</span>
+                    <strong className="text-[#1d4ed8] text-[12.5px]">
+                      {formatShiftAmount(reportComputed.totals.tiepQuy)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[#1e40af] block text-[10px] font-semibold">Mua lại</span>
+                    <strong className="text-[#0f172a] text-[12.5px]">
+                      {formatShiftAmount(reportComputed.totals.tongMuaLai)}
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[#1e40af] block text-[10.5px] font-semibold">
-                    Tổng Tiếp quỹ
-                  </span>
-                  <strong className="text-[#1d4ed8] text-[13px]">
-                    {formatShiftAmount(reportComputed.totals.tiepQuy)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-[#1e40af] block text-[10.5px] font-semibold">
-                    Tổng Mua lại
-                  </span>
-                  <strong className="text-[#0f172a] text-[13px]">
-                    {formatShiftAmount(reportComputed.totals.tongMuaLai)}
-                  </strong>
-                </div>
+                {reportDisplayedDailyRows.length > 0 && (
+                  <div className="flex items-center justify-between pt-1 border-t border-[#bfdbfe]/80 text-[10.5px] text-[#1e40af]">
+                    <span>Chạm vào từng ngày để xem chi tiết</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allExpanded = reportDisplayedDailyRows.every(
+                          (row) => expandedMobileReportDays[row.day]
+                        );
+                        if (allExpanded) {
+                          setExpandedMobileReportDays({});
+                        } else {
+                          const next: Record<number, boolean> = {};
+                          for (const row of reportDisplayedDailyRows) next[row.day] = true;
+                          setExpandedMobileReportDays(next);
+                        }
+                      }}
+                      className="font-bold underline cursor-pointer whitespace-nowrap"
+                    >
+                      {reportDisplayedDailyRows.every((row) => expandedMobileReportDays[row.day])
+                        ? 'Thu gọn hết'
+                        : 'Mở tất cả'}
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {reportDisplayedDailyRows.map((d) => {
-                const totalTransfer = d.caThe + d.ckQrMb + d.cod;
-                const totalBuyback = d.muaLaiTm + d.haoVang;
-                const isNotifFocused = highlightedDay === String(d.day);
-                return (
-                  <div
-                    key={d.day}
-                    data-notif-focus-id={`shift-day:${d.day}`}
-                    className={`w-full text-left rounded-xl border p-2.5 space-y-2 transition-colors ${
-                      isNotifFocused
-                        ? FOCUS_ROW_HIGHLIGHT_CLASS
-                        : reportEditingDay === d.day && isReportEditing
-                        ? 'border-[#2563eb] bg-[#eff6ff]/40'
-                        : d.isPendingSubmission
-                        ? 'border-[#fcd34d] bg-[#fffbeb]/50'
-                        : 'border-[#e2e8f0] bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-extrabold text-[#0f172a] tabular-nums">
-                        Ngày {String(d.day).padStart(2, '0')}/
-                        {String(activeReportData.month).padStart(2, '0')}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {d.pendingAmount <= 0 ? null : d.submitted ? (
-                          <span className="text-[11px] font-bold text-[#047857]">
-                            ✓ Đã nộp {formatShiftAmount(d.submittedAmount || d.pendingAmount)}
-                            {formatRemittanceDateShort(d)
-                              ? ` (${formatRemittanceDateShort(d)})`
-                              : ''}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] font-bold text-[#b45309]">
-                            Chưa nộp: {formatShiftAmount(d.pendingAmount)}
-                          </span>
-                        )}
+              <div className="divide-y divide-[#e2e8f0] rounded-xl border border-[#e2e8f0] bg-white overflow-hidden">
+                {reportDisplayedDailyRows.map((d) => {
+                  const totalTransfer = d.caThe + d.ckQrMb + d.cod;
+                  const totalBuyback = d.muaLaiTm + d.haoVang;
+                  const isNotifFocused = highlightedDay === String(d.day);
+                  const isExpanded =
+                    Boolean(expandedMobileReportDays[d.day]) ||
+                    isNotifFocused ||
+                    (isReportEditing && reportEditingDay === d.day);
+
+                  return (
+                    <div
+                      key={d.day}
+                      data-notif-focus-id={`shift-day:${d.day}`}
+                      className={`transition-colors ${
+                        isNotifFocused
+                          ? FOCUS_ROW_HIGHLIGHT_CLASS
+                          : reportEditingDay === d.day && isReportEditing
+                          ? 'bg-[#eff6ff]/40'
+                          : d.isPendingSubmission
+                          ? 'bg-[#fffbeb]/50'
+                          : 'bg-white'
+                      }`}
+                    >
+                      <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedMobileReportDays((prev) => ({
+                              ...prev,
+                              [d.day]: !prev[d.day],
+                            }))
+                          }
+                          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+                            )}
+                            <span className="text-[12.5px] font-extrabold text-[#0f172a] tabular-nums whitespace-nowrap">
+                              N{String(d.day).padStart(2, '0')}/
+                              {String(activeReportData.month).padStart(2, '0')}
+                            </span>
+                            <span className="text-[11.5px] text-[#475569] tabular-nums truncate">
+                              DT <strong className="text-[#0f172a]">{formatShiftAmount(d.doanhThu, false)}</strong>
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                            {d.pendingAmount <= 0 ? (
+                              <span className="text-[11px] font-semibold text-[#94a3b8]">
+                                {formatShiftAmount(d.stThucNop, false)}
+                              </span>
+                            ) : d.submitted ? (
+                              <span className="text-[11px] font-bold text-[#047857]">
+                                ✓ {formatShiftAmount(d.submittedAmount || d.pendingAmount)}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-bold text-[#b45309]">
+                                Nộp {formatShiftAmount(d.pendingAmount)}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
                         {isReportEditing && (
-                          <>
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={() => setReportEditingDay(d.day)}
-                              className="h-6 px-2 rounded-md border border-[#bfdbfe] bg-[#eff6ff] text-[11px] font-bold text-[#1d4ed8] cursor-pointer"
+                              className="h-6 px-1.5 rounded border border-[#bfdbfe] bg-[#eff6ff] text-[10.5px] font-bold text-[#1d4ed8] cursor-pointer"
                             >
                               Sửa
                             </button>
                             <button
                               type="button"
                               onClick={() => handleReportClearDay(d.day)}
-                              className="h-6 px-2 rounded-md border border-[#fecdd3] bg-[#fff1f2] text-[11px] font-bold text-[#be123c] cursor-pointer"
+                              className="h-6 px-1.5 rounded border border-[#fecdd3] bg-[#fff1f2] text-[10.5px] font-bold text-[#be123c] cursor-pointer"
                             >
                               Xóa
                             </button>
-                          </>
+                          </div>
                         )}
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 text-[11.5px] tabular-nums">
-                      <div>
-                        <span className="text-[#64748b] block text-[10px]">Doanh thu</span>
-                        <strong className="text-[#0f172a]">
-                          {formatShiftAmount(d.doanhThu, false)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#64748b] block text-[10px]">CK / Thẻ</span>
-                        <strong className="text-[#334155]">
-                          {formatShiftAmount(totalTransfer, false)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#64748b] block text-[10px]">Tiền mặt (PM)</span>
-                        <strong className="text-[#1d4ed8]">
-                          {formatShiftAmount(d.tienMatPm, false)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#64748b] block text-[10px]">Tiếp quỹ</span>
-                        <strong className="text-[#334155]">
-                          {formatShiftAmount(d.tiepQuy, false)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#64748b] block text-[10px]">
-                          {(d.nopThem || 0) !== 0 ? 'Thực nộp (gồm thêm)' : 'Thực nộp'}
-                        </span>
-                        <strong
-                          className={
-                            d.submitted
-                              ? 'text-[#047857]'
-                              : d.stThucNop > 0
-                              ? 'text-[#b45309]'
-                              : 'text-[#0f172a]'
-                          }
-                        >
-                          {d.submitted ? '0' : formatShiftAmount(d.stThucNop, false)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#64748b] block text-[10px]">Mua lại TM</span>
-                        <strong className="text-[#334155]">
-                          {formatShiftAmount(totalBuyback, false)}
-                        </strong>
-                      </div>
+                      {isExpanded && (
+                        <div className="px-3 pb-2.5 pt-1.5 border-t border-[#f1f5f9] bg-[#f8fafc]/70 grid grid-cols-3 gap-x-2 gap-y-1.5 text-[11px] tabular-nums">
+                          <div>
+                            <span className="text-[#64748b] block text-[10px]">Doanh thu</span>
+                            <strong className="text-[#0f172a]">
+                              {formatShiftAmount(d.doanhThu, false)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[#64748b] block text-[10px]">CK / Thẻ</span>
+                            <strong className="text-[#334155]">
+                              {formatShiftAmount(totalTransfer, false)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[#64748b] block text-[10px]">Tiền mặt (PM)</span>
+                            <strong className="text-[#1d4ed8]">
+                              {formatShiftAmount(d.tienMatPm, false)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[#64748b] block text-[10px]">Tiếp quỹ</span>
+                            <strong className="text-[#334155]">
+                              {formatShiftAmount(d.tiepQuy, false)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[#64748b] block text-[10px]">
+                              {(d.nopThem || 0) !== 0 ? 'Thực nộp (+thêm)' : 'Thực nộp'}
+                            </span>
+                            <strong
+                              className={
+                                d.submitted
+                                  ? 'text-[#047857]'
+                                  : d.stThucNop > 0
+                                  ? 'text-[#b45309]'
+                                  : 'text-[#0f172a]'
+                              }
+                            >
+                              {d.submitted ? '0' : formatShiftAmount(d.stThucNop, false)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[#64748b] block text-[10px]">Mua lại TM</span>
+                            <strong className="text-[#334155]">
+                              {formatShiftAmount(totalBuyback, false)}
+                            </strong>
+                          </div>
+                          {d.submitted && formatRemittanceDateShort(d) && (
+                            <div className="col-span-3 text-[10.5px] font-semibold text-[#047857]">
+                              ✓ Đã nộp {formatShiftAmount(d.submittedAmount || d.pendingAmount)} (
+                              {formatRemittanceDateShort(d)})
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
 
             <div className="hidden md:block overflow-x-auto">
@@ -4799,8 +4956,10 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
           {/* Row 3: Chi phí khác, Chi ship & Kiểm đếm chi tiết */}
           <div
             className={`${
-              mobileReportSection === 'history' ? 'grid' : 'hidden lg:grid'
-            } grid-cols-1 lg:grid-cols-3 gap-3`}
+              mobileReportSection === 'history' && mobileHistorySubView !== 'submitted'
+                ? 'grid'
+                : 'hidden lg:grid'
+            } grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3`}
           >
             {(['chiPhiKhac', 'chiShip'] as const).map((kind) => {
               const title = kind === 'chiPhiKhac' ? 'Chi phí khác' : 'Chi ship';
@@ -4814,7 +4973,9 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               return (
                 <section
                   key={kind}
-                  className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4 space-y-2.5"
+                  className={`${
+                    mobileHistorySubView === 'expenses' ? 'block' : 'hidden lg:block'
+                  } rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 space-y-2 sm:space-y-2.5`}
                 >
                   <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2">
                     <h3 className="text-[14px] font-extrabold text-[#0f172a]">{title}</h3>
@@ -5054,7 +5215,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               );
             })}
 
-            <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-4 space-y-2.5">
+            <section
+              className={`${
+                mobileHistorySubView === 'cash' ? 'block' : 'hidden lg:block'
+              } rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white p-3 sm:p-4 space-y-2 sm:space-y-2.5`}
+            >
               <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2">
                 <h3 className="text-[14px] font-extrabold text-[#0f172a]">Kiểm đếm & Quỹ lẻ</h3>
                 <span className="text-[13.5px] font-extrabold text-[#1d4ed8] tabular-nums">
@@ -5456,16 +5621,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
             </section>
           </div>
 
-          {/* Row 4 (Bottom): Khung thông tin kết ca theo ngày (mẫu 2 cột) */}
-          <ShiftCloseDailySlipCard
-            year={activeReportData.year}
-            month={activeReportData.month}
-            monthId={monthId}
-            dailyRows={reportComputed.daily}
-            canEditPastDay={canEditFullReport}
-            isSavingExternal={isSaving}
-            onSaveDailySlip={handleSaveDailySlip}
-          />
+          {/* Row 4 (Bottom on desktop, dedicated 'Phiếu ngày' tab on mobile) */}
+          <div className={mobileReportSection === 'slip' ? 'block' : 'hidden lg:block'}>
+            <ShiftCloseDailySlipCard
+              year={activeReportData.year}
+              month={activeReportData.month}
+              monthId={monthId}
+              dailyRows={reportComputed.daily}
+              canEditPastDay={canEditFullReport}
+              isSavingExternal={isSaving}
+              onSaveDailySlip={handleSaveDailySlip}
+            />
+          </div>
         </div>
       )}
     </div>

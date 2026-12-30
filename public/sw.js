@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v124-contacts-call-copy-paired';
+const CACHE_NAME = 'ql-don-dat-hang-v125-shift-close-mobile-compact';
 const ASSET_CACHE_NAME = 'ht23-assets-immutable-v1';
 const MAX_IMMUTABLE_ASSETS = 90;
 const APP_SHELL_ASSETS = [

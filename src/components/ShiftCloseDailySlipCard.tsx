@@ -282,7 +282,7 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
   const renderSlipLine = (
     key: AnySlipFieldKey,
     label: string,
-    options?: { indent?: boolean; hint?: string }
+    options?: { indent?: boolean; hint?: string; compactGrid?: boolean }
   ) => {
     const val = draft[key] ?? '';
     const isAutoKey = (AUTO_FIELD_KEYS as string[]).includes(key);
@@ -292,15 +292,19 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
     return (
       <div
         key={key}
-        className="flex items-end gap-2.5 sm:gap-3 min-h-[34px]"
+        className={`flex items-end gap-1.5 sm:gap-3 ${
+          options?.compactGrid ? 'min-h-[28px] md:min-h-[34px]' : 'min-h-[28px] sm:min-h-[34px]'
+        }`}
         title={options?.hint}
       >
         <label
           htmlFor={`daily-slip-${key}`}
-          className={`shrink-0 text-[13.5px] sm:text-[14.5px] font-bold text-[#0f172a] leading-snug select-none ${
-            options?.indent
-              ? 'pl-5 sm:pl-7 w-[124px] sm:w-[144px]'
-              : 'w-[142px] sm:w-[162px]'
+          className={`shrink-0 text-[12.5px] sm:text-[14.5px] font-bold text-[#0f172a] leading-snug select-none ${
+            options?.compactGrid
+              ? 'w-[54px] md:pl-7 md:w-[144px]'
+              : options?.indent
+              ? 'pl-4 sm:pl-7 w-[112px] sm:w-[144px]'
+              : 'w-[126px] sm:w-[162px]'
           }`}
         >
           {label}
@@ -320,14 +324,14 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
               disabled={busy}
               onChange={(e) => handleFieldChange(key, e.target.value)}
               placeholder=""
-              className={`w-full bg-transparent text-center text-[14.5px] sm:text-[15.5px] font-bold tabular-nums outline-none px-1 py-0.5 rounded-t ${
+              className={`w-full bg-transparent text-center text-[13.5px] sm:text-[15.5px] font-bold tabular-nums outline-none px-1 py-0 sm:py-0.5 rounded-t ${
                 isOverridden
                   ? 'text-[#1d4ed8] bg-[#eff6ff]/60'
                   : 'text-[#0f172a] hover:bg-[#f8fafc] focus:bg-[#eff6ff]/40'
               }`}
             />
           ) : (
-            <div className="w-full min-h-[26px] text-center text-[14.5px] sm:text-[15.5px] font-bold text-[#0f172a] tabular-nums px-1 py-0.5">
+            <div className="w-full min-h-[22px] sm:min-h-[26px] text-center text-[13.5px] sm:text-[15.5px] font-bold text-[#0f172a] tabular-nums px-1 py-0 sm:py-0.5">
               {val || '\u00A0'}
             </div>
           )}
@@ -339,29 +343,30 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
   return (
     <section className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       {/* Header bar with date picker + permissioned edit controls */}
-      <div className="px-3.5 sm:px-5 py-3 border-b border-[#e2e8f0] bg-[#f8fafc] flex flex-wrap items-center justify-between gap-2.5">
+      <div className="px-2.5 sm:px-5 py-2 sm:py-3 border-b border-[#e2e8f0] bg-[#f8fafc] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] text-[#1d4ed8] flex items-center justify-center shrink-0">
+          <div className="hidden sm:flex w-8 h-8 rounded-lg bg-[#eff6ff] border border-[#bfdbfe] text-[#1d4ed8] items-center justify-center shrink-0">
             <CalendarDays className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-[14px] sm:text-[15px] font-extrabold text-[#0f172a] leading-tight">
-                Khung thông tin kết ca ngày {displayDateLabel}
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <h2 className="text-[13px] sm:text-[15px] font-extrabold text-[#0f172a] leading-tight">
+                <span className="sm:hidden">Phiếu ngày {displayDateLabel}</span>
+                <span className="hidden sm:inline">
+                  Khung thông tin kết ca ngày {displayDateLabel}
+                </span>
               </h2>
               {isToday && (
-                <span className="inline-flex items-center rounded-md bg-[#dcfce7] border border-[#bbf7d0] px-1.5 py-0.5 text-[10.5px] font-bold text-[#15803d]">
-                  Hôm nay
-                </span>
+                <span className="text-[11px] font-bold text-[#15803d]">· Hôm nay</span>
               )}
               {isPastDay && !isEditable && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#f1f5f9] border border-[#e2e8f0] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#64748b]">
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#64748b]">
                   <Lock className="w-3 h-3" />
                   <span>Ngày cũ</span>
                 </span>
               )}
               {justSavedDay === safeDay && !isDirty && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#059669]">
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#059669]">
                   <Check className="w-3.5 h-3.5" />
                   <span>Đã lưu</span>
                 </span>
@@ -371,7 +376,7 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
         </div>
 
         {/* Date Selector & Action Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end">
           <div className="inline-flex items-center rounded-lg border border-[#cbd5e1] bg-white overflow-hidden">
             <button
               type="button"
@@ -387,7 +392,7 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
               value={safeDay}
               disabled={busy}
               onChange={(e) => setSlipDay(Number(e.target.value))}
-              className="h-8 bg-white px-2 text-[12.5px] font-bold text-[#0f172a] outline-none cursor-pointer tabular-nums"
+              className="h-8 bg-white px-1.5 sm:px-2 text-[12px] sm:text-[12.5px] font-bold text-[#0f172a] outline-none cursor-pointer tabular-nums"
             >
               {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
                 const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -412,92 +417,96 @@ export const ShiftCloseDailySlipCard: React.FC<ShiftCloseDailySlipCardProps> = (
             </button>
           </div>
 
-          {monthId === todayMonthId && safeDay !== todayDayNum && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setSlipDay(todayDayNum)}
-              className="h-8 px-2.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[12px] font-bold text-[#1d4ed8] cursor-pointer"
-            >
-              Hôm nay
-            </button>
-          )}
-
-          {/* Past day: permission-gated Edit button */}
-          {isPastDay && canEditPastDay && !isPastUnlocked && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setIsPastUnlocked(true)}
-              className="h-8 px-3 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>Sửa</span>
-            </button>
-          )}
-
-          {/* Reset overrides button when editing */}
-          {isEditable && (hasManualAutoOverrides || AUTO_FIELD_KEYS.some((k) => (draft[k] || '').trim() !== (autoValues[k] || '').trim())) && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleResetAutoFields}
-              title="Lấy lại toàn bộ số liệu tự động từ Sổ quỹ ngày này"
-              className="h-8 px-2.5 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span className="hidden sm:inline">Số tự động</span>
-            </button>
-          )}
-
-          {/* Save / Cancel controls */}
-          {isEditable && (isDirty || (isPastDay && isPastUnlocked)) && (
-            <>
+          <div className="flex items-center gap-1.5">
+            {monthId === todayMonthId && safeDay !== todayDayNum && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleCancelEdit}
-                className="h-8 px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#475569] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                onClick={() => setSlipDay(todayDayNum)}
+                className="h-8 px-2.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap"
               >
-                <X className="w-3.5 h-3.5" />
-                <span>Hủy</span>
+                Hôm nay
               </button>
+            )}
+
+            {/* Past day: permission-gated Edit button */}
+            {isPastDay && canEditPastDay && !isPastUnlocked && (
               <button
                 type="button"
-                disabled={busy || (!isDirty && !isPastDay)}
-                onClick={() => void handleSave()}
-                className="h-8 px-3 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-55 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                disabled={busy}
+                onClick={() => setIsPastUnlocked(true)}
+                className="h-8 px-2.5 sm:px-3 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
               >
-                {busy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Save className="w-3.5 h-3.5" />
-                )}
-                <span>Lưu</span>
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Sửa</span>
               </button>
-            </>
-          )}
+            )}
+
+            {/* Reset overrides button when editing */}
+            {isEditable && (hasManualAutoOverrides || AUTO_FIELD_KEYS.some((k) => (draft[k] || '').trim() !== (autoValues[k] || '').trim())) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleResetAutoFields}
+                title="Lấy lại toàn bộ số liệu tự động từ Sổ quỹ ngày này"
+                className="h-8 px-2 sm:px-2.5 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f1f5f9] text-[#475569] text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden sm:inline">Số tự động</span>
+              </button>
+            )}
+
+            {/* Save / Cancel controls */}
+            {isEditable && (isDirty || (isPastDay && isPastUnlocked)) && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleCancelEdit}
+                  className="h-8 px-2 sm:px-2.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#475569] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Hủy</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || (!isDirty && !isPastDay)}
+                  onClick={() => void handleSave()}
+                  className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-55 text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  {busy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>Lưu</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* 2-Column Paper Slip Body matching reference layout */}
-      <div className="p-4 sm:p-6 bg-white">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-y-2.5 md:gap-y-0">
+      {/* 2-Column Paper Slip Body (Compact single-screen fit on Mobile, classic 2-col on md+) */}
+      <div className="p-3 sm:p-6 bg-white">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-y-2 md:gap-y-0">
           {/* Left Column: 1 → 7 */}
-          <div className="space-y-2.5 md:pr-7 md:border-r md:border-[#94a3b8]/70">
+          <div className="space-y-1.5 sm:space-y-2.5 md:pr-7 md:border-r md:border-[#94a3b8]/70">
             {leftItems.map((item) =>
               renderSlipLine(item.key, item.label, { hint: item.hint })
             )}
           </div>
 
           {/* Right Column: 8 → 9 + sub-items (- 10K, - 14K, - 18K, - 24K, - CE) */}
-          <div className="space-y-2.5 md:pl-7 pt-2.5 md:pt-0 border-t md:border-t-0 border-[#e2e8f0]">
+          <div className="space-y-1.5 sm:space-y-2.5 md:pl-7 pt-2 md:pt-0 border-t md:border-t-0 border-[#e2e8f0]">
             {rightAutoItems.map((item) =>
               renderSlipLine(item.key, item.label, { hint: item.hint })
             )}
-            {MANUAL_GOLD_FIELDS.map((item) =>
-              renderSlipLine(item.key, item.label, { indent: true })
-            )}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-0.5 md:block md:space-y-2.5 md:pt-0">
+              {MANUAL_GOLD_FIELDS.map((item) =>
+                renderSlipLine(item.key, item.label, { indent: true, compactGrid: true })
+              )}
+            </div>
           </div>
         </div>
       </div>
