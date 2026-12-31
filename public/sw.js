@@ -1,12 +1,12 @@
-const CACHE_NAME = 'ql-don-dat-hang-v125-shift-close-mobile-compact';
+const CACHE_NAME = 'ql-don-dat-hang-v126-ht23-gem-app-logo';
 const ASSET_CACHE_NAME = 'ht23-assets-immutable-v1';
 const MAX_IMMUTABLE_ASSETS = 90;
 const APP_SHELL_ASSETS = [
-  '/manifest.json',
-  '/icon.svg',
-  '/apple-touch-icon.png',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
+  '/manifest.json?v=2',
+  '/icon.svg?v=2',
+  '/apple-touch-icon.png?v=2',
+  '/icons/icon-192x192.png?v=2',
+  '/icons/icon-512x512.png?v=2',
 ];
 
 function extractEntryAssetsFromHtml(html) {
@@ -349,8 +349,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon-192x192.png',
-      badge: '/icons/icon-192x192.png',
+      icon: '/icons/icon-192x192.png?v=2',
+      badge: '/icons/icon-192x192.png?v=2',
       tag: data.tag,
       renotify: true,
       silent: false,

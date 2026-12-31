@@ -284,8 +284,41 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             onClick={() => handleNavClick('home')}
             className="inline-flex items-center gap-2 min-w-0 cursor-pointer group focus:outline-none shrink-0"
           >
-            <span className="hidden sm:inline-flex w-7.5 h-7.5 rounded-[8px] bg-[#2563eb] text-white items-center justify-center shadow-[0_2px_6px_rgba(37,99,235,0.25)] shrink-0 group-hover:bg-[#1d4ed8] transition-colors">
-              <BarChart3 className="w-4 h-4" strokeWidth={2.4} />
+            <span className="inline-flex w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-[8px] bg-gradient-to-br from-[#1e40af] via-[#2563eb] to-[#1d4ed8] text-white items-center justify-center shadow-[0_2px_6px_rgba(37,99,235,0.28)] shrink-0 group-hover:brightness-105 transition-all">
+              <svg
+                className="w-[18px] h-[18px] sm:w-[19px] sm:h-[19px]"
+                viewBox="0 0 48 48"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <path
+                  d="M14.5 11H33.5L41 20.5L24 39.5L7 20.5L14.5 11Z"
+                  fill="rgba(255,255,255,0.14)"
+                  stroke="#ffffff"
+                  strokeWidth="2.4"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M7 20.5H41"
+                  stroke="#f6dc9b"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M14.5 11L18.5 20.5L24 39.5L29.5 20.5L33.5 11"
+                  stroke="#ffffff"
+                  strokeWidth="1.95"
+                  strokeLinejoin="round"
+                  strokeOpacity="0.95"
+                />
+                <path
+                  d="M18.5 20.5L24 11L29.5 20.5"
+                  stroke="#f6dc9b"
+                  strokeWidth="1.85"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </span>
             <span className="text-[14.5px] sm:text-[16px] font-extrabold tracking-[-0.02em] text-[#0f172a] whitespace-nowrap">
               HT23

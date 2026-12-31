@@ -4,9 +4,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Lock,
   RefreshCw,
-  ShieldCheck,
   UserCheck,
   UserCircle2,
 } from 'lucide-react';
@@ -145,12 +143,41 @@ export const LoginView: React.FC<LoginViewProps> = ({ onAuthenticated }) => {
       <div className="w-full max-w-[440px]">
         {/* Store Identity Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2563eb] text-white shadow-[0_10px_28px_rgba(37, 99, 235,0.22)] mb-4">
-            {needsInitialSetup ? (
-              <ShieldCheck className="w-7 h-7" />
-            ) : (
-              <Lock className="w-7 h-7" />
-            )}
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-[#1e40af] via-[#2563eb] to-[#1d4ed8] text-white shadow-[0_12px_28px_rgba(37,99,235,0.32)] mb-4">
+            <svg
+              className="w-8 h-8"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <path
+                d="M14.5 11H33.5L41 20.5L24 39.5L7 20.5L14.5 11Z"
+                fill="rgba(255,255,255,0.14)"
+                stroke="#ffffff"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M7 20.5H41"
+                stroke="#f6dc9b"
+                strokeWidth="1.95"
+                strokeLinecap="round"
+              />
+              <path
+                d="M14.5 11L18.5 20.5L24 39.5L29.5 20.5L33.5 11"
+                stroke="#ffffff"
+                strokeWidth="1.85"
+                strokeLinejoin="round"
+                strokeOpacity="0.95"
+              />
+              <path
+                d="M18.5 20.5L24 11L29.5 20.5"
+                stroke="#f6dc9b"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              />
+            </svg>
           </div>
           <p className="text-[11px] md:text-[12.5px] font-bold uppercase tracking-[0.16em] text-[#64748b]">
             HT23 · 102 QUANG TRUNG · QUẢN LÝ CỬA HÀNG
