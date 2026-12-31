@@ -906,6 +906,7 @@ export default function App() {
   }, [currentUser]);
 
   const isAutoScanningTiktokDriveRef = useRef<boolean>(false);
+  const hasHydratedBonusKpiFromCloudRef = useRef<boolean>(false);
 
   // Guards to prevent duplicate Firestore cleanup writes or snapshot feedback loops
   const lastPrunedCloudOrdersSigRef = useRef<string>('');
@@ -1440,7 +1441,12 @@ export default function App() {
     const nextChecklist = baseReport.kpiChecklist.map((row) => {
       let nextCounts: number[] | null = null;
       if (/bài\s*đăng\s*tiktok|video\s*tiktok/i.test(row.title)) {
-        nextCounts = liveTikTokCounts;
+        const isUnloadedZeroOverride =
+          !hasHydratedBonusKpiFromCloudRef.current &&
+          liveTikTokCounts !== null &&
+          liveTikTokCounts.every((v) => v === 0) &&
+          row.counts.some((v) => v > 0);
+        nextCounts = isUnloadedZeroOverride ? null : liveTikTokCounts;
       } else if (/voucher\s*sinh\s*nhật/i.test(row.title)) {
         nextCounts = liveVoucherCounts;
       } else if (isThuCuMoiKpiTitle(row.title)) {
@@ -2238,9 +2244,22 @@ export default function App() {
       setBonusError(null);
 
       try {
-        const freshBonus = await fetchAllBonusSheets();
-        const currentMonthId = freshBonus.monthId || getCurrentBonusMonthIdVN();
+        const currentCalMonthId = getCurrentBonusMonthIdVN();
+        const [freshBonus, cloudKpiForCalMonth] = await Promise.all([
+          fetchAllBonusSheets(),
+          fetchBonusKpiMonthFromCloud(currentCalMonthId).catch(() => null),
+        ]);
+        const currentMonthId = freshBonus.monthId || currentCalMonthId;
+        const cloudKpi =
+          currentMonthId === currentCalMonthId
+            ? cloudKpiForCalMonth
+            : await fetchBonusKpiMonthFromCloud(currentMonthId).catch(() => null);
+        if (cloudKpi) {
+          hasHydratedBonusKpiFromCloudRef.current = true;
+          saveCachedBonusKpiForMonth(currentMonthId, cloudKpi);
+        }
         const preservedKpi =
+          cloudKpi ||
           loadCachedBonusKpiForMonth(currentMonthId) ||
           (bonusDataRef.current.monthId === currentMonthId &&
           bonusDataRef.current.kpiRows.length > 0
@@ -2458,9 +2477,14 @@ export default function App() {
     };
   }, [currentUser, activeModule]);
 
-  // Real-time cloud Firestore sync for BC KPI only when viewing Bonus module
+  // Real-time cloud Firestore sync for BC KPI when viewing Bonus, Summary, or Home module
   useEffect(() => {
-    if (!currentUser || activeModule !== 'bonus') return;
+    if (
+      !currentUser ||
+      (activeModule !== 'bonus' && activeModule !== 'summary' && activeModule !== 'home')
+    ) {
+      return;
+    }
     let cancelled = false;
     const actor = { code: currentUser.code, name: currentUser.name };
     const targetMonthId = liveCalendarMonthId;
@@ -2472,6 +2496,7 @@ export default function App() {
         markCloudConnectionHealthy();
 
         if (cloudKpi) {
+          hasHydratedBonusKpiFromCloudRef.current = true;
           saveCachedBonusKpiForMonth(targetMonthId, cloudKpi);
           setBonusData((prev) => {
             const sameStaff =
@@ -2492,7 +2517,8 @@ export default function App() {
           return;
         }
 
-        if (!seededKpiMonthsRef.current.has(targetMonthId)) {
+        if (activeModule === 'bonus' && !seededKpiMonthsRef.current.has(targetMonthId)) {
+          hasHydratedBonusKpiFromCloudRef.current = true;
           seededKpiMonthsRef.current.add(targetMonthId);
           const localCachedKpi = loadCachedBonusKpiForMonth(targetMonthId);
           const existingLiveKpi =
