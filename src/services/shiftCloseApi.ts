@@ -28,6 +28,59 @@ const MONTHS_COLLECTION = 'shift_close_months';
 const LOCAL_INDEX_KEY = 'ht23_shift_close_index_v1';
 const LOCAL_MONTH_PREFIX = 'ht23_shift_close_month_v1_';
 
+export const SHIFT_CLOSE_GOOGLE_SHEET_ID = '1DA9t9b29xNhzMWY6YakpNLBSDlKkjTrg';
+export const SHIFT_CLOSE_GOOGLE_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1DA9t9b29xNhzMWY6YakpNLBSDlKkjTrg/edit?gid=1199789570#gid=1199789570';
+export const DEFAULT_GOOGLE_SHEET_MONTH_ID = '2026-12';
+
+const SHIFT_CLOSE_SHEET_ID_RE = /^[A-Za-z0-9_-]{20,80}$/;
+const SHIFT_CLOSE_SHEET_PATH_RE = /^\/spreadsheets\/d\/([A-Za-z0-9_-]{20,80})(?:\/|$)/;
+
+/**
+ * Validates and normalizes a Google Sheets URL so only official https://docs.google.com/spreadsheets/d/...
+ * links are ever stored or rendered in href attributes.
+ */
+export function sanitizeShiftCloseGoogleSheetUrl(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (SHIFT_CLOSE_SHEET_ID_RE.test(trimmed)) {
+    return `https://docs.google.com/spreadsheets/d/${trimmed}/edit`;
+  }
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'docs.google.com') {
+      return '';
+    }
+    const match = parsed.pathname.match(SHIFT_CLOSE_SHEET_PATH_RE);
+    if (!match || !match[1] || !SHIFT_CLOSE_SHEET_ID_RE.test(match[1])) {
+      return '';
+    }
+    const gidParam = parsed.searchParams.get('gid');
+    const gidHashMatch = parsed.hash.match(/gid=(\d+)/);
+    const safeGid =
+      (gidParam && /^\d+$/.test(gidParam) ? gidParam : '') ||
+      (gidHashMatch && gidHashMatch[1] ? gidHashMatch[1] : '');
+    return safeGid
+      ? `https://docs.google.com/spreadsheets/d/${match[1]}/edit?gid=${safeGid}#gid=${safeGid}`
+      : `https://docs.google.com/spreadsheets/d/${match[1]}/edit`;
+  } catch {
+    return '';
+  }
+}
+
+export function getEffectiveShiftCloseSheetUrl(
+  monthId: string,
+  configuredUrl?: string | null
+): string {
+  if (configuredUrl !== undefined && configuredUrl !== null) {
+    const trimmed = configuredUrl.trim();
+    if (trimmed === '') return '';
+    return sanitizeShiftCloseGoogleSheetUrl(trimmed);
+  }
+  return monthId === DEFAULT_GOOGLE_SHEET_MONTH_ID ? SHIFT_CLOSE_GOOGLE_SHEET_URL : '';
+}
+
 function round3(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
@@ -437,6 +490,22 @@ export function normalizeShiftCloseMonth(
     }
   }
 
+  const normalizedGoogleSheetUrl =
+    typeof raw.googleSheetUrl === 'string'
+      ? raw.googleSheetUrl.trim() === ''
+        ? ''
+        : sanitizeShiftCloseGoogleSheetUrl(raw.googleSheetUrl)
+      : undefined;
+  const normalizedSyncLocked = Boolean(raw.googleSheetSyncLocked);
+  const normalizedSyncLockedAtIso =
+    typeof raw.googleSheetSyncLockedAtIso === 'string'
+      ? raw.googleSheetSyncLockedAtIso.slice(0, 48)
+      : undefined;
+  const normalizedSyncLockedBy =
+    typeof raw.googleSheetSyncLockedBy === 'string'
+      ? raw.googleSheetSyncLockedBy.trim().slice(0, 100)
+      : undefined;
+
   return {
     monthId: base.monthId,
     year: base.year,
@@ -457,6 +526,14 @@ export function normalizeShiftCloseMonth(
     adjustments: normalizedAdjustments,
     cashCounts: normalizedCashCounts,
     ...(savedReport ? { savedReport } : {}),
+    ...(normalizedGoogleSheetUrl !== undefined ? { googleSheetUrl: normalizedGoogleSheetUrl } : {}),
+    ...(normalizedSyncLocked ? { googleSheetSyncLocked: true } : { googleSheetSyncLocked: false }),
+    ...(normalizedSyncLocked && normalizedSyncLockedAtIso
+      ? { googleSheetSyncLockedAtIso: normalizedSyncLockedAtIso }
+      : {}),
+    ...(normalizedSyncLocked && normalizedSyncLockedBy
+      ? { googleSheetSyncLockedBy: normalizedSyncLockedBy }
+      : {}),
     updatedAtIso: normalizedUpdatedAtIso,
     updatedByName: normalizedUpdatedByName,
     updatedByCode: normalizedUpdatedByCode,
@@ -1016,7 +1093,10 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
   const tienHangChuaNopAuto = round3(
     pendingRows.reduce((acc, d) => acc + d.pendingAmount, 0)
   );
-  const tienHangChuaNopVe = tienHangChuaNopAuto;
+  const tienHangChuaNopVe =
+    data.unsubmittedMode === 'manual'
+      ? round3(parseSafeNumber(data.tienHangChuaNopManual))
+      : tienHangChuaNopAuto;
 
   // Đối chiếu Sổ Quỹ (C38, C39, C40)
   const tongSoQuy = round3(tonCuoiKy + tienHangChuaNopVe - tienLech); // C38 = G50 + chưa nộp - tiền lệch
@@ -1335,24 +1415,20 @@ export async function saveShiftCloseMonthToCloud(
   }
 }
 
-// ==================== EXCEL IMPORT & EXPORT (EXACT GOOGLE SHEET FORMAT) ====================
+// ==================== EXCEL & GOOGLE SHEET PARSER (EXACT GOOGLE SHEET FORMAT) ====================
 
-export async function parseShiftCloseExcelFile(
-  file: File,
+function parseShiftCloseWorkbook(
+  wb: { SheetNames: string[]; Sheets: Record<string, Record<string, { v?: unknown; f?: string; w?: string }>> },
   targetMonthId: string,
   actor?: { name?: string; code?: string }
-): Promise<ShiftCloseMonthData> {
-  const XLSX = await import('xlsx');
-  const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array', cellFormula: true });
-
+): ShiftCloseMonthData {
   const ledgerSheetName =
     wb.SheetNames.find((n) => /sổ\s*quỹ|so\s*quy/i.test(n)) || wb.SheetNames[0];
   const reportSheetName = wb.SheetNames.find((n) => /bc\s*cuối\s*ngày|cuoi\s*ngay/i.test(n));
 
   const ws = wb.Sheets[ledgerSheetName];
   if (!ws) {
-    throw new Error('Không tìm thấy sheet SỔ QUỸ trong file Excel.');
+    throw new Error('Không tìm thấy sheet SỔ QUỸ trong bảng tính.');
   }
 
   const getNum = (addr: string): number => {
@@ -1475,7 +1551,7 @@ export async function parseShiftCloseExcelFile(
   }
   if (adjustments.length > 0) base.adjustments = adjustments;
 
-  // Parse cash counts M43:M52
+  // Parse cash counts M43:M52 and reconcile exact total against M53 (in case M53 was typed directly)
   const cashCounts: ShiftCloseCashCountItem[] = [];
   for (let r = 43; r <= 52; r++) {
     const exprObj = getExpr(`M${r}`);
@@ -1487,6 +1563,17 @@ export async function parseShiftCloseExcelFile(
         amount: exprObj.amount,
       });
     }
+  }
+  const m53Total = getNum('M53');
+  const sumM43To52 = round3(cashCounts.reduce((acc, item) => acc + item.amount, 0));
+  if (m53Total !== 0 && Math.abs(m53Total - sumM43To52) > 0.001) {
+    const diff = round3(m53Total - sumM43To52);
+    cashCounts.push({
+      id: 'cash_m53',
+      label: cashCounts.length === 0 ? 'Tiền mặt tại két (M53)' : 'Điều chỉnh tổng két (M53)',
+      expression: String(diff),
+      amount: diff,
+    });
   }
   if (cashCounts.length > 0) base.cashCounts = cashCounts;
 
@@ -1506,9 +1593,194 @@ export async function parseShiftCloseExcelFile(
       base.unsubmittedMode = 'manual';
       base.tienHangChuaNopManual = b8;
     }
+    const a5 = rws['A5']?.v;
+    if (typeof a5 === 'number' && a5 > 40000 && a5 < 80000) {
+      // Excel serial date -> YYYY-MM-DD
+      const utcMs = Math.round((a5 - 25569) * 86400 * 1000);
+      const dt = new Date(utcMs);
+      if (!Number.isNaN(dt.getTime())) {
+        const y = dt.getUTCFullYear();
+        const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(dt.getUTCDate()).padStart(2, '0');
+        base.reportDate = `${y}-${m}-${d}`;
+      }
+    }
   }
 
-  return normalizeShiftCloseMonth(base, targetMonthId, actor);
+  const normalized = normalizeShiftCloseMonth(base, targetMonthId, actor);
+  normalized.savedReport = extractReportSnapshot(normalized, {
+    savedAtIso: new Date().toISOString(),
+    savedByName: actor?.name || 'Google Sheet',
+    savedByCode: actor?.code || 'SHEET',
+  });
+  return normalized;
+}
+
+export async function parseShiftCloseExcelFile(
+  file: File,
+  targetMonthId: string,
+  actor?: { name?: string; code?: string }
+): Promise<ShiftCloseMonthData> {
+  const XLSX = await import('xlsx');
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array', cellFormula: true });
+  return parseShiftCloseWorkbook(
+    wb as unknown as {
+      SheetNames: string[];
+      Sheets: Record<string, Record<string, { v?: unknown; f?: string; w?: string }>>;
+    },
+    targetMonthId,
+    actor
+  );
+}
+
+/**
+ * Preserves manual daily handover slip ("Phiếu chốt cuối ngày") overrides from an existing
+ * Firestore/cached ShiftCloseMonthData onto a freshly synced Google Sheet month snapshot.
+ */
+export function mergeDailySlipsIntoMonth(
+  sheetMonth: ShiftCloseMonthData,
+  slipSource: ShiftCloseMonthData | null | undefined
+): ShiftCloseMonthData {
+  if (!slipSource) return sheetMonth;
+
+  const slipByDay = new Map<number, ShiftCloseDailySlipData>();
+  const collectFrom = (entries?: ShiftCloseDailyEntry[]) => {
+    if (!Array.isArray(entries)) return;
+    for (const row of entries) {
+      if (row && row.dailySlip) {
+        const normalized = normalizeDailySlipData(row.dailySlip);
+        if (normalized) {
+          slipByDay.set(row.day, normalized);
+        }
+      }
+    }
+  };
+  collectFrom(slipSource.dailyEntries);
+  collectFrom(slipSource.savedReport?.dailyEntries);
+
+  const sheetMetaPatch: Partial<ShiftCloseMonthData> = {
+    ...(slipSource.googleSheetUrl !== undefined
+      ? { googleSheetUrl: slipSource.googleSheetUrl }
+      : {}),
+    ...(slipSource.googleSheetSyncLocked !== undefined
+      ? { googleSheetSyncLocked: slipSource.googleSheetSyncLocked }
+      : {}),
+    ...(slipSource.googleSheetSyncLocked && slipSource.googleSheetSyncLockedAtIso
+      ? { googleSheetSyncLockedAtIso: slipSource.googleSheetSyncLockedAtIso }
+      : {}),
+    ...(slipSource.googleSheetSyncLocked && slipSource.googleSheetSyncLockedBy
+      ? { googleSheetSyncLockedBy: slipSource.googleSheetSyncLockedBy }
+      : {}),
+  };
+
+  if (slipByDay.size === 0) {
+    return {
+      ...sheetMonth,
+      ...sheetMetaPatch,
+    };
+  }
+
+  const applySlips = (entries: ShiftCloseDailyEntry[]): ShiftCloseDailyEntry[] =>
+    entries.map((row) => {
+      const slip = slipByDay.get(row.day);
+      return slip ? { ...row, dailySlip: slip } : row;
+    });
+
+  return {
+    ...sheetMonth,
+    ...sheetMetaPatch,
+    dailyEntries: applySlips(sheetMonth.dailyEntries),
+    savedReport: sheetMonth.savedReport
+      ? {
+          ...sheetMonth.savedReport,
+          dailyEntries: applySlips(sheetMonth.savedReport.dailyEntries),
+        }
+      : sheetMonth.savedReport,
+  };
+}
+
+export interface ShiftCloseGoogleSheetSyncResult {
+  monthData: ShiftCloseMonthData;
+  fetchedAtIso: string;
+  cached: boolean;
+}
+
+export async function fetchShiftCloseFromGoogleSheet(
+  targetMonthId: string,
+  actor?: { name?: string; code?: string },
+  options?: {
+    forceRefresh?: boolean;
+    preserveDailySlipsFrom?: ShiftCloseMonthData | null;
+    urlOrId?: string;
+  }
+): Promise<ShiftCloseGoogleSheetSyncResult> {
+  const safeUrl = options?.urlOrId
+    ? sanitizeShiftCloseGoogleSheetUrl(options.urlOrId)
+    : getEffectiveShiftCloseSheetUrl(targetMonthId, options?.preserveDailySlipsFrom?.googleSheetUrl);
+  if (!safeUrl) {
+    throw new Error('Chưa nhập link Google Sheet hợp lệ cho tháng này.');
+  }
+
+  const params = new URLSearchParams();
+  if (options?.forceRefresh) params.set('refresh', '1');
+  params.set('url', safeUrl);
+  const qs = params.toString();
+  const endpoint = `/api/shift-close/google-sheet${qs ? `?${qs}` : ''}`;
+
+  const res = await fetch(endpoint, { cache: 'no-store' });
+  const payload = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    xlsxBase64?: string;
+    fetchedAtIso?: string;
+    cached?: boolean;
+    error?: string;
+  } | null;
+
+  if (!res.ok || !payload?.ok || !payload.xlsxBase64) {
+    throw new Error(
+      payload?.error || 'Không thể tải dữ liệu Kết ca từ Google Sheet. Vui lòng thử lại.'
+    );
+  }
+
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(payload.xlsxBase64, { type: 'base64', cellFormula: true });
+  const parsed = parseShiftCloseWorkbook(
+    wb as unknown as {
+      SheetNames: string[];
+      Sheets: Record<string, Record<string, { v?: unknown; f?: string; w?: string }>>;
+    },
+    targetMonthId,
+    actor
+  );
+
+  const merged = mergeDailySlipsIntoMonth(parsed, options?.preserveDailySlipsFrom);
+  const fetchedAtIso = payload.fetchedAtIso || new Date().toISOString();
+  const withTimestamp: ShiftCloseMonthData = {
+    ...merged,
+    googleSheetUrl:
+      options?.urlOrId !== undefined
+        ? safeUrl
+        : merged.googleSheetUrl !== undefined
+        ? merged.googleSheetUrl
+        : safeUrl,
+    updatedAtIso: fetchedAtIso,
+    savedReport: merged.savedReport
+      ? {
+          ...merged.savedReport,
+          savedAtIso: fetchedAtIso,
+          savedByName: 'Google Sheet',
+          savedByCode: 'SHEET',
+        }
+      : merged.savedReport,
+  };
+
+  writeCachedShiftCloseMonth(withTimestamp);
+  return {
+    monthData: withTimestamp,
+    fetchedAtIso,
+    cached: Boolean(payload.cached),
+  };
 }
 
 export interface SalesStatementParsedOrder {

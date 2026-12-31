@@ -10,6 +10,7 @@ import { analyzeSummaryReportWithGemini } from './api/ai/analyze-summary.ts';
 import { generateAiWorkSchedule } from './api/ai/schedule-shifts.ts';
 import { getGoldRefreshSlotKeyVN, getHuyThanhGoldPrices } from './api/gold-price.ts';
 import { fetchGoogleSheetPreview } from './api/google-sheet/preview.ts';
+import { fetchShiftCloseGoogleSheetXlsx } from './api/shift-close/google-sheet.ts';
 
 type UserRole = 'admin' | 'staff';
 
@@ -2005,6 +2006,18 @@ async function startServer(): Promise<void> {
     const gid = typeof req.query.gid === 'string' ? req.query.gid.trim() : '';
     const tabOnly = req.query.tabOnly === '1' || req.query.tabOnly === 'true';
     const outcome = await fetchGoogleSheetPreview(rawUrl, { forceRefresh, gid, tabOnly });
+    res.status(outcome.status || 200).json(outcome);
+  });
+
+  // Server-side Google Sheet XLSX proxy for Shift Close (shared with Vercel api/shift-close/google-sheet.ts)
+  app.get('/api/shift-close/google-sheet', async (req, res) => {
+    const rawId = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const outcome = await fetchShiftCloseGoogleSheetXlsx({
+      urlOrId: rawId || rawUrl || undefined,
+      forceRefresh,
+    });
     res.status(outcome.status || 200).json(outcome);
   });
 

@@ -104,6 +104,12 @@ export interface ShiftCloseMonthData {
   cashCounts: ShiftCloseCashCountItem[]; // M43:M52 (sum M53)
   /** Bản lưu chính thức hiển thị ở mục Thông tin đầy đủ (tách biệt với phần Nhập dữ liệu) */
   savedReport?: ShiftCloseReportSnapshot;
+  /** Link Google Sheet riêng của tháng này (để thay đổi linh hoạt theo từng tháng) */
+  googleSheetUrl?: string;
+  /** true = Khóa đồng bộ Google Sheet (không tự đồng bộ / không cho đồng bộ lại cho đến khi mở khóa) */
+  googleSheetSyncLocked?: boolean;
+  googleSheetSyncLockedAtIso?: string;
+  googleSheetSyncLockedBy?: string;
   updatedAtIso: string;
   updatedByName: string;
   updatedByCode: string;
