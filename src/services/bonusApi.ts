@@ -475,15 +475,38 @@ async function fetchSheetGrid(sheetName: string): Promise<unknown[][]> {
   return [];
 }
 
+function normalizeHeaderToken(raw: unknown): string {
+  return stripVietnameseAccents(toText(raw))
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function findLastHeaderCol(headerRow: unknown[], keyword: string, fallback: number): number {
   let last = -1;
-  const target = keyword.toLowerCase();
+  const target = normalizeHeaderToken(keyword);
   for (let i = 0; i < headerRow.length; i++) {
-    if (toText(headerRow[i]).toLowerCase() === target) {
+    if (normalizeHeaderToken(headerRow[i]) === target) {
       last = i;
     }
   }
   return last >= 0 ? last : fallback;
+}
+
+function findHeaderColInRange(
+  headerRow: unknown[],
+  startCol: number,
+  endCol: number,
+  matcher: (normalized: string) => boolean,
+  fallback: number
+): number {
+  const limit = Math.min(headerRow.length, endCol);
+  for (let i = startCol; i < limit; i++) {
+    if (matcher(normalizeHeaderToken(headerRow[i]))) {
+      return i;
+    }
+  }
+  return fallback;
 }
 
 function parseComboSheet(rows: unknown[][]): {
@@ -496,29 +519,38 @@ function parseComboSheet(rows: unknown[][]): {
   const startCol = findLastHeaderCol(header, 'hoá đơn', 28);
   const summaryStartCol = header.findIndex(
     (cell, idx) =>
-      idx > startCol + 6 &&
-      toText(cell).toLowerCase() === 'nhân viên' &&
-      toText(header[idx + 1]).toLowerCase() === 'thưởng'
+      idx > startCol + 5 &&
+      normalizeHeaderToken(cell) === 'nhan vien' &&
+      normalizeHeaderToken(header[idx + 1]) === 'thuong'
   );
+  const blockEnd = summaryStartCol >= 0 ? summaryStartCol : header.length;
+
+  const colKhachHang = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h.includes('khach hang'), startCol + 1);
+  const col10k = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h === '10k' || h.includes('10k'), startCol + 2);
+  const col14k = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h === '14k' || h.includes('14k'), startCol + 3);
+  const col18k = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h === '18k' || h.includes('18k'), startCol + 4);
+  const colCharm24k = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h.includes('24k') || h.includes('charm'), startCol + 5);
+  const colSlCombo = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h.includes('sl combo') || h.includes('so luong'), startCol + 6);
+  const colNhanVien = findHeaderColInRange(header, colSlCombo + 1, blockEnd, (h) => h.includes('nhan vien'), startCol + 7);
 
   const records: ComboBonusRecord[] = [];
   for (let rIdx = 1; rIdx < rows.length; rIdx++) {
     const r = rows[rIdx] || [];
     const hoaDon = toText(r[startCol]);
-    const khachHang = toText(r[startCol + 1]);
+    const khachHang = toText(r[colKhachHang]);
     if (!hoaDon && !khachHang) continue;
-    const slCombo = toNumber(r[startCol + 6]);
+    const slCombo = toNumber(r[colSlCombo]);
     if (!hoaDon) continue;
     records.push({
       id: `cb-${rIdx}-${hoaDon}`,
       hoaDon,
       khachHang,
-      sp10K: toText(r[startCol + 2]),
-      sp14K: toText(r[startCol + 3]),
-      sp18K: toText(r[startCol + 4]),
-      charm24K: toText(r[startCol + 5]),
+      sp10K: toText(r[col10k]),
+      sp14K: toText(r[col14k]),
+      sp18K: toText(r[col18k]),
+      charm24K: toText(r[colCharm24k]),
       slCombo: slCombo || 1,
-      nhanVien: normalizeStaffName(toText(r[startCol + 7])),
+      nhanVien: normalizeStaffName(toText(r[colNhanVien])),
       thuong: (slCombo || 1) * 40000,
     });
   }
@@ -552,26 +584,38 @@ function parseBillSheet(rows: unknown[][]): {
   const startCol = findLastHeaderCol(header, 'hoá đơn', 28);
   const summaryStartCol = header.findIndex(
     (cell, idx) =>
-      idx > startCol + 6 &&
-      toText(cell).toLowerCase() === 'nhân viên' &&
-      toText(header[idx + 1]).toLowerCase() === 'thưởng'
+      idx > startCol + 5 &&
+      normalizeHeaderToken(cell) === 'nhan vien' &&
+      normalizeHeaderToken(header[idx + 1]) === 'thuong'
   );
+  const blockEnd = summaryStartCol >= 0 ? summaryStartCol : header.length;
+
+  const colMaHang = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h.includes('san pham') || h.includes('ma hang'), startCol + 2);
+  const colVal15to25 = findHeaderColInRange(header, startCol + 1, blockEnd, (h) => h.includes('15') && h.includes('25'), startCol + 3);
+  const colValOver25 = findHeaderColInRange(
+    header,
+    colVal15to25 + 1,
+    blockEnd,
+    (h) => h.includes('25') && !h.includes('15'),
+    startCol + 5
+  );
+  const colNhanVien = findHeaderColInRange(header, colValOver25 + 1, blockEnd, (h) => h.includes('nhan vien'), startCol + 7);
 
   const records: BillBonusRecord[] = [];
   for (let rIdx = 1; rIdx < rows.length; rIdx++) {
     const r = rows[rIdx] || [];
     const hoaDon = toText(r[startCol]);
     if (!hoaDon) continue;
-    const val15to25 = toNumber(r[startCol + 3]);
-    const valOver25 = toNumber(r[startCol + 5]);
+    const val15to25 = toNumber(r[colVal15to25]);
+    const valOver25 = toNumber(r[colValOver25]);
     const giaTriBill = valOver25 || val15to25;
     if (giaTriBill <= 0) continue;
     records.push({
       id: `bl-${rIdx}-${hoaDon}`,
       hoaDon,
-      maHang: toText(r[startCol + 2]),
+      maHang: toText(r[colMaHang]),
       giaTriBill,
-      nhanVien: normalizeStaffName(toText(r[startCol + 7])),
+      nhanVien: normalizeStaffName(toText(r[colNhanVien])),
     });
   }
 
@@ -595,20 +639,134 @@ function parseBillSheet(rows: unknown[][]): {
   return { records: dedupedRecords, staffSummary };
 }
 
+interface VnttBlockLayout {
+  colHoaDon: number;
+  colSku: number;
+  colKhachHang: number;
+  vnttCols: number[];
+  ttpCols: number[];
+  lnCols: number[];
+  colThanhTien: number;
+  colNhanVien: number;
+}
+
+function resolveVnttBlockLayout(
+  topRow: unknown[],
+  subRow: unknown[],
+  blockStart: number,
+  blockEnd: number
+): VnttBlockLayout {
+  const maxCol = Math.max(blockEnd, blockStart + 16);
+  const colHoaDon = blockStart;
+  let colSku = blockStart + 1;
+  let colKhachHang = blockStart + 2;
+  let colThanhTien = -1;
+  let colNhanVien = -1;
+  let vnttStart = -1;
+  let ttpStart = -1;
+  let lnStart = -1;
+
+  for (let c = blockStart + 1; c < maxCol; c++) {
+    const top = normalizeHeaderToken(topRow[c]);
+    const sub = normalizeHeaderToken(subRow[c]);
+
+    if (sub === 'ma hang' || sub === 'san pham') {
+      colSku = c;
+    } else if (sub === 'khach hang' || sub === 'ten khach hang') {
+      colKhachHang = c;
+    } else if (
+      colThanhTien === -1 &&
+      (top.includes('thanh tien') || sub.includes('thanh tien') || top.includes('gia tri') || sub.includes('gia tri'))
+    ) {
+      colThanhTien = c;
+    } else if (
+      colNhanVien === -1 &&
+      (top.includes('nhan vien') || sub.includes('nhan vien'))
+    ) {
+      colNhanVien = c;
+    } else {
+      if (vnttStart === -1 && top.includes('vntt')) {
+        vnttStart = c;
+      } else if (ttpStart === -1 && (top === 'ttp' || (top.includes('ttp') && !top.includes('ln')))) {
+        ttpStart = c;
+      } else if (lnStart === -1 && (top.includes('lnttp') || top === 'ln' || top.startsWith('ln '))) {
+        lnStart = c;
+      }
+    }
+  }
+
+  if (colThanhTien === -1) {
+    colThanhTien = colNhanVien > blockStart + 3 ? colNhanVien - 1 : blockStart + 13;
+  }
+  if (colNhanVien === -1) {
+    colNhanVien = colThanhTien + 1;
+  }
+
+  const weightStart = Math.max(colKhachHang + 1, blockStart + 3);
+  const weightEnd = colThanhTien;
+
+  const resolvedVnttStart =
+    vnttStart >= weightStart && vnttStart < weightEnd ? vnttStart : weightStart;
+  const resolvedLnStart =
+    lnStart >= weightStart && lnStart < weightEnd
+      ? lnStart
+      : Math.max(weightStart, weightEnd - 1);
+  const resolvedTtpStart =
+    ttpStart > resolvedVnttStart && ttpStart < resolvedLnStart
+      ? ttpStart
+      : Math.max(resolvedVnttStart + 1, resolvedLnStart - 4);
+
+  const vnttCols: number[] = [];
+  const ttpCols: number[] = [];
+  const lnCols: number[] = [];
+  for (let c = weightStart; c < weightEnd; c++) {
+    if (c < resolvedTtpStart) vnttCols.push(c);
+    else if (c < resolvedLnStart) ttpCols.push(c);
+    else lnCols.push(c);
+  }
+
+  return {
+    colHoaDon,
+    colSku,
+    colKhachHang,
+    vnttCols,
+    ttpCols,
+    lnCols,
+    colThanhTien,
+    colNhanVien,
+  };
+}
+
 function parseVnttSheet(rows: unknown[][]): VnttRecord[] {
   if (rows.length < 3) return [];
+  const topHeaderRow = rows[0] || [];
   const headerRow = rows[1] || [];
   const blockStarts: number[] = [];
   for (let i = 0; i < headerRow.length; i++) {
-    if (toText(headerRow[i]).toLowerCase() === 'hoá đơn') {
+    if (normalizeHeaderToken(headerRow[i]) === 'hoa don') {
       blockStarts.push(i);
     }
   }
 
-  // Block 3 (index 2 -> col 32) contains line-item SKUs per invoice so we can combine all SKUs & categories cleanly;
-  // fallback to last block (col 48) if fewer blocks exist
-  const lineBlock = blockStarts.length >= 3 ? blockStarts[2] : blockStarts[blockStarts.length - 1] ?? 32;
+  // Block 3 (index 2) contains line-item SKUs per invoice so we can combine all SKUs & categories cleanly;
+  // fallback to last block if fewer blocks exist
+  const lineBlockIdx = blockStarts.length >= 3 ? 2 : blockStarts.length - 1;
+  const lineBlock = lineBlockIdx >= 0 ? blockStarts[lineBlockIdx] : 34;
+  const lineBlockEnd =
+    lineBlockIdx >= 0 && lineBlockIdx + 1 < blockStarts.length
+      ? blockStarts[lineBlockIdx + 1]
+      : Math.max(topHeaderRow.length, headerRow.length);
+  const lineLayout = resolveVnttBlockLayout(topHeaderRow, headerRow, lineBlock, lineBlockEnd);
+
   const dedupBlock = blockStarts.length >= 4 ? blockStarts[3] : -1;
+  const dedupBlockEnd =
+    blockStarts.length >= 5
+      ? blockStarts[4]
+      : Math.max(topHeaderRow.length, headerRow.length);
+  const dedupLayout =
+    dedupBlock >= 0
+      ? resolveVnttBlockLayout(topHeaderRow, headerRow, dedupBlock, dedupBlockEnd)
+      : null;
 
   interface VnttAgg {
     hoaDon: string;
@@ -624,22 +782,22 @@ function parseVnttSheet(rows: unknown[][]): VnttRecord[] {
 
   const byInvoice = new Map<string, VnttAgg>();
 
+  const sumCols = (row: unknown[], cols: number[]): number =>
+    cols.reduce((acc, c) => acc + toNumber(row[c]), 0);
+
   for (let rIdx = 2; rIdx < rows.length; rIdx++) {
     const r = rows[rIdx] || [];
-    const hoaDon = toText(r[lineBlock]);
+    const hoaDon = toText(r[lineLayout.colHoaDon]);
     if (!hoaDon) continue;
 
-    const sku = toText(r[lineBlock + 1]);
-    const khachHang = toText(r[lineBlock + 2]);
-    // 5 VNTT weight cols (+3..+7), 4 TTP weight cols (+8..+11), 1 LN col (+12)
-    let vnttQty = 0;
-    for (let c = 3; c <= 7; c++) vnttQty += toNumber(r[lineBlock + c]);
-    let ttpQty = 0;
-    for (let c = 8; c <= 11; c++) ttpQty += toNumber(r[lineBlock + c]);
-    const lnQty = toNumber(r[lineBlock + 12]);
+    const sku = toText(r[lineLayout.colSku]);
+    const khachHang = toText(r[lineLayout.colKhachHang]);
+    const vnttQty = sumCols(r, lineLayout.vnttCols);
+    const ttpQty = sumCols(r, lineLayout.ttpCols);
+    const lnQty = sumCols(r, lineLayout.lnCols);
     const rowQty = vnttQty + ttpQty + lnQty;
-    const thanhTien = toNumber(r[lineBlock + 13]);
-    const nhanVien = normalizeStaffName(toText(r[lineBlock + 14]));
+    const thanhTien = toNumber(r[lineLayout.colThanhTien]);
+    const nhanVien = normalizeStaffName(toText(r[lineLayout.colNhanVien]));
 
     const existing = byInvoice.get(hoaDon);
     if (!existing) {
@@ -668,20 +826,22 @@ function parseVnttSheet(rows: unknown[][]): VnttRecord[] {
     }
   }
 
-  // Fallback / reconcile with dedup block if lineBlock missed any invoice
-  if (dedupBlock >= 0) {
+  // Fallback / reconcile with dedup block if lineBlock missed any invoice or category flags
+  if (dedupLayout) {
     for (let rIdx = 2; rIdx < rows.length; rIdx++) {
       const r = rows[rIdx] || [];
-      const hoaDon = toText(r[dedupBlock]);
+      const hoaDon = toText(r[dedupLayout.colHoaDon]);
       if (!hoaDon) continue;
-      if (!byInvoice.has(hoaDon)) {
-        const sku = toText(r[dedupBlock + 1]);
-        const khachHang = toText(r[dedupBlock + 2]);
-        let vnttQty = 0;
-        for (let c = 3; c <= 7; c++) vnttQty += toNumber(r[dedupBlock + c]);
-        let ttpQty = 0;
-        for (let c = 8; c <= 11; c++) ttpQty += toNumber(r[dedupBlock + c]);
-        const lnQty = toNumber(r[dedupBlock + 12]);
+      const sku = toText(r[dedupLayout.colSku]);
+      const khachHang = toText(r[dedupLayout.colKhachHang]);
+      const vnttQty = sumCols(r, dedupLayout.vnttCols);
+      const ttpQty = sumCols(r, dedupLayout.ttpCols);
+      const lnQty = sumCols(r, dedupLayout.lnCols);
+      const thanhTien = toNumber(r[dedupLayout.colThanhTien]);
+      const nhanVien = normalizeStaffName(toText(r[dedupLayout.colNhanVien]));
+
+      const existing = byInvoice.get(hoaDon);
+      if (!existing) {
         byInvoice.set(hoaDon, {
           hoaDon,
           skus: sku ? [sku] : [],
@@ -690,9 +850,15 @@ function parseVnttSheet(rows: unknown[][]): VnttRecord[] {
           hasTtp: ttpQty > 0,
           hasLn: lnQty > 0,
           soLuong: vnttQty + ttpQty + lnQty || 1,
-          thanhTien: toNumber(r[dedupBlock + 13]),
-          nhanVien: normalizeStaffName(toText(r[dedupBlock + 14])),
+          thanhTien,
+          nhanVien,
         });
+      } else {
+        if (!existing.nhanVien && nhanVien) existing.nhanVien = nhanVien;
+        if (thanhTien > existing.thanhTien) existing.thanhTien = thanhTien;
+        existing.hasVntt = existing.hasVntt || vnttQty > 0;
+        existing.hasTtp = existing.hasTtp || ttpQty > 0;
+        existing.hasLn = existing.hasLn || lnQty > 0;
       }
     }
   }
