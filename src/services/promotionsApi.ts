@@ -1304,6 +1304,111 @@ export async function reorderPromotionItem(
   }
 }
 
+export async function reorderProcedureGroups(
+  orderedGroups: ProcedureGroupMeta[],
+  section: GroupedPromotionSection,
+  actor?: { code?: string; name?: string } | null
+): Promise<ProcedureGroupMeta[]> {
+  const sanitized = parseProcedureGroups(orderedGroups);
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const groupsFieldKey = getGroupsFieldKey(section);
+  const metaRef = doc(db, META_COLLECTION, STORE_ID);
+  const metaSnap = await getDoc(metaRef);
+
+  try {
+    if (metaSnap.exists()) {
+      const data = metaSnap.data();
+      const existingGroups = parseProcedureGroups(data[groupsFieldKey]);
+      const seen = new Set(sanitized.map((g) => g.groupId));
+      const merged = [...sanitized];
+      for (const existing of existingGroups) {
+        if (!seen.has(existing.groupId) && merged.length < MAX_PROCEDURE_GROUPS) {
+          seen.add(existing.groupId);
+          merged.push(existing);
+        }
+      }
+      const currentRevision = typeof data.revision === 'number' ? data.revision : 1;
+      await updateDoc(metaRef, {
+        [groupsFieldKey]: merged,
+        revision: currentRevision + 1,
+        updatedByCode: actorCode,
+        updatedByUid,
+        updatedAt: serverTimestamp(),
+      });
+      return merged;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(metaRef, {
+      storeId: STORE_ID,
+      itemIds: [],
+      [groupsFieldKey]: sanitized,
+      revision: 1,
+      updatedByCode: actorCode,
+      updatedByUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return sanitized;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${META_COLLECTION}/${STORE_ID}`);
+  }
+}
+
+export async function reorderPromotionItemsSubset(
+  orderedSubsetIds: string[],
+  actor?: { code?: string; name?: string } | null
+): Promise<string[]> {
+  if (orderedSubsetIds.length < 2) return orderedSubsetIds;
+  const { actorCode, updatedByUid } = getActorIdentity(actor);
+  const metaRef = doc(db, META_COLLECTION, STORE_ID);
+  const metaSnap = await getDoc(metaRef);
+  if (!metaSnap.exists()) return [];
+
+  const currentIds: string[] = Array.isArray(metaSnap.data().itemIds)
+    ? (metaSnap.data().itemIds as unknown[]).filter(
+        (id: unknown): id is string => typeof id === 'string'
+      )
+    : [];
+  const currentSet = new Set(currentIds);
+  const validOrderedSubset = orderedSubsetIds.filter((id) => currentSet.has(id));
+  if (validOrderedSubset.length < 2) return currentIds;
+
+  const subsetSet = new Set(validOrderedSubset);
+  const slotIndices: number[] = [];
+  currentIds.forEach((id, idx) => {
+    if (subsetSet.has(id)) slotIndices.push(idx);
+  });
+  if (slotIndices.length !== validOrderedSubset.length) return currentIds;
+
+  const nextIds = [...currentIds];
+  let changed = false;
+  slotIndices.forEach((slotIdx, i) => {
+    if (nextIds[slotIdx] !== validOrderedSubset[i]) {
+      changed = true;
+      nextIds[slotIdx] = validOrderedSubset[i];
+    }
+  });
+  if (!changed) return currentIds;
+
+  const currentRevision =
+    typeof metaSnap.data().revision === 'number' ? metaSnap.data().revision : 1;
+
+  try {
+    await updateDoc(metaRef, {
+      itemIds: nextIds,
+      revision: currentRevision + 1,
+      updatedByCode: actorCode,
+      updatedByUid,
+      updatedAt: serverTimestamp(),
+    });
+    return nextIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${META_COLLECTION}/${STORE_ID}`);
+  }
+}
+
 export async function deletePromotionItem(
   item: Pick<PromotionItem, 'itemId' | 'chunkCount' | 'title'>,
   actor?: { code?: string; name?: string } | null

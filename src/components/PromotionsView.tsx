@@ -4,11 +4,14 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   FileText,
   FileUp,
   FolderPlus,
+  GripVertical,
   Image as ImageIcon,
   ImagePlus,
   ListChecks,
@@ -43,7 +46,9 @@ import {
   readCachedPromotionsSnapshot,
   renameProcedureGroup,
   renamePromotionItem,
+  reorderProcedureGroups,
   reorderPromotionItem,
+  reorderPromotionItemsSubset,
   subscribePromotionsMeta,
   uploadPromotionItems,
 } from '../services/promotionsApi';
@@ -582,6 +587,11 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const [isSavingProcedureGroupName, setIsSavingProcedureGroupName] = useState(false);
   const [isCreatingProcedureGroup, setIsCreatingProcedureGroup] = useState(false);
   const [isDeletingProcedureGroup, setIsDeletingProcedureGroup] = useState(false);
+  const [isReorderingGroups, setIsReorderingGroups] = useState(false);
+  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [draggingFileTabId, setDraggingFileTabId] = useState<string | null>(null);
+  const [dragOverFileTabId, setDragOverFileTabId] = useState<string | null>(null);
   const [hasAutoPickedTab, setHasAutoPickedTab] = useState(false);
   const [zoomItem, setZoomItem] = useState<PromotionItem | null>(null);
   const [zoomFullSize, setZoomFullSize] = useState(false);
@@ -626,7 +636,8 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const appendProcedureImageInputRef = useRef<HTMLInputElement | null>(null);
-  const lastMetaRef = useRef<{ idsKey: string; revision: number } | null>(null);
+  const lastMetaRef = useRef<{ idsKey: string; groupsKey: string; revision: number } | null>(null);
+  const draggingPillRef = useRef(false);
 
   const loadItemsForIds = useCallback(
     async (ids: string[], forceRefresh = false) => {
@@ -659,10 +670,23 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       (meta) => {
         if (!active) return;
         const idsKey = meta.itemIds.join(',');
+        const groupsKey = JSON.stringify([
+          meta.promoGroups,
+          meta.afterSalesGroups,
+          meta.regulationGroups,
+          meta.procedureGroups,
+          meta.storeRuleGroups,
+          meta.priceListGroups,
+        ]);
         const prev = lastMetaRef.current;
+        const onlyGroupsChanged =
+          prev !== null && prev.idsKey === idsKey && prev.groupsKey !== groupsKey;
         const shouldForceRefresh =
-          prev !== null && prev.idsKey === idsKey && prev.revision !== meta.revision;
-        lastMetaRef.current = { idsKey, revision: meta.revision };
+          prev !== null &&
+          prev.idsKey === idsKey &&
+          prev.revision !== meta.revision &&
+          !onlyGroupsChanged;
+        lastMetaRef.current = { idsKey, groupsKey, revision: meta.revision };
         setItemIds(meta.itemIds);
         setMetaPromoGroups(meta.promoGroups);
         setMetaAfterSalesGroups(meta.afterSalesGroups);
@@ -670,7 +694,9 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
         setMetaProcedureGroups(meta.procedureGroups);
         setMetaStoreRuleGroups(meta.storeRuleGroups);
         setMetaPriceListGroups(meta.priceListGroups);
-        void loadItemsForIds(meta.itemIds, shouldForceRefresh);
+        if (!onlyGroupsChanged) {
+          void loadItemsForIds(meta.itemIds, shouldForceRefresh);
+        }
       },
       (err) => {
         if (!active) return;
@@ -878,6 +904,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
+    if (draggingPillRef.current) return;
     const dropped = Array.from(e.dataTransfer.files || []);
     if (dropped.length === 0) return;
     const allImages = dropped.every((f) => f.type.startsWith('image/'));
@@ -1375,6 +1402,132 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
     }
   };
 
+  const setMetaGroupsForSection = (
+    section: GroupedPromotionSection,
+    next: ProcedureGroupMeta[]
+  ) => {
+    if (section === 'promo') setMetaPromoGroups(next);
+    else if (section === 'after_sales') setMetaAfterSalesGroups(next);
+    else if (section === 'regulations') setMetaRegulationGroups(next);
+    else if (section === 'store_rules') setMetaStoreRuleGroups(next);
+    else if (section === 'price_lists') setMetaPriceListGroups(next);
+    else setMetaProcedureGroups(next);
+  };
+
+  const getMetaGroupsForSection = (section: GroupedPromotionSection): ProcedureGroupMeta[] => {
+    if (section === 'promo') return metaPromoGroups;
+    if (section === 'after_sales') return metaAfterSalesGroups;
+    if (section === 'regulations') return metaRegulationGroups;
+    if (section === 'store_rules') return metaStoreRuleGroups;
+    if (section === 'price_lists') return metaPriceListGroups;
+    return metaProcedureGroups;
+  };
+
+  const handleReorderGroupedSubSections = async (fromIndex: number, toIndex: number) => {
+    if (
+      !isAdmin ||
+      !activeGroupedSection ||
+      isReorderingGroups ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= activeGroupedList.length ||
+      toIndex >= activeGroupedList.length
+    ) {
+      return;
+    }
+
+    const section = activeGroupedSection;
+    const sectionLabel = getSectionLabel(section);
+    const prevMeta = getMetaGroupsForSection(section);
+    const reordered = [...activeGroupedList];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    const nextMeta: ProcedureGroupMeta[] = reordered.map((g) => ({
+      groupId: g.groupId,
+      name: g.name,
+    }));
+
+    setMetaGroupsForSection(section, nextMeta);
+    setIsReorderingGroups(true);
+    try {
+      const saved = await reorderProcedureGroups(nextMeta, section, {
+        code: currentUser.code,
+        name: currentUser.name,
+      });
+      setMetaGroupsForSection(section, saved);
+    } catch (err) {
+      setMetaGroupsForSection(section, prevMeta);
+      onNotify(
+        'error',
+        formatCloudSyncError(err, `Không thể đổi thứ tự mục ${sectionLabel}.`)
+      );
+    } finally {
+      setIsReorderingGroups(false);
+    }
+  };
+
+  const handleMoveActiveGroup = (delta: -1 | 1) => {
+    if (!activeGroup) return;
+    const currentIdx = activeGroupedList.findIndex((g) => g.groupId === activeGroup.groupId);
+    if (currentIdx === -1) return;
+    void handleReorderGroupedSubSections(currentIdx, currentIdx + delta);
+  };
+
+  const handleReorderFileTabs = async (fromIndex: number, toIndex: number) => {
+    if (
+      !isAdmin ||
+      isReorderingGroups ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= fileItems.length ||
+      toIndex >= fileItems.length
+    ) {
+      return;
+    }
+
+    const reorderedFiles = [...fileItems];
+    const [moved] = reorderedFiles.splice(fromIndex, 1);
+    reorderedFiles.splice(toIndex, 0, moved);
+    const orderedFileIds = reorderedFiles.map((f) => f.itemId);
+
+    // Optimistically reorder file items in local state
+    const prevItems = items;
+    const fileIdSet = new Set(orderedFileIds);
+    const slots: number[] = [];
+    items.forEach((it, idx) => {
+      if (fileIdSet.has(it.itemId)) slots.push(idx);
+    });
+    if (slots.length === reorderedFiles.length) {
+      const nextItems = [...items];
+      slots.forEach((slotIdx, i) => {
+        nextItems[slotIdx] = reorderedFiles[i];
+      });
+      setItems(nextItems);
+    }
+
+    setIsReorderingGroups(true);
+    try {
+      await reorderPromotionItemsSubset(orderedFileIds, {
+        code: currentUser.code,
+        name: currentUser.name,
+      });
+    } catch (err) {
+      setItems(prevItems);
+      onNotify('error', formatCloudSyncError(err, 'Không thể đổi thứ tự tệp.'));
+    } finally {
+      setIsReorderingGroups(false);
+    }
+  };
+
+  const activeGroupIndex = activeGroup
+    ? activeGroupedList.findIndex((g) => g.groupId === activeGroup.groupId)
+    : -1;
+  const activeFileIndex = effectiveSelectedFileId
+    ? fileItems.findIndex((fi) => fi.itemId === effectiveSelectedFileId)
+    : -1;
+
   const tabItems =
     activeTab === 'image'
       ? activePromoGroup?.items ?? []
@@ -1608,6 +1761,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       onDragOver={
         isAdmin
           ? (e) => {
+              if (draggingPillRef.current || !e.dataTransfer.types.includes('Files')) return;
               e.preventDefault();
               setIsDragging(true);
             }
@@ -1616,6 +1770,7 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
       onDragLeave={
         isAdmin
           ? (e) => {
+              if (draggingPillRef.current) return;
               if (e.currentTarget === e.target) {
                 setIsDragging(false);
               }
@@ -1807,28 +1962,111 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
 
       {/* Quick File Picker Bar when multiple files exist in Danh sách & File */}
       {activeTab === 'file' && fileItems.length > 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {fileItems.map((fi, idx) => {
-            const active = effectiveSelectedFileId === fi.itemId;
-            return (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 min-w-0">
+            {fileItems.map((fi, idx) => {
+              const active = effectiveSelectedFileId === fi.itemId;
+              const isBeingDragged = draggingFileTabId === fi.itemId;
+              const isDropTarget =
+                dragOverFileTabId === fi.itemId &&
+                draggingFileTabId !== null &&
+                draggingFileTabId !== fi.itemId;
+              return (
+                <button
+                  key={fi.itemId}
+                  type="button"
+                  draggable={isAdmin && !isReorderingGroups}
+                  onDragStart={(e) => {
+                    if (!isAdmin || isReorderingGroups) return;
+                    draggingPillRef.current = true;
+                    setDraggingFileTabId(fi.itemId);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', fi.itemId);
+                  }}
+                  onDragOver={(e) => {
+                    if (!isAdmin || !draggingFileTabId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverFileTabId !== fi.itemId) {
+                      setDragOverFileTabId(fi.itemId);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverFileTabId === fi.itemId) {
+                      setDragOverFileTabId(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (!isAdmin || !draggingFileTabId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const fromIdx = fileItems.findIndex((x) => x.itemId === draggingFileTabId);
+                    draggingPillRef.current = false;
+                    setDraggingFileTabId(null);
+                    setDragOverFileTabId(null);
+                    if (fromIdx !== -1 && fromIdx !== idx) {
+                      void handleReorderFileTabs(fromIdx, idx);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    draggingPillRef.current = false;
+                    setDraggingFileTabId(null);
+                    setDragOverFileTabId(null);
+                  }}
+                  onClick={() => setSelectedFileId(fi.itemId)}
+                  title={isAdmin ? `${fi.title} (Kéo thả để đổi thứ tự)` : fi.title}
+                  className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-bold whitespace-nowrap transition-all shrink-0 inline-flex items-center gap-1 ${
+                    isAdmin && !isReorderingGroups ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                  } ${
+                    active
+                      ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-2xs'
+                      : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
+                  } ${isBeingDragged ? 'opacity-45 scale-[0.97]' : ''} ${
+                    isDropTarget ? 'ring-2 ring-[#2563eb] ring-offset-1' : ''
+                  }`}
+                >
+                  {isAdmin && (
+                    <GripVertical
+                      className={`w-3 h-3 shrink-0 ${active ? 'text-white/75' : 'text-[#94a3b8]'}`}
+                    />
+                  )}
+                  <span>
+                    {idx + 1}. {fi.title}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {isAdmin && activeFileIndex !== -1 && (
+            <div className="inline-flex items-center rounded-xl border border-[#dce3ee] bg-white overflow-hidden shrink-0">
               <button
-                key={fi.itemId}
                 type="button"
-                onClick={() => setSelectedFileId(fi.itemId)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
-                  active
-                    ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-2xs'
-                    : 'border-[#dce3ee] bg-white hover:bg-[#f8fafc] text-[#475569]'
-                }`}
+                disabled={isReorderingGroups || activeFileIndex <= 0}
+                onClick={() => void handleReorderFileTabs(activeFileIndex, activeFileIndex - 1)}
+                title="Chuyển tệp đang chọn sang trái"
+                aria-label="Chuyển tệp đang chọn sang trái"
+                className="h-7.5 w-7.5 inline-flex items-center justify-center text-[#475569] hover:bg-[#eff6ff] hover:text-[#2563eb] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors border-r border-[#e2e8f0]"
               >
-                {idx + 1}. {fi.title}
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
+              <button
+                type="button"
+                disabled={isReorderingGroups || activeFileIndex >= fileItems.length - 1}
+                onClick={() => void handleReorderFileTabs(activeFileIndex, activeFileIndex + 1)}
+                title="Chuyển tệp đang chọn sang phải"
+                aria-label="Chuyển tệp đang chọn sang phải"
+                className="h-7.5 w-7.5 inline-flex items-center justify-center text-[#475569] hover:bg-[#eff6ff] hover:text-[#2563eb] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Sub-Section Picker Bar for Quy trình & Quy định cửa hàng: switch between sub-sections, create new sub-section (+ Thêm mục), add images into chosen sub-section, or rename */}
+      {/* Sub-Section Picker Bar for grouped sections: switch, drag-and-drop or arrow-reorder, create (+ Thêm mục), add images, or rename */}
       {activeGroupedSection && (isAdmin || activeGroupedList.length > 0) && (
         <div
           className={`rounded-2xl border px-2.5 py-2 flex flex-col gap-2 ${groupBarTheme.wrapper}`}
@@ -1837,16 +2075,72 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
             <div className="w-full lg:w-auto lg:flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 py-0.5">
               {activeGroupedList.map((grp, idx) => {
                 const active = activeGroupedSelectedId === grp.groupId;
+                const canReorder = isAdmin && activeGroupedList.length > 1 && !isReorderingGroups;
+                const isBeingDragged = draggingGroupId === grp.groupId;
+                const isDropTarget =
+                  dragOverGroupId === grp.groupId &&
+                  draggingGroupId !== null &&
+                  draggingGroupId !== grp.groupId;
                 return (
                   <button
                     key={grp.groupId}
                     type="button"
+                    draggable={canReorder}
+                    onDragStart={(e) => {
+                      if (!canReorder) return;
+                      draggingPillRef.current = true;
+                      setDraggingGroupId(grp.groupId);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', grp.groupId);
+                    }}
+                    onDragOver={(e) => {
+                      if (!isAdmin || !draggingGroupId) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverGroupId !== grp.groupId) {
+                        setDragOverGroupId(grp.groupId);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverGroupId === grp.groupId) {
+                        setDragOverGroupId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!isAdmin || !draggingGroupId) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const fromIdx = activeGroupedList.findIndex(
+                        (g) => g.groupId === draggingGroupId
+                      );
+                      draggingPillRef.current = false;
+                      setDraggingGroupId(null);
+                      setDragOverGroupId(null);
+                      if (fromIdx !== -1 && fromIdx !== idx) {
+                        void handleReorderGroupedSubSections(fromIdx, idx);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      draggingPillRef.current = false;
+                      setDraggingGroupId(null);
+                      setDragOverGroupId(null);
+                    }}
                     onClick={() => selectGroupForActiveSection(grp.groupId)}
-                    title={grp.name}
-                    className={`px-2.5 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0 inline-flex items-center gap-1.5 ${
-                      active ? groupBarTheme.pillActive : groupBarTheme.pillIdle
-                    }`}
+                    title={canReorder ? `${grp.name} (Kéo thả để đổi thứ tự)` : grp.name}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[12px] sm:text-[13px] font-bold whitespace-nowrap transition-all shrink-0 inline-flex items-center gap-1.5 ${
+                      canReorder ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                    } ${active ? groupBarTheme.pillActive : groupBarTheme.pillIdle} ${
+                      isBeingDragged ? 'opacity-45 scale-[0.97]' : ''
+                    } ${isDropTarget ? 'ring-2 ring-[#2563eb] ring-offset-1' : ''}`}
                   >
+                    {isAdmin && activeGroupedList.length > 1 && (
+                      <GripVertical
+                        className={`w-3.5 h-3.5 -ml-1 shrink-0 ${
+                          active ? 'text-white/75' : 'opacity-45'
+                        }`}
+                      />
+                    )}
                     <span>
                       {idx + 1}. {grp.name}
                     </span>
@@ -1872,6 +2166,37 @@ export const PromotionsView: React.FC<PromotionsViewProps> = ({
               <div
                 className={`flex items-center gap-1.5 shrink-0 flex-wrap pt-2 border-t lg:pt-0 lg:border-t-0 ${groupBarTheme.divider}`}
               >
+                {activeGroup && activeGroupedList.length > 1 && (
+                  <div
+                    className={`inline-flex items-center rounded-xl border overflow-hidden shrink-0 ${groupBarTheme.secondaryBtn}`}
+                  >
+                    <button
+                      type="button"
+                      disabled={isReorderingGroups || activeGroupIndex <= 0}
+                      onClick={() => handleMoveActiveGroup(-1)}
+                      title={`Chuyển mục "${activeGroup.name}" sang trái`}
+                      aria-label="Chuyển mục sang trái"
+                      className="h-8 w-7.5 inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors hover:bg-black/5 border-r border-current/20"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        isReorderingGroups ||
+                        activeGroupIndex === -1 ||
+                        activeGroupIndex >= activeGroupedList.length - 1
+                      }
+                      onClick={() => handleMoveActiveGroup(1)}
+                      title={`Chuyển mục "${activeGroup.name}" sang phải`}
+                      aria-label="Chuyển mục sang phải"
+                      className="h-8 w-7.5 inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors hover:bg-black/5"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   disabled={isCreatingProcedureGroup}
