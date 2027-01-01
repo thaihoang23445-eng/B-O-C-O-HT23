@@ -98,12 +98,61 @@ export interface LiveBonusData {
   voucherStaffOptions: string[];
   thuCuMoi: ThuCuMoiRecord[];
   thuCuStaffOptions: string[];
-  monthId?: string; // YYYY-MM automatically detected from invoices/dates in Bonus sheets
+  googleSheetUrl?: string; // Optional per-month Google Sheet URL (https://docs.google.com/spreadsheets/d/...)
+  sheetSyncPaused?: boolean; // true = Ngưng đồng bộ Google Sheet; false/undefined = Đang đồng bộ
+  sheetSyncPausedAtIso?: string;
+  sheetSyncPausedBy?: string;
+  monthId?: string; // YYYY-MM month identifier
   lastSyncedAt: string | null;
+}
+
+const BONUS_SHEET_ID_RE = /^[A-Za-z0-9_-]{20,80}$/;
+const BONUS_SHEET_PATH_RE = /^\/spreadsheets\/d\/([A-Za-z0-9_-]{20,80})(?:\/|$)/;
+
+/**
+ * Validates and normalizes a per-month Google Sheets URL so only official
+ * https://docs.google.com/spreadsheets/d/... links are stored, fetched, or rendered.
+ */
+export function sanitizeBonusGoogleSheetUrl(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (BONUS_SHEET_ID_RE.test(trimmed)) {
+    return `https://docs.google.com/spreadsheets/d/${trimmed}/edit`;
+  }
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'docs.google.com') {
+      return '';
+    }
+    const match = parsed.pathname.match(BONUS_SHEET_PATH_RE);
+    if (!match || !match[1] || !BONUS_SHEET_ID_RE.test(match[1])) {
+      return '';
+    }
+    const gidParam = parsed.searchParams.get('gid');
+    const gidHashMatch = parsed.hash.match(/gid=(\d+)/);
+    const safeGid =
+      (gidParam && /^\d+$/.test(gidParam) ? gidParam : '') ||
+      (gidHashMatch && gidHashMatch[1] ? gidHashMatch[1] : '');
+    return safeGid
+      ? `https://docs.google.com/spreadsheets/d/${match[1]}/edit?gid=${safeGid}#gid=${safeGid}`
+      : `https://docs.google.com/spreadsheets/d/${match[1]}/edit`;
+  } catch {
+    return '';
+  }
+}
+
+function formatDateObjIso(dt: Date): string {
+  if (Number.isNaN(dt.getTime())) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function toText(v: unknown): string {
   if (v === null || v === undefined) return '';
+  if (v instanceof Date) return formatDateObjIso(v);
   return String(v).normalize('NFC').trim();
 }
 
@@ -131,6 +180,20 @@ function normalizeStaffName(raw: string): string {
 }
 
 function parseSheetDate(val: unknown): string {
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    return formatDateObjIso(val);
+  }
+  if (typeof val === 'number' && Number.isFinite(val) && val > 25000 && val < 70000) {
+    // Excel serial date (days since 1899-12-30)
+    const utcMs = Math.round((val - 25569) * 86400 * 1000);
+    const dt = new Date(utcMs);
+    if (!Number.isNaN(dt.getTime())) {
+      const y = dt.getUTCFullYear();
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(dt.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
   const s = toText(val);
   if (!s) return '';
   const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -1532,6 +1595,145 @@ export async function fetchAllBonusSheets(): Promise<LiveBonusData> {
   });
 }
 
+function normalizeBonusSheetTabKey(name: string): string {
+  return stripVietnameseAccents(String(name || ''))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export async function fetchAllBonusSheetsForMonth(
+  targetMonthId: string,
+  options?: {
+    googleSheetUrl?: string;
+    forceRefresh?: boolean;
+  }
+): Promise<LiveBonusData> {
+  const safeMonthId = isAllowedBonusMonthId(targetMonthId)
+    ? targetMonthId
+    : getCurrentMonthIdLocalVN();
+  const safeUrl = sanitizeBonusGoogleSheetUrl(options?.googleSheetUrl);
+
+  if (!safeUrl) {
+    const live = await fetchAllBonusSheets();
+    const cachedKpi = loadCachedBonusKpiForMonth(safeMonthId) || buildDefaultCloudKpiData();
+    return sanitizeBonusDataForReports({
+      ...live,
+      monthId: safeMonthId,
+      googleSheetUrl: '',
+      sheetSyncPaused: false,
+      kpiStaffNames: cachedKpi.kpiStaffNames,
+      kpiRows: cachedKpi.kpiRows,
+    });
+  }
+
+  const params = new URLSearchParams();
+  params.set('url', safeUrl);
+  if (options?.forceRefresh) params.set('refresh', '1');
+
+  const res = await fetch(`/api/shift-close/google-sheet?${params.toString()}`, {
+    cache: 'no-store',
+  });
+  const payload = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    xlsxBase64?: string;
+    fetchedAtIso?: string;
+    error?: string;
+  } | null;
+
+  if (!res.ok || !payload?.ok || !payload.xlsxBase64) {
+    throw new Error(
+      payload?.error || 'Không thể tải Báo cáo thưởng từ link Google Sheet đã nhập.'
+    );
+  }
+
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(payload.xlsxBase64, { type: 'base64', cellDates: true });
+
+  const findSheetRows = (candidates: readonly string[]): { rows: unknown[][]; sheetName: string | null } => {
+    const names = wb.SheetNames || [];
+    for (const candidate of candidates) {
+      const exact = names.find((n) => n.trim().toLowerCase() === candidate.trim().toLowerCase());
+      if (exact && wb.Sheets[exact]) {
+        const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[exact], {
+          header: 1,
+          raw: true,
+          defval: '',
+        });
+        return { rows, sheetName: exact };
+      }
+    }
+    const candidateKeys = candidates.map(normalizeBonusSheetTabKey);
+    for (const name of names) {
+      const key = normalizeBonusSheetTabKey(name);
+      if (candidateKeys.includes(key) && wb.Sheets[name]) {
+        const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], {
+          header: 1,
+          raw: true,
+          defval: '',
+        });
+        return { rows, sheetName: name };
+      }
+    }
+    return { rows: [], sheetName: null };
+  };
+
+  const comboSheet = findSheetRows([BONUS_SHEET_NAMES.combo, 'BÁO CÁO COMBO', 'THƯỞNG COMBO']);
+  const billSheet = findSheetRows([BONUS_SHEET_NAMES.bill, 'BÁO CÁO BILL', 'THƯỞNG BILL']);
+  const vnttSheet = findSheetRows([BONUS_SHEET_NAMES.vntt, 'VNTT TTP', 'VNTT']);
+  const voucherSheet = findSheetRows([BONUS_SHEET_NAMES.voucherSn, 'VOUCHER SINH NHẬT']);
+  const thuCuSheet = findSheetRows([BONUS_SHEET_NAMES.thuCuMoi, 'THU CŨ ĐỔI MỚI']);
+  const kpiTiktokSheet = findSheetRows(KPI_TIKTOK_SHEET_CANDIDATES);
+  const vongKiengSheet = findSheetRows(VONG_KIENG_SHEET_CANDIDATES);
+
+  const hasAnyKnownTab = Boolean(
+    comboSheet.sheetName ||
+      billSheet.sheetName ||
+      vnttSheet.sheetName ||
+      voucherSheet.sheetName ||
+      thuCuSheet.sheetName ||
+      kpiTiktokSheet.sheetName ||
+      vongKiengSheet.sheetName
+  );
+  if (!hasAnyKnownTab) {
+    throw new Error(
+      'Link Google Sheet này không chứa các tab Báo cáo thưởng (Combo, Bill, VNTT, Voucher SN, Thu cũ mới, Vòng/Kiềng).'
+    );
+  }
+
+  const comboParsed = parseComboSheet(comboSheet.rows);
+  const billParsed = parseBillSheet(billSheet.rows);
+  const vnttParsed = parseVnttSheet(vnttSheet.rows);
+  const voucherParsed = parseVoucherSnSheet(voucherSheet.rows);
+  const thuCuParsed = parseThuCuMoiSheet(thuCuSheet.rows);
+  const kpiTiktokParsed = parseKpiTiktokSheet(kpiTiktokSheet.rows);
+  const vongKiengParsed = parseVongKiengSheet(vongKiengSheet.rows);
+
+  const cachedKpi = loadCachedBonusKpiForMonth(safeMonthId) || buildDefaultCloudKpiData();
+
+  return sanitizeBonusDataForReports({
+    combo: comboParsed.records,
+    comboStaffSummary: comboParsed.staffSummary,
+    bill: billParsed.records,
+    billStaffSummary: billParsed.staffSummary,
+    vntt: vnttParsed,
+    kpiStaffNames: cachedKpi.kpiStaffNames,
+    kpiRows: cachedKpi.kpiRows,
+    kpiTiktok: kpiTiktokParsed,
+    kpiTiktokSheetName: kpiTiktokSheet.sheetName || BONUS_SHEET_NAMES.kpiTiktok,
+    vongKieng: vongKiengParsed,
+    vongKiengSheetName: vongKiengSheet.sheetName || BONUS_SHEET_NAMES.vongKieng,
+    voucherSn: voucherParsed.records,
+    voucherStaffOptions: voucherParsed.staffOptions,
+    thuCuMoi: thuCuParsed.records,
+    thuCuStaffOptions: thuCuParsed.staffOptions,
+    googleSheetUrl: safeUrl,
+    sheetSyncPaused: false,
+    monthId: safeMonthId,
+    lastSyncedAt: payload.fetchedAtIso || new Date().toISOString(),
+  });
+}
+
 export function sanitizeBonusDataForReports(data: LiveBonusData): LiveBonusData {
   const rawKpiStaff = Array.isArray(data.kpiStaffNames) ? data.kpiStaffNames : [];
   const keptKpiIndices: number[] = [];
@@ -1554,8 +1756,19 @@ export function sanitizeBonusDataForReports(data: LiveBonusData): LiveBonusData 
     ? data.kpiRows
     : [];
 
+  const cleanSheetUrl =
+    typeof data.googleSheetUrl === 'string'
+      ? sanitizeBonusGoogleSheetUrl(data.googleSheetUrl)
+      : undefined;
+
   return {
     ...data,
+    ...(cleanSheetUrl !== undefined ? { googleSheetUrl: cleanSheetUrl } : {}),
+    sheetSyncPaused: Boolean(data.sheetSyncPaused),
+    sheetSyncPausedAtIso:
+      typeof data.sheetSyncPausedAtIso === 'string' ? data.sheetSyncPausedAtIso.slice(0, 64) : undefined,
+    sheetSyncPausedBy:
+      typeof data.sheetSyncPausedBy === 'string' ? data.sheetSyncPausedBy.slice(0, 100) : undefined,
     combo: (Array.isArray(data.combo) ? data.combo : []).filter(
       (r) => !isExcludedFromReportsStaff(undefined, r.nhanVien)
     ),
@@ -2351,6 +2564,36 @@ export async function fetchBonusReportMonthFromCloud(
     handleFirestoreError(err, OperationType.GET, `bonus_reports/${monthId}`);
     return null;
   }
+}
+
+export function subscribeBonusReportMonth(
+  monthId: string,
+  onUpdate: (data: LiveBonusData | null) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  if (!isAllowedBonusMonthId(monthId)) {
+    onUpdate(null);
+    return () => {};
+  }
+  const ref = doc(db, 'bonus_reports', monthId);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data() as Record<string, unknown>;
+      onUpdate(parseBonusReportFromFirestoreDoc(data, monthId));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, `bonus_reports/${monthId}`);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
 }
 
 export function isValidGoogleSheetUrl(raw: string): boolean {

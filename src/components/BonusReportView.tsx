@@ -14,6 +14,7 @@ import {
   FolderSearch,
   Gem,
   Gift,
+  Link2,
   Loader2,
   Lock,
   Pencil,
@@ -25,6 +26,7 @@ import {
   Sparkles,
   Target,
   Trash2,
+  Unlock,
   Users,
   X,
 } from 'lucide-react';
@@ -58,6 +60,7 @@ import {
   MIN_BONUS_MONTH_ID,
   postBonusRowToSheet,
   replaceKpiTiktokColumnA,
+  sanitizeBonusGoogleSheetUrl,
   saveBonusKpiMonthToCloud,
   saveCachedBonusKpiForMonth,
   scanTiktokDriveSubfolders,
@@ -121,6 +124,11 @@ interface BonusReportViewProps {
   staffOptions?: string[];
   onUpdateBonusData: (updater: (prev: LiveBonusData) => LiveBonusData) => void;
   onRefreshBonus: () => void;
+  isSyncingSheet?: boolean;
+  isSavingSheetConfig?: boolean;
+  defaultGoogleSheetUrl?: string;
+  onToggleMonthSync?: () => Promise<void> | void;
+  onSaveMonthSheetUrl?: (url: string) => Promise<{ synced: boolean; errorMessage?: string }>;
   addModalTrigger: number;
   focusRequest?: NotificationFocusRequest | null;
   onNotify?: (type: 'success' | 'error', message: string) => void;
@@ -170,15 +178,49 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   staffOptions,
   onUpdateBonusData,
   onRefreshBonus,
+  isSyncingSheet = false,
+  isSavingSheetConfig = false,
+  defaultGoogleSheetUrl = '',
+  onToggleMonthSync,
+  onSaveMonthSheetUrl,
   addModalTrigger,
   focusRequest,
   onNotify,
 }) => {
   const currentMonthIdVN = getCurrentBonusMonthIdVN();
-  const isArchivedMonth = activeMonthId !== currentMonthIdVN;
-  const isAdmin = rawIsAdmin && !isArchivedMonth;
+  const maxSelectableMonthId = stepBonusMonthId(currentMonthIdVN, 1);
+  const isSyncPaused = Boolean(bonusData.sheetSyncPaused);
+  const customMonthSheetUrl = sanitizeBonusGoogleSheetUrl(bonusData.googleSheetUrl);
+  const effectiveOpenSheetUrl = customMonthSheetUrl || sanitizeBonusGoogleSheetUrl(defaultGoogleSheetUrl);
+  // Per-month pause/resume controls whether this month is frozen; crossing into a new calendar month no longer locks past months
+  const isArchivedMonth = isSyncPaused;
+  const isAdmin = rawIsAdmin && !isSyncPaused;
   const allowAllStaff = canSelectAllStaff ?? rawIsAdmin;
   const lockedStaffName = !allowAllStaff ? (currentUserName || '').trim() : '';
+
+  const [isSheetLinkOpen, setIsSheetLinkOpen] = useState(false);
+  const [sheetUrlDraft, setSheetUrlDraft] = useState<string>(customMonthSheetUrl);
+
+  useEffect(() => {
+    setIsSheetLinkOpen(false);
+    setSheetUrlDraft(customMonthSheetUrl);
+  }, [activeMonthId]);
+
+  useEffect(() => {
+    if (!isSheetLinkOpen) {
+      setSheetUrlDraft(customMonthSheetUrl);
+    }
+  }, [customMonthSheetUrl, isSheetLinkOpen]);
+
+  const handleSubmitMonthSheetUrl = async (e?: React.FormEvent, explicitValue?: string) => {
+    if (e) e.preventDefault();
+    if (!onSaveMonthSheetUrl || isSavingSheetConfig) return;
+    const raw = explicitValue !== undefined ? explicitValue : sheetUrlDraft;
+    const res = await onSaveMonthSheetUrl(raw);
+    if (res?.synced) {
+      setIsSheetLinkOpen(false);
+    }
+  };
 
   const isManagerRoleLabel = (value?: string | null): boolean => {
     return isExcludedFromReportsStaff(undefined, value);
@@ -247,7 +289,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
   const prevMonthId = stepBonusMonthId(activeMonthId, -1);
   const nextMonthId = stepBonusMonthId(activeMonthId, 1);
   const canGoPrev = prevMonthId >= MIN_BONUS_MONTH_ID;
-  const canGoNext = nextMonthId <= currentMonthIdVN;
+  const canGoNext = nextMonthId <= maxSelectableMonthId;
   // Per-tab search & staff filter
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
@@ -2652,115 +2694,316 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
 
   return (
     <div className="space-y-2 sm:space-y-2.5">
-      {/* Month Archive Switcher Bar: live Google Sheet is bound to current month; past months remain saved for review */}
-      <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2.5 sm:px-4 py-1.5 sm:py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 sm:gap-2.5 overflow-hidden">
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <span className="inline-flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] shrink-0">
-            <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-2">
-              <span className="text-[12px] sm:text-[14px] font-extrabold text-[#0f172a] leading-tight">
-                Báo cáo thưởng: <span className="text-[#2563eb]">{bonusMonthLabel}</span>
-              </span>
-              <span
-                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[9.5px] sm:text-[11px] font-bold leading-none sm:leading-tight ${
-                  isArchivedMonth
-                    ? 'bg-[#fef3c7] text-[#92400e]'
-                    : 'bg-[#dcfce7] text-[#15803d]'
+      {/* Per-Month Google Sheet Sync & Month Switcher Bar */}
+      <div className="space-y-2">
+        <div className="rounded-xl sm:rounded-2xl border border-[#e2e8f0] bg-white px-2.5 sm:px-4 py-2 sm:py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 overflow-hidden">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <span className="inline-flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] shrink-0">
+              <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-2">
+                <span className="text-[12px] sm:text-[14px] font-extrabold text-[#0f172a] leading-tight">
+                  Báo cáo thưởng: <span className="text-[#2563eb]">{bonusMonthLabel}</span>
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] sm:text-[11px] font-bold leading-none sm:leading-tight ${
+                    isSyncPaused
+                      ? 'bg-[#fef3c7] text-[#92400e]'
+                      : 'bg-[#dcfce7] text-[#15803d]'
+                  }`}
+                >
+                  {isSyncPaused
+                    ? 'Ngưng đồng bộ Sheet'
+                    : activeSubTab === 'kpi'
+                    ? 'Lưu trực tiếp trên đám mây'
+                    : customMonthSheetUrl
+                    ? 'Đang đồng bộ Sheet riêng'
+                    : 'Đang đồng bộ Google Sheet'}
+                </span>
+                {(isLoadingMonth || isSyncingSheet) && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563eb] shrink-0" />
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-row flex-wrap items-center gap-1 sm:gap-1.5 w-full lg:w-auto lg:shrink-0">
+            {onToggleMonthSync && (
+              <button
+                type="button"
+                disabled={isSavingSheetConfig}
+                onClick={() => void onToggleMonthSync()}
+                title={
+                  isSyncPaused
+                    ? `Bật lại đồng bộ Google Sheet cho ${bonusMonthLabel}`
+                    : `Ngưng đồng bộ Google Sheet để giữ nguyên dữ liệu ${bonusMonthLabel}`
+                }
+                className={`shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-2.5 text-[10.5px] sm:text-[12px] font-bold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-55 ${
+                  isSyncPaused
+                    ? 'border-[#f59e0b] bg-[#fffbeb] hover:bg-[#fef3c7] text-[#b45309]'
+                    : 'border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#334155]'
                 }`}
               >
-                {isArchivedMonth
-                  ? 'Lưu trữ · Chỉ xem lại'
-                  : activeSubTab === 'kpi'
-                    ? 'Lưu trực tiếp trên đám mây · Tháng hiện tại'
-                    : 'Liên kết Google Sheet · Tháng hiện tại'}
+                {isSavingSheetConfig ? (
+                  <Loader2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin shrink-0" />
+                ) : isSyncPaused ? (
+                  <Unlock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#059669] shrink-0" />
+                ) : (
+                  <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#d97706] shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {isSyncPaused ? 'Đồng bộ lại' : 'Ngưng đồng bộ'}
+                </span>
+                <span className="sm:hidden">{isSyncPaused ? 'Bật ĐB' : 'Ngưng ĐB'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={isSyncPaused || isSyncingSheet || isSavingSheetConfig}
+              onClick={onRefreshBonus}
+              title={
+                isSyncPaused
+                  ? 'Đang ngưng đồng bộ — Bấm "Đồng bộ lại" để tiếp tục'
+                  : `Đồng bộ dữ liệu mới nhất từ Google Sheet cho ${bonusMonthLabel}`
+              }
+              className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#f1f5f9] disabled:opacity-45 disabled:cursor-not-allowed px-2 sm:px-2.5 text-[10.5px] sm:text-[12px] font-bold text-[#0f172a] cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <RefreshCw
+                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#2563eb] shrink-0 ${
+                  isSyncingSheet ? 'animate-spin' : ''
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {isSyncingSheet ? 'Đang đồng bộ...' : 'Đồng bộ Sheet'}
               </span>
-              {isLoadingMonth && (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563eb] shrink-0" />
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-row flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-2 w-full lg:w-auto lg:shrink-0">
-          {rawIsAdmin && onSaveKpiChecklist && (
-            <button
-              type="button"
-              onClick={() => openKpiTargetModal()}
-              title="Cài đặt Target KPI cho các mục Báo cáo thưởng & Bảng KPI"
-              className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-2 sm:px-2.5 text-[10.5px] sm:text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <Target className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span>Sửa Target KPI</span>
-            </button>
-          )}
-
-          <div className="flex items-center gap-0.5 sm:gap-1.5 flex-1 sm:flex-initial min-w-0">
-            <button
-              type="button"
-              disabled={!canGoPrev}
-              onClick={() => {
-                if (canGoPrev) onChangeMonth(prevMonthId);
-              }}
-              title={
-                canGoPrev
-                  ? `Xem ${formatMonthLabelVN(prevMonthId)}`
-                  : 'Tính từ Tháng 12/2026 trở về sau'
-              }
-              aria-label="Tháng trước"
-              className="w-5.5 h-7 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span className="sm:hidden">Đồng bộ</span>
             </button>
 
-            <div className="relative flex-1 sm:flex-initial min-w-0 h-7 sm:h-8">
-              <select
-                aria-label="Chọn tháng xem Báo cáo thưởng"
-                value={activeMonthId}
-                onChange={(e) => onChangeMonth(e.target.value)}
-                className="appearance-none w-full sm:w-auto h-full rounded-lg border border-[#cbd5e1] bg-[#f8fafc] pl-1.5 sm:pl-2.5 pr-4.5 sm:pr-6 text-[10.5px] sm:text-[12px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:bg-white focus:outline-none cursor-pointer"
+            {onSaveMonthSheetUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetUrlDraft(customMonthSheetUrl);
+                  setIsSheetLinkOpen((prev) => !prev);
+                }}
+                title={`Nhập hoặc đổi link Google Sheet riêng cho ${bonusMonthLabel}`}
+                className={`shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-2.5 text-[10.5px] sm:text-[12px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  isSheetLinkOpen
+                    ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
+                    : customMonthSheetUrl
+                    ? 'border-[#bbf7d0] bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
+                    : 'border-[#e2e8f0] bg-white hover:bg-[#f8fafc] text-[#475569] hover:text-[#1d4ed8]'
+                }`}
               >
-                {monthOptions.map((mId) => (
-                  <option key={mId} value={mId}>
-                    {formatMonthLabelVN(mId)}
-                    {mId === currentMonthIdVN ? ' (Hiện tại)' : ' (Lưu trữ)'}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#475569] absolute right-1 sm:right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Link2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Link Sheet</span>
+                <span className="sm:hidden">Link</span>
+              </button>
+            )}
+
+            {effectiveOpenSheetUrl && (
+              <a
+                href={effectiveOpenSheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Mở Google Sheet của ${bonusMonthLabel}`}
+                className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] px-2 text-[10.5px] sm:text-[12px] font-semibold text-[#475569] hover:text-[#1d4ed8] whitespace-nowrap transition-colors"
+              >
+                <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden xl:inline">Mở Sheet</span>
+              </a>
+            )}
+
+            {rawIsAdmin && onSaveKpiChecklist && (
+              <button
+                type="button"
+                onClick={() => openKpiTargetModal()}
+                title="Cài đặt Target KPI cho các mục Báo cáo thưởng & Bảng KPI"
+                className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] hover:bg-[#dbeafe] px-2 sm:px-2.5 text-[10.5px] sm:text-[12px] font-bold text-[#1d4ed8] cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <Target className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sửa Target KPI</span>
+                <span className="sm:hidden">Target</span>
+              </button>
+            )}
+
+            <div className="flex items-center gap-0.5 sm:gap-1 flex-1 sm:flex-initial min-w-0">
+              <button
+                type="button"
+                disabled={!canGoPrev}
+                onClick={() => {
+                  if (canGoPrev) onChangeMonth(prevMonthId);
+                }}
+                title={
+                  canGoPrev
+                    ? `Xem ${formatMonthLabelVN(prevMonthId)}`
+                    : 'Tính từ Tháng 12/2026 trở về sau'
+                }
+                aria-label="Tháng trước"
+                className="w-6 h-7 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+
+              <div className="relative flex-1 sm:flex-initial min-w-0 h-7 sm:h-8">
+                <select
+                  aria-label="Chọn tháng xem Báo cáo thưởng"
+                  value={activeMonthId}
+                  onChange={(e) => onChangeMonth(e.target.value)}
+                  className="appearance-none w-full sm:w-auto h-full rounded-lg border border-[#cbd5e1] bg-[#f8fafc] pl-1.5 sm:pl-2.5 pr-5 sm:pr-6 text-[10.5px] sm:text-[12px] font-bold text-[#0f172a] focus:border-[#2563eb] focus:bg-white focus:outline-none cursor-pointer"
+                >
+                  {monthOptions.map((mId) => (
+                    <option key={mId} value={mId}>
+                      {formatMonthLabelVN(mId)}
+                      {mId === currentMonthIdVN ? ' (Tháng này)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#475569] absolute right-1 sm:right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+
+              <button
+                type="button"
+                disabled={!canGoNext}
+                onClick={() => {
+                  if (canGoNext) onChangeMonth(nextMonthId);
+                }}
+                title={
+                  canGoNext
+                    ? `Xem ${formatMonthLabelVN(nextMonthId)}`
+                    : 'Đã đến tháng mới nhất có thể tạo'
+                }
+                aria-label="Tháng sau"
+                className="w-6 h-7 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
             </div>
 
+            {activeMonthId !== currentMonthIdVN && (
+              <button
+                type="button"
+                onClick={() => onChangeMonth(currentMonthIdVN)}
+                title={`Chuyển nhanh về ${formatMonthLabelVN(currentMonthIdVN)}`}
+                className="shrink-0 h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] px-2.5 text-[10.5px] sm:text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Tháng này</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Inline Per-Month Google Sheet Link Editor Panel */}
+        {isSheetLinkOpen && onSaveMonthSheetUrl && (
+          <form
+            onSubmit={(e) => void handleSubmitMonthSheetUrl(e)}
+            className="rounded-xl sm:rounded-2xl border border-[#bfdbfe] bg-[#f8fafc] p-3 sm:p-3.5 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[12.5px] sm:text-[13px] font-extrabold text-[#1e3a8a]">
+                <Link2 className="w-4 h-4 text-[#2563eb] shrink-0" />
+                <span>Link Google Sheet · {bonusMonthLabel}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {isSyncPaused ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#b45309]">
+                    <Lock className="w-3 h-3" />
+                    Đang ngưng đồng bộ
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-semibold text-[#047857]">
+                    Tự động đồng bộ liên tục
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsSheetLinkOpen(false)}
+                  className="p-1 rounded-lg text-[#64748b] hover:bg-[#e2e8f0] hover:text-[#0f172a] cursor-pointer"
+                  title="Đóng"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={sheetUrlDraft}
+                onChange={(e) => setSheetUrlDraft(e.target.value)}
+                disabled={isSavingSheetConfig}
+                placeholder="https://docs.google.com/spreadsheets/d/... (để trống = dùng Sheet mặc định)"
+                className="flex-1 min-w-0 h-9 sm:h-10 rounded-xl border border-[#cbd5e1] bg-white px-3 text-[12.5px] sm:text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb]"
+              />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="submit"
+                  disabled={isSavingSheetConfig}
+                  className="flex-1 sm:flex-none h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-55 px-3.5 text-[12px] sm:text-[12.5px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {isSavingSheetConfig ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSavingSheetConfig
+                      ? 'Đang lưu...'
+                      : !isSyncPaused
+                      ? 'Lưu & Đồng bộ'
+                      : 'Lưu link'}
+                  </span>
+                </button>
+                {customMonthSheetUrl && (
+                  <button
+                    type="button"
+                    disabled={isSavingSheetConfig}
+                    onClick={() => void handleSubmitMonthSheetUrl(undefined, '')}
+                    title="Gỡ link riêng để dùng Google Sheet mặc định"
+                    className="h-9 sm:h-10 inline-flex items-center justify-center gap-1 rounded-xl border border-[#fecdd3] bg-white hover:bg-[#fff1f2] disabled:opacity-55 px-2.5 text-[12px] font-semibold text-[#be123c] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Gỡ link</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="text-[11px] sm:text-[11.5px] text-[#64748b] leading-relaxed">
+              Mỗi tháng có thể dán 1 link Google Sheet riêng (bật chia sẻ &ldquo;Bất kỳ ai có đường
+              liên kết đều có thể xem&rdquo;), hoặc để trống để dùng link mặc định của cửa hàng.
+            </p>
+          </form>
+        )}
+
+        {/* Sync Paused Banner */}
+        {isSyncPaused && onToggleMonthSync && (
+          <div className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[#92400e]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock className="w-4 h-4 shrink-0 text-[#d97706]" />
+              <p className="text-[12px] sm:text-[12.5px] font-bold truncate">
+                Đã ngưng đồng bộ Google Sheet · {bonusMonthLabel}
+                {bonusData.sheetSyncPausedBy ? ` (${bonusData.sheetSyncPausedBy})` : ''} — Dữ liệu
+                được giữ nguyên
+              </p>
+            </div>
             <button
               type="button"
-              disabled={!canGoNext}
-              onClick={() => {
-                if (canGoNext) onChangeMonth(nextMonthId);
-              }}
-              title={
-                canGoNext
-                  ? `Xem ${formatMonthLabelVN(nextMonthId)}`
-                  : 'Đang ở tháng hiện tại'
-              }
-              aria-label="Tháng sau"
-              className="w-5.5 h-7 sm:w-8 sm:h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] disabled:opacity-40 disabled:cursor-not-allowed text-[#334155] cursor-pointer"
+              disabled={isSavingSheetConfig}
+              onClick={() => void onToggleMonthSync()}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] disabled:opacity-55 px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Unlock className="w-3.5 h-3.5" />
+              <span>Bật đồng bộ lại</span>
             </button>
           </div>
-
-          {isArchivedMonth && (
-            <button
-              type="button"
-              onClick={() => onChangeMonth(currentMonthIdVN)}
-              title={`Quay về ${formatMonthLabelVN(currentMonthIdVN)} (liên kết Google Sheet)`}
-              className="w-full sm:w-auto h-7 sm:h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] px-2.5 text-[11px] sm:text-[11.5px] font-bold text-white cursor-pointer whitespace-nowrap"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Tháng nay</span>
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* ==================== TAB 1: BC THƯỞNG COMBO ==================== */}
