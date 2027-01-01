@@ -347,7 +347,7 @@ export function normalizeShiftCloseMonth(
 
   const normalizeExpenses = (list: unknown): ShiftCloseExpenseItem[] => {
     if (!Array.isArray(list)) return [];
-    return list.slice(0, 120).map((item, idx) => {
+    const mapped = list.slice(0, 120).map((item, idx) => {
       const rec = (item || {}) as Partial<ShiftCloseExpenseItem>;
       return {
         id: String(rec.id || `exp_${idx + 1}`).slice(0, 48),
@@ -357,6 +357,7 @@ export function normalizeShiftCloseMonth(
         checked: Boolean(rec.checked),
       };
     });
+    return fillExpenseDaysForward(mapped);
   };
 
   const normalizeAdjustments = (
@@ -1501,31 +1502,36 @@ function parseShiftCloseWorkbook(
   });
 
   // Parse CHI PHÍ KHÁC (T3:W70) & CHI SHIP (X3:AA70)
+  // Carry forward the day value across consecutive rows when the Sheet merges or leaves the date cell blank for same-day entries.
   const chiPhiKhac: ShiftCloseExpenseItem[] = [];
   const chiShip: ShiftCloseExpenseItem[] = [];
+  let lastOtherDay = '';
+  let lastShipDay = '';
   for (let r = 3; r <= 70; r++) {
-    const tDay = getStr(`T${r}`);
+    const rawTDay = parseSheetExpenseDayCell(ws[`T${r}`]);
+    if (rawTDay) lastOtherDay = rawTDay;
     const uContent = getStr(`U${r}`);
     const vAmount = getNum(`V${r}`);
     const wMark = getStr(`W${r}`);
     if (uContent || vAmount !== 0) {
       chiPhiKhac.push({
         id: `exp_other_${r}`,
-        day: tDay,
+        day: rawTDay || lastOtherDay,
         content: uContent,
         amount: vAmount,
         checked: wMark.toLowerCase() === 'x',
       });
     }
 
-    const xDay = getStr(`X${r}`);
+    const rawXDay = parseSheetExpenseDayCell(ws[`X${r}`]);
+    if (rawXDay) lastShipDay = rawXDay;
     const yContent = getStr(`Y${r}`);
     const zAmount = getNum(`Z${r}`);
     const aaMark = getStr(`AA${r}`);
     if (yContent || zAmount !== 0) {
       chiShip.push({
         id: `exp_ship_${r}`,
-        day: xDay,
+        day: rawXDay || lastShipDay,
         content: yContent,
         amount: zAmount,
         checked: aaMark.toLowerCase() === 'x',
@@ -2277,12 +2283,26 @@ export async function exportShiftCloseToExcel(
   ledgerRows.push(['', '', '', '3. Chi khác (CP khác + Ship)', computed.chiKhacTrongKy]);
   ledgerRows.push(['', '', '', 'TỒN CUỐI KỲ', computed.tonCuoiKy]);
 
+  const filledOther = sortExpensesByDay(data.chiPhiKhac);
+  const filledShip = sortExpensesByDay(data.chiShip);
   const expenseRows: Array<Array<string | number>> = [
     ['LOẠI CHI', 'NGÀY', 'NỘI DUNG', 'SỐ TIỀN (nghìn đ)', 'ĐÁNH DẤU'],
-    ...data.chiPhiKhac.map((e) => ['Chi phí khác', e.day, e.content, e.amount, e.checked ? 'X' : '']),
+    ...filledOther.map((e) => [
+      'Chi phí khác',
+      formatExpenseDayShort(e.day, data.month),
+      e.content,
+      e.amount,
+      e.checked ? 'X' : '',
+    ]),
     ['TỔNG CHI PHÍ KHÁC', '', '', computed.tongChiPhiKhac, ''],
     [],
-    ...data.chiShip.map((e) => ['Chi ship', e.day, e.content, e.amount, e.checked ? 'X' : '']),
+    ...filledShip.map((e) => [
+      'Chi ship',
+      formatExpenseDayShort(e.day, data.month),
+      e.content,
+      e.amount,
+      e.checked ? 'X' : '',
+    ]),
     ['TỔNG CHI SHIP', '', '', computed.tongChiShip, ''],
     ['TỔNG CỘNG CHI KHÁC', '', '', computed.chiKhacTrongKy, ''],
   ];
@@ -2317,17 +2337,140 @@ function getDaysInShiftMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
 }
 
-function sortExpensesByDay(items: ShiftCloseExpenseItem[]): ShiftCloseExpenseItem[] {
-  return [...items].sort((a, b) => {
-    const da = Number(String(a.day || '').trim());
-    const db = Number(String(b.day || '').trim());
-    const aValid = Number.isFinite(da) && da > 0;
-    const bValid = Number.isFinite(db) && db > 0;
-    if (aValid && bValid) return da - db;
-    if (aValid) return -1;
-    if (bValid) return 1;
-    return 0;
+function parseSheetExpenseDayCell(cell?: { v?: unknown; w?: string }): string {
+  if (!cell) return '';
+  if (typeof cell.v === 'number' && Number.isFinite(cell.v)) {
+    if (cell.v > 30000 && cell.v < 80000) {
+      const dt = new Date(Math.round((cell.v - 25569) * 86400 * 1000));
+      if (!Number.isNaN(dt.getTime())) {
+        return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+      }
+    }
+    const n = Math.trunc(cell.v);
+    return n >= 1 && n <= 31 ? String(n) : String(cell.v).trim();
+  }
+  if (cell.v !== undefined && cell.v !== null && String(cell.v).trim() !== '') {
+    return String(cell.v).trim();
+  }
+  if (typeof cell.w === 'string' && cell.w.trim() !== '') {
+    return cell.w.trim();
+  }
+  return '';
+}
+
+export function fillExpenseDaysForward(items: ShiftCloseExpenseItem[]): ShiftCloseExpenseItem[] {
+  let lastDay = '';
+  return items.map((item) => {
+    const trimmed = String(item.day ?? '').trim();
+    if (trimmed) {
+      lastDay = trimmed;
+      return trimmed === item.day ? item : { ...item, day: trimmed };
+    }
+    return lastDay ? { ...item, day: lastDay } : item;
   });
+}
+
+export function extractExpenseDayNumber(dayInput: string | number | undefined): number | null {
+  if (typeof dayInput === 'number') {
+    if (!Number.isFinite(dayInput)) return null;
+    if (dayInput > 30000 && dayInput < 80000) {
+      const dt = new Date(Math.round((dayInput - 25569) * 86400 * 1000));
+      if (!Number.isNaN(dt.getTime())) return dt.getUTCDate();
+    }
+    const n = Math.trunc(dayInput);
+    return n >= 1 && n <= 31 ? n : null;
+  }
+  const cleaned = String(dayInput ?? '')
+    .trim()
+    .replace(/^(?:ngày|ngay|n)\s*/i, '')
+    .replace(/:+$/, '')
+    .trim();
+  if (!cleaned) return null;
+  if (/^\d{1,2}$/.test(cleaned)) {
+    const n = Number(cleaned);
+    return n >= 1 && n <= 31 ? n : null;
+  }
+  const dmMatch = cleaned.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?$/);
+  if (dmMatch) {
+    const n = Number(dmMatch[1]);
+    return n >= 1 && n <= 31 ? n : null;
+  }
+  const isoMatch = cleaned.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const n = Number(isoMatch[2]);
+    return n >= 1 && n <= 31 ? n : null;
+  }
+  if (/^\d{5}(?:\.\d+)?$/.test(cleaned)) {
+    const serial = Number(cleaned);
+    if (serial > 30000 && serial < 80000) {
+      const dt = new Date(Math.round((serial - 25569) * 86400 * 1000));
+      if (!Number.isNaN(dt.getTime())) return dt.getUTCDate();
+    }
+  }
+  return null;
+}
+
+export function formatExpenseDayShort(dayInput: string | number | undefined, month: number): string {
+  const mm = String(month).padStart(2, '0');
+  if (typeof dayInput === 'number') {
+    if (!Number.isFinite(dayInput)) return '';
+    if (dayInput > 30000 && dayInput < 80000) {
+      const dt = new Date(Math.round((dayInput - 25569) * 86400 * 1000));
+      if (!Number.isNaN(dt.getTime())) {
+        return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+      }
+    }
+    const safeDay = Math.trunc(dayInput);
+    if (safeDay >= 1 && safeDay <= 31) {
+      return `${String(safeDay).padStart(2, '0')}/${mm}`;
+    }
+    return String(dayInput);
+  }
+  const cleaned = String(dayInput ?? '')
+    .trim()
+    .replace(/^(?:ngày|ngay|n)\s*/i, '')
+    .replace(/:+$/, '')
+    .trim();
+  if (!cleaned) return '';
+  if (/^\d{1,2}$/.test(cleaned)) {
+    const n = Number(cleaned);
+    if (n >= 1 && n <= 31) {
+      return `${String(n).padStart(2, '0')}/${mm}`;
+    }
+  }
+  const dmMatch = cleaned.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?$/);
+  if (dmMatch) {
+    return `${dmMatch[1].padStart(2, '0')}/${dmMatch[2].padStart(2, '0')}`;
+  }
+  const isoMatch = cleaned.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    return `${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  if (/^\d{5}(?:\.\d+)?$/.test(cleaned)) {
+    const serial = Number(cleaned);
+    if (serial > 30000 && serial < 80000) {
+      const dt = new Date(Math.round((serial - 25569) * 86400 * 1000));
+      if (!Number.isNaN(dt.getTime())) {
+        return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+      }
+    }
+  }
+  return cleaned;
+}
+
+function sortExpensesByDay(items: ShiftCloseExpenseItem[]): ShiftCloseExpenseItem[] {
+  const filled = fillExpenseDaysForward(items);
+  return filled
+    .map((item, idx) => ({ item, idx, dayNum: extractExpenseDayNumber(item.day) }))
+    .sort((a, b) => {
+      if (a.dayNum !== null && b.dayNum !== null) {
+        return a.dayNum !== b.dayNum ? a.dayNum - b.dayNum : a.idx - b.idx;
+      }
+      if (a.dayNum !== null) return -1;
+      if (b.dayNum !== null) return 1;
+      return a.idx - b.idx;
+    })
+    .map((x) => x.item);
 }
 
 async function loadStyledXlsx(): Promise<typeof import('xlsx-js-style')> {
@@ -2442,17 +2585,11 @@ export async function exportSoQuyFormExcel(
     r += 1;
   } else {
     sortedOther.forEach((item, idx) => {
-      const dayNum = Number(String(item.day || '').trim());
+      const dayLabel = formatExpenseDayShort(item.day, data.month);
       const vnd = Math.round(parseSafeNumber(item.amount) * 1000);
       setCell(r, 0, { t: 'n', v: idx + 1, s: styleCellCenter(false) });
       setCell(r, 1, { t: 's', v: item.content || '', s: styleCellLeft(false) });
-      setCell(
-        r,
-        2,
-        Number.isFinite(dayNum) && dayNum > 0
-          ? { t: 'n', v: dayNum, s: styleCellCenter(true) }
-          : { t: 's', v: item.day || '', s: styleCellCenter(true) }
-      );
+      setCell(r, 2, { t: 's', v: dayLabel, s: styleCellCenter(true) });
       setCell(r, 3, { t: 's', v: 'CHI', s: styleCellCenter(false) });
       setCell(r, 4, { t: 's', v: 'VND', s: styleCellCenter(false) });
       setCell(r, 5, { t: 'n', v: vnd, s: styleMoney(false) });
@@ -2516,17 +2653,11 @@ export async function exportSoQuyFormExcel(
     r += 1;
   } else {
     sortedShip.forEach((item, idx) => {
-      const dayNum = Number(String(item.day || '').trim());
+      const dayLabel = formatExpenseDayShort(item.day, data.month);
       const vnd = Math.round(parseSafeNumber(item.amount) * 1000);
       setCell(r, 0, { t: 'n', v: idx + 1, s: styleCellCenter(true) });
       setCell(r, 1, { t: 's', v: item.content || '', s: styleCellLeft(false) });
-      setCell(
-        r,
-        2,
-        Number.isFinite(dayNum) && dayNum > 0
-          ? { t: 'n', v: dayNum, s: styleCellCenter(true) }
-          : { t: 's', v: item.day || '', s: styleCellCenter(true) }
-      );
+      setCell(r, 2, { t: 's', v: dayLabel, s: styleCellCenter(true) });
       setCell(r, 3, { t: 's', v: 'CHI', s: styleCellCenter(false) });
       setCell(r, 4, { t: 's', v: 'VND', s: styleCellCenter(false) });
       setCell(r, 5, { t: 'n', v: vnd, s: styleMoney(true) });

@@ -43,6 +43,7 @@ import {
   exportSoQuyFormExcel,
   exportTiepQuyFormExcel,
   fetchShiftCloseFromGoogleSheet,
+  fillExpenseDaysForward,
   formatShiftAmount,
   formatShiftVndHint,
   getEffectiveShiftCloseSheetUrl,
@@ -2911,7 +2912,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 kind === 'chiPhiKhac'
                   ? reportComputed.tongChiPhiKhac
                   : reportComputed.tongChiShip;
-              const list = activeReportData[kind];
+              const list = fillExpenseDaysForward(activeReportData[kind]);
               const isAdding = isReportEditing && reportAddingExpenseKind === kind;
 
               return (
