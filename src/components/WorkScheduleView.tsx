@@ -4,6 +4,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  Copy,
   Download,
   FileSpreadsheet,
   Gem,
@@ -110,6 +112,82 @@ function getShiftCellStyle(code: ShiftCode): string {
       return 'bg-[#f3e8ff] border-[#d8b4fe] text-[#7e22ce] hover:bg-[#e9d5ff]';
     default:
       return 'bg-white border-[#e2e8f0] text-[#94a3b8] hover:border-[#cbd5e1] hover:bg-[#f8fafc]';
+  }
+}
+
+const ONE_DAY_UTC_MS = 86_400_000;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function toUtcDayMs(d: ScheduleDayInfo): number {
+  return Date.UTC(d.year, d.month - 1, d.day);
+}
+
+function formatOffDayRanges(days: ScheduleDayInfo[]): string {
+  if (days.length === 0) return '';
+  const sorted = [...days].sort((a, b) => toUtcDayMs(a) - toUtcDayMs(b));
+  const groups: ScheduleDayInfo[][] = [];
+
+  for (const d of sorted) {
+    const prevGroup = groups[groups.length - 1];
+    if (!prevGroup) {
+      groups.push([d]);
+      continue;
+    }
+    const prevLast = prevGroup[prevGroup.length - 1];
+    const diff = toUtcDayMs(d) - toUtcDayMs(prevLast);
+    if (diff === 0) continue;
+    if (diff === ONE_DAY_UTC_MS) {
+      prevGroup.push(d);
+    } else {
+      groups.push([d]);
+    }
+  }
+
+  return groups
+    .map((grp) => {
+      const first = grp[0];
+      const last = grp[grp.length - 1];
+      if (grp.length === 1) {
+        return `${pad2(first.day)}/${pad2(first.month)}/${first.year}`;
+      }
+      if (first.year === last.year && first.month === last.month) {
+        return `${pad2(first.day)}-${pad2(last.day)}/${pad2(first.month)}/${first.year}`;
+      }
+      if (first.year === last.year) {
+        return `${pad2(first.day)}/${pad2(first.month)}-${pad2(last.day)}/${pad2(last.month)}/${first.year}`;
+      }
+      return `${pad2(first.day)}/${pad2(first.month)}/${first.year}-${pad2(last.day)}/${pad2(last.month)}/${last.year}`;
+    })
+    .join(', ');
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.top = '-9999px';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.focus();
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
   }
 }
 
@@ -1040,6 +1118,99 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   const isFullMonth = activeWeek === 'all';
 
+  // Admin: Báo cáo đăng kí lịch nghỉ dựa theo lịch phân ca đã lưu
+  const [leaveReportScope, setLeaveReportScope] = useState<WeekTabId>(activeWeek);
+  const [includeLeavePInReport, setIncludeLeavePInReport] = useState<boolean>(true);
+  const [customLeaveReportText, setCustomLeaveReportText] = useState<string | null>(null);
+  const [leaveReportCopied, setLeaveReportCopied] = useState<boolean>(false);
+  const copyResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setLeaveReportScope(activeWeek);
+  }, [activeWeek]);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const leaveReportDays = useMemo<ScheduleDayInfo[]>(() => {
+    if (leaveReportScope === 'all') return monthDays;
+    const weekDef = monthWeeks.find((w) => w.id === leaveReportScope) || monthWeeks[0];
+    return weekDef ? weekDef.days : monthDays;
+  }, [leaveReportScope, monthDays, monthWeeks]);
+
+  const leaveReportScopeLabel = useMemo(() => {
+    if (leaveReportScope === 'all') return `Cả tháng ${selectedMonth}/${selectedYear}`;
+    const weekDef = monthWeeks.find((w) => w.id === leaveReportScope);
+    return weekDef ? weekDef.label : `Tháng ${selectedMonth}/${selectedYear}`;
+  }, [leaveReportScope, monthWeeks, selectedMonth, selectedYear]);
+
+  const leaveReportEntries = useMemo(() => {
+    const entries: Array<{
+      staff: ScheduleStaffMember;
+      offDays: ScheduleDayInfo[];
+      formatted: string;
+    }> = [];
+    for (const member of store.staff) {
+      const offDays: ScheduleDayInfo[] = [];
+      for (const d of leaveReportDays) {
+        const code = store.shifts[`${member.id}__${d.key}`] || '';
+        if (code === 'OFF' || (includeLeavePInReport && code === 'P')) {
+          offDays.push(d);
+        }
+      }
+      if (offDays.length > 0) {
+        entries.push({
+          staff: member,
+          offDays,
+          formatted: formatOffDayRanges(offDays),
+        });
+      }
+    }
+    return entries;
+  }, [store.staff, store.shifts, leaveReportDays, includeLeavePInReport]);
+
+  const totalLeaveReportDays = useMemo(
+    () => leaveReportEntries.reduce((sum, item) => sum + item.offDays.length, 0),
+    [leaveReportEntries]
+  );
+
+  const generatedLeaveReportText = useMemo(() => {
+    const lines = ['HT23 đăng kí lịch nghỉ :'];
+    for (const entry of leaveReportEntries) {
+      lines.push(`- ${entry.staff.name} : ${entry.formatted}`);
+    }
+    return lines.join('\n');
+  }, [leaveReportEntries]);
+
+  useEffect(() => {
+    setCustomLeaveReportText(null);
+  }, [generatedLeaveReportText]);
+
+  const displayedLeaveReportText = customLeaveReportText ?? generatedLeaveReportText;
+
+  const handleCopyLeaveReport = useCallback(async () => {
+    const text = displayedLeaveReportText.trim();
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setLeaveReportCopied(true);
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+      copyResetTimerRef.current = window.setTimeout(() => {
+        setLeaveReportCopied(false);
+      }, 2200);
+      onNotify?.('success', 'Đã sao chép báo cáo lịch nghỉ HT23.');
+    } else {
+      onNotify?.('error', 'Không thể tự động sao chép, vui lòng chọn văn bản và sao chép thủ công.');
+    }
+  }, [displayedLeaveReportText, onNotify]);
+
   return (
     <div className="space-y-2 sm:space-y-3.5">
       {/* Sub-mode Switcher for Admin, HTJ1231, HTJ213: Phân ca nhân viên vs Phân ca Thợ kim hoàn */}
@@ -1794,6 +1965,116 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
           </table>
         </div>
       </section>
+
+      {/* Admin Only: Báo cáo đăng kí lịch nghỉ dựa theo lịch phân ca đã lưu */}
+      {isAdmin && (
+        <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <ClipboardList className="w-4 h-4 text-[#2563eb] shrink-0" />
+              <h2 className="text-[13px] sm:text-[13.5px] md:text-[15.5px] font-bold text-[#0f172a] truncate">
+                Báo cáo đăng kí lịch nghỉ
+              </h2>
+              <span className="inline-flex items-center rounded-md bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 text-[10.5px] font-bold text-[#1d4ed8] shrink-0">
+                Admin
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto">
+              <select
+                aria-label="Chọn phạm vi báo cáo lịch nghỉ"
+                value={leaveReportScope}
+                onChange={(e) => setLeaveReportScope(e.target.value as WeekTabId)}
+                className="flex-1 sm:flex-initial h-[34px] sm:h-[36px] rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-2.5 text-[12px] sm:text-[13px] font-semibold text-[#0f172a] focus:border-[#2563eb] focus:bg-white focus:outline-none cursor-pointer tabular-nums"
+              >
+                {monthWeeks.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.label}
+                  </option>
+                ))}
+                <option value="all">Cả tháng {selectedMonth}/{selectedYear}</option>
+              </select>
+
+              <label className="inline-flex items-center gap-1.5 h-[34px] sm:h-[36px] rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2.5 text-[12px] sm:text-[13px] font-semibold text-[#334155] cursor-pointer select-none whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={includeLeavePInReport}
+                  onChange={(e) => setIncludeLeavePInReport(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-[#2563eb] cursor-pointer"
+                />
+                <span>Gồm phép (P)</span>
+              </label>
+
+              <button
+                type="button"
+                disabled={leaveReportEntries.length === 0 && customLeaveReportText === null}
+                onClick={() => void handleCopyLeaveReport()}
+                className={`h-[34px] sm:h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12px] sm:text-[13px] font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                  leaveReportCopied
+                    ? 'bg-[#15803d]'
+                    : 'bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-[0.98]'
+                }`}
+              >
+                {leaveReportCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đã sao chép</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span>Sao chép báo cáo</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 sm:p-5 space-y-2.5">
+            {!isScheduleLocked && (
+              <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] sm:text-[13px] font-medium text-[#92400e]">
+                Lịch phân ca đang mở chỉnh sửa — sau khi sắp xong, hãy bấm <strong>Lưu ca</strong> để chốt dữ liệu lên đám mây.
+              </div>
+            )}
+
+            {leaveReportEntries.length === 0 && customLeaveReportText === null ? (
+              <div className="rounded-xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-4 py-6 text-center text-[13px] sm:text-[14px] text-[#64748b]">
+                Chưa có nhân viên nào có lịch nghỉ ({includeLeavePInReport ? 'OFF hoặc P' : 'OFF'}) trong{' '}
+                <span className="font-semibold text-[#334155]">{leaveReportScopeLabel}</span>.
+              </div>
+            ) : (
+              <>
+                <textarea
+                  aria-label="Nội dung báo cáo đăng kí lịch nghỉ"
+                  value={displayedLeaveReportText}
+                  onChange={(e) => setCustomLeaveReportText(e.target.value)}
+                  rows={Math.max(4, Math.min(14, displayedLeaveReportText.split('\n').length + 1))}
+                  className="w-full rounded-xl border border-[#cbd5e1] bg-[#f8fafc] focus:bg-white focus:border-[#2563eb] focus:outline-none px-3.5 py-3 text-[13px] sm:text-[14px] md:text-[14.5px] leading-[1.65] font-medium text-[#0f172a] resize-y"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] sm:text-[13px] text-[#64748b]">
+                  <span className="tabular-nums">
+                    Tổng hợp từ lịch phân ca ({leaveReportScopeLabel}):{' '}
+                    <strong className="font-bold text-[#0f172a]">{leaveReportEntries.length}</strong> nhân viên ·{' '}
+                    <strong className="font-bold text-[#0f172a]">{totalLeaveReportDays}</strong> ngày nghỉ
+                  </span>
+
+                  {customLeaveReportText !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomLeaveReportText(null)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] px-2.5 py-1 text-[12px] font-semibold text-[#475569] transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tạo lại từ lịch</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+      )}
         </>
       ) : (
         /* ==================== MỤC PHÂN CA THỢ KIM HOÀN (THEO THÁNG) ==================== */

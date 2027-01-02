@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ql-don-dat-hang-v136-vntt-dynamic-cols';
+const CACHE_NAME = 'ql-don-dat-hang-v137-schedule-leave-report';
 const ASSET_CACHE_NAME = 'ht23-assets-immutable-v1';
 const MAX_IMMUTABLE_ASSETS = 90;
 const APP_SHELL_ASSETS = [
