@@ -77,6 +77,7 @@ interface SummaryReportViewProps {
   bonusData?: LiveBonusData;
   bonusMonthOverride?: string | null;
   isAdmin?: boolean;
+  canUseAiAnalysis?: boolean;
   activeMonthId: string;
   availableMonths: string[];
   onChangeMonth: (monthId: string) => void;
@@ -139,6 +140,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   bonusData,
   bonusMonthOverride,
   isAdmin = false,
+  canUseAiAnalysis,
   activeMonthId,
   availableMonths,
   onChangeMonth,
@@ -148,6 +150,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   focusRequest,
   onRefreshDriveKpi,
 }) => {
+  const allowAiAnalysis = canUseAiAnalysis ?? isAdmin;
   const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [rankingPeriod, setRankingPeriod] = useState<'day' | 'week' | 'month'>('month');
   const [selectedRankWeekIdx, setSelectedRankWeekIdx] = useState<number | null>(null);
@@ -234,7 +237,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
   }, [activeMonthId]);
 
   const handleOpenAiAnalysis = async (forceRegenerate = false) => {
-    if (!isAdmin) return;
+    if (!allowAiAnalysis) return;
     setAiModalOpen(true);
     const targetMonthId = activeMonthId;
 
@@ -970,7 +973,7 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
             )}
           </div>
 
-          {isAdmin && (
+          {allowAiAnalysis && (
             <button
               type="button"
               onClick={() => void handleOpenAiAnalysis(false)}
@@ -3828,8 +3831,8 @@ export const SummaryReportView: React.FC<SummaryReportViewProps> = ({
         </>
       )}
 
-      {/* Admin-only AI Executive Report Analysis Modal */}
-      {isAdmin && (
+      {/* AI Executive Report Analysis Modal */}
+      {allowAiAnalysis && (
         <SummaryAiAnalysisModal
           isOpen={aiModalOpen}
           monthLabel={formatMonthLabelVN(activeMonthId)}

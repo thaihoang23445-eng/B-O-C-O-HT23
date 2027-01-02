@@ -5010,11 +5010,11 @@ export default function App() {
     schedule: {
       eyebrow: 'HUY THANH · HT23 · 102 QUANG TRUNG',
       title:
-        permissions.canSelectAllStaff && scheduleSubMode === 'jeweler'
+        permissions.canManageJewelerSchedule && scheduleSubMode === 'jeweler'
           ? 'Phân ca Thợ kim hoàn'
           : 'Lịch phân ca nhân viên',
       titleAccent:
-        permissions.canSelectAllStaff && scheduleSubMode === 'jeweler'
+        permissions.canManageJewelerSchedule && scheduleSubMode === 'jeweler'
           ? `(${JEWELER_STAFF.name} · ${JEWELER_STAFF.code})`
           : `(${scheduleStore.staff.length} nhân sự)`,
     },
@@ -5066,6 +5066,12 @@ export default function App() {
       activeModule={activeModule}
       currentUser={currentUser}
       canManageAccounts={permissions.canManageAccounts}
+      canAccessGoogleSheet={
+        permissions.canManageAccounts ||
+        permissions.canManageBonusReport ||
+        permissions.canManageBonusSheetSync ||
+        permissions.isAdmin
+      }
       allowedModules={permissions.allowedModules}
       unreturnedOrderCount={unreturnedCount}
       activeReminderCount={activeReminderCountForUser}
@@ -5787,6 +5793,7 @@ export default function App() {
                 activeSubTab={summarySubTab}
                 bonusData={bonusData}
                 isAdmin={permissions.canEditSummaryConfig}
+                canUseAiAnalysis={permissions.canUseSummaryAiAnalysis}
                 activeMonthId={summaryMonthId}
                 availableMonths={availableSummaryMonths}
                 onChangeMonth={handleChangeSummaryMonth}
@@ -5854,8 +5861,16 @@ export default function App() {
                 isSyncingSheet={isSyncingBonus}
                 isSavingSheetConfig={isSavingBonusSheetConfig}
                 defaultGoogleSheetUrl={bonusGoogleSheetUrl}
-                onToggleMonthSync={() => void handleToggleBonusMonthSync(bonusMonthId)}
-                onSaveMonthSheetUrl={(url) => handleSaveBonusMonthSheetUrl(bonusMonthId, url)}
+                onToggleMonthSync={
+                  permissions.canManageBonusSheetSync
+                    ? () => void handleToggleBonusMonthSync(bonusMonthId)
+                    : undefined
+                }
+                onSaveMonthSheetUrl={
+                  permissions.canManageBonusSheetSync
+                    ? (url) => handleSaveBonusMonthSheetUrl(bonusMonthId, url)
+                    : undefined
+                }
                 addModalTrigger={bonusAddTrigger}
                 onNotify={showToast}
                 focusRequest={notificationFocus}
@@ -5872,6 +5887,10 @@ export default function App() {
                 onChangeMonthYear={handleChangeScheduleMonthYear}
                 isAdmin={permissions.canEditOfficialShift}
                 canSelectAllStaff={permissions.canSelectAllStaff}
+                canUseScheduleAi={permissions.canUseScheduleAi}
+                canViewLeaveReport={permissions.canViewLeaveReport}
+                canManageJewelerSchedule={permissions.canManageJewelerSchedule}
+                canExportScheduleExcel={permissions.canExportScheduleExcel}
                 isScheduleLocked={isScheduleLocked}
                 onRequestUnlockSchedule={handleUnlockSchedule}
                 currentUserCode={currentUser.code}
@@ -5960,6 +5979,7 @@ export default function App() {
                 currentUser={currentUser}
                 canExportFunds={permissions.canExportShiftCloseFunds}
                 canEditPastMonths={permissions.canEditPastShiftCloseMonths}
+                canManageSheetSync={permissions.canManageShiftCloseSheetSync}
                 onNotify={showToast}
                 focusRequest={notificationFocus}
               />
@@ -5968,6 +5988,7 @@ export default function App() {
 
           {(permissions.canManageAccounts ||
             permissions.canManageBonusReport ||
+            permissions.canManageBonusSheetSync ||
             permissions.isAdmin) &&
             visitedModules.includes('google_sheet') && (
               <div className={activeModule === 'google_sheet' ? 'ht23-view-enter' : 'hidden'}>

@@ -304,34 +304,74 @@ export function normalizeShiftCloseMonth(
         if (d >= 1 && d <= 31) {
           const r = row as Partial<ShiftCloseDailyEntry>;
           const dailySlip = normalizeDailySlipData(r?.dailySlip);
+          const doanhThu = parseSafeNumber(r?.doanhThu);
+          const caThe = parseSafeNumber(r?.caThe);
+          const ckQrMb = parseSafeNumber(r?.ckQrMb);
+          const cod = parseSafeNumber(r?.cod);
+          const tm24k = parseSafeNumber(r?.tm24k);
+          const traCoc = parseSafeNumber(r?.traCoc);
+          const traCocCk = parseSafeNumber(r?.traCocCk);
+          const cocMoi = parseSafeNumber(r?.cocMoi);
+          const cocMoiCk = parseSafeNumber(r?.cocMoiCk);
+          const bHanh = parseSafeNumber(r?.bHanh);
+          const tiepQuy = parseSafeNumber(r?.tiepQuy);
+          const nopThem = parseSafeNumber(r?.nopThem);
+          const muaLaiTm = parseSafeNumber(r?.muaLaiTm);
+          const muaLaiKtCk = parseSafeNumber(r?.muaLaiKtCk);
+          const haoVang = parseSafeNumber(r?.haoVang);
+          const maDonHaoVang = String(r?.maDonHaoVang ?? '').slice(0, 120);
+          const submittedAmount =
+            r?.submittedAmount !== undefined ? parseSafeNumber(r.submittedAmount) : undefined;
+          const hasRowNumbers =
+            doanhThu !== 0 ||
+            caThe !== 0 ||
+            ckQrMb !== 0 ||
+            cod !== 0 ||
+            tm24k !== 0 ||
+            traCoc !== 0 ||
+            traCocCk !== 0 ||
+            cocMoi !== 0 ||
+            cocMoiCk !== 0 ||
+            bHanh !== 0 ||
+            tiepQuy !== 0 ||
+            nopThem !== 0 ||
+            muaLaiTm !== 0 ||
+            muaLaiKtCk !== 0 ||
+            haoVang !== 0 ||
+            maDonHaoVang.trim() !== '' ||
+            (submittedAmount ?? 0) > 0;
+          const submitted = hasRowNumbers ? Boolean(r?.submitted) : false;
           map.set(d, {
             day: d,
-            doanhThu: parseSafeNumber(r?.doanhThu),
-            caThe: parseSafeNumber(r?.caThe),
-            ckQrMb: parseSafeNumber(r?.ckQrMb),
-            cod: parseSafeNumber(r?.cod),
-            tm24k: parseSafeNumber(r?.tm24k),
-            traCoc: parseSafeNumber(r?.traCoc),
-            traCocCk: parseSafeNumber(r?.traCocCk),
-            cocMoi: parseSafeNumber(r?.cocMoi),
-            cocMoiCk: parseSafeNumber(r?.cocMoiCk),
-            bHanh: parseSafeNumber(r?.bHanh),
-            tiepQuy: parseSafeNumber(r?.tiepQuy),
-            nopThem: parseSafeNumber(r?.nopThem),
-            muaLaiTm: parseSafeNumber(r?.muaLaiTm),
-            muaLaiKtCk: parseSafeNumber(r?.muaLaiKtCk),
-            haoVang: parseSafeNumber(r?.haoVang),
-            maDonHaoVang: String(r?.maDonHaoVang ?? '').slice(0, 120),
+            doanhThu,
+            caThe,
+            ckQrMb,
+            cod,
+            tm24k,
+            traCoc,
+            traCocCk,
+            cocMoi,
+            cocMoiCk,
+            bHanh,
+            tiepQuy,
+            nopThem,
+            muaLaiTm,
+            muaLaiKtCk,
+            haoVang,
+            maDonHaoVang,
             unsubmitted: Boolean(r?.unsubmitted),
-            submitted: Boolean(r?.submitted),
+            submitted,
             submittedDate:
-              typeof r?.submittedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.submittedDate)
+              submitted &&
+              typeof r?.submittedDate === 'string' &&
+              /^\d{4}-\d{2}-\d{2}$/.test(r.submittedDate)
                 ? r.submittedDate
                 : undefined,
             submittedAtIso:
-              typeof r?.submittedAtIso === 'string' ? r.submittedAtIso.slice(0, 48) : undefined,
-            submittedAmount:
-              r?.submittedAmount !== undefined ? parseSafeNumber(r.submittedAmount) : undefined,
+              submitted && typeof r?.submittedAtIso === 'string'
+                ? r.submittedAtIso.slice(0, 48)
+                : undefined,
+            submittedAmount: submitted ? submittedAmount : undefined,
             ...(dailySlip ? { dailySlip } : {}),
           });
         }
@@ -559,7 +599,7 @@ export function hasDailyEntryAnyValue(row: ShiftCloseDailyEntry): boolean {
     parseSafeNumber(row.muaLaiKtCk) !== 0 ||
     parseSafeNumber(row.haoVang) !== 0 ||
     String(row.maDonHaoVang || '').trim() !== '' ||
-    Boolean(row.submitted) ||
+    Boolean(row.submitted && parseSafeNumber(row.submittedAmount) > 0) ||
     Boolean(normalizeDailySlipData(row.dailySlip))
   );
 }
@@ -1006,7 +1046,7 @@ export function computeShiftCloseSummary(data: ShiftCloseMonthData): ShiftCloseC
       row.muaLaiKtCk !== 0 ||
       row.haoVang !== 0 ||
       row.maDonHaoVang.trim() !== '' ||
-      Boolean(row.submitted);
+      Boolean(row.submitted && (row.submittedAmount || 0) > 0);
 
     return {
       ...row,
@@ -1478,26 +1518,53 @@ function parseShiftCloseWorkbook(
     const r = idx + 3;
     const day = idx + 1;
     const isMarkedUnsubmitted = unsubmittedDaySet.has(day);
+    const doanhThu = getNum(`B${r}`);
+    const caThe = getNum(`C${r}`);
+    const ckQrMb = getNum(`D${r}`);
+    const cod = getNum(`E${r}`);
+    const tm24k = getNum(`F${r}`);
+    const traCoc = getNum(`H${r}`);
+    const cocMoi = getNum(`I${r}`);
+    const bHanh = getNum(`K${r}`);
+    const tiepQuy = getNum(`L${r}`);
+    const muaLaiTm = getNum(`O${r}`);
+    const muaLaiKtCk = getNum(`P${r}`);
+    const haoVang = getNum(`Q${r}`);
+    const maDonHaoVang = getStr(`R${r}`);
+    const hasRowData =
+      doanhThu !== 0 ||
+      caThe !== 0 ||
+      ckQrMb !== 0 ||
+      cod !== 0 ||
+      tm24k !== 0 ||
+      traCoc !== 0 ||
+      cocMoi !== 0 ||
+      bHanh !== 0 ||
+      tiepQuy !== 0 ||
+      muaLaiTm !== 0 ||
+      muaLaiKtCk !== 0 ||
+      haoVang !== 0 ||
+      maDonHaoVang !== '';
     return {
       day,
-      doanhThu: getNum(`B${r}`),
-      caThe: getNum(`C${r}`),
-      ckQrMb: getNum(`D${r}`),
-      cod: getNum(`E${r}`),
-      tm24k: getNum(`F${r}`),
-      traCoc: getNum(`H${r}`),
+      doanhThu,
+      caThe,
+      ckQrMb,
+      cod,
+      tm24k,
+      traCoc,
       traCocCk: 0,
-      cocMoi: getNum(`I${r}`),
+      cocMoi,
       cocMoiCk: 0,
-      bHanh: getNum(`K${r}`),
-      tiepQuy: getNum(`L${r}`),
-      muaLaiTm: getNum(`O${r}`),
-      muaLaiKtCk: getNum(`P${r}`),
-      haoVang: getNum(`Q${r}`),
-      maDonHaoVang: getStr(`R${r}`),
+      bHanh,
+      tiepQuy,
+      muaLaiTm,
+      muaLaiKtCk,
+      haoVang,
+      maDonHaoVang,
       unsubmitted: isMarkedUnsubmitted,
-      // In historical Sổ Quỹ workbooks, days not referenced in C38 were already remitted
-      submitted: unsubmittedDaySet.size > 0 ? !isMarkedUnsubmitted : false,
+      // In historical Sổ Quỹ workbooks, only days with actual numbers not referenced in C38 were remitted
+      submitted: unsubmittedDaySet.size > 0 && hasRowData ? !isMarkedUnsubmitted : false,
     };
   });
 

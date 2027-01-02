@@ -32,6 +32,7 @@ interface WorkspaceShellProps {
   activeModule: AppModule;
   currentUser: AuthUser;
   canManageAccounts?: boolean;
+  canAccessGoogleSheet?: boolean;
   allowedModules?: ControllableModuleId[];
   unreturnedOrderCount: number;
   activeReminderCount?: number;
@@ -76,6 +77,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   activeModule,
   currentUser,
   canManageAccounts,
+  canAccessGoogleSheet,
   allowedModules,
   unreturnedOrderCount,
   activeReminderCount = 0,
@@ -91,6 +93,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const canAdminManage = canManageAccounts ?? currentUser.role === 'admin';
+  const canOpenGoogleSheet = canAccessGoogleSheet ?? canAdminManage;
   const visibleSidebarModules = allowedModules
     ? SIDEBAR_MODULES.filter((mod) => allowedModules.includes(mod.id))
     : SIDEBAR_MODULES;
@@ -197,8 +200,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         })}
       </div>
 
-      {/* Admin-only Permissions Management Section */}
-      {canAdminManage && (
+      {/* Admin / Sheet Management Section */}
+      {(canAdminManage || canOpenGoogleSheet) && (
         <>
           <div className="my-1.5 border-t border-[#eef2f7]" />
           <div className="px-2 pt-0.5 pb-1">
@@ -206,58 +209,62 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               Quản trị
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => handleNavClick('google_sheet')}
-            onMouseEnter={() => handlePrefetch('google_sheet')}
-            onPointerDown={() => handlePrefetch('google_sheet')}
-            onFocus={() => handlePrefetch('google_sheet')}
-            title="Xem và chỉnh sửa trang tính Google Sheet trực tiếp trên ứng dụng"
-            className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
-              activeModule === 'google_sheet'
-                ? 'bg-[#ecfdf5] text-[#047857] font-semibold'
-                : 'text-[#334155] hover:bg-[#f4f7fb] hover:text-[#0f172a] font-medium'
-            }`}
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <FileSpreadsheet
-                className={`w-[16px] h-[16px] shrink-0 transition-colors ${
-                  activeModule === 'google_sheet'
-                    ? 'text-[#059669]'
-                    : 'text-[#64748b] group-hover:text-[#059669]'
-                }`}
-              />
-              <span className="text-[13px] leading-[1.35] whitespace-normal">
-                Google Sheet
+          {canOpenGoogleSheet && (
+            <button
+              type="button"
+              onClick={() => handleNavClick('google_sheet')}
+              onMouseEnter={() => handlePrefetch('google_sheet')}
+              onPointerDown={() => handlePrefetch('google_sheet')}
+              onFocus={() => handlePrefetch('google_sheet')}
+              title="Xem và chỉnh sửa trang tính Google Sheet trực tiếp trên ứng dụng"
+              className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
+                activeModule === 'google_sheet'
+                  ? 'bg-[#ecfdf5] text-[#047857] font-semibold'
+                  : 'text-[#334155] hover:bg-[#f4f7fb] hover:text-[#0f172a] font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <FileSpreadsheet
+                  className={`w-[16px] h-[16px] shrink-0 transition-colors ${
+                    activeModule === 'google_sheet'
+                      ? 'text-[#059669]'
+                      : 'text-[#64748b] group-hover:text-[#059669]'
+                  }`}
+                />
+                <span className="text-[13px] leading-[1.35] whitespace-normal">
+                  Google Sheet
+                </span>
               </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNavClick('permissions')}
-            onMouseEnter={() => handlePrefetch('permissions')}
-            onPointerDown={() => handlePrefetch('permissions')}
-            onFocus={() => handlePrefetch('permissions')}
-            title="Phân quyền chi tiết cho tất cả tài khoản"
-            className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
-              activeModule === 'permissions'
-                ? 'bg-[#eff6ff] text-[#2563eb] font-semibold'
-                : 'text-[#334155] hover:bg-[#f4f7fb] hover:text-[#0f172a] font-medium'
-            }`}
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <ShieldCheck
-                className={`w-[16px] h-[16px] shrink-0 transition-colors ${
-                  activeModule === 'permissions'
-                    ? 'text-[#2563eb]'
-                    : 'text-[#64748b] group-hover:text-[#2563eb]'
-                }`}
-              />
-              <span className="text-[13px] leading-[1.35] whitespace-normal">
-                Phân quyền
+            </button>
+          )}
+          {canAdminManage && (
+            <button
+              type="button"
+              onClick={() => handleNavClick('permissions')}
+              onMouseEnter={() => handlePrefetch('permissions')}
+              onPointerDown={() => handlePrefetch('permissions')}
+              onFocus={() => handlePrefetch('permissions')}
+              title="Phân quyền chi tiết cho tất cả tài khoản"
+              className={`group w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-[10px] text-left transition-colors cursor-pointer ${
+                activeModule === 'permissions'
+                  ? 'bg-[#eff6ff] text-[#2563eb] font-semibold'
+                  : 'text-[#334155] hover:bg-[#f4f7fb] hover:text-[#0f172a] font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <ShieldCheck
+                  className={`w-[16px] h-[16px] shrink-0 transition-colors ${
+                    activeModule === 'permissions'
+                      ? 'text-[#2563eb]'
+                      : 'text-[#64748b] group-hover:text-[#2563eb]'
+                  }`}
+                />
+                <span className="text-[13px] leading-[1.35] whitespace-normal">
+                  Phân quyền
+                </span>
               </span>
-            </span>
-          </button>
+            </button>
+          )}
         </>
       )}
     </nav>

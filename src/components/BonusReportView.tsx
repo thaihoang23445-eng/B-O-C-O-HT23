@@ -2983,7 +2983,7 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
         )}
 
         {/* Sync Paused Banner */}
-        {isSyncPaused && onToggleMonthSync && (
+        {isSyncPaused && (
           <div className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[#92400e]">
             <div className="flex items-center gap-2 min-w-0">
               <Lock className="w-4 h-4 shrink-0 text-[#d97706]" />
@@ -2993,15 +2993,17 @@ export const BonusReportView: React.FC<BonusReportViewProps> = ({
                 được giữ nguyên
               </p>
             </div>
-            <button
-              type="button"
-              disabled={isSavingSheetConfig}
-              onClick={() => void onToggleMonthSync()}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] disabled:opacity-55 px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Unlock className="w-3.5 h-3.5" />
-              <span>Bật đồng bộ lại</span>
-            </button>
+            {onToggleMonthSync && (
+              <button
+                type="button"
+                disabled={isSavingSheetConfig}
+                onClick={() => void onToggleMonthSync()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] disabled:opacity-55 px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Bật đồng bộ lại</span>
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -75,6 +75,7 @@ interface ShiftCloseViewProps {
   currentUser: AuthUser;
   canExportFunds?: boolean;
   canEditPastMonths?: boolean;
+  canManageSheetSync?: boolean;
   focusRequest?: NotificationFocusRequest | null;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
@@ -287,6 +288,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   currentUser,
   canExportFunds,
   canEditPastMonths,
+  canManageSheetSync,
   focusRequest,
   onNotify,
 }) => {
@@ -297,6 +299,8 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
 
   const canExportFundFiles = canExportFunds ?? userShiftPerms.canExportShiftCloseFunds;
   const canEditPast = canEditPastMonths ?? userShiftPerms.canEditPastShiftCloseMonths;
+  const canManageSheetSyncConfig =
+    canManageSheetSync ?? userShiftPerms.canManageShiftCloseSheetSync;
   // Admin, Võ Hồng Thu và Lâm Đạo Thắng được quyền sửa trực tiếp tại mục Thông tin đầy đủ
   const canEditFullReport = canEditPast;
 
@@ -775,7 +779,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   }, [syncFromGoogleSheet]);
 
   const handleToggleSheetSyncLock = async () => {
-    if (isSavingSheetConfig || isReportEditing) return;
+    if (!canManageSheetSyncConfig || isSavingSheetConfig || isReportEditing) return;
     const nextLocked = !isSheetSyncLocked;
     setIsSavingSheetConfig(true);
     try {
@@ -854,7 +858,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
 
   const handleSaveSheetUrl = async (e?: React.FormEvent, explicitValue?: string) => {
     if (e) e.preventDefault();
-    if (isSavingSheetConfig || isReportEditing) return;
+    if (!canManageSheetSyncConfig || isSavingSheetConfig || isReportEditing) return;
 
     const rawInput = (explicitValue !== undefined ? explicitValue : sheetUrlDraft).trim();
     const sanitized = rawInput ? sanitizeShiftCloseGoogleSheetUrl(rawInput) : '';
@@ -1168,8 +1172,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
   // ==================== DISPLAY COMPUTED HELPERS ====================
   const reportDisplayedDailyRows = useMemo(() => {
     if (!showOnlyActiveDays) return reportComputed.daily;
-    const active = reportComputed.daily.filter((d) => d.hasAnyValue);
-    return active.length > 0 ? active : reportComputed.daily.slice(0, 7);
+    return reportComputed.daily.filter((d) => d.hasAnyValue);
   }, [reportComputed.daily, showOnlyActiveDays]);
 
   const reportIsSoQuyMatched = Math.abs(reportComputed.chenhLechSoQuy) < 0.001;
@@ -1196,33 +1199,35 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               <span>Thông tin đầy đủ</span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleToggleSheetSyncLock()}
-              disabled={isSavingSheetConfig || isReportEditing}
-              title={
-                isSheetSyncLocked
-                  ? 'Đang khóa đồng bộ Google Sheet — Bấm để mở khóa và đồng bộ lại'
-                  : 'Khóa đồng bộ Google Sheet để giữ nguyên dữ liệu hiện tại'
-              }
-              className={`h-[34px] sm:h-[38px] inline-flex items-center gap-1 rounded-xl border px-2.5 sm:px-3 text-[11.5px] sm:text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 ${
-                isSheetSyncLocked
-                  ? 'border-[#f59e0b] bg-[#fffbeb] hover:bg-[#fef3c7] text-[#b45309]'
-                  : 'border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#334155]'
-              }`}
-            >
-              {isSavingSheetConfig ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              ) : isSheetSyncLocked ? (
-                <Lock className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
-              ) : (
-                <Unlock className="w-3.5 h-3.5 text-[#059669] shrink-0" />
-              )}
-              <span className="hidden sm:inline">
-                {isSheetSyncLocked ? 'Mở khóa ĐB' : 'Khóa đồng bộ'}
-              </span>
-              <span className="sm:hidden">{isSheetSyncLocked ? 'Mở khóa' : 'Khóa ĐB'}</span>
-            </button>
+            {canManageSheetSyncConfig && (
+              <button
+                type="button"
+                onClick={() => void handleToggleSheetSyncLock()}
+                disabled={isSavingSheetConfig || isReportEditing}
+                title={
+                  isSheetSyncLocked
+                    ? 'Đang khóa đồng bộ Google Sheet — Bấm để mở khóa và đồng bộ lại'
+                    : 'Khóa đồng bộ Google Sheet để giữ nguyên dữ liệu hiện tại'
+                }
+                className={`h-[34px] sm:h-[38px] inline-flex items-center gap-1 rounded-xl border px-2.5 sm:px-3 text-[11.5px] sm:text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 ${
+                  isSheetSyncLocked
+                    ? 'border-[#f59e0b] bg-[#fffbeb] hover:bg-[#fef3c7] text-[#b45309]'
+                    : 'border-[#cbd5e1] bg-white hover:bg-[#f8fafc] text-[#334155]'
+                }`}
+              >
+                {isSavingSheetConfig ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : isSheetSyncLocked ? (
+                  <Lock className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {isSheetSyncLocked ? 'Mở khóa ĐB' : 'Khóa đồng bộ'}
+                </span>
+                <span className="sm:hidden">{isSheetSyncLocked ? 'Mở khóa' : 'Khóa ĐB'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1246,26 +1251,28 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               <span className="sm:hidden">{isSyncingSheet ? '...' : 'Đồng bộ'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSheetUrlDraft(effectiveSheetUrl);
-                setIsSheetLinkOpen((prev) => !prev);
-              }}
-              disabled={isReportEditing}
-              title={`Nhập hoặc đổi link Google Sheet cho ${formatMonthLabelVN(monthId)}`}
-              className={`h-[34px] sm:h-[38px] inline-flex items-center gap-1 rounded-xl border px-2 sm:px-2.5 text-[11.5px] sm:text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                isSheetLinkOpen
-                  ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
-                  : !effectiveSheetUrl
-                  ? 'border-[#fbbf24] bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]'
-                  : 'border-[#e2e8f0] bg-white hover:bg-[#f8fafc] text-[#475569] hover:text-[#1d4ed8]'
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Link Sheet</span>
-              <span className="sm:hidden">Link</span>
-            </button>
+            {canManageSheetSyncConfig && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetUrlDraft(effectiveSheetUrl);
+                  setIsSheetLinkOpen((prev) => !prev);
+                }}
+                disabled={isReportEditing}
+                title={`Nhập hoặc đổi link Google Sheet cho ${formatMonthLabelVN(monthId)}`}
+                className={`h-[34px] sm:h-[38px] inline-flex items-center gap-1 rounded-xl border px-2 sm:px-2.5 text-[11.5px] sm:text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                  isSheetLinkOpen
+                    ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
+                    : !effectiveSheetUrl
+                    ? 'border-[#fbbf24] bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]'
+                    : 'border-[#e2e8f0] bg-white hover:bg-[#f8fafc] text-[#475569] hover:text-[#1d4ed8]'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Link Sheet</span>
+                <span className="sm:hidden">Link</span>
+              </button>
+            )}
 
             {effectiveSheetUrl && (
               <a
@@ -1434,7 +1441,7 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
       </div>
 
       {/* Per-Month Google Sheet Link Editor Panel */}
-      {isSheetLinkOpen && (
+      {canManageSheetSyncConfig && isSheetLinkOpen && (
         <form
           onSubmit={(e) => void handleSaveSheetUrl(e)}
           className="rounded-xl sm:rounded-2xl border border-[#bfdbfe] bg-[#f8fafc] p-3 sm:p-3.5 space-y-2"
@@ -1528,16 +1535,18 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               {formatMonthLabelVN(monthId)} chưa gắn link Google Sheet.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setSheetUrlDraft('');
-              setIsSheetLinkOpen(true);
-            }}
-            className="rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Nhập link Sheet
-          </button>
+          {canManageSheetSyncConfig && (
+            <button
+              type="button"
+              onClick={() => {
+                setSheetUrlDraft('');
+                setIsSheetLinkOpen(true);
+              }}
+              className="rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Nhập link Sheet
+            </button>
+          )}
         </div>
       )}
 
@@ -1553,15 +1562,17 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                 : ''}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={isSavingSheetConfig}
-            onClick={() => void handleToggleSheetSyncLock()}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] disabled:opacity-55 px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Unlock className="w-3.5 h-3.5" />
-            <span>Mở khóa &amp; đồng bộ lại</span>
-          </button>
+          {canManageSheetSyncConfig && (
+            <button
+              type="button"
+              disabled={isSavingSheetConfig}
+              onClick={() => void handleToggleSheetSyncLock()}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b] bg-white hover:bg-[#fef3c7] disabled:opacity-55 px-2.5 py-1 text-[11.5px] font-bold text-[#b45309] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Unlock className="w-3.5 h-3.5" />
+              <span>Mở khóa &amp; đồng bộ lại</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -2524,7 +2535,11 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
               </div>
 
               <div className="divide-y divide-[#e2e8f0] rounded-xl border border-[#e2e8f0] bg-white overflow-hidden">
-                {reportDisplayedDailyRows.map((d) => {
+                {reportDisplayedDailyRows.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-[12.5px] text-[#64748b]">
+                    Chưa có ngày nào có số liệu trong tháng này.
+                  </div>
+                ) : reportDisplayedDailyRows.map((d) => {
                   const totalTransfer = d.caThe + d.ckQrMb + d.cod;
                   const totalBuyback = d.muaLaiTm + d.haoVang;
                   const isNotifFocused = highlightedDay === String(d.day);
@@ -2708,7 +2723,16 @@ export const ShiftCloseView: React.FC<ShiftCloseViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f5f9]">
-                  {reportDisplayedDailyRows.map((d) => {
+                  {reportDisplayedDailyRows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={isReportEditing ? 19 : 18}
+                        className="px-4 py-8 text-center text-[13px] text-[#64748b]"
+                      >
+                        Chưa có ngày nào có số liệu trong tháng này.
+                      </td>
+                    </tr>
+                  ) : reportDisplayedDailyRows.map((d) => {
                     const isNotifFocused = highlightedDay === String(d.day);
                     return (
                     <tr

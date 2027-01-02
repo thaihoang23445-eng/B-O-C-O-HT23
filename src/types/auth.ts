@@ -70,12 +70,18 @@ export type ConfigurablePermissionKey =
   | 'canImportSummaryReport'
   | 'canExportSummaryPdf'
   | 'canEditSummaryConfig'
+  | 'canUseSummaryAiAnalysis'
   | 'canManageBonusReport'
+  | 'canManageBonusSheetSync'
   | 'canEditKpiInline'
   | 'canRegisterShift'
   | 'canEditOfficialShift'
   | 'canManageScheduleStaff'
   | 'canSaveOfficialSchedule'
+  | 'canUseScheduleAi'
+  | 'canViewLeaveReport'
+  | 'canManageJewelerSchedule'
+  | 'canExportScheduleExcel'
   | 'canManageCustomerCare'
   | 'canImportCustomerCareExcel'
   | 'canCheckInventory'
@@ -87,6 +93,7 @@ export type ConfigurablePermissionKey =
   | 'canManageReminders'
   | 'canExportShiftCloseFunds'
   | 'canEditPastShiftCloseMonths'
+  | 'canManageShiftCloseSheetSync'
   | 'canManageAccounts';
 
 export const ALL_CONFIGURABLE_PERMISSION_KEYS: readonly ConfigurablePermissionKey[] = [
@@ -100,12 +107,18 @@ export const ALL_CONFIGURABLE_PERMISSION_KEYS: readonly ConfigurablePermissionKe
   'canImportSummaryReport',
   'canExportSummaryPdf',
   'canEditSummaryConfig',
+  'canUseSummaryAiAnalysis',
   'canManageBonusReport',
+  'canManageBonusSheetSync',
   'canEditKpiInline',
   'canRegisterShift',
   'canEditOfficialShift',
   'canManageScheduleStaff',
   'canSaveOfficialSchedule',
+  'canUseScheduleAi',
+  'canViewLeaveReport',
+  'canManageJewelerSchedule',
+  'canExportScheduleExcel',
   'canManageCustomerCare',
   'canImportCustomerCareExcel',
   'canCheckInventory',
@@ -117,6 +130,7 @@ export const ALL_CONFIGURABLE_PERMISSION_KEYS: readonly ConfigurablePermissionKe
   'canManageReminders',
   'canExportShiftCloseFunds',
   'canEditPastShiftCloseMonths',
+  'canManageShiftCloseSheetSync',
   'canManageAccounts',
 ] as const;
 
@@ -209,6 +223,11 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDescriptor[] = [
         label: 'Xuất file PDF Báo cáo tổng hợp',
         description: 'Cho phép xuất báo cáo tổng hợp theo tháng ra file PDF.',
       },
+      {
+        key: 'canUseSummaryAiAnalysis',
+        label: 'Phân tích Báo cáo tổng hợp bằng AI',
+        description: 'Hiển thị nút Phân tích AI để AI nhận xét doanh số, KPI và xuất bản phân tích PDF.',
+      },
     ],
   },
   {
@@ -219,7 +238,12 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDescriptor[] = [
       {
         key: 'canManageBonusReport',
         label: 'Toàn quyền Báo cáo thưởng',
-        description: 'Thêm, sửa, xóa mọi tab thưởng (Bill, Combo, Vòng kiềng, VNTT...) và gắn link Google Sheet.',
+        description: 'Thêm, sửa, xóa mọi tab thưởng (Bill, Combo, Vòng kiềng, VNTT...) và cài đặt Target KPI.',
+      },
+      {
+        key: 'canManageBonusSheetSync',
+        label: 'Cài đặt link Google Sheet & Ngưng / Đồng bộ lại theo tháng',
+        description: 'Cho phép gắn/đổi link Google Sheet từng tháng, ngưng đồng bộ hoặc đồng bộ lại và mở mục Google Sheet nguồn.',
       },
       {
         key: 'canEditKpiInline',
@@ -252,6 +276,26 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDescriptor[] = [
         key: 'canSaveOfficialSchedule',
         label: 'Lưu & khóa / mở khóa lịch chính thức',
         description: 'Chốt lưu lịch tháng lên đám mây và bật/tắt khóa lịch.',
+      },
+      {
+        key: 'canUseScheduleAi',
+        label: 'Dùng AI xếp ca làm việc tự động',
+        description: 'Hiển thị nút AI xếp ca để tự động đề xuất lịch phân ca theo tuần.',
+      },
+      {
+        key: 'canViewLeaveReport',
+        label: 'Xem & sao chép Báo cáo đăng kí lịch nghỉ',
+        description: 'Hiển thị mục Báo cáo đăng kí lịch nghỉ (mẫu HT23) dựa theo lịch phân ca đã lưu.',
+      },
+      {
+        key: 'canManageJewelerSchedule',
+        label: 'Xem & phân ca Thợ kim hoàn (HTJ1266)',
+        description: 'Hiển thị tab Phân ca Thợ kim hoàn theo tháng, chỉnh sửa, lưu ca và xuất Excel thợ kim hoàn.',
+      },
+      {
+        key: 'canExportScheduleExcel',
+        label: 'Xuất file Excel lịch phân ca nhân viên',
+        description: 'Hiển thị nút Xuất file Excel lịch phân ca nhân viên theo tuần.',
       },
     ],
   },
@@ -301,8 +345,8 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDescriptor[] = [
     items: [
       {
         key: 'canManagePromotions',
-        label: 'Tải lên, sửa tên & xóa tài liệu CTKM / Quy định',
-        description: 'Quản lý hình ảnh, file tài liệu và các nhóm mục quy trình, nội quy, bảng giá.',
+        label: 'Tải lên, sửa tên, sắp xếp thứ tự & xóa tài liệu CTKM / Quy định',
+        description: 'Quản lý hình ảnh, file tài liệu, kéo thả sắp xếp thứ tự mục/file và các nhóm quy trình, nội quy, bảng giá.',
       },
     ],
   },
@@ -356,7 +400,13 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDescriptor[] = [
         key: 'canEditPastShiftCloseMonths',
         label: 'Sửa Thông tin đầy đủ & dữ liệu ngày/tháng cũ',
         description:
-          'Hiển thị nút Sửa ở mục Thông tin đầy đủ, khung thông tin ngày cũ và cho phép sửa kết ca tháng trước.',
+          'Hiển thị nút Sửa ở mục Thông tin đầy đủ, xác nhận nộp tiền hàng và chỉnh sửa số liệu ngày/tháng cũ.',
+      },
+      {
+        key: 'canManageShiftCloseSheetSync',
+        label: 'Cài đặt link Google Sheet & Khóa / Mở khóa đồng bộ',
+        description:
+          'Cho phép nhập, đổi, gỡ link Google Sheet từng tháng và khóa hoặc mở khóa đồng bộ Kết ca.',
       },
     ],
   },
@@ -386,8 +436,10 @@ export interface RolePermissions {
   canImportSummaryReport: boolean;
   canExportSummaryPdf: boolean;
   canEditSummaryConfig: boolean;
+  canUseSummaryAiAnalysis: boolean;
   // Báo cáo thưởng
   canManageBonusReport: boolean;
+  canManageBonusSheetSync: boolean;
   canAddBonusTab: (tab: BonusSubTab) => boolean;
   canEditBonusTab: (tab: BonusSubTab) => boolean;
   canDeleteBonusTab: (tab: BonusSubTab) => boolean;
@@ -397,6 +449,10 @@ export interface RolePermissions {
   canEditOfficialShift: boolean;
   canManageScheduleStaff: boolean;
   canSaveOfficialSchedule: boolean;
+  canUseScheduleAi: boolean;
+  canViewLeaveReport: boolean;
+  canManageJewelerSchedule: boolean;
+  canExportScheduleExcel: boolean;
   // Chăm sóc khách hàng
   canManageCustomerCare: boolean;
   canImportCustomerCareExcel: boolean;
@@ -418,6 +474,8 @@ export interface RolePermissions {
   canExportShiftCloseFunds: boolean;
   // Kết ca: Chỉnh sửa dữ liệu tháng trước & nút Sửa ở Thông tin đầy đủ
   canEditPastShiftCloseMonths: boolean;
+  // Kết ca: Cài đặt link Google Sheet & Khóa/Mở khóa đồng bộ
+  canManageShiftCloseSheetSync: boolean;
   // Quản trị tài khoản & phân quyền
   canManageAccounts: boolean;
 }
@@ -534,12 +592,18 @@ export function getDefaultConfigurablePermissions(
     canImportSummaryReport: isAdmin,
     canExportSummaryPdf: canSelectAllStaff,
     canEditSummaryConfig: isAdmin,
+    canUseSummaryAiAnalysis: isAdmin,
     canManageBonusReport: isAdmin,
+    canManageBonusSheetSync: isAdmin,
     canEditKpiInline: true,
     canRegisterShift: true,
     canEditOfficialShift: isAdmin,
     canManageScheduleStaff: isAdmin,
     canSaveOfficialSchedule: isAdmin,
+    canUseScheduleAi: isAdmin,
+    canViewLeaveReport: isAdmin,
+    canManageJewelerSchedule: canSelectAllStaff,
+    canExportScheduleExcel: canSelectAllStaff,
     canManageCustomerCare: isAdmin,
     canImportCustomerCareExcel: canSelectAllStaff,
     canCheckInventory: true,
@@ -551,6 +615,7 @@ export function getDefaultConfigurablePermissions(
     canManageReminders: isAdmin,
     canExportShiftCloseFunds: canManageContacts,
     canEditPastShiftCloseMonths: canManageContacts,
+    canManageShiftCloseSheetSync: canManageContacts,
     canManageAccounts: isAdmin,
   };
 }
@@ -594,7 +659,14 @@ export function getPermissionsForRole(
     canAccessModule: (moduleId: AppModule) => {
       if (moduleId === 'home') return true;
       if (moduleId === 'permissions') return mergedFlags.canManageAccounts || isAdmin;
-      if (moduleId === 'google_sheet') return mergedFlags.canManageAccounts || mergedFlags.canManageBonusReport || isAdmin;
+      if (moduleId === 'google_sheet') {
+        return (
+          mergedFlags.canManageAccounts ||
+          mergedFlags.canManageBonusReport ||
+          mergedFlags.canManageBonusSheetSync ||
+          isAdmin
+        );
+      }
       return allowedModulesSet.has(moduleId);
     },
     canAddOrder: mergedFlags.canAddOrder,
@@ -606,7 +678,9 @@ export function getPermissionsForRole(
     canImportSummaryReport: mergedFlags.canImportSummaryReport,
     canExportSummaryPdf: mergedFlags.canExportSummaryPdf,
     canEditSummaryConfig: mergedFlags.canEditSummaryConfig,
+    canUseSummaryAiAnalysis: mergedFlags.canUseSummaryAiAnalysis,
     canManageBonusReport: mergedFlags.canManageBonusReport,
+    canManageBonusSheetSync: mergedFlags.canManageBonusSheetSync,
     canAddBonusTab: (tab) => mergedFlags.canManageBonusReport || staffAllowedBonusTabs.has(tab),
     canEditBonusTab: () => mergedFlags.canManageBonusReport,
     canDeleteBonusTab: (tab) => mergedFlags.canManageBonusReport || staffAllowedBonusTabs.has(tab),
@@ -615,6 +689,10 @@ export function getPermissionsForRole(
     canEditOfficialShift: mergedFlags.canEditOfficialShift,
     canManageScheduleStaff: mergedFlags.canManageScheduleStaff,
     canSaveOfficialSchedule: mergedFlags.canSaveOfficialSchedule,
+    canUseScheduleAi: mergedFlags.canUseScheduleAi,
+    canViewLeaveReport: mergedFlags.canViewLeaveReport,
+    canManageJewelerSchedule: mergedFlags.canManageJewelerSchedule,
+    canExportScheduleExcel: mergedFlags.canExportScheduleExcel,
     canManageCustomerCare: mergedFlags.canManageCustomerCare,
     canImportCustomerCareExcel: mergedFlags.canImportCustomerCareExcel,
     canCheckInventory: mergedFlags.canCheckInventory,
@@ -627,6 +705,7 @@ export function getPermissionsForRole(
     canManageReminders: mergedFlags.canManageReminders,
     canExportShiftCloseFunds: mergedFlags.canExportShiftCloseFunds,
     canEditPastShiftCloseMonths: mergedFlags.canEditPastShiftCloseMonths,
+    canManageShiftCloseSheetSync: mergedFlags.canManageShiftCloseSheetSync,
     canManageAccounts: mergedFlags.canManageAccounts || isAdmin,
   };
 }

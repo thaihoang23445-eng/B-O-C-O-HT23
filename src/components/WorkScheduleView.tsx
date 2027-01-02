@@ -71,6 +71,10 @@ interface WorkScheduleViewProps {
   onChangeMonthYear: (year: number, month: number) => void;
   isAdmin: boolean;
   canSelectAllStaff?: boolean;
+  canUseScheduleAi?: boolean;
+  canViewLeaveReport?: boolean;
+  canManageJewelerSchedule?: boolean;
+  canExportScheduleExcel?: boolean;
   isScheduleLocked?: boolean;
   onRequestUnlockSchedule?: () => Promise<void> | void;
   currentUserCode?: string;
@@ -198,6 +202,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   onChangeMonthYear,
   isAdmin,
   canSelectAllStaff = isAdmin,
+  canUseScheduleAi,
+  canViewLeaveReport,
+  canManageJewelerSchedule,
+  canExportScheduleExcel,
   isScheduleLocked = false,
   onRequestUnlockSchedule,
   currentUserCode,
@@ -211,6 +219,10 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   onNotify,
 }) => {
   const canEditShifts = isAdmin && !isScheduleLocked;
+  const allowScheduleAi = canUseScheduleAi ?? isAdmin;
+  const allowLeaveReport = canViewLeaveReport ?? isAdmin;
+  const allowJewelerSchedule = canManageJewelerSchedule ?? canSelectAllStaff;
+  const allowExportScheduleExcel = canExportScheduleExcel ?? canSelectAllStaff;
   const [highlightedStaffId, setHighlightedStaffId, highlightPulse, triggerStaffHighlight] =
     useTimedHighlightState();
 
@@ -239,15 +251,15 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   const [isJewelerLocked, setIsJewelerLocked] = useState<boolean>(true);
   const jewelerShiftsSnapshotRef = useRef<Record<string, ShiftCode> | null>(null);
-  const canEditJewelerShifts = allowAllStaffSelection && !isJewelerLocked;
+  const canEditJewelerShifts = allowJewelerSchedule && !isJewelerLocked;
 
   const [internalSubMode, setInternalSubMode] = useState<ScheduleSubMode>('staff');
-  const activeSubMode: ScheduleSubMode = allowAllStaffSelection
+  const activeSubMode: ScheduleSubMode = allowJewelerSchedule
     ? scheduleSubMode ?? internalSubMode
     : 'staff';
 
   const handleSelectSubMode = (nextMode: ScheduleSubMode) => {
-    if (!allowAllStaffSelection) return;
+    if (!allowJewelerSchedule) return;
     setInternalSubMode(nextMode);
     onChangeScheduleSubMode?.(nextMode);
   };
@@ -929,7 +941,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   const handleExportWeeklyExcel = useCallback(
     async (explicitWeekId?: Exclude<WeekTabId, 'all'>) => {
-      if (!allowAllStaffSelection || isExportingExcel) return;
+      if (!allowExportScheduleExcel || isExportingExcel) return;
       const targetWeek: Exclude<WeekTabId, 'all'> =
         explicitWeekId ||
         (activeWeek === 'all'
@@ -955,7 +967,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       }
     },
     [
-      allowAllStaffSelection,
+      allowExportScheduleExcel,
       isExportingExcel,
       activeWeek,
       selectedYear,
@@ -966,7 +978,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   );
 
   const handleExportJewelerMonthlyExcel = useCallback(async () => {
-    if (!allowAllStaffSelection || isExportingExcel) return;
+    if (!allowJewelerSchedule || isExportingExcel) return;
     setIsExportingExcel(true);
     try {
       const res = await exportMonthlyJewelerScheduleExcel(
@@ -984,7 +996,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
     } finally {
       setIsExportingExcel(false);
     }
-  }, [allowAllStaffSelection, isExportingExcel, store, selectedYear, selectedMonth, onNotify]);
+  }, [allowJewelerSchedule, isExportingExcel, store, selectedYear, selectedMonth, onNotify]);
 
   const handleCycleJewelerShift = (day: ScheduleDayInfo) => {
     if (!canEditJewelerShifts) return;
@@ -1023,7 +1035,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   };
 
   const handleUnlockJewelerSchedule = () => {
-    if (!allowAllStaffSelection || !isJewelerLocked || isSavingJeweler) return;
+    if (!allowJewelerSchedule || !isJewelerLocked || isSavingJeweler) return;
     const prefix = `${JEWELER_STAFF.id}__`;
     const snapshot: Record<string, ShiftCode> = {};
     for (const [k, v] of Object.entries(store.shifts)) {
@@ -1040,7 +1052,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   };
 
   const handleCancelJewelerSchedule = () => {
-    if (!allowAllStaffSelection || isJewelerLocked || isSavingJeweler) return;
+    if (!allowJewelerSchedule || isJewelerLocked || isSavingJeweler) return;
     const snapshot = jewelerShiftsSnapshotRef.current;
     if (snapshot) {
       const prefix = `${JEWELER_STAFF.id}__`;
@@ -1067,7 +1079,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
   };
 
   const handleSaveJewelerSchedule = async () => {
-    if (!allowAllStaffSelection || isSavingJeweler || isJewelerLocked) return;
+    if (!allowJewelerSchedule || isSavingJeweler || isJewelerLocked) return;
     setIsSavingJeweler(true);
     try {
       const res = await saveWorkScheduleToCloud({
@@ -1213,8 +1225,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
 
   return (
     <div className="space-y-2 sm:space-y-3.5">
-      {/* Sub-mode Switcher for Admin, HTJ1231, HTJ213: Phân ca nhân viên vs Phân ca Thợ kim hoàn */}
-      {allowAllStaffSelection && (
+      {/* Sub-mode Switcher: Phân ca nhân viên vs Phân ca Thợ kim hoàn */}
+      {allowJewelerSchedule && (
         <div className="flex sm:inline-flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#edf1f7] border border-[#dbe3ef] p-0.5 sm:p-1 w-full sm:w-auto overflow-hidden">
           <button
             type="button"
@@ -1330,7 +1342,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {isAdmin && (
+              {allowScheduleAi && (
                 <button
                   type="button"
                   onClick={() => setIsAiScheduleOpen(true)}
@@ -1342,7 +1354,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
                 </button>
               )}
 
-              {allowAllStaffSelection && (
+              {allowExportScheduleExcel && (
                 <button
                   type="button"
                   disabled={isExportingExcel}
@@ -1966,8 +1978,8 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
         </div>
       </section>
 
-      {/* Admin Only: Báo cáo đăng kí lịch nghỉ dựa theo lịch phân ca đã lưu */}
-      {isAdmin && (
+      {/* Báo cáo đăng kí lịch nghỉ dựa theo lịch phân ca đã lưu */}
+      {allowLeaveReport && (
         <section className="bg-white rounded-xl sm:rounded-2xl border border-[#e2e8f0] shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
           <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#eef2f6] flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -2845,7 +2857,7 @@ export const WorkScheduleView: React.FC<WorkScheduleViewProps> = ({
       )}
 
       {/* Modal: AI xếp ca làm việc theo tuần */}
-      {isAdmin && (
+      {allowScheduleAi && (
         <ScheduleAiModal
           open={isAiScheduleOpen}
           onClose={() => setIsAiScheduleOpen(false)}
